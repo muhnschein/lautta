@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Uploading to a Nextcloud server no longer fails. Lautta now gives files being uploaded a name ending in ".partial" instead of ".part", which Nextcloud refuses ([netvfs#90](https://github.com/muhnschein/netvfs/issues/90)).
+- When the search list runs out of storage, *Settings › Search* now says *Not enough space* for the location it was building, and the other locations still get their turn. Before, the location said *Updating* forever and the others stayed *Waiting* ([#298](https://github.com/muhnschein/lautta/issues/298)).
 - Extracting, copying or deleting a folder tree thousands of folders deep, such as a zip whose one file sits 3000 folders down, no longer closes Lautta. What fits within the phone's path length is extracted, and the rest fails with an error ([#290](https://github.com/muhnschein/lautta/issues/290)).
 - A named pipe or a link to a device, such as `/dev/zero`, no longer hangs Lautta when you open it. Lautta says it is a pipe or a device, not a file, and shows no thumbnail for it ([#291](https://github.com/muhnschein/lautta/issues/291)).
 - An SVG nested thousands of levels deep no longer closes Lautta when it is shown or gets a thumbnail. Lautta says it can't show this image. SVG thumbnails are now drawn by Lautta itself ([#296](https://github.com/muhnschein/lautta/issues/296)).
