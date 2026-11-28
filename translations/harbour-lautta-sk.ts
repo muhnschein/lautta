@@ -2631,5 +2631,13 @@
         <source>Not enough space</source>
         <translation>Nie je dosť miesta</translation>
     </message>
+    <message id="lautta-err-not-a-file">
+        <source>%1 is a pipe or a device, not a file.</source>
+        <translation>%1 je rúra alebo zariadenie, nie súbor.</translation>
+    </message>
+    <message id="lautta-err-not-a-file-unnamed">
+        <source>This is a pipe or a device, not a file.</source>
+        <translation>Toto je rúra alebo zariadenie, nie súbor.</translation>
+    </message>
 </context>
 </TS>

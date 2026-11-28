@@ -3,6 +3,9 @@
 ## Unreleased
 
 - When the search list runs out of storage, *Settings › Search* now says *Not enough space* for the location it was building, and the other locations still get their turn. Before, the location said *Updating* forever and the others stayed *Waiting* ([#298](https://github.com/muhnschein/lautta/issues/298)).
+- Extracting, copying or deleting a folder tree thousands of folders deep, such as a zip whose one file sits 3000 folders down, no longer closes Lautta. What fits within the phone's path length is extracted, and the rest fails with an error ([#290](https://github.com/muhnschein/lautta/issues/290)).
+- A named pipe or a link to a device, such as `/dev/zero`, no longer hangs Lautta when you open it. Lautta says it is a pipe or a device, not a file, and shows no thumbnail for it ([#291](https://github.com/muhnschein/lautta/issues/291)).
+- An SVG nested thousands of levels deep no longer closes Lautta when it is shown or gets a thumbnail. Lautta says it can't show this image. SVG thumbnails are now drawn by Lautta itself ([#296](https://github.com/muhnschein/lautta/issues/296)).
 - In the PDF viewer, after zooming in, dragging a page moves it with your finger again. Before, the view jumped to the left edge of the page as soon as you dragged ([#293](https://github.com/muhnschein/lautta/issues/293)).
 
 ## 1.1.0

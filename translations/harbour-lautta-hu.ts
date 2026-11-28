@@ -2521,5 +2521,13 @@
         <source>Not enough space</source>
         <translation>Nincs elég hely</translation>
     </message>
+    <message id="lautta-err-not-a-file">
+        <source>%1 is a pipe or a device, not a file.</source>
+        <translation>%1 egy cső vagy eszköz, nem fájl.</translation>
+    </message>
+    <message id="lautta-err-not-a-file-unnamed">
+        <source>This is a pipe or a device, not a file.</source>
+        <translation>Ez egy cső vagy eszköz, nem fájl.</translation>
+    </message>
 </context>
 </TS>

@@ -2576,5 +2576,13 @@
         <source>Not enough space</source>
         <translation>Não há espaço suficiente</translation>
     </message>
+    <message id="lautta-err-not-a-file">
+        <source>%1 is a pipe or a device, not a file.</source>
+        <translation>%1 é um pipe ou um dispositivo, não um arquivo.</translation>
+    </message>
+    <message id="lautta-err-not-a-file-unnamed">
+        <source>This is a pipe or a device, not a file.</source>
+        <translation>Isto é um pipe ou um dispositivo, não um arquivo.</translation>
+    </message>
 </context>
 </TS>
