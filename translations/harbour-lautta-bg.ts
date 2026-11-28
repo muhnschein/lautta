@@ -2572,6 +2572,10 @@
             <numerusform>%n от %1 не успяха</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>Няма достатъчно място</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 е канал или устройство, а не файл.</translation>

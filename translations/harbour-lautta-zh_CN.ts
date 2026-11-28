@@ -2517,6 +2517,10 @@
             <numerusform>%1 项中 %n 项失败</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>空间不足</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 是管道或设备，不是文件。</translation>

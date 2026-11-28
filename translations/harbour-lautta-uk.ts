@@ -2627,6 +2627,10 @@
             <numerusform>%n з %1 з помилкою</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>Недостатньо місця</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 — це канал або пристрій, а не файл.</translation>
