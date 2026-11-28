@@ -24,11 +24,15 @@ Item {
     MediaSource { id: copying; preferDownload: true }
     MediaSource { id: deepCopy; preferDownload: true }
     MediaPlayback { id: deep }
+    MediaPlayback { id: device }
 
     Component.onCompleted: {
         check(tools.installFixture(Qt.resolvedUrl("fixtures/data.bin"), "lautta://user-documents/a.mp3"), "fixture")
         check(tools.installFixture(Qt.resolvedUrl("fixtures/nested-boxes.mp4"), "lautta://user-documents/deep.mp4"),
               "nested fixture")
+        check(tools.installLink("/dev/zero", "lautta://user-documents/zero.mp3"), "link to a device")
+        check(App.localUrl("lautta://user-documents/a.mp3").indexOf("file:///") === 0, "a file has a local URL")
+        check(App.localUrl("lautta://user-documents/zero.mp3") === "", "a link to a device has none")
 
         check(idle.state === "" && !idle.playing && idle.uri === "" && !idle.local, "idle source")
         idle.play()
@@ -76,6 +80,10 @@ Item {
         until(function() { return !deepCopy.downloading && deepCopy.errorKind !== "" })
         check(deepCopy.errorMessage === "media nested too deeply to play",
               "a downloaded copy is checked too: " + deepCopy.errorMessage)
+
+        device.uri = "lautta://user-documents/zero.mp3"
+        until(function() { return !device.loading && device.errorKind !== "" })
+        check(device.errorKind === "NotAFile" && device.failed, "a link to a device is not played: " + device.errorKind)
         reachedEnd = true
     }
 }

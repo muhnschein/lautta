@@ -6,4 +6,5 @@ pub mod exif;
 pub mod highlight;
 pub mod markdown;
 pub mod rows;
+pub mod svg;
 pub mod text;
