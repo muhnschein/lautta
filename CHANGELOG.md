@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Searching *everywhere* shows results again while Lautta is still building the name list of a server. Before, it could show nothing at all until the list was done ([#299](https://github.com/muhnschein/lautta/issues/299)).
+- Extracting, copying or deleting a folder tree thousands of folders deep, such as a zip whose one file sits 3000 folders down, no longer closes Lautta. What fits within the phone's path length is extracted, and the rest fails with an error ([#290](https://github.com/muhnschein/lautta/issues/290)).
+- A named pipe or a link to a device, such as `/dev/zero`, no longer hangs Lautta when you open it. Lautta says it is a pipe or a device, not a file, and shows no thumbnail for it ([#291](https://github.com/muhnschein/lautta/issues/291)).
+- An SVG nested thousands of levels deep no longer closes Lautta when it is shown or gets a thumbnail. Lautta says it can't show this image. SVG thumbnails are now drawn by Lautta itself ([#296](https://github.com/muhnschein/lautta/issues/296)).
 - In the PDF viewer, after zooming in, dragging a page moves it with your finger again. Before, the view jumped to the left edge of the page as soon as you dragged ([#293](https://github.com/muhnschein/lautta/issues/293)).
 
 ## 1.1.0
