@@ -2572,6 +2572,10 @@
             <numerusform>%1-ൽ %n എണ്ണം പരാജയപ്പെട്ടു</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>മതിയായ സ്ഥലമില്ല</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 ഒരു പൈപ്പോ ഉപകരണമോ ആണ്, ഫയൽ അല്ല.</translation>

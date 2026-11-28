@@ -2572,6 +2572,10 @@
             <numerusform>Fallaron %n de %1</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>No hay espacio suficiente</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 es una tubería o un dispositivo, no un archivo.</translation>
