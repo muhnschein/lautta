@@ -281,16 +281,25 @@ async fn the_worker_builds_the_device_index_while_the_app_is_open_and_pauses_beh
     assert_eq!(h.core.index_query(&docs, "deep-note", false, &|_| true).len(), 1);
     h.core.index_set_conditions(|c| c.app_active = false);
     assert_eq!(index.running(), None, "no worker in the background");
+    write(&h.root.join("Documents/charger-note.txt"));
+    index.store.set_state(docs.id, RootState::Pending, None).unwrap();
     h.core.index_set_conditions(|c| {
         c.index_on_charger = true;
         c.charging = true;
         c.battery = Some(80);
     });
-    assert_eq!(
-        index.running(),
-        Some(Mode::Idle),
-        "on the charger it works in the background"
-    );
+    let crawled = async {
+        while h
+            .core
+            .index_query(&docs, "charger-note", false, &|_| true)
+            .is_empty()
+        {
+            changes.changed().await.unwrap();
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), crawled)
+        .await
+        .expect("on the charger it works in the background");
 }
 
 #[tokio::test]
