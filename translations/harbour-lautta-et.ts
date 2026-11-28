@@ -2572,6 +2572,10 @@
             <numerusform>%n %1-st ebaõnnestus</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>Pole piisavalt ruumi</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 on toru või seade, mitte fail.</translation>

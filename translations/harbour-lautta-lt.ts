@@ -2627,6 +2627,10 @@
             <numerusform>Nepavyko %n iš %1</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>Nepakanka vietos</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 yra kanalas arba įrenginys, ne failas.</translation>
