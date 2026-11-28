@@ -2572,6 +2572,10 @@
             <numerusform>%n af %1 mislykkedes</numerusform>
         </translation>
     </message>
+    <message id="lautta-index-state-no-space">
+        <source>Not enough space</source>
+        <translation>Ikke nok plads</translation>
+    </message>
     <message id="lautta-err-not-a-file">
         <source>%1 is a pipe or a device, not a file.</source>
         <translation>%1 er et rør eller en enhed, ikke en fil.</translation>
