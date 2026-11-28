@@ -58,11 +58,16 @@ Item {
         check(!streaming.loading, "source opened")
         check(streaming.errorKind === "NotPlayable", "no backend is reported: '" + streaming.errorKind + "'")
         check(!streaming.playing && streaming.state === "stopped", "not playing")
+        streaming.seek(5000)
+        check(streaming.position === 5000, "a seek on a stopped stream waits for playback: " + streaming.position)
+        tools.pump(600)
+        check(streaming.position === 5000, "nothing moves the waiting seek while stopped: " + streaming.position)
         check(streaming.local && streaming.mode === "stream" && !streaming.downloading,
               "a device file streams: " + streaming.local + " " + streaming.mode)
         streaming.uri = "lautta://user-documents/missing.mp3"
         until(function() { return !streaming.loading && streaming.errorKind !== "" })
         check(streaming.errorKind === "NotFound", "missing file: " + streaming.errorKind)
+        check(streaming.position === 0, "a new file drops the waiting seek: " + streaming.position)
 
         copying.uri = "lautta://user-documents/a.mp3"
         check(copying.mode === "download" && copying.downloading, "download mode from the start")

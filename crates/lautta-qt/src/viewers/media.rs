@@ -250,6 +250,18 @@ pub fn state_name(code: i32) -> &'static str {
     }
 }
 
+fn waits_for_playback(opened: bool, state: &str) -> bool {
+    opened && state == "stopped"
+}
+
+fn due_seek(pending: &mut Option<i64>, state: &str) -> Option<i64> {
+    if state == "playing" {
+        pending.take()
+    } else {
+        None
+    }
+}
+
 fn fallback_applies(local: bool, code: i32, status: i32) -> bool {
     !local && matches!(code, 1 | 2) && error_kind(code, status) == "NotPlayable"
 }
@@ -291,6 +303,7 @@ pub struct MediaSource {
     want_play: bool,
     fell_back: bool,
     opened: bool,
+    seek_once_playing: Option<i64>,
     generation: u64,
     progress: Arc<Progress>,
 }
@@ -355,9 +368,15 @@ impl MediaSource {
         if self.media == 0 {
             return;
         }
-        let position = self.player_info(0) as f64;
-        let duration = self.player_info(1) as f64;
         let state = state_name(i32::try_from(self.player_info(2)).unwrap_or(0));
+        if let Some(ms) = due_seek(&mut self.seek_once_playing, state) {
+            self.seek_player(ms);
+        }
+        let position = match self.seek_once_playing {
+            Some(ms) => ms as f64,
+            None => self.player_info(0) as f64,
+        };
+        let duration = self.player_info(1) as f64;
         let code = i32::try_from(self.player_info(3)).unwrap_or(0);
         let status = i32::try_from(self.player_info(4)).unwrap_or(0);
         let mut changed = position != self.position || duration != self.duration;
@@ -419,6 +438,7 @@ impl MediaSource {
         self.generation += 1;
         self.fell_back = false;
         self.opened = false;
+        self.seek_once_playing = None;
         self.local = false;
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
@@ -568,11 +588,22 @@ impl MediaSource {
     }
 
     fn seek(&mut self, ms: f64) {
-        if self.media != 0 {
-            let m = self.player_ptr();
-            let ms = ms.max(0.0) as i64;
-            cpp!(unsafe [m as "LauttaMedia*", ms as "qint64"] { lauttaMediaSeek(m, ms); });
+        if self.media == 0 {
+            return;
         }
+        let ms = ms.max(0.0) as i64;
+        if waits_for_playback(self.opened, &self.state.to_string()) {
+            self.seek_once_playing = Some(ms);
+            self.position = ms as f64;
+            self.changed();
+            return;
+        }
+        self.seek_player(ms);
+    }
+
+    fn seek_player(&self, ms: i64) {
+        let m = self.player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*", ms as "qint64"] { lauttaMediaSeek(m, ms); });
     }
 }
 
@@ -615,6 +646,21 @@ mod tests {
             "ConnectionLost",
             "only format errors wait for loading"
         );
+    }
+
+    #[test]
+    fn a_stream_seeks_only_while_its_pipeline_runs() {
+        assert!(waits_for_playback(true, "stopped"));
+        assert!(!waits_for_playback(true, "playing"));
+        assert!(!waits_for_playback(true, "paused"));
+        assert!(!waits_for_playback(false, "stopped"));
+        let mut pending = Some(15_000);
+        assert_eq!(due_seek(&mut pending, "stopped"), None);
+        assert_eq!(due_seek(&mut pending, "paused"), None);
+        assert_eq!(pending, Some(15_000));
+        assert_eq!(due_seek(&mut pending, "playing"), Some(15_000));
+        assert_eq!(pending, None);
+        assert_eq!(due_seek(&mut pending, "playing"), None);
     }
 
     #[test]
