@@ -2,6 +2,7 @@
 
 use crate::entry::{Entry, Kind};
 use lofty::config::{apply_global_options, GlobalOptions, ParseOptions, ParsingMode};
+use lofty::file::FileType;
 use lofty::picture::PictureType;
 use lofty::prelude::*;
 use lofty::probe::Probe;
@@ -11,6 +12,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 pub const READ_BUDGET: u64 = 16 * 1024 * 1024;
 const BLOCK: u64 = 64 * 1024;
+const HEAD_BYTES: usize = 36;
 const MAX_TEXT_CHARS: usize = 200;
 const FOLDER_COVER_STEMS: [&str; 3] = ["cover", "folder", "front"];
 const FOLDER_COVER_EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
@@ -37,18 +39,23 @@ pub fn read_audio<R: Read + Seek>(reader: R, want_cover: bool) -> Option<AudioRe
         .flatten()
 }
 
-fn parse<R: Read + Seek>(reader: R, want_cover: bool) -> Option<AudioRead> {
+fn parse<R: Read + Seek>(mut reader: R, want_cover: bool) -> Option<AudioRead> {
     apply_global_options(GlobalOptions::new().allocation_limit(READ_BUDGET as usize));
     let options = ParseOptions::new()
         .read_properties(false)
         .read_cover_art(want_cover)
         .parsing_mode(ParsingMode::BestAttempt);
-    let file = Probe::new(reader)
-        .options(options)
-        .guess_file_type()
-        .ok()?
-        .read()
+    let mut head = Vec::with_capacity(HEAD_BYTES);
+    (&mut reader)
+        .take(HEAD_BYTES as u64)
+        .read_to_end(&mut head)
         .ok()?;
+    reader.rewind().ok()?;
+    let probe = Probe::new(reader).options(options).guess_file_type().ok()?;
+    if mpeg_guessed_from_junk(probe.file_type(), &head) {
+        return None;
+    }
+    let file = probe.read().ok()?;
     let mut tags: Vec<&Tag> = file.primary_tag().into_iter().collect();
     tags.extend(
         file.tags()
@@ -59,6 +66,12 @@ fn parse<R: Read + Seek>(reader: R, want_cover: bool) -> Option<AudioRead> {
         tags: merged(&tags),
         cover: want_cover.then(|| cover(&tags)).flatten(),
     })
+}
+
+fn mpeg_guessed_from_junk(guess: Option<FileType>, head: &[u8]) -> bool {
+    matches!(guess, Some(FileType::Mpeg | FileType::Aac))
+        && !head.starts_with(b"ID3")
+        && FileType::from_buffer(head).is_none()
 }
 
 fn merged(tags: &[&Tag]) -> AudioTags {

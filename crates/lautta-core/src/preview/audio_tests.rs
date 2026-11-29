@@ -312,3 +312,86 @@ fn fetches_never_ask_past_the_block_and_extra_bytes_are_dropped() {
         );
     }
 }
+
+fn ogg_page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
+    let mut lacing = Vec::new();
+    for packet in packets {
+        lacing.extend(std::iter::repeat_n(255u8, packet.len() / 255));
+        lacing.push((packet.len() % 255) as u8);
+    }
+    let mut page = b"OggS\x00".to_vec();
+    page.push(flags);
+    page.extend_from_slice(&0u64.to_le_bytes());
+    page.extend_from_slice(&0x1234u32.to_le_bytes());
+    page.extend_from_slice(&sequence.to_le_bytes());
+    page.extend_from_slice(&[0; 4]);
+    page.push(lacing.len() as u8);
+    page.extend_from_slice(&lacing);
+    packets.iter().for_each(|p| page.extend_from_slice(p));
+    page
+}
+
+fn ogg(first_packet: &[u8], packet: &[u8], per_page: usize, bytes: usize) -> Vec<u8> {
+    let mut out = ogg_page(0x02, 0, &[first_packet]);
+    let page = vec![packet; per_page];
+    for sequence in 1..=(bytes / (packet.len() * per_page)) as u32 {
+        out.extend(ogg_page(0, sequence, &page));
+    }
+    out
+}
+
+fn noise(bytes: usize) -> Vec<u8> {
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    (0..bytes)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+#[test]
+fn an_ogg_stream_without_a_tag_reader_costs_only_its_first_block() {
+    const SIZE: usize = 20 * 1024 * 1024;
+    let mut flac_frame = vec![0xFF, 0xF8, 0x69, 0x08, 0x00, 0x00];
+    flac_frame.resize(254, 0x5A);
+    let flac_in_ogg = ogg(
+        b"\x7fFLAC\x01\x00\x00\x01fLaC\x00\x00\x00\x22",
+        &flac_frame,
+        254,
+        SIZE,
+    );
+    let theora = ogg(
+        b"\x80theora\x03\x02\x01\x00\x28\x00\x11",
+        &noise(254 * 255),
+        1,
+        SIZE,
+    );
+    let costs: Vec<_> = [("FLAC in Ogg", flac_in_ogg), ("Theora", theora)]
+        .into_iter()
+        .map(|(name, file)| {
+            let mut reader = ranged(&file, READ_BUDGET);
+            let unread = parse(&mut reader, true).is_none();
+            (name, unread, reader.fetched())
+        })
+        .collect();
+    assert!(
+        costs
+            .iter()
+            .all(|(_, unread, fetched)| *unread && *fetched <= BLOCK),
+        "(file, unread, bytes fetched): {costs:?}"
+    );
+}
+
+#[test]
+fn an_mp3_that_starts_with_a_frame_keeps_its_id3v1_tags() {
+    let mut file = mp3(&[], None, 8).split_off(10);
+    let mut id3v1 = b"TAG".to_vec();
+    id3v1.extend_from_slice(b"Harbour Lights");
+    id3v1.resize(128, 0);
+    file.extend_from_slice(&id3v1);
+    let read = read_audio(Cursor::new(file), false).expect("parsed");
+    assert_eq!(read.tags.title.as_deref(), Some("Harbour Lights"));
+}
