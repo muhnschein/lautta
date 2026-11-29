@@ -254,8 +254,8 @@ fn waits_for_playback(opened: bool, state: &str) -> bool {
     opened && state == "stopped"
 }
 
-fn due_seek(pending: &mut Option<i64>, state: &str) -> Option<i64> {
-    if state == "playing" {
+fn due_seek(pending: &mut Option<i64>, state: &str, before: i64, now: i64) -> Option<i64> {
+    if state == "playing" && now > before {
         pending.take()
     } else {
         None
@@ -304,6 +304,7 @@ pub struct MediaSource {
     fell_back: bool,
     opened: bool,
     seek_once_playing: Option<i64>,
+    player_position: i64,
     generation: u64,
     progress: Arc<Progress>,
 }
@@ -369,13 +370,12 @@ impl MediaSource {
             return;
         }
         let state = state_name(i32::try_from(self.player_info(2)).unwrap_or(0));
-        if let Some(ms) = due_seek(&mut self.seek_once_playing, state) {
+        let before = self.player_position;
+        self.player_position = self.player_info(0);
+        if let Some(ms) = due_seek(&mut self.seek_once_playing, state, before, self.player_position) {
             self.seek_player(ms);
         }
-        let position = match self.seek_once_playing {
-            Some(ms) => ms as f64,
-            None => self.player_info(0) as f64,
-        };
+        let position = self.seek_once_playing.unwrap_or(self.player_position) as f64;
         let duration = self.player_info(1) as f64;
         let code = i32::try_from(self.player_info(3)).unwrap_or(0);
         let status = i32::try_from(self.player_info(4)).unwrap_or(0);
@@ -655,12 +655,15 @@ mod tests {
         assert!(!waits_for_playback(true, "paused"));
         assert!(!waits_for_playback(false, "stopped"));
         let mut pending = Some(15_000);
-        assert_eq!(due_seek(&mut pending, "stopped"), None);
-        assert_eq!(due_seek(&mut pending, "paused"), None);
+        assert_eq!(due_seek(&mut pending, "stopped", 0, 250), None);
+        assert_eq!(due_seek(&mut pending, "paused", 0, 250), None);
+        assert_eq!(due_seek(&mut pending, "playing", 30_000, 30_000), None);
+        assert_eq!(due_seek(&mut pending, "playing", 30_000, 0), None);
+        assert_eq!(due_seek(&mut pending, "playing", 0, 0), None);
         assert_eq!(pending, Some(15_000));
-        assert_eq!(due_seek(&mut pending, "playing"), Some(15_000));
+        assert_eq!(due_seek(&mut pending, "playing", 0, 1), Some(15_000));
         assert_eq!(pending, None);
-        assert_eq!(due_seek(&mut pending, "playing"), None);
+        assert_eq!(due_seek(&mut pending, "playing", 0, 250), None);
     }
 
     #[test]
