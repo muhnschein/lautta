@@ -29,7 +29,7 @@
 </defs>
 <path fill="url(#ad)" d="M1.723,0.300H43.000A42.7,42.7 0 0 1 85.700,43.000V43.000A42.7,42.7 0 0 1 43.000,85.700H43.000A42.7,42.7 0 0 1 0.300,43.000V1.723A1.423,1.423 0 0 1 1.723,0.300Z"/>
 <g clip-path="url(#c)">
-<path fill="url(#pg)" d="M9.300,9.300H43.000A33.7,33.7 0 0 1 76.700,43.000V76.700H9.300Z"/>
+<path fill="url(#pg)" d="M9.300,9.300H43.000A33.7,33.7 0 0 1 76.700,43.000A98.125,98.125 0 0 1 76.450,50.000V76.700H9.300Z"/>
 <path d="M20,21H44" stroke="#3F8FD2" stroke-width="5.6" stroke-linecap="round"/>
 <path d="M20,32H62" stroke="#C5CED8" stroke-width="5.6" stroke-linecap="round"/>
 <path fill="url(#am)" d="M-6,42H33C36,42 37.5,43.5 39,46S42,50 45,50H92V92H-6Z"/>
