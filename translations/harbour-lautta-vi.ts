@@ -697,10 +697,6 @@
             <numerusform>%n ngày</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation>Tối đa %1 MB</translation>
-    </message>
     <message id="lautta-settings-large-gb">
         <source>Over %1 items or %2 GB</source>
         <translation>Trên %1 mục hoặc %2 GB</translation>
@@ -2378,18 +2374,6 @@
     <message id="lautta-settings-thumbs-remote-hint">
         <source>Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing</source>
         <translation>Tải ảnh và PDF từ máy chủ xuống để tạo hình thu nhỏ, việc này tốn thêm dữ liệu và pin, và có thể làm chậm việc duyệt tệp</translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation>Tệp lớn nhất trên máy chủ có hình thu nhỏ</translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation>Bộ nhớ đệm hình thu nhỏ</translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
     </message>
     <message id="lautta-viewers-trashing">
         <source>Moving to trash</source>
