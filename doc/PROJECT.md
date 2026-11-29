@@ -39,7 +39,7 @@ Standalone is what Harbour reviewers and most users see: must be useful and poli
 - Names and paths cross as bytes (`ay`): netvfs names may be non-UTF-8, D-Bus strings may not.
 - Local data never by path: uploads pass read-only fd, downloads a writable fd to app-created temp file, archive streams a pipe end.
 - Every request carries lane hint (`interactive`, `bulk`, `stream`); bridge owns connection pools.
-- Jobs report progress (≤ 4 Hz) and finish. Intent persisted in queue before start: crash or bridge restart never loses transfer. Temp names `.<name>.lautta-<shortid>.part`, final `Rename` separate.
+- Jobs report progress (≤ 4 Hz) and finish. Intent persisted in queue before start: crash or bridge restart never loses transfer. Temp names `.<name>.lautta-<shortid>.partial`, final `Rename` separate. Not `.part`: Nextcloud refuses every name ending `.part` or `.filepart`.
 - Bridge lost → server rows show connecting, reconnect with backoff 1, 2, 4, 8, then 15 s while in foreground; running transfers wait, then resume.
 
 ## Architecture
