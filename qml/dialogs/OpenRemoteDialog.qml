@@ -51,17 +51,22 @@ Page {
             Qt.openUrlExternally(fileUrl)
         }
         done = true
-        leave()
+        leaveLater.restart()
     }
 
-    function leave() {
-        if (status === PageStatus.Active && !pageStack.busy)
-            pageStack.pop()
-    }
+    onStatusChanged: if (done && status === PageStatus.Active) leaveLater.restart()
 
-    onStatusChanged: {
-        if (done)
-            leave()
+    Timer {
+        id: leaveLater
+        interval: 50
+        onTriggered: {
+            if (page.status !== PageStatus.Active || !page.done)
+                return
+            if (pageStack.busy)
+                restart()
+            else
+                pageStack.pop()
+        }
     }
 
     allowedOrientations: Orientation.All
