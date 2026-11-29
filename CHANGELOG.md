@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Three kinds of damaged audio and video files no longer close Lautta when you play them. Files on the phone now play the way server files do, and an MP4 or MOV whose boxes are nested too deeply is refused with *Can't play* ([#295](https://github.com/muhnschein/lautta/issues/295)).
+- Lautta's cover no longer flickers when you come back to the home screen from another app. It keeps what it showed instead of drawing it again ([#297](https://github.com/muhnschein/lautta/issues/297)).
 - Files on FTPS servers open in Lautta's viewers. Before, they failed with *openRead is not supported* ([#292](https://github.com/muhnschein/lautta/issues/292)).
 - When the search list runs out of storage, *Settings › Search* now says *Not enough space* for the location it was building, and the other locations still get their turn. Before, the location said *Updating* forever and the others stayed *Waiting* ([#298](https://github.com/muhnschein/lautta/issues/298)).
 - Extracting, copying or deleting a folder tree thousands of folders deep, such as a zip whose one file sits 3000 folders down, no longer closes Lautta. What fits within the phone's path length is extracted, and the rest fails with an error ([#290](https://github.com/muhnschein/lautta/issues/290)).
