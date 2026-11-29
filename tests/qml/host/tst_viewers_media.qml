@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/ErrorText.js" as ErrorText
+import "../../../qml/components/viewers"
 
 Item {
     id: root
@@ -21,14 +22,19 @@ Item {
     MediaSource { id: idle }
     MediaSource { id: streaming }
     MediaSource { id: copying; preferDownload: true }
+    MediaSource { id: deepCopy; preferDownload: true }
+    MediaPlayback { id: deep }
+    MediaPlayback { id: device }
 
     Component.onCompleted: {
         check(tools.installFixture(Qt.resolvedUrl("fixtures/data.bin"), "lautta://user-documents/a.mp3"), "fixture")
+        check(tools.installFixture(Qt.resolvedUrl("fixtures/nested-boxes.mp4"), "lautta://user-documents/deep.mp4"),
+              "nested fixture")
         check(tools.installLink("/dev/zero", "lautta://user-documents/zero.mp3"), "link to a device")
         check(App.localUrl("lautta://user-documents/a.mp3").indexOf("file:///") === 0, "a file has a local URL")
         check(App.localUrl("lautta://user-documents/zero.mp3") === "", "a link to a device has none")
 
-        check(idle.state === "" && !idle.playing && idle.uri === "", "idle source")
+        check(idle.state === "" && !idle.playing && idle.uri === "" && !idle.local, "idle source")
         idle.play()
         idle.seek(1000)
         idle.pause()
@@ -52,15 +58,37 @@ Item {
         check(!streaming.loading, "source opened")
         check(streaming.errorKind === "NotPlayable", "no backend is reported: '" + streaming.errorKind + "'")
         check(!streaming.playing && streaming.state === "stopped", "not playing")
+        streaming.seek(5000)
+        check(streaming.position === 5000, "a seek on a stopped stream waits for playback: " + streaming.position)
+        tools.pump(600)
+        check(streaming.position === 5000, "nothing moves the waiting seek while stopped: " + streaming.position)
+        check(streaming.local && streaming.mode === "stream" && !streaming.downloading,
+              "a device file streams: " + streaming.local + " " + streaming.mode)
         streaming.uri = "lautta://user-documents/missing.mp3"
         until(function() { return !streaming.loading && streaming.errorKind !== "" })
         check(streaming.errorKind === "NotFound", "missing file: " + streaming.errorKind)
+        check(streaming.position === 0, "a new file drops the waiting seek: " + streaming.position)
 
         copying.uri = "lautta://user-documents/a.mp3"
         check(copying.mode === "download" && copying.downloading, "download mode from the start")
         until(function() { return !copying.downloading })
         check(!copying.downloading && copying.downloadProgress === 1, "downloaded: " + copying.downloadProgress)
         check(copying.mode === "download", "stays in download mode")
+
+        deep.uri = "lautta://user-documents/deep.mp4"
+        check(deep.videoSource.uri === deep.uri, "device files play through the checked source")
+        until(function() { return !deep.loading && deep.errorKind !== "" })
+        check(deep.errorKind === "NotPlayable" && deep.failed, "nested boxes are refused: " + deep.errorKind)
+        check(deep.videoSource.errorMessage === "media nested too deeply to play",
+              "refused before the player sees it: " + deep.videoSource.errorMessage)
+        deepCopy.uri = "lautta://user-documents/deep.mp4"
+        until(function() { return !deepCopy.downloading && deepCopy.errorKind !== "" })
+        check(deepCopy.errorMessage === "media nested too deeply to play",
+              "a downloaded copy is checked too: " + deepCopy.errorMessage)
+
+        device.uri = "lautta://user-documents/zero.mp3"
+        until(function() { return !device.loading && device.errorKind !== "" })
+        check(device.errorKind === "NotAFile" && device.failed, "a link to a device is not played: " + device.errorKind)
         reachedEnd = true
     }
 }
