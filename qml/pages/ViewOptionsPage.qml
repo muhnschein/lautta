@@ -3,7 +3,6 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../components/search"
-import "../components/search/SettingsText.js" as SettingsText
 
 Page {
     id: page
@@ -143,8 +142,6 @@ Page {
                 onClicked: page.choose("thumbnails_local", "thumbnails", !checked)
             }
             SettingSwitch {
-                id: remoteThumbnails
-
                 objectName: "remoteThumbnailsSwitch"
                 enabled: page.thumbnails
                 //% "Thumbnails from servers"
@@ -152,26 +149,6 @@ Page {
                 //% "Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing"
                 description: qsTrId("lautta-settings-thumbs-remote-hint")
                 settingKey: "thumbnails_remote"
-            }
-            SettingCombo {
-                objectName: "remoteThumbnailLimitBox"
-                enabled: page.thumbnails && remoteThumbnails.current
-                //% "Largest server file with a thumbnail"
-                label: qsTrId("lautta-settings-thumbs-limit")
-                settingKey: "thumbnail_max_remote_mb"
-                values: [5, 10, 20, 50, 100]
-                labels: SettingsText.megabytes(values)
-            }
-            SettingSlider {
-                objectName: "thumbnailCacheSlider"
-                //% "Thumbnail cache"
-                label: qsTrId("lautta-settings-thumb-cache")
-                settingKey: "thumbnail_cache_mb"
-                minimumValue: 50
-                maximumValue: 1000
-                stepSize: 50
-                //% "%1 MB"
-                valueFormat: function (n) { return qsTrId("lautta-settings-mb").arg(n) }
             }
         }
 

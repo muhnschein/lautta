@@ -488,26 +488,22 @@ async fn local_files_and_switched_off_thumbnails_are_refused() {
 }
 
 #[tokio::test]
-async fn remote_thumbnails_follow_the_size_setting() {
+async fn server_pictures_up_to_20_mb_get_a_thumbnail() {
     let h = home().await;
-    let mut big = jpeg(64, 64);
-    big.resize(1_500_000, 0);
-    h.nas.add_file("big.jpg", &big, 0);
+    for (name, size) in [("fits.jpg", 20_000_000), ("big.jpg", 20_000_001)] {
+        let mut file = jpeg(64, 64);
+        file.resize(size, 0);
+        h.nas.add_file(name, &file, 0);
+    }
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
-    let u = uri("lautta://nv-nas/big.jpg");
-    let mut s = h.core.settings();
-    s.thumbnail_max_remote_mb = 1;
-    h.core.apply_settings(s.clone());
-    let t = previews.request(h.core.clone(), u.clone(), 32);
+    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/big.jpg"), 32);
     assert_eq!(
         t.rx.await.unwrap().unwrap_err().kind,
         ErrorKind::Unsupported,
-        "larger than the 1 MB the setting allows"
+        "one byte over 20 MB"
     );
-    s.thumbnail_max_remote_mb = 2;
-    h.core.apply_settings(s);
-    let t = previews.request(h.core.clone(), u, 32);
-    assert!(t.rx.await.unwrap().is_ok(), "within 2 MB it is made");
+    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/fits.jpg"), 32);
+    assert!(t.rx.await.unwrap().is_ok(), "20 MB exactly is made");
 }
 
 fn pdf() -> Vec<u8> {
@@ -610,23 +606,20 @@ async fn server_pdfs_follow_the_server_thumbnail_switch() {
 }
 
 #[tokio::test]
-async fn pdfs_over_the_size_limit_are_refused_before_they_are_read() {
+async fn pdfs_over_20_mb_are_refused_before_they_are_read() {
     let h = home().await;
-    let mut big = pdf();
-    big.resize(1_500_000, b' ');
-    h.nas.add_file("big.pdf", &big, 0);
+    for (name, size) in [("fits.pdf", 20_000_000), ("big.pdf", 20_000_001)] {
+        let mut file = pdf();
+        file.resize(size, b' ');
+        h.nas.add_file(name, &file, 0);
+    }
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
-    let mut s = h.core.settings();
-    s.thumbnail_max_remote_mb = 1;
-    h.core.apply_settings(s.clone());
     let err = thumbnail(&h, &previews, "lautta://nv-nas/big.pdf", 32)
         .await
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::Unsupported);
     assert_eq!(open_reads(&h.nas), 0, "the server limit holds PDFs too");
-    s.thumbnail_max_remote_mb = 2;
-    h.core.apply_settings(s);
-    assert!(thumbnail(&h, &previews, "lautta://nv-nas/big.pdf", 32)
+    assert!(thumbnail(&h, &previews, "lautta://nv-nas/fits.pdf", 32)
         .await
         .is_ok());
 }
@@ -678,30 +671,19 @@ async fn a_pdf_request_that_is_cancelled_while_queued_never_runs() {
 }
 
 #[tokio::test]
-async fn a_smaller_thumbnail_cache_is_trimmed_at_once() {
+async fn the_thumbnail_cache_holds_200_mb_whatever_size_was_stored() {
     let h = home().await;
+    h.core.apply_settings(lautta_core::settings::Settings::from_json(
+        r#"{"thumbnail_cache_mb":10}"#,
+    ));
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let cache = previews.cache();
+    assert_eq!(cache.max_bytes(), 200_000_000);
     for i in 0..12 {
         cache.put(&format!("k{i:02}"), &vec![7u8; 1_000_000]).unwrap();
     }
-    assert_eq!(cache.total_bytes(), 12_000_000, "within the 200 MB default");
-    let mut s = h.core.settings();
-    s.thumbnail_cache_mb = 10;
-    h.core.apply_settings(s);
-    for _ in 0..3000 {
-        if cache.total_bytes() <= 10_000_000 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    assert_eq!(cache.max_bytes(), 10_000_000);
-    assert_eq!(cache.total_bytes(), 10_000_000, "trimmed to the new size");
-    assert!(
-        !cache.contains("k00") && !cache.contains("k01") && cache.contains("k02"),
-        "the oldest go first"
-    );
-    assert!(!cache.dir().join("k00.thumb").exists(), "from disk too");
+    assert_eq!(cache.total_bytes(), 12_000_000, "a stored 10 MB no longer trims");
+    assert!(cache.contains("k00"));
 }
 
 #[tokio::test]
@@ -1288,8 +1270,17 @@ async fn battery_saving_reads_no_whole_server_file() {
     let h = home().await;
     h.nas.add_file("a.jpg", &jpeg(300, 300), 0);
     h.nas.add_file("d.pdf", &pdf(), 0);
+    h.nas.add_file(
+        "s.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#,
+        0,
+    );
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     h.core.set_power_save(true);
+    let err = thumbnail(&h, &previews, "lautta://nv-nas/s.svg", 64)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Unsupported, "no server SVG read");
     let err = thumbnail(&h, &previews, "lautta://nv-nas/a.jpg", 64)
         .await
         .unwrap_err();
@@ -1309,6 +1300,9 @@ async fn battery_saving_reads_no_whole_server_file() {
         .await
         .unwrap();
     thumbnail(&h, &previews, "lautta://nv-nas/d.pdf", 64)
+        .await
+        .unwrap();
+    thumbnail(&h, &previews, "lautta://nv-nas/s.svg", 64)
         .await
         .unwrap();
     h.core.set_power_save(true);
