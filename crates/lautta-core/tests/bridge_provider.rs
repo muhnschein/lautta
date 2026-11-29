@@ -380,6 +380,58 @@ async fn read_handles_read_ranges_and_close_on_drop() {
     eventually("the handle to close", || rig.fake.open_handles() == 0).await;
 }
 
+fn opens(rig: &Rig) -> usize {
+    rig.fake.calls_of("OpenRead").len()
+}
+
+#[tokio::test]
+async fn a_read_handle_whose_connection_the_bridge_dropped_opens_the_file_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    assert_eq!(handle.read_at(0, 2).await.unwrap(), b"01");
+    rig.fake.lose_server_connections();
+    assert_eq!(handle.read_at(3, 4).await.unwrap(), b"3456");
+    assert_eq!(opens(&rig), 2);
+    assert_eq!(rig.fake.calls_of("OpenRead")[1].lane, "interactive");
+    eventually("the lost handle to close", || rig.fake.open_handles() == 1).await;
+    assert_eq!(handle.read_at(8, 4).await.unwrap(), b"89");
+    assert_eq!(opens(&rig), 2, "the new handle is kept");
+    drop(handle);
+    eventually("the new handle to close", || rig.fake.open_handles() == 0).await;
+}
+
+#[tokio::test]
+async fn reads_that_fail_together_open_the_file_again_once() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    rig.fake.lose_server_connections();
+    rig.fake.set_latency(Duration::from_millis(50));
+    let (a, b) = tokio::join!(handle.read_at(0, 3), handle.read_at(5, 3));
+    assert_eq!((a.unwrap(), b.unwrap()), (b"012".to_vec(), b"567".to_vec()));
+    assert_eq!(opens(&rig), 2);
+}
+
+#[tokio::test]
+async fn a_lost_handle_of_a_file_that_changed_size_is_not_read_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    rig.fake.lose_server_connections();
+    rig.fake.put_file("account:1", b"v.bin", b"012345678");
+    let err = handle.read_at(3, 4).await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::ConnectionLost);
+    eventually("the new handle to close", || rig.fake.open_handles() == 1).await;
+    assert_eq!(
+        handle.read_at(3, 4).await.unwrap_err().kind,
+        ErrorKind::ConnectionLost
+    );
+}
+
 #[tokio::test]
 async fn reads_are_capped_at_one_mebibyte() {
     let rig = Rig::ready().await;
