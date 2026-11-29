@@ -18,7 +18,7 @@ ApplicationWindow {
         { "entry": "recentsEntry", "page": "recentsSettingsPage", "keys": ["recents_enabled"] },
         { "entry": "storageEntry", "page": "storageSettingsPage", "keys": ["listing_cache_days"] }
     ]
-    readonly property var thumbnailKeys: ["thumbnails_remote", "thumbnail_max_remote_mb", "thumbnail_cache_mb"]
+    readonly property var thumbnailKeys: ["thumbnails_remote"]
     readonly property var viewKeys: ["sort_key", "sort_descending", "folders_first", "show_hidden", "view_mode",
                                      "thumbnails_local"]
     readonly property var largeOpKeys: ["large_op_items", "large_op_bytes"]
