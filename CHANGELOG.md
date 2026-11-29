@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A large Ogg file on a server, such as FLAC in Ogg or a Theora video, no longer takes seconds to show its thumbnail and audio details. Lautta used to download up to 16 MB of it looking for tags it cannot read; now it reads only the first 64 KB. The same goes for other formats Lautta has no tag reader for, such as CAF, TTA and E-AC-3 ([#314](https://github.com/muhnschein/lautta/issues/314)).
+- *View options* no longer has *Largest server file with a thumbnail* and *Thumbnail cache*. Lautta now always makes thumbnails of server pictures and PDFs up to 20 MB and keeps up to 200 MB of thumbnails, the values it used before unless you changed them. If you had picked other values, they are forgotten and these apply.
 - The blue edge around the page in Lautta's app icon is now the same width all the way round. Before, it was wider at the top left and narrower at the top right.
 - Three kinds of damaged audio and video files no longer close Lautta when you play them. Files on the phone now play the way server files do, and an MP4 or MOV whose boxes are nested too deeply is refused with *Can't play* ([#295](https://github.com/muhnschein/lautta/issues/295)).
 - Searching *everywhere* shows results again while Lautta is still building the name list of a server. Before, it could show nothing at all until the list was done ([#299](https://github.com/muhnschein/lautta/issues/299)).

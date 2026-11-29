@@ -29,9 +29,7 @@ pub struct Settings {
 
     pub thumbnails_local: bool,
     pub thumbnails_remote: bool,
-    pub thumbnail_max_remote_mb: u64,
 
-    pub thumbnail_cache_mb: u64,
     pub listing_cache_days: u32,
 
     pub recently_deleted: bool,
@@ -65,8 +63,6 @@ impl Default for Settings {
             view_mode: "list".to_owned(),
             thumbnails_local: true,
             thumbnails_remote: true,
-            thumbnail_max_remote_mb: 20,
-            thumbnail_cache_mb: 200,
             listing_cache_days: 7,
             recently_deleted: true,
             recently_deleted_retention_days: 30,
@@ -101,8 +97,6 @@ impl Settings {
         if !VIEW_MODES.contains(&self.view_mode.as_str()) {
             self.view_mode = defaults.view_mode;
         }
-        self.thumbnail_max_remote_mb = self.thumbnail_max_remote_mb.clamp(1, 1_000);
-        self.thumbnail_cache_mb = self.thumbnail_cache_mb.clamp(10, 10_000);
         self.listing_cache_days = self.listing_cache_days.clamp(1, RETENTION_DAYS_MAX);
         self.recently_deleted_retention_days =
             self.recently_deleted_retention_days.clamp(1, RETENTION_DAYS_MAX);
@@ -119,14 +113,6 @@ impl Settings {
             }
         }
         self.share_folders = kept;
-    }
-
-    pub fn thumbnail_max_remote_bytes(&self) -> u64 {
-        self.thumbnail_max_remote_mb.saturating_mul(MB)
-    }
-
-    pub fn thumbnail_cache_bytes(&self) -> u64 {
-        self.thumbnail_cache_mb.saturating_mul(MB)
     }
 
     pub fn sanitised(mut self) -> Settings {
@@ -341,12 +327,7 @@ mod tests {
             ("name", false, true)
         );
         assert!(!s.show_hidden && s.thumbnails_local && s.thumbnails_remote);
-        assert_eq!(s.thumbnail_max_remote_mb, 20);
-        assert_eq!(
-            (s.thumbnail_max_remote_bytes(), s.thumbnail_cache_bytes()),
-            (20_000_000, 200_000_000)
-        );
-        assert_eq!((s.thumbnail_cache_mb, s.listing_cache_days), (200, 7));
+        assert_eq!(s.listing_cache_days, 7);
         assert!(s.recently_deleted);
         assert_eq!((s.recently_deleted_retention_days, s.remorse_seconds), (30, 5));
         assert_eq!((s.local_concurrency, s.remote_lanes), (2, 2));
@@ -363,8 +344,6 @@ mod tests {
             remorse_seconds: 1,
             local_concurrency: 9,
             remote_lanes: 0,
-            thumbnail_cache_mb: 1,
-            thumbnail_max_remote_mb: 0,
             listing_cache_days: 0,
             history_retention_days: 100_000,
             large_op_items: 0,
@@ -378,17 +357,14 @@ mod tests {
             (s.remorse_seconds, s.local_concurrency, s.remote_lanes),
             (3, 4, 1)
         );
-        assert_eq!((s.thumbnail_cache_mb, s.listing_cache_days), (10, 1));
-        assert_eq!(s.thumbnail_max_remote_mb, 1);
+        assert_eq!(s.listing_cache_days, 1);
         assert_eq!(s.history_retention_days, 365);
         assert_eq!((s.large_op_items, s.large_op_bytes), (1, MB));
         assert_eq!((s.sort_key.as_str(), s.view_mode.as_str()), ("name", "list"));
         s.remorse_seconds = 99;
         s.remote_lanes = 99;
-        s.thumbnail_max_remote_mb = 5_000;
         s.sanitise();
         assert_eq!((s.remorse_seconds, s.remote_lanes), (10, 6));
-        assert_eq!(s.thumbnail_max_remote_mb, 1_000);
     }
 
     #[test]
@@ -463,12 +439,24 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_metered_limit_is_ignored() {
-        let stored = r#"{"thumbnail_max_metered_mb":1,"thumbnail_max_remote_mb":50}"#;
+    fn stored_thumbnail_limits_and_cache_size_are_ignored() {
+        let stored = r#"{"thumbnail_max_metered_mb":1,"thumbnail_max_remote_mb":50,"thumbnail_cache_mb":1000,"remorse_seconds":7}"#;
         let mut s = Settings::from_json(stored);
-        assert_eq!(s.thumbnail_max_remote_mb, 50);
-        assert!(!s.to_map().contains_key("thumbnail_max_metered_mb"));
-        assert!(!s.set("thumbnail_max_metered_mb", json!(5)));
+        assert_eq!(
+            s,
+            Settings {
+                remorse_seconds: 7,
+                ..Settings::default()
+            }
+        );
+        for key in [
+            "thumbnail_max_metered_mb",
+            "thumbnail_max_remote_mb",
+            "thumbnail_cache_mb",
+        ] {
+            assert!(!s.to_json().contains(key), "{key} is not written back");
+            assert!(!s.set(key, json!(5)), "{key} cannot be set");
+        }
     }
 
     #[test]

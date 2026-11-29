@@ -11,11 +11,11 @@ use crate::preview::highlight::{self, ColourJob, ColouredText};
 use crate::preview::markdown;
 use crate::preview::text::{self as ptext, TextDoc};
 use crate::provider::{list_all, read_all, Lane, ProgressSink, Provider, ReadHandle, ReadOptions};
-use crate::settings::Settings;
 use crate::sort::sort_permutation;
 use crate::thumbs::{
     is_svg, remote_thumbnail, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
-    ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_SVG_THUMB_BYTES, THUMB_SIZES,
+    ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES, MAX_SVG_THUMB_BYTES,
+    THUMB_CACHE_BYTES, THUMB_SIZES,
 };
 use crate::thumbs_pdf::PdfThumbs;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
@@ -686,7 +686,7 @@ impl Previews {
             return self.glow(core, &file).await;
         }
         if is_svg(entry) {
-            return svg_thumbnail(core, &file, &settings).await.map(Arc::new);
+            return svg_thumbnail(core, &file).await.map(Arc::new);
         }
         let pdf = category_of(entry) == FileCategory::Pdf;
         let version = thumb_key(&file.key_uri, 0, entry.modified_ms(), entry.etag.as_deref());
@@ -728,13 +728,15 @@ impl Previews {
         } else {
             let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
             if pdf {
-                let (dir, limit) = (self.cache.dir(), settings.pdf_limit());
-                self.pdf.make(dir, &version, handle.as_ref(), size, limit).await?
+                let dir = self.cache.dir();
+                self.pdf
+                    .make(dir, &version, handle.as_ref(), size, MAX_REMOTE_THUMB_BYTES)
+                    .await?
             } else {
                 let max = if core.power_save() {
                     0
                 } else {
-                    settings.max_remote_bytes
+                    MAX_REMOTE_THUMB_BYTES
                 };
                 remote_thumbnail(handle.as_ref(), size, max).await?
             }
@@ -867,11 +869,11 @@ async fn read_cover(file: &ThumbFile) -> Result<Option<Vec<u8>>> {
         .and_then(|r| r.cover))
 }
 
-async fn svg_thumbnail(core: &Core, file: &ThumbFile, settings: &ThumbSettings) -> Result<Vec<u8>> {
-    let max = match (file.local, core.power_save()) {
-        (true, _) => MAX_SVG_THUMB_BYTES,
-        (false, true) => 0,
-        (false, false) => settings.max_remote_bytes.min(MAX_SVG_THUMB_BYTES),
+async fn svg_thumbnail(core: &Core, file: &ThumbFile) -> Result<Vec<u8>> {
+    let max = if !file.local && core.power_save() {
+        0
+    } else {
+        MAX_SVG_THUMB_BYTES
     };
     let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
     let bytes = read_all(handle.as_ref(), max.saturating_add(1)).await?;
@@ -1122,26 +1124,13 @@ impl Core {
         lock(&self.shown_images.0).clear();
     }
 
-    pub(crate) fn follow_thumbnail_budget(&self, settings: &Settings) {
-        let dir = self.paths.thumbs_dir();
-        let list = lock(PREVIEWS.get_or_init(Mutex::default));
-        if let Some((_, previews)) = list.iter().find(|(d, _)| *d == dir) {
-            let max = settings.thumbnail_cache_bytes();
-            let me = Arc::clone(previews);
-            previews
-                .jobs
-                .runtime()
-                .spawn_blocking(move || me.cache.set_max_bytes(max));
-        }
-    }
-
     pub fn previews(&self, rt: &Handle) -> Result<Arc<Previews>> {
         let dir = self.paths.thumbs_dir();
         let mut list = lock(PREVIEWS.get_or_init(Mutex::default));
         if let Some((_, p)) = list.iter().find(|(d, _)| *d == dir) {
             return Ok(Arc::clone(p));
         }
-        let max = self.settings().thumbnail_cache_bytes();
+        let max = THUMB_CACHE_BYTES;
         let previews = Arc::new(Previews {
             cache: ThumbnailCache::new(&dir, max)?,
             jobs: ThumbJobs::new(rt.clone()),
