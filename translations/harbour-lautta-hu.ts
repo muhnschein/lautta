@@ -697,10 +697,6 @@
             <numerusform>%n nap</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation>Legfeljebb %1 MB</translation>
-    </message>
     <message id="lautta-settings-large-gb">
         <source>Over %1 items or %2 GB</source>
         <translation>%1 elem vagy %2 GB felett</translation>
@@ -2378,18 +2374,6 @@
     <message id="lautta-settings-thumbs-remote-hint">
         <source>Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing</source>
         <translation>Képeket és PDF-eket tölt le a kiszolgálókról a bélyegképekhez, ami több adatot és akkumulátort használ, és lassíthatja a tallózást</translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation>Legnagyobb kiszolgálói fájl bélyegképpel</translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation>Bélyegkép-gyorsítótár</translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
     </message>
     <message id="lautta-viewers-trashing">
         <source>Moving to trash</source>
