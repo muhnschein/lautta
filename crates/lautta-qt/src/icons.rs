@@ -234,6 +234,56 @@ mod tests {
         }
     }
 
+    fn rows(alpha: &[u8], side: usize, skip: &[u8]) -> (usize, usize) {
+        let mut found = (side, 0);
+        for (i, &a) in alpha.iter().enumerate() {
+            if a > 127 && skip.get(i).is_none_or(|&s| s < 20) {
+                found = (found.0.min(i / side), found.1.max(i / side));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn standard_folder_glyphs_sit_one_step_above_the_middle_of_the_folder_front() {
+        for (set, side, stroke, front_top, front_bottom, step) in [
+            (28, 112, 3.5, 9.5, 22.5, 1.0),
+            (32, 64, 2.0, 10.5, 25.5, 1.0),
+            (32, 96, 3.0, 10.5, 25.5, 1.0),
+            (80, 240, 3.0, 26.5, 63.0, 2.5),
+        ] {
+            let unit = f64::from(side) / f64::from(set);
+            let folder = drawn(&format!("file-folder-{set}.svg"), side, stroke);
+            let mut offsets: Vec<f64> = [
+                "camera",
+                "documents",
+                "downloads",
+                "music",
+                "pictures",
+                "playlists",
+                "podcasts",
+                "public",
+                "videos",
+            ]
+            .iter()
+            .map(|kind| {
+                let glyph = drawn(&format!("file-folder-{kind}-{set}.svg"), side, stroke);
+                assert_eq!(glyph.len(), folder.len(), "{kind} {set} not drawn");
+                let (top, bottom) = rows(&glyph, side as usize, &folder);
+                assert!(top < bottom, "{kind} {set}: no glyph inside the folder");
+                ((top + bottom + 1) as f64 / 2.0) / unit - (front_top + front_bottom) / 2.0
+            })
+            .collect();
+            offsets.sort_by(f64::total_cmp);
+            let median = offsets[offsets.len() / 2];
+            assert!(
+                (median + step).abs() <= 0.4 * step,
+                "set {set} at {side} px: glyphs {median} units from the front's middle, want {}",
+                -step
+            );
+        }
+    }
+
     #[test]
     fn provider_draws_nothing_but_svg_files() {
         assert!(drawn("../../icons/86x86/harbour-lautta.png", 96, 3.0).is_empty());
