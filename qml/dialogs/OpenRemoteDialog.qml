@@ -15,6 +15,7 @@ Page {
 
     readonly property string fileName: App.nameOf(uri)
     property bool working: true
+    property bool done
     property string errorKind
     property string errorMessage
 
@@ -49,7 +50,18 @@ Page {
             tools.noteOpened(uri)
             Qt.openUrlExternally(fileUrl)
         }
-        pageStack.pop()
+        done = true
+        leave()
+    }
+
+    function leave() {
+        if (status === PageStatus.Active && !pageStack.busy)
+            pageStack.pop()
+    }
+
+    onStatusChanged: {
+        if (done)
+            leave()
     }
 
     allowedOrientations: Orientation.All

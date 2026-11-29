@@ -43,6 +43,14 @@ ApplicationWindow {
         }
         if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after share"))
             return
+
+        window.fetchedUrls = []
+        page = pageStack.push(pageComponent, { "uris": [localFile], "share": true })
+        page.fetched.connect(function (fileUrls) { window.fetchedUrls = fileUrls })
+        if (!waitFor(function () { return window.fetchedUrls.length === 1 }, "a file got while the page slides in"))
+            return
+        if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after its slide-in"))
+            return
         reachedEnd = true
     }
 
