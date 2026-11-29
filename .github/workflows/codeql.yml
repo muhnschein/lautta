@@ -18,17 +18,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      languages: ${{ steps.diff.outputs.languages }}
+      query_tests: ${{ steps.diff.outputs.query_tests }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'push' && 2 || 0 }}
+          fetch-depth: 2
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-        run: ./tools/ci/changes.sh >> "$GITHUB_OUTPUT"
+        run: ./tools/ci/codeql-languages.sh >> "$GITHUB_OUTPUT"
 
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ${{ fromJSON(needs.changes.outputs.code == 'true' && '["actions", "rust"]' || '["actions"]') }}
+        language: ${{ fromJSON(needs.changes.outputs.languages) }}
     env:
       CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: -test
       CODEQL_EXTRACTOR_RUST_OPTION_CARGO_FEATURES: default
@@ -55,7 +55,7 @@ jobs:
           build-mode: none
           config-file: ./.github/codeql/${{ matrix.language == 'rust' && 'codeql-config-rust.yml' || 'codeql-config.yml' }}
       - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370
-      - if: matrix.language == 'rust'
+      - if: matrix.language == 'rust' && needs.changes.outputs.query_tests == 'true'
         run: '"$CODEQL" test run --additional-packs .github/codeql .github/codeql/rust-queries-tests'
         env:
           CODEQL: ${{ steps.init.outputs.codeql-path }}

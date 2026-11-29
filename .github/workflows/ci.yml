@@ -54,6 +54,8 @@ jobs:
         run: make check
       - name: Docs-only rule
         run: ./tools/ci/changes-test.sh
+      - name: CodeQL language pick
+        run: ./tools/ci/codeql-languages-test.sh
       - name: Apt mirror picker
         run: ./tools/ci/apt-install-selftest.sh
       - name: verify-rpm usage
