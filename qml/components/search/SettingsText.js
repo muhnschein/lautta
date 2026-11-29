@@ -8,13 +8,6 @@ function days(list) {
     })
 }
 
-function megabytes(list) {
-    return list.map(function (n) {
-        //% "Up to %1 MB"
-        return qsTrId("lautta-settings-up-to-mb").arg(n)
-    })
-}
-
 function largeOperation(items, bytes) {
     if (bytes >= 1000000000)
         //% "Over %1 items or %2 GB"
