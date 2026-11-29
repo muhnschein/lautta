@@ -8,7 +8,9 @@ ApplicationWindow {
     id: win
 
     readonly property string remote: "lautta://nv-nas/clips/clip.mp4"
+    readonly property string local: "lautta://user-documents/clip.mp4"
     readonly property string fetchedUrl: "file:///home/defaultuser/Downloads/Lautta/Opened/1/clip.mp4"
+    readonly property string localUrl: "file:///home/defaultuser/Documents/clip.mp4"
     property bool scenarioRunning: true
     property bool reachedEnd
     property int step: 0
@@ -56,7 +58,7 @@ ApplicationWindow {
                 if (views.length !== 1)
                     return win.fail("one folder view, got " + views.length)
                 win.view = views[0]
-                win.view.runAction("share", [win.remote], { "mimeType": "" }, null)
+                win.view.runAction("share", [win.local, win.remote], { "mimeType": "" }, null)
                 win.step++
                 win.waited = 0
                 break
@@ -64,23 +66,28 @@ ApplicationWindow {
                 var page = pageStack.currentPage
                 if (pageStack.busy || page === win.folderPage)
                     break
-                if (page.uri !== win.remote || page.share !== true)
-                    return win.fail("Getting page for the shared file, got " + page.uri + " share " + page.share)
+                if (JSON.stringify(page.uris) !== JSON.stringify([win.local, win.remote]) || page.share !== true)
+                    return win.fail("Getting page for every shared file, got " + JSON.stringify(page.uris)
+                                    + " share " + page.share)
                 if (pageStack.previousPage(page) !== win.folderPage)
                     return win.fail("Getting page stacks on the folder")
-                page.fetched(win.fetchedUrl)
+                page.fetched([win.localUrl, win.fetchedUrl])
                 var shares = win.findAll(win.view, function (x) {
                     return x.trigger !== undefined && x.mimeType !== undefined
                 }, [])
                 if (shares.length !== 1)
                     return win.fail("one share action, got " + shares.length)
-                var got = shares[0].resources.length === 1 ? String(shares[0].resources[0]) : ""
-                if (got !== win.fetchedUrl && "file://" + got !== win.fetchedUrl)
-                    return win.fail("share sheet gets the fetched file: " + JSON.stringify(shares[0].resources))
+                var got = []
+                for (var r = 0; r < shares[0].resources.length; ++r) {
+                    var res = String(shares[0].resources[r])
+                    got.push(res.indexOf("file://") === 0 ? res : "file://" + res)
+                }
+                if (JSON.stringify(got) !== JSON.stringify([win.localUrl, win.fetchedUrl]))
+                    return win.fail("share sheet gets every fetched file: " + JSON.stringify(shares[0].resources))
                 var models = win.findAll(win.view, function (x) { return x.shareType !== undefined }, [])
                 if (models.length !== 1)
                     return win.fail("one folder model, got " + models.length)
-                var type = models[0].shareType(JSON.stringify([win.remote]))
+                var type = models[0].shareType(JSON.stringify([win.local, win.remote]))
                 if (shares[0].mimeType !== type || type === "*/*")
                     return win.fail("share sheet gets the file's share type " + type + ", got " + shares[0].mimeType)
                 win.reachedEnd = true
