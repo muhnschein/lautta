@@ -708,10 +708,6 @@
             <numerusform>%n dager</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation>Opptil %1 MB</translation>
-    </message>
     <message id="lautta-settings-large-gb">
         <source>Over %1 items or %2 GB</source>
         <translation>Over %1 elementer eller %2 GB</translation>
@@ -2432,18 +2428,6 @@
     <message id="lautta-settings-thumbs-remote-hint">
         <source>Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing</source>
         <translation>Laster ned bilder og PDF-er fra servere for å lage miniatyrbilder. Det bruker mer data og batteri og kan gjøre det tregere å bla gjennom mapper</translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation>Største serverfil med miniatyrbilde</translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation>Hurtiglager for miniatyrbilder</translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
     </message>
     <message id="lautta-viewers-trashing">
         <source>Moving to trash</source>

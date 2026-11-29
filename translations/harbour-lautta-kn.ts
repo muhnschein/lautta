@@ -708,10 +708,6 @@
             <numerusform>%n ದಿನಗಳು</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation>%1 MB ವರೆಗೆ</translation>
-    </message>
     <message id="lautta-settings-large-gb">
         <source>Over %1 items or %2 GB</source>
         <translation>%1 ಐಟಂಗಳು ಅಥವಾ %2 GB ಗಿಂತ ಹೆಚ್ಚು</translation>
@@ -2432,18 +2428,6 @@
     <message id="lautta-settings-thumbs-remote-hint">
         <source>Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing</source>
         <translation>ಥಂಬ್‌ನೇಲ್‌ಗಳನ್ನು ಮಾಡಲು ಸರ್ವರ್‌ಗಳಿಂದ ಚಿತ್ರಗಳು ಮತ್ತು PDF ಗಳನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡುತ್ತದೆ, ಇದು ಹೆಚ್ಚು ಡೇಟಾ ಮತ್ತು ಬ್ಯಾಟರಿ ಬಳಸುತ್ತದೆ ಮತ್ತು ಬ್ರೌಸಿಂಗ್ ಅನ್ನು ನಿಧಾನಗೊಳಿಸಬಹುದು</translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation>ಥಂಬ್‌ನೇಲ್ ಪಡೆಯುವ ಅತಿ ದೊಡ್ಡ ಸರ್ವರ್ ಫೈಲ್</translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation>ಥಂಬ್‌ನೇಲ್ ಕ್ಯಾಶೆ</translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
     </message>
     <message id="lautta-viewers-trashing">
         <source>Moving to trash</source>

@@ -708,10 +708,6 @@
             <numerusform>%n päivää</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation>Enintään %1 Mt</translation>
-    </message>
     <message id="lautta-settings-large-gb">
         <source>Over %1 items or %2 GB</source>
         <translation>Yli %1 kohdetta tai %2 Gt</translation>
@@ -2432,18 +2428,6 @@
     <message id="lautta-settings-thumbs-remote-hint">
         <source>Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing</source>
         <translation>Lataa kuvia ja PDF-tiedostoja palvelimilta pikkukuvia varten, mikä kuluttaa enemmän dataa ja akkua ja voi hidastaa selaamista</translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation>Suurin palvelintiedosto, jolle tehdään pikkukuva</translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation>Pikkukuvien välimuisti</translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
-        <translation>%1 Mt</translation>
     </message>
     <message id="lautta-viewers-trashing">
         <source>Moving to trash</source>

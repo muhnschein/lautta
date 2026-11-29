@@ -221,10 +221,6 @@
             <numerusform>%n days</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-settings-cache-cleared">
         <source>Cache cleared</source>
         <translation type="unfinished"></translation>
@@ -248,18 +244,6 @@
     </message>
     <message id="lautta-settings-thumbs-remote">
         <source>Thumbnails from servers</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-settings-listing-days">
