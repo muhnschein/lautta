@@ -51,11 +51,32 @@ ApplicationWindow {
             return
         if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after its slide-in"))
             return
+
+        window.fetchedUrls = []
+        page = pageStack.push(pageComponent, { "uris": [localFile], "share": true }, PageStackAction.Immediate)
+        page.fetched.connect(function (fileUrls) { window.fetchedUrls = fileUrls })
+        var cover = pageStack.push(coverComponent, {}, PageStackAction.Immediate)
+        if (!waitFor(function () { return window.fetchedUrls.length === 1 }, "a file got under a page pushed on top"))
+            return
+        for (var i = 0; i < 10; ++i)
+            tools.pump(50)
+        if (pageStack.currentPage !== cover || pageStack.depth !== 3) {
+            console.error("FAILED: nothing is popped while a page covers Getting page, depth " + pageStack.depth)
+            return
+        }
+        pageStack.pop(page, PageStackAction.Immediate)
+        if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close once back on top"))
+            return
         reachedEnd = true
     }
 
     Component {
         id: pageComponent
         OpenRemoteDialog { }
+    }
+
+    Component {
+        id: coverComponent
+        Page { }
     }
 }
