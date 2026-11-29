@@ -103,7 +103,7 @@ ApplicationWindow {
         expect(rowOf(local) > rowOf(section) && rowOf(remote) > rowOf(local),
                "both thumbnail switches are in the section: " + [rowOf(section), rowOf(local), rowOf(remote)])
         var keys = keysOf(page)
-        var wanted = ["thumbnails_remote", "thumbnail_max_remote_mb", "thumbnail_cache_mb"]
+        var wanted = ["thumbnails_remote"]
         expect(JSON.stringify(keys) === JSON.stringify(wanted), "the thumbnail settings: " + keys)
         expect(local.description.length > 0 && remote.description.length > 0,
                "both thumbnail switches say what they cost")
@@ -111,17 +111,15 @@ ApplicationWindow {
 
     function checkRemoteThumbnails(page) {
         var remote = find(page, "remoteThumbnailsSwitch")
-        var limit = find(page, "remoteThumbnailLimitBox")
-        expect(remote.enabled && limit.enabled, "server thumbnails can be set while thumbnails are on")
+        expect(remote.enabled, "server thumbnails can be set while thumbnails are on")
         tap(page, "remoteThumbnailsSwitch")
         expect(App.setting("thumbnails_remote") === false, "Thumbnails from servers applies at once")
-        expect(!limit.enabled, "no size limit without them")
         tap(page, "remoteThumbnailsSwitch")
         expect(App.setting("thumbnails_remote") === true, "and on again")
         tap(page, "thumbnailsSwitch")
-        expect(!remote.enabled && !limit.enabled, "nothing from servers without thumbnails")
+        expect(!remote.enabled, "nothing from servers without thumbnails")
         tap(page, "thumbnailsSwitch")
-        expect(remote.enabled && limit.enabled, "back with thumbnails")
+        expect(remote.enabled, "back with thumbnails")
     }
 
     function waitFor(done, what) {

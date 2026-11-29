@@ -16,11 +16,14 @@ use std::future::Future;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const HEAD_BYTES: u64 = 64 * 1024;
 pub const MAX_SVG_THUMB_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_REMOTE_THUMB_BYTES: u64 = 20_000_000;
+pub const THUMB_CACHE_BYTES: u64 = 200_000_000;
+const _: () = assert!(MAX_REMOTE_THUMB_BYTES <= lautta_pdf::MAX_PDF_BYTES);
+const _: () = assert!(MAX_SVG_THUMB_BYTES <= MAX_REMOTE_THUMB_BYTES);
 const SVG_MIME: &str = "image/svg+xml";
 const MAX_PIXELS: u64 = 64_000_000;
 const JPEG_QUALITY: u8 = 85;
@@ -45,19 +48,13 @@ pub enum ThumbSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThumbSettings {
     pub remote: bool,
-    pub max_remote_bytes: u64,
 }
 
 impl ThumbSettings {
     pub fn new(s: &Settings) -> ThumbSettings {
         ThumbSettings {
             remote: s.thumbnails_remote,
-            max_remote_bytes: s.thumbnail_max_remote_bytes(),
         }
-    }
-
-    pub fn pdf_limit(&self) -> u64 {
-        self.max_remote_bytes.min(lautta_pdf::MAX_PDF_BYTES)
     }
 }
 
@@ -79,7 +76,9 @@ pub fn thumbnail_source(entry: &Entry, local: bool, shown: bool, set: &ThumbSett
         (FileCategory::Image | FileCategory::Video | FileCategory::Pdf, true) => ThumbSource::System,
         (FileCategory::Audio, _) if local || set.remote => ThumbSource::App,
         (FileCategory::Image, false) if set.remote => ThumbSource::App,
-        (FileCategory::Pdf, false) if set.remote && entry.size.is_none_or(|s| s <= set.pdf_limit()) => {
+        (FileCategory::Pdf, false)
+            if set.remote && entry.size.is_none_or(|s| s <= MAX_REMOTE_THUMB_BYTES) =>
+        {
             ThumbSource::App
         }
         _ => ThumbSource::Icon,
@@ -245,7 +244,7 @@ impl CacheIndex {
 
 pub struct ThumbnailCache {
     dir: PathBuf,
-    max_bytes: AtomicU64,
+    max_bytes: u64,
     index: Mutex<CacheIndex>,
 }
 
@@ -271,7 +270,7 @@ impl ThumbnailCache {
         }
         let cache = ThumbnailCache {
             dir,
-            max_bytes: AtomicU64::new(max_bytes),
+            max_bytes,
             index: Mutex::new(index),
         };
         cache.evict_to_budget(0);
@@ -294,12 +293,7 @@ impl ThumbnailCache {
     }
 
     pub fn max_bytes(&self) -> u64 {
-        self.max_bytes.load(Ordering::Relaxed)
-    }
-
-    pub fn set_max_bytes(&self, max_bytes: u64) {
-        self.max_bytes.store(max_bytes, Ordering::Relaxed);
-        self.evict_to_budget(0);
+        self.max_bytes
     }
 
     pub fn total_bytes(&self) -> u64 {
@@ -817,10 +811,7 @@ mod tests {
                 "{name}"
             );
         }
-        let off = ThumbSettings {
-            remote: false,
-            ..settings()
-        };
+        let off = ThumbSettings { remote: false };
         assert_eq!(
             thumbnail_source(&file("a.jpg", None), true, true, &off),
             ThumbSource::System,
@@ -870,7 +861,7 @@ mod tests {
                 );
             }
         }
-        let off = ThumbSettings { remote: false, ..on };
+        let off = ThumbSettings { remote: false };
         assert_eq!(
             thumbnail_source(&file("a.svg", Some(5)), true, true, &off),
             ThumbSource::App,
@@ -912,7 +903,7 @@ mod tests {
             thumbnail_source(&file("a.jpg", None), false, true, &on),
             ThumbSource::App
         );
-        let off = ThumbSettings { remote: false, ..on };
+        let off = ThumbSettings { remote: false };
         assert_eq!(
             thumbnail_source(&file("a.jpg", None), false, true, &off),
             ThumbSource::Icon
@@ -932,7 +923,7 @@ mod tests {
     #[test]
     fn text_code_and_markdown_get_their_first_lines() {
         let on = settings();
-        let off = ThumbSettings { remote: false, ..on };
+        let off = ThumbSettings { remote: false };
         for name in ["notes.txt", "main.rs", "README.md", "data.csv"] {
             for local in [true, false] {
                 assert_eq!(
@@ -992,7 +983,7 @@ mod tests {
                 "Show thumbnails off, local {local}"
             );
         }
-        let no_servers = ThumbSettings { remote: false, ..on };
+        let no_servers = ThumbSettings { remote: false };
         assert_eq!(
             thumbnail_source(&pdf, true, true, &no_servers),
             ThumbSource::System,
@@ -1031,15 +1022,6 @@ mod tests {
             "the server limit is 20 MB"
         );
         assert_eq!(remote(Some(20_000_001), &on), ThumbSource::Icon);
-        let big = ThumbSettings {
-            max_remote_bytes: 100_000_000,
-            ..on
-        };
-        assert_eq!(
-            remote(Some(20_000_001), &big),
-            ThumbSource::App,
-            "the setting decides"
-        );
     }
 
     #[test]
@@ -1059,7 +1041,7 @@ mod tests {
                 );
             }
         }
-        let off = ThumbSettings { remote: false, ..on };
+        let off = ThumbSettings { remote: false };
         assert_eq!(
             thumbnail_source(&file("a.mp3", None), false, true, &off),
             ThumbSource::Icon
@@ -1114,16 +1096,6 @@ mod tests {
             near[2] > 50 && near[0] > near[2],
             "blurred across the edge: {near:?}"
         );
-    }
-
-    #[test]
-    fn the_pdf_limit_never_passes_what_the_viewer_opens() {
-        let set = ThumbSettings {
-            max_remote_bytes: 1_000_000_000,
-            ..settings()
-        };
-        assert_eq!(set.pdf_limit(), lautta_pdf::MAX_PDF_BYTES);
-        assert_eq!(settings().pdf_limit(), 20_000_000);
     }
 
     #[test]
@@ -1198,30 +1170,6 @@ mod tests {
         assert_eq!(c.len(), 1, "a big item pushes out several small ones");
         assert!(c.contains("k5"));
         assert!(c.total_bytes() <= c.max_bytes());
-    }
-
-    #[test]
-    fn a_new_budget_holds_at_once() {
-        let (_tmp, c) = cache(30);
-        c.put("k1", &[1; 10]).unwrap();
-        c.put("k2", &[2; 10]).unwrap();
-        c.put("k3", &[3; 10]).unwrap();
-        assert!(c.get("k1").is_some(), "k1 becomes the most recently used");
-        c.set_max_bytes(20);
-        assert_eq!(c.max_bytes(), 20);
-        assert!(
-            !c.contains("k2") && c.contains("k1") && c.contains("k3"),
-            "the oldest goes first"
-        );
-        assert!(!c.dir().join("k2.thumb").exists(), "evicted from disk too");
-        c.set_max_bytes(40);
-        assert_eq!(c.len(), 2, "a larger budget evicts nothing");
-        c.put("k4", &[4; 20]).unwrap();
-        assert_eq!(c.total_bytes(), 40, "and holds more");
-        c.set_max_bytes(5);
-        assert!(c.is_empty());
-        c.put("k5", &[5; 6]).unwrap();
-        assert!(c.is_empty(), "nothing larger than the new budget is stored");
     }
 
     #[test]
