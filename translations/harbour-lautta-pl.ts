@@ -2639,5 +2639,17 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>To jest potok lub urządzenie, a nie plik.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Pierwszy %n wynik</numerusform>
+            <numerusform>Pierwsze %n wyniki</numerusform>
+            <numerusform>Pierwszych %n wyników</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Nie wszystkie wyniki są widoczne. Zawęź wyszukiwanie, aby zobaczyć resztę.</translation>
+    </message>
 </context>
 </TS>

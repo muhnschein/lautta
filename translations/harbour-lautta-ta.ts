@@ -2584,5 +2584,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>இது ஒரு பைப் அல்லது சாதனம், கோப்பு அல்ல.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>முதல் %n முடிவு</numerusform>
+            <numerusform>முதல் %n முடிவுகள்</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>எல்லா முடிவுகளும் காட்டப்படவில்லை. மீதியைக் காண தேடலைக் குறுக்குங்கள்.</translation>
+    </message>
 </context>
 </TS>

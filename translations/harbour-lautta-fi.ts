@@ -2584,5 +2584,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Tämä on putki tai laite, ei tiedosto.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Ensimmäinen %n tulos</numerusform>
+            <numerusform>Ensimmäiset %n tulosta</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Kaikkia tuloksia ei näytetä. Rajaa hakua nähdäksesi loput.</translation>
+    </message>
 </context>
 </TS>

@@ -2694,5 +2694,18 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>To je cev ali naprava, ne datoteka.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Prvi %n zadetek</numerusform>
+            <numerusform>Prva %n zadetka</numerusform>
+            <numerusform>Prvi %n zadetki</numerusform>
+            <numerusform>Prvih %n zadetkov</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Prikazani niso vsi zadetki. Za ostale zoži iskanje.</translation>
+    </message>
 </context>
 </TS>

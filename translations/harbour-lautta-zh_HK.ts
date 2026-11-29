@@ -2529,5 +2529,15 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>這是管道或裝置，不是檔案。</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>首 %n 個結果</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>未顯示全部結果。收窄搜尋範圍以查看其餘結果。</translation>
+    </message>
 </context>
 </TS>

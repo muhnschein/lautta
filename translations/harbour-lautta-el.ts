@@ -2584,5 +2584,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Αυτό είναι σωλήνας ή συσκευή, όχι αρχείο.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Πρώτο %n αποτέλεσμα</numerusform>
+            <numerusform>Πρώτα %n αποτελέσματα</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Δεν εμφανίζονται όλα τα αποτελέσματα. Περιορίστε την αναζήτηση για να δείτε τα υπόλοιπα.</translation>
+    </message>
 </context>
 </TS>

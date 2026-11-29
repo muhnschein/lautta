@@ -2584,5 +2584,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Esto es una tubería o un dispositivo, no un archivo.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Primer %n resultado</numerusform>
+            <numerusform>Primeros %n resultados</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>No se muestran todos los resultados. Acota la búsqueda para ver el resto.</translation>
+    </message>
 </context>
 </TS>

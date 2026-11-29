@@ -2529,5 +2529,15 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Bu bir boru veya aygıt, dosya değil.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>İlk %n sonuç</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Tüm sonuçlar gösterilmiyor. Geri kalanını görmek için aramayı daralt.</translation>
+    </message>
 </context>
 </TS>

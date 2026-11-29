@@ -2529,5 +2529,15 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Бу канал яки җайланма, файл түгел.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Беренче %n нәтиҗә</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Барлык нәтиҗәләр дә күрсәтелми. Калганнарын күрү өчен эзләүне тарайтыгыз.</translation>
+    </message>
 </context>
 </TS>
