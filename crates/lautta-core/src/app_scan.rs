@@ -12,6 +12,10 @@ use std::path::Path;
 
 const EXTENSION: &str = ".pdf";
 
+pub fn scan_part_name(final_name: &[u8]) -> Vec<u8> {
+    [b".", final_name, b".lautta-part"].concat()
+}
+
 pub fn pdf_file_name(name: &str) -> String {
     let name = name.trim();
     if name.to_lowercase().ends_with(EXTENSION) {
@@ -42,7 +46,7 @@ impl Core {
             .collect();
         let final_name = free_name(file_name.as_bytes(), &taken);
         let target = dest_dir.join(&final_name)?;
-        let part = dest_dir.join(&[b".", final_name.as_slice(), b".lautta-part"].concat())?;
+        let part = dest_dir.join(&scan_part_name(&final_name))?;
         let source = pdf.to_path_buf();
         let (file, size) = tokio::task::spawn_blocking(move || -> Result<(std::fs::File, u64)> {
             let file = std::fs::File::open(source)?;
@@ -76,6 +80,34 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_names_are_the_ones_netvfs_writes_on_every_interop_server() {
+        let contract: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/bridge-contract/names/written.json")).unwrap();
+        let listed: Vec<(Vec<u8>, Vec<u8>)> = contract["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["consumer"] == "lautta")
+            .map(|n| {
+                let field = |k: &str| n[k].as_str().unwrap().as_bytes().to_vec();
+                (field("name"), field("final"))
+            })
+            .collect();
+        let transfer = "report ä.pdf".as_bytes();
+        let scan = b"Scan 2026-11-29.pdf";
+        assert_eq!(
+            listed,
+            [
+                (
+                    crate::transfer::exec::temp_name_for(transfer, 1, 0),
+                    transfer.to_vec()
+                ),
+                (scan_part_name(scan), scan.to_vec()),
+            ]
+        );
+    }
 
     #[test]
     fn pdf_extension_is_added_once() {
