@@ -708,10 +708,6 @@
             <numerusform>%n ਦਿਨ</numerusform>
         </translation>
     </message>
-    <message id="lautta-settings-up-to-mb">
-        <source>Up to %1 MB</source>
-        <translation>%1 MB ਤੱਕ</translation>
-    </message>
     <message id="lautta-settings-large-gb">
         <source>Over %1 items or %2 GB</source>
         <translation>%1 ਤੋਂ ਵੱਧ ਆਈਟਮਾਂ ਜਾਂ %2 GB</translation>
@@ -2432,18 +2428,6 @@
     <message id="lautta-settings-thumbs-remote-hint">
         <source>Downloads pictures and PDFs from servers to make thumbnails, which uses more data and battery and can slow down browsing</source>
         <translation>ਥੰਬਨੇਲ ਬਣਾਉਣ ਲਈ ਸਰਵਰਾਂ ਤੋਂ ਤਸਵੀਰਾਂ ਅਤੇ PDF ਡਾਊਨਲੋਡ ਕਰਦਾ ਹੈ, ਜਿਸ ਨਾਲ ਵੱਧ ਡਾਟਾ ਅਤੇ ਬੈਟਰੀ ਲੱਗਦੀ ਹੈ ਅਤੇ ਬਰਾਊਜ਼ ਕਰਨਾ ਹੌਲੀ ਹੋ ਸਕਦਾ ਹੈ</translation>
-    </message>
-    <message id="lautta-settings-thumbs-limit">
-        <source>Largest server file with a thumbnail</source>
-        <translation>ਥੰਬਨੇਲ ਵਾਲੀ ਸਭ ਤੋਂ ਵੱਡੀ ਸਰਵਰ ਫ਼ਾਈਲ</translation>
-    </message>
-    <message id="lautta-settings-thumb-cache">
-        <source>Thumbnail cache</source>
-        <translation>ਥੰਬਨੇਲ ਕੈਸ਼</translation>
-    </message>
-    <message id="lautta-settings-mb">
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
     </message>
     <message id="lautta-viewers-trashing">
         <source>Moving to trash</source>
