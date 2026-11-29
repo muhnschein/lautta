@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The blue edge around the page in Lautta's app icon is now the same width all the way round. Before, it was wider at the top left and narrower at the top right.
 - Three kinds of damaged audio and video files no longer close Lautta when you play them. Files on the phone now play the way server files do, and an MP4 or MOV whose boxes are nested too deeply is refused with *Can't play* ([#295](https://github.com/muhnschein/lautta/issues/295)).
 - Searching *everywhere* shows results again while Lautta is still building the name list of a server. Before, it could show nothing at all until the list was done ([#299](https://github.com/muhnschein/lautta/issues/299)).
 - Uploading to a Nextcloud server no longer fails. Lautta now gives files being uploaded a name ending in ".partial" instead of ".part", which Nextcloud refuses ([netvfs#90](https://github.com/muhnschein/netvfs/issues/90)).
