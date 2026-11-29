@@ -9,7 +9,7 @@ use crate::settings::Settings;
 use crate::uri::Uri;
 use image::codecs::jpeg::JpegDecoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, ImageOutputFormat};
+use image::{DynamicImage, ImageFormat, ImageOutputFormat, RgbaImage};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
@@ -137,9 +137,56 @@ pub(crate) fn encode(img: &DynamicImage) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+fn gif_rows(height: usize, interlaced: bool) -> Vec<usize> {
+    if !interlaced {
+        return (0..height).collect();
+    }
+    [(0, 8), (4, 8), (2, 4), (1, 2)]
+        .into_iter()
+        .flat_map(|(start, step)| (start..height).step_by(step))
+        .collect()
+}
+
+fn gif_error(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> image::ImageError {
+    image::ImageError::Decoding(image::error::DecodingError::new(ImageFormat::Gif.into(), e))
+}
+
+fn decode_gif(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(bytes).map_err(gif_error)?;
+    let mut screen = RgbaImage::new(u32::from(decoder.width()), u32::from(decoder.height()));
+    let frame = decoder
+        .next_frame_info()
+        .map_err(gif_error)?
+        .ok_or_else(|| gif_error("no image in file"))?;
+    let (left, top, width, height) = (frame.left, frame.top, frame.width, frame.height);
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(image::ImageError::Limits(image::error::LimitError::from_kind(
+            image::error::LimitErrorKind::DimensionError,
+        )));
+    }
+    let line = usize::from(width) * 4;
+    let mut pixels = vec![0u8; line * usize::from(height)];
+    for row in gif_rows(usize::from(height), frame.interlaced) {
+        if !decoder
+            .fill_buffer(&mut pixels[row * line..(row + 1) * line])
+            .map_err(gif_error)?
+        {
+            break;
+        }
+    }
+    let frame = RgbaImage::from_raw(u32::from(width), u32::from(height), pixels)
+        .expect("buffer holds width * height RGBA pixels");
+    image::imageops::replace(&mut screen, &frame, i64::from(left), i64::from(top));
+    Ok(DynamicImage::ImageRgba8(screen))
+}
+
 fn decode_at_least(bytes: &[u8], target: u32) -> image::ImageResult<DynamicImage> {
-    if image::guess_format(bytes)? != ImageFormat::Jpeg {
-        return image::load_from_memory(bytes);
+    match image::guess_format(bytes)? {
+        ImageFormat::Jpeg => {}
+        ImageFormat::Gif => return decode_gif(bytes),
+        _ => return image::load_from_memory(bytes),
     }
     let mut decoder = JpegDecoder::new(Cursor::new(bytes))?;
     let side = u16::try_from(target).unwrap_or(u16::MAX);
@@ -737,6 +784,88 @@ mod tests {
         png[16..20].copy_from_slice(&20_000u32.to_be_bytes());
         png[20..24].copy_from_slice(&20_000u32.to_be_bytes());
         assert!(render_thumbnail(&png, 64, 1).is_err());
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const CLEAR: [u8; 4] = [0, 0, 0, 0];
+    const LZW_CLEAR_RED_GREEN_BLUE_NO_END: [u8; 2] = [0x18, 0x32];
+
+    fn gif87a(screen: (u16, u16), frame: [u16; 4], interlaced: bool, lzw: &[u8]) -> Vec<u8> {
+        let mut gif = b"GIF87a".to_vec();
+        gif.extend(screen.0.to_le_bytes());
+        gif.extend(screen.1.to_le_bytes());
+        gif.extend([0xF2, 0, 0]);
+        gif.extend([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+        gif.extend([0; 12]);
+        gif.push(0x2C);
+        for v in frame {
+            gif.extend(v.to_le_bytes());
+        }
+        gif.push(if interlaced { 0x40 } else { 0 });
+        gif.push(3);
+        gif.push(u8::try_from(lzw.len()).unwrap());
+        gif.extend(lzw);
+        gif.extend([0, 0x3B]);
+        gif
+    }
+
+    fn thumb_pixels(gif: &[u8]) -> RgbaImage {
+        image::load_from_memory(&render_thumbnail(gif, 64, 1).unwrap())
+            .unwrap()
+            .to_rgba8()
+    }
+
+    #[test]
+    fn gif_whose_image_data_ends_early_thumbnails_the_pixels_it_has() {
+        let gif = gif87a((3, 3), [1, 1, 2, 2], false, &LZW_CLEAR_RED_GREEN_BLUE_NO_END);
+        let px = thumb_pixels(&gif);
+        assert_eq!(px.dimensions(), (3, 3));
+        assert_eq!(px.get_pixel(1, 1).0, RED);
+        assert_eq!(px.get_pixel(2, 1).0, GREEN);
+        assert_eq!(px.get_pixel(1, 2).0, BLUE);
+        assert_eq!(px.get_pixel(2, 2).0, CLEAR, "missing pixel");
+        assert_eq!(px.get_pixel(0, 0).0, CLEAR, "outside the frame");
+    }
+
+    #[test]
+    fn interlaced_gif_whose_image_data_ends_early_keeps_rows_in_place() {
+        let gif = gif87a((1, 4), [0, 0, 1, 4], true, &LZW_CLEAR_RED_GREEN_BLUE_NO_END);
+        let px = thumb_pixels(&gif);
+        let rows: Vec<[u8; 4]> = (0..4).map(|y| px.get_pixel(0, y).0).collect();
+        assert_eq!(rows, [RED, BLUE, GREEN, CLEAR]);
+    }
+
+    #[test]
+    fn complete_gif_decodes_like_the_image_crate() {
+        let img = RgbaImage::from_fn(7, 5, |x, y| {
+            Rgba([(x * 36) as u8, (y * 60) as u8, 90, if x == y { 0 } else { 255 }])
+        });
+        let mut gif = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut gif)
+            .encode(img.as_raw(), 7, 5, image::ColorType::Rgba8)
+            .unwrap();
+        let ours = decode_at_least(&gif, 64).unwrap().to_rgba8();
+        let theirs = image::load_from_memory(&gif).unwrap().to_rgba8();
+        assert_eq!(ours.dimensions(), (7, 5));
+        assert_eq!(ours, theirs);
+    }
+
+    #[test]
+    fn gif_without_an_image_is_refused() {
+        assert!(decode_at_least(b"GIF87a\x01\x00\x01\x00\x00\x00\x00\x3B\x00", 64).is_err());
+    }
+
+    #[test]
+    fn gif_frame_over_the_pixel_cap_is_refused() {
+        let gif = gif87a(
+            (1, 1),
+            [0, 0, 8001, 8000],
+            false,
+            &LZW_CLEAR_RED_GREEN_BLUE_NO_END,
+        );
+        assert!(decode_at_least(&gif, 64).is_err());
     }
 
     #[test]
