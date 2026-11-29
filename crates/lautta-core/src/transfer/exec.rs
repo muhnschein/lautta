@@ -56,7 +56,7 @@ pub fn temp_name_for(name: &[u8], transfer: i64, seq: u32) -> Vec<u8> {
     let stem = &name[..name.len().min(MAX_TEMP_STEM)];
     let mut out = vec![b'.'];
     out.extend_from_slice(stem);
-    out.extend_from_slice(format!(".lautta-{short:08x}.part").as_bytes());
+    out.extend_from_slice(format!(".lautta-{short:08x}.partial").as_bytes());
     out
 }
 
@@ -715,12 +715,22 @@ mod tests {
     fn temp_names() {
         let n = temp_name_for(b"movie.mkv", 7, 3);
         let s = String::from_utf8(n.clone()).unwrap();
-        assert!(s.starts_with(".movie.mkv.lautta-") && s.ends_with(".part"), "{s}");
+        assert!(
+            s.starts_with(".movie.mkv.lautta-") && s.ends_with(".partial"),
+            "{s}"
+        );
         assert_eq!(n, temp_name_for(b"movie.mkv", 7, 3));
         assert_ne!(n, temp_name_for(b"movie.mkv", 7, 4));
         assert_ne!(n, temp_name_for(b"movie.mkv", 8, 3));
         let long = temp_name_for(&[b'a'; 300], 1, 1);
         assert!(long.len() < 255);
+    }
+
+    #[test]
+    fn temp_names_are_not_ones_nextcloud_refuses() {
+        let s = String::from_utf8(temp_name_for(b"movie.mkv", 7, 3)).unwrap();
+        let lower = s.to_lowercase();
+        assert!(!lower.ends_with(".part") && !lower.ends_with(".filepart"), "{s}");
     }
 
     #[test]
