@@ -38,3 +38,8 @@ Values: numbers for `y q u i x`, `true`/`false` for `b`, strings for `s`, `{"byt
 Matching replies and signals: `"*"` matches anything; `"$name"` binds the value on first use
 and must be equal afterwards (and is substituted in later `args`); an object matches the keys
 it lists; an array whose last element is `"..."` matches a prefix.
+
+`names/written.json`: temporary names consumers write before renaming without replace. netvfs
+writes, renames, lists and removes each on every interop server; Lautta's
+`app_scan::tests::temporary_names_are_the_ones_netvfs_writes_on_every_interop_server` checks
+`temp_name_for` and `scan_part_name` still produce them.
