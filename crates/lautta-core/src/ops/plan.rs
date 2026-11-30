@@ -143,6 +143,7 @@ fn item_from(src: Uri, dst: Uri, kind: Kind, entry: &Entry) -> PlanItem {
         conflict: None,
         proposed_name: None,
         resolution: None,
+        keep_source: false,
     }
 }
 
@@ -255,6 +256,7 @@ struct Node {
     real: VPath,
     entry: Entry,
     seen: Seen,
+    link: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -268,6 +270,7 @@ struct Frame {
     check_dst: bool,
     link_depth: usize,
     through_link: bool,
+    keep_source: bool,
 }
 
 struct Added {
@@ -336,11 +339,13 @@ impl Scan<'_> {
             real: src.path.clone(),
             entry: Entry { name, ..entry },
             seen: Seen::Path(src.path.clone()),
+            link: None,
         };
         let frame = Frame {
             check_dst: true,
             link_depth: 0,
             through_link: false,
+            keep_source: false,
         };
         self.add_node(node, destination.clone(), frame).await
     }
@@ -412,7 +417,14 @@ impl Scan<'_> {
             return Ok(None);
         }
         let added = self
-            .add_item(&node.src, &node.entry, Kind::Dir, parent, frame, None)
+            .add_item(
+                &node.src,
+                &node.entry,
+                Kind::Dir,
+                parent,
+                frame,
+                node.link.clone(),
+            )
             .await?;
         let item = &self.items[added.index];
         let merging = item.conflict.as_ref().is_some_and(|c| c.dst_is_dir);
@@ -432,6 +444,7 @@ impl Scan<'_> {
                 seen: Seen::Path(real.clone()),
                 real,
                 entry,
+                link: None,
             });
         }
         Ok(Some(Descend {
@@ -439,6 +452,7 @@ impl Scan<'_> {
             dst_dir,
             frame: Frame {
                 check_dst: added.dst_dir_exists,
+                keep_source: frame.keep_source || node.link.is_some(),
                 ..frame
             },
             seen: node.seen,
@@ -468,6 +482,7 @@ impl Scan<'_> {
         if target.kind == Kind::Symlink {
             return Ok(None);
         }
+        let followed_link = link.clone();
         let resolved = if frame.through_link {
             None
         } else {
@@ -486,6 +501,7 @@ impl Scan<'_> {
                 ..target
             },
             seen,
+            link: Some(followed_link),
         };
         let frame = Frame {
             link_depth,
@@ -514,6 +530,7 @@ impl Scan<'_> {
         let dst = parent.join(&safe)?;
         let mut item = item_from(src.clone(), dst, kind, entry);
         item.link_target = link_target;
+        item.keep_source = frame.keep_source;
         if safe != entry.name {
             item.proposed_name = Some(safe);
         }
