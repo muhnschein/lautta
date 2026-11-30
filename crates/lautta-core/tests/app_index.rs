@@ -538,3 +538,36 @@ async fn an_indexed_search_past_its_limit_shows_the_limit_and_says_the_list_is_c
     let shown: usize = seen.batches.iter().map(|(_, b)| b.len()).sum();
     assert_eq!(shown, QUERY_LIMIT);
 }
+
+#[tokio::test]
+async fn a_search_inside_a_hidden_folder_finds_its_files_once_indexed() {
+    let h = home().await;
+    write(&h.root.join("Documents/.notes/todo.txt"));
+    write(&h.root.join("Documents/.notes/.deeper/todo.txt"));
+    let notes = lautta_core::Uri::parse("lautta://user-documents/.notes").unwrap();
+    let walked = search(&h, SearchScope::Folder, Some(&notes), "todo", false).await;
+    index_everything(&h).await;
+    let indexed = search(&h, SearchScope::Folder, Some(&notes), "todo", false).await;
+    let hits = |s: &Seen| s.hits.get(&0).copied().unwrap_or(0);
+    assert_eq!(
+        hits(&walked),
+        1,
+        "the walk finds it, not the one in a hidden folder below"
+    );
+    assert_eq!(hits(&indexed), 1, "the index finds the same");
+}
+
+#[tokio::test]
+async fn a_glob_with_character_classes_finds_the_same_once_indexed() {
+    let h = home().await;
+    write(&h.root.join("Documents/photo.jpg"));
+    write(&h.root.join("Documents/scan.png"));
+    write(&h.root.join("Documents/notes.txt"));
+    let documents = lautta_core::Uri::parse("lautta://user-documents/").unwrap();
+    let walked = search(&h, SearchScope::Folder, Some(&documents), "*.[jp][pn]g", false).await;
+    index_everything(&h).await;
+    let indexed = search(&h, SearchScope::Folder, Some(&documents), "*.[jp][pn]g", false).await;
+    let hits = |s: &Seen| s.hits.get(&0).copied().unwrap_or(0);
+    assert_eq!(hits(&walked), 2, "the walk finds both pictures");
+    assert_eq!(hits(&indexed), 2, "the index finds both pictures too");
+}
