@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says so instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
 - A large Ogg file on a server, such as FLAC in Ogg or a Theora video, no longer takes seconds to show its thumbnail and audio details. Lautta used to download up to 16 MB of it looking for tags it cannot read; now it reads only the first 64 KB. The same goes for other formats Lautta has no tag reader for, such as CAF, TTA and E-AC-3 ([#314](https://github.com/muhnschein/lautta/issues/314)).
 - On Home, the pictures inside the Documents, Downloads, Pictures and other standard folder icons sit a little higher, so they look centred in the folder.
 - *View options* no longer has *Largest server file with a thumbnail* and *Thumbnail cache*. Lautta now always makes thumbnails of server pictures and PDFs up to 20 MB and keeps up to 200 MB of thumbnails, the values it used before unless you changed them. If you had picked other values, they are forgotten and these apply.
