@@ -1634,3 +1634,44 @@ async fn a_delete_the_trash_declines_can_be_paused() {
     pause_after_fallback(r, hold, p, opts).await;
     assert!(!local.exists("f"));
 }
+
+#[tokio::test]
+async fn loading_stored_tasks_leaves_a_running_transfer_to_its_one_run() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("big"), vec![7u8; 9 << 20]).unwrap();
+    std::fs::create_dir(d.path().join("out")).unwrap();
+    let (reached_tx, reached) = tokio::sync::oneshot::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let (removed_tx, _removed) = tokio::sync::mpsc::unbounded_channel();
+    let folder = Parking {
+        inner: LocalProvider::new(d.path().to_path_buf()),
+        park: Mutex::new(Some((reached_tx, release_rx))),
+        removed: removed_tx,
+    };
+    let resolver = StaticResolver::default().with(LOCAL, Arc::new(folder));
+    let engine = Engine::new(
+        EngineDeps::new(Db::open_in_memory().unwrap(), Arc::new(resolver)),
+        config(),
+    );
+    let copy = plan(
+        OperationKind::Copy,
+        LOCAL,
+        vec![item(LOCAL, "big", LOCAL, "out/big", Kind::File, 9 << 20)],
+    );
+    let id = engine.add(copy, "", TransferOptions::default()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), reached)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        engine.load(true).await.unwrap(),
+        0,
+        "running transfer is not adopted again"
+    );
+    assert_eq!(engine.get(id).unwrap().state, TransferState::Running);
+    release.send(()).unwrap();
+    let s = settled(&engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{s:?}");
+    assert_eq!(engine.list().len(), 1);
+    assert_eq!(std::fs::read(d.path().join("out/big")).unwrap().len(), 9 << 20);
+}
