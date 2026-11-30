@@ -275,6 +275,7 @@ fn classify(made_by: u16, attrs: u32, name: &[u8]) -> (Kind, Option<u32>) {
         let kind = match unix_mode & 0o170_000 {
             0o120_000 => Kind::Symlink,
             0o040_000 => Kind::Dir,
+            0o100_000 | 0 if name.ends_with(b"/") => Kind::Dir,
             0o100_000 | 0 => Kind::File,
             _ => Kind::Special,
         };
@@ -569,5 +570,16 @@ mod tests {
         b.extend_from_slice(&[0u8; 60]);
         b[28] = 0xFF;
         assert!(parse_directory(&b, 1).is_err());
+    }
+
+    #[test]
+    fn a_unix_entry_named_with_a_slash_is_a_folder() {
+        assert_eq!(classify(3 << 8, 0o755 << 16, b"dir/"), (Kind::Dir, Some(0o755)));
+        assert_eq!(
+            classify(3 << 8, 0o100_755 << 16, b"dir/"),
+            (Kind::Dir, Some(0o755))
+        );
+        assert_eq!(classify(3 << 8, 0o755 << 16, b"file"), (Kind::File, Some(0o755)));
+        assert_eq!(classify(3 << 8, 0o120_777 << 16, b"link/").0, Kind::Symlink);
     }
 }
