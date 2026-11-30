@@ -61,6 +61,7 @@ struct Seen {
     gone: Vec<String>,
     hits: BTreeMap<usize, u64>,
     limited: BTreeMap<usize, bool>,
+    sizes: BTreeMap<String, Option<u64>>,
 }
 
 async fn search(
@@ -96,6 +97,9 @@ async fn search_with(
     while let Some(e) = rx.recv().await {
         match e {
             ScopeEvent::Hits { group, hits, .. } => {
+                for x in hits.iter() {
+                    seen.sizes.insert(x.uri.to_string(), x.entry.size);
+                }
                 let mut names: Vec<String> = hits.iter().map(|x| x.uri.to_string()).collect();
                 names.sort();
                 seen.batches.push((group, names));
@@ -537,4 +541,74 @@ async fn an_indexed_search_past_its_limit_shows_the_limit_and_says_the_list_is_c
     assert!(seen.limited[&0], "one past the limit is cut");
     let shown: usize = seen.batches.iter().map(|(_, b)| b.len()).sum();
     assert_eq!(shown, QUERY_LIMIT);
+}
+
+fn set_modified(path: &Path, ago: std::time::Duration) {
+    std::fs::File::open(path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - ago)
+        .unwrap();
+}
+
+const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
+
+async fn indexed_then_rewritten_in_place(h: &Home, name: &str, data: &[u8]) {
+    let file = h.root.join("Documents").join(name);
+    write(&file);
+    set_modified(&file, 30 * 24 * HOUR);
+    set_modified(&h.root.join("Documents"), HOUR);
+    index_everything(h).await;
+    std::fs::write(&file, data).unwrap();
+}
+
+#[tokio::test]
+async fn a_file_grown_in_place_matches_a_size_filter_once_indexed() {
+    let h = home().await;
+    indexed_then_rewritten_in_place(&h, "log.txt", &vec![b'x'; 2 << 20]).await;
+    let req = SearchRequest {
+        text: "log".into(),
+        mode: MatchMode::for_text("log"),
+        size_preset: "gt1m".into(),
+        ..Default::default()
+    };
+    let seen = search_with(&h, SearchScope::Device, None, req).await;
+    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 1, "{seen:?}");
+    assert_eq!(
+        seen.sizes.get("lautta://user-documents/log.txt"),
+        Some(&Some(2 << 20)),
+        "the hit shows the size it has now"
+    );
+}
+
+#[tokio::test]
+async fn a_file_saved_in_place_today_matches_today_once_indexed() {
+    let h = home().await;
+    indexed_then_rewritten_in_place(&h, "notes.txt", b"saved again").await;
+    let req = SearchRequest {
+        text: "notes".into(),
+        mode: MatchMode::for_text("notes"),
+        date_preset: "today".into(),
+        ..Default::default()
+    };
+    let seen = search_with(&h, SearchScope::Device, None, req).await;
+    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 1, "{seen:?}");
+}
+
+#[tokio::test]
+async fn a_file_shrunk_in_place_no_longer_matches_a_size_filter_once_indexed() {
+    let h = home().await;
+    let file = h.root.join("Documents/big.bin");
+    write(&file);
+    std::fs::write(&file, vec![b'x'; 2 << 20]).unwrap();
+    set_modified(&h.root.join("Documents"), HOUR);
+    index_everything(&h).await;
+    std::fs::write(&file, b"small").unwrap();
+    let req = SearchRequest {
+        text: "big".into(),
+        mode: MatchMode::for_text("big"),
+        size_preset: "gt1m".into(),
+        ..Default::default()
+    };
+    let seen = search_with(&h, SearchScope::Device, None, req).await;
+    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 0, "{seen:?}");
 }
