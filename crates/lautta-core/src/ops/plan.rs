@@ -30,7 +30,6 @@ pub struct PlanOptions {
     pub threshold_bytes: u64,
     pub link_policy: LinkPolicy,
     pub same_provider_kind: Option<bool>,
-    pub dest_is_local: bool,
 }
 
 impl Default for PlanOptions {
@@ -40,7 +39,6 @@ impl Default for PlanOptions {
             threshold_bytes: DEFAULT_THRESHOLD_BYTES,
             link_policy: LinkPolicy::Auto,
             same_provider_kind: None,
-            dest_is_local: false,
         }
     }
 }
@@ -143,6 +141,7 @@ fn item_from(src: Uri, dst: Uri, kind: Kind, entry: &Entry) -> PlanItem {
         conflict: None,
         proposed_name: None,
         resolution: None,
+        keep_source: false,
     }
 }
 
@@ -255,6 +254,7 @@ struct Node {
     real: VPath,
     entry: Entry,
     seen: Seen,
+    link: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -268,6 +268,7 @@ struct Frame {
     check_dst: bool,
     link_depth: usize,
     through_link: bool,
+    keep_source: bool,
 }
 
 struct Added {
@@ -336,11 +337,13 @@ impl Scan<'_> {
             real: src.path.clone(),
             entry: Entry { name, ..entry },
             seen: Seen::Path(src.path.clone()),
+            link: None,
         };
         let frame = Frame {
             check_dst: true,
             link_depth: 0,
             through_link: false,
+            keep_source: false,
         };
         self.add_node(node, destination.clone(), frame).await
     }
@@ -412,7 +415,14 @@ impl Scan<'_> {
             return Ok(None);
         }
         let added = self
-            .add_item(&node.src, &node.entry, Kind::Dir, parent, frame, None)
+            .add_item(
+                &node.src,
+                &node.entry,
+                Kind::Dir,
+                parent,
+                frame,
+                node.link.clone(),
+            )
             .await?;
         let item = &self.items[added.index];
         let merging = item.conflict.as_ref().is_some_and(|c| c.dst_is_dir);
@@ -432,6 +442,7 @@ impl Scan<'_> {
                 seen: Seen::Path(real.clone()),
                 real,
                 entry,
+                link: None,
             });
         }
         Ok(Some(Descend {
@@ -439,6 +450,7 @@ impl Scan<'_> {
             dst_dir,
             frame: Frame {
                 check_dst: added.dst_dir_exists,
+                keep_source: frame.keep_source || node.link.is_some(),
                 ..frame
             },
             seen: node.seen,
@@ -468,6 +480,7 @@ impl Scan<'_> {
         if target.kind == Kind::Symlink {
             return Ok(None);
         }
+        let followed_link = link.clone();
         let resolved = if frame.through_link {
             None
         } else {
@@ -486,6 +499,7 @@ impl Scan<'_> {
                 ..target
             },
             seen,
+            link: Some(followed_link),
         };
         let frame = Frame {
             link_depth,
@@ -514,6 +528,7 @@ impl Scan<'_> {
         let dst = parent.join(&safe)?;
         let mut item = item_from(src.clone(), dst, kind, entry);
         item.link_target = link_target;
+        item.keep_source = frame.keep_source;
         if safe != entry.name {
             item.proposed_name = Some(safe);
         }
@@ -545,14 +560,15 @@ impl Scan<'_> {
             size: item.size,
             mtime_ms: item.mtime_ms,
         };
-        let ctx = ConflictContext {
-            dest_can_resume: self.opts.dest_is_local || self.dst_caps.has(cap::RESUME_UPLOAD),
+        let mut ctx = ConflictContext {
+            dest_can_resume: self.dst_caps.has(cap::RESUME_UPLOAD),
             same_item: item.src == item.dst,
             dest_add_only: self.dst_caps.has(cap::NO_CHANGE),
         };
         if check_dst {
             if let Some(found) = self.stat_dst(&item.dst).await? {
                 let dst = side_of(&found);
+                ctx.same_item = ctx.same_item || self.same_file(item).await?;
                 return Ok((Some(make_conflict(src, dst, ctx)), dst.is_dir));
             }
         }
@@ -566,6 +582,15 @@ impl Scan<'_> {
             make_conflict(src, dst, ctx)
         });
         Ok((conflict, false))
+    }
+
+    async fn same_file(&self, item: &PlanItem) -> Result<bool> {
+        let src = self
+            .resolver
+            .provider(&item.src.location)?
+            .file_id(&item.src.path)
+            .await;
+        Ok(src.is_some() && src == self.dst.file_id(&item.dst.path).await)
     }
 
     async fn stat_dst(&self, dst: &Uri) -> Result<Option<Entry>> {
@@ -1164,7 +1189,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_is_offered_for_local_or_capable_destinations() {
+    async fn resume_is_offered_only_for_capable_destinations() {
         let (mem, r) = setup();
         mem.add_file("s/f", &[0u8; 100], 5);
         mem.add_file("dst/f", &[0u8; 40], 1);
@@ -1178,14 +1203,6 @@ mod tests {
         let r2 = StaticResolver::default().with("m", Arc::new(no_resume));
         let p = plan(OperationKind::Copy, &["s/f"], "dst", &r2).await.unwrap();
         assert!(!p.items[0].conflict.as_ref().unwrap().resumable);
-        let opts = PlanOptions {
-            dest_is_local: true,
-            ..PlanOptions::default()
-        };
-        let p = plan_with(OperationKind::Copy, &["s/f"], "dst", &r2, &opts)
-            .await
-            .unwrap();
-        assert!(p.items[0].conflict.as_ref().unwrap().resumable);
     }
 
     #[tokio::test]

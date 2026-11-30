@@ -65,6 +65,7 @@ pub(crate) mod testutil {
             conflict: None,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 
