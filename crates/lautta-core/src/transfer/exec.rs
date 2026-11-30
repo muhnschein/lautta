@@ -125,6 +125,10 @@ fn is_move(env: &ItemEnv) -> bool {
     env.op == OperationKind::Move
 }
 
+fn moves_source(env: &ItemEnv, plan: &PlanItem) -> bool {
+    is_move(env) && !plan.keep_source
+}
+
 fn rename_mode(mode: WriteMode) -> RenameMode {
     if mode.replace {
         RenameMode::Replace
@@ -200,7 +204,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     if src_entry.is_dir() {
         return Err(Error::kind(ErrorKind::IsADirectory));
     }
-    if env.same_location && is_move(env) && !mode.resume {
+    if env.same_location && moves_source(env, plan) && !mode.resume {
         commit(env, true)?;
         match env
             .dst
@@ -227,7 +231,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
         stream_to(env, job, &write_path, offset, total, mode, &src_entry).await?;
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
-    if is_move(env) {
+    if moves_source(env, plan) {
         remove_if_exists(&*env.src, &plan.src.path).await?;
     }
     Ok(())
@@ -553,7 +557,7 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Decision::Ask(c) => return Ok(Outcome::Ask(c)),
     };
     commit(env, true)?;
-    if env.same_location && is_move(env) && !mode.merge {
+    if env.same_location && moves_source(env, plan) && !mode.merge {
         match env
             .dst
             .rename(&plan.src.path, &plan.dst.path, RenameMode::NoReplace)
@@ -681,6 +685,7 @@ mod tests {
             conflict: None,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 
@@ -929,6 +934,48 @@ mod tests {
             !calls.contains("server_copy") && !calls.contains("upload_from"),
             "{calls}"
         );
+    }
+
+    fn copy_only(mut plan: PlanItem) -> PlanItem {
+        plan.keep_source = true;
+        plan
+    }
+
+    #[tokio::test]
+    async fn a_copy_only_file_of_a_move_in_one_place_is_copied_not_renamed() {
+        let p = MemoryProvider::default();
+        p.add_file("a", b"data", 1);
+        let e = env(&p, &p, true, OperationKind::Move);
+        run_item(&e, &job(copy_only(item("a", "b", Kind::File, 4))))
+            .await
+            .unwrap();
+        assert_eq!(p.read_file("a").as_deref(), Some(&b"data"[..]));
+        assert_eq!(p.read_file("b").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_only_file_of_a_move_elsewhere_keeps_its_source() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Move);
+        run_item(&e, &job(copy_only(item("a", "a", Kind::File, 4))))
+            .await
+            .unwrap();
+        assert_eq!(src.read_file("a").as_deref(), Some(&b"data"[..]));
+        assert_eq!(dst.read_file("a").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_only_folder_of_a_move_in_one_place_is_made_not_renamed() {
+        let p = MemoryProvider::default();
+        p.add_file("d/x", b"data", 1);
+        let e = env(&p, &p, true, OperationKind::Move);
+        let outcome = run_item(&e, &job(copy_only(item("d", "e", Kind::Dir, 0))))
+            .await
+            .unwrap();
+        assert_eq!(outcome, Outcome::Done, "its files follow one by one");
+        assert!(p.exists("d/x"));
+        assert!(p.exists("e"));
     }
 
     #[tokio::test]

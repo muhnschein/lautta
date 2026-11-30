@@ -41,6 +41,7 @@ fn item(sl: &str, src: &str, dl: &str, dst: &str, kind: Kind, size: u64) -> Plan
         conflict: None,
         proposed_name: None,
         resolution: None,
+        keep_source: false,
     }
 }
 
