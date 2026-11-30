@@ -26,7 +26,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use tokio::sync::mpsc;
@@ -605,7 +605,10 @@ async fn index_ranged(
                 let locked = zipdir::check_password(&reader_src, &raw, password.as_ref())?;
                 Ok((raw, password.filter(|_| locked)))
             }
-            _ => Ok((tarfmt::index_seek(reader_src.reader())?, None)),
+            _ => Ok((
+                tarfmt::index_seek(reader_src.reader(), tarfmt::MAX_ENTRIES)?,
+                None,
+            )),
         }
     })
     .await
@@ -622,6 +625,41 @@ async fn index_ranged(
     })
 }
 
+fn index_file(
+    format: ArchiveFormat,
+    file: File,
+    name: &[u8],
+    password: Option<Password>,
+    stop: Arc<AtomicBool>,
+) -> Result<(Vec<RawEntry>, Option<Password>)> {
+    let decoded = |comp, file| -> Result<_> {
+        let inner = tarfmt::decoder(comp, io::BufReader::new(file))?;
+        Ok(tarfmt::Stoppable::new(inner, stop))
+    };
+    match format {
+        ArchiveFormat::Tar(comp) => Ok((
+            tarfmt::index_stream(decoded(comp, file)?, tarfmt::MAX_ENTRIES)?,
+            None,
+        )),
+        ArchiveFormat::Single(comp) => Ok((
+            vec![tarfmt::index_single(decoded(comp, file)?, single_name(name))?],
+            None,
+        )),
+        _ => {
+            let (raw, locked) = sevenz::index(file, password.as_ref())?;
+            Ok((raw, password.filter(|_| locked)))
+        }
+    }
+}
+
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 async fn index_cached(
     format: ArchiveFormat,
     cache: CacheFile,
@@ -631,25 +669,11 @@ async fn index_cached(
     name: Vec<u8>,
 ) -> Result<Inner> {
     let path = cache.path.clone();
+    let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+    let flag = Arc::clone(&stop.0);
     let (raw, password) = tokio::task::spawn_blocking(move || -> Result<_> {
         let file = File::open(&path)?;
-        match format {
-            ArchiveFormat::Tar(comp) => Ok((
-                tarfmt::index_stream(tarfmt::decoder(comp, io::BufReader::new(file))?)?,
-                None,
-            )),
-            ArchiveFormat::Single(comp) => Ok((
-                vec![tarfmt::index_single(
-                    tarfmt::decoder(comp, io::BufReader::new(file))?,
-                    single_name(&name),
-                )?],
-                None,
-            )),
-            _ => {
-                let (raw, locked) = sevenz::index(file, password.as_ref())?;
-                Ok((raw, password.filter(|_| locked)))
-            }
-        }
+        index_file(format, file, &name, password, flag)
     })
     .await
     .map_err(join_err)??;

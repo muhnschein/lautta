@@ -11,6 +11,7 @@ use std::io::{self, Write};
 use std::time::SystemTime;
 
 const UNIX_EXTENSION: u32 = 0x8000;
+pub const DECODER_MEMORY: u64 = 256 * 1024 * 1024;
 
 fn key(password: Option<&Password>) -> sevenz_rust2::Password {
     password.map_or_else(sevenz_rust2::Password::empty, |p| p.as_str().into())
@@ -60,6 +61,35 @@ fn classify(attrs: Option<u32>, is_dir: bool) -> (Kind, Option<u32>) {
     }
 }
 
+fn coder_memory(coder: &sevenz_rust2::Coder) -> u64 {
+    let props = coder.properties();
+    let le32 = |at: usize| {
+        props
+            .get(at..at + 4)
+            .map_or(0, |b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+    };
+    match coder.encoder_method_id() {
+        id if id == EncoderMethod::ID_LZMA || id == EncoderMethod::ID_PPMD => le32(1),
+        id if id == EncoderMethod::ID_LZMA2 => match props.first().copied().map(u32::from) {
+            Some(bits @ 0..=39) => u64::from(2 | (bits & 1)) << (bits / 2 + 11),
+            Some(_) => u64::from(u32::MAX),
+            None => 0,
+        },
+        _ => 0,
+    }
+}
+
+fn check_memory(blocks: &[sevenz_rust2::Block]) -> Result<()> {
+    let needs = |b: &sevenz_rust2::Block| b.coders.iter().map(coder_memory).max().unwrap_or(0);
+    if blocks.iter().any(|b| needs(b) > DECODER_MEMORY) {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "this archive needs more memory to unpack than Lautta allows",
+        ));
+    }
+    Ok(())
+}
+
 fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
     let mut failed = false;
     let res = reader.for_each_entries(|entry, data| {
@@ -86,6 +116,7 @@ fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
 
 pub fn index(file: File, password: Option<&Password>) -> Result<(Vec<RawEntry>, bool)> {
     let mut reader = open(file, password)?;
+    check_memory(&reader.archive().blocks)?;
     let locked = locked(&reader);
     if locked {
         if password.is_none() {
