@@ -290,12 +290,54 @@ impl Index {
     }
 }
 
-struct CacheFile(PathBuf);
+struct CacheFile {
+    path: PathBuf,
+    file: Arc<File>,
+}
 
 impl Drop for CacheFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.path);
     }
+}
+
+const CACHE_PREFIX: &[u8] = b"archive-";
+
+fn sweep_stale(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().as_encoded_bytes().starts_with(CACHE_PREFIX) {
+            continue;
+        }
+        let path = entry.path();
+        if File::open(&path).is_ok_and(|f| f.try_lock().is_ok()) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+fn claim_cache_file(dir: &Path) -> Result<CacheFile> {
+    let name = unique_name("archive");
+    let staging = dir.join(format!(".{name}"));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&staging)?;
+    let claimed = file
+        .try_lock()
+        .map_err(io::Error::from)
+        .and_then(|()| std::fs::rename(&staging, dir.join(&name)));
+    if let Err(e) = claimed {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e.into());
+    }
+    Ok(CacheFile {
+        path: dir.join(name),
+        file: Arc::new(file),
+    })
 }
 
 struct Inner {
@@ -333,7 +375,7 @@ fn unique_name(prefix: &str) -> String {
 impl Inner {
     fn cache_file(&self) -> Result<File> {
         match &self.cache {
-            Some(c) => File::open(&c.0).map_err(Error::from),
+            Some(c) => File::open(&c.path).map_err(Error::from),
             None => Err(Error::new(ErrorKind::Internal, "archive has no cache file")),
         }
     }
@@ -588,7 +630,7 @@ async fn index_cached(
     password: Option<Password>,
     name: Vec<u8>,
 ) -> Result<Inner> {
-    let path = cache.0.clone();
+    let path = cache.path.clone();
     let (raw, password) = tokio::task::spawn_blocking(move || -> Result<_> {
         let file = File::open(&path)?;
         match format {
@@ -631,9 +673,14 @@ async fn download_to_cache(
 ) -> Result<CacheFile> {
     tokio::fs::create_dir_all(dir).await?;
     let handle = source.open_read(path, Lane::Bulk).await?;
-    let target = dir.join(unique_name("archive"));
-    let guard = CacheFile(target.clone());
-    let file = Arc::new(tokio::fs::File::create(&target).await?.into_std().await);
+    let owned = dir.to_path_buf();
+    let guard = tokio::task::spawn_blocking(move || {
+        sweep_stale(&owned);
+        claim_cache_file(&owned)
+    })
+    .await
+    .map_err(join_err)??;
+    let file = Arc::clone(&guard.file);
     let need = handle.size().unwrap_or(0);
     let (f, r) = (Arc::clone(&file), room.clone());
     let mut meter = tokio::task::spawn_blocking(move || r.ensure(f.as_fd(), need).map(|()| r.meter()))
