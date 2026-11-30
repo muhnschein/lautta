@@ -538,3 +538,26 @@ async fn an_indexed_search_past_its_limit_shows_the_limit_and_says_the_list_is_c
     let shown: usize = seen.batches.iter().map(|(_, b)| b.len()).sum();
     assert_eq!(shown, QUERY_LIMIT);
 }
+
+#[tokio::test]
+async fn forgetting_a_removed_account_drops_its_names_and_recent_searches() {
+    let h = home().await;
+    let index = h.core.index.as_ref().unwrap();
+    index.store.root("nv-account:3", &VPath::root()).unwrap();
+    index.store.root("nv-account:4", &VPath::root()).unwrap();
+    h.core.recent_searches.add("nv-account:3", "holiday").unwrap();
+    h.core.recent_searches.add("nv-account:4", "taxes").unwrap();
+    h.core.purge_location_data("nv-account:3").unwrap();
+    h.core.index_forget_unwanted();
+    let roots: Vec<String> = index
+        .store
+        .roots()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.location)
+        .filter(|l| l.starts_with("nv-account:"))
+        .collect();
+    assert_eq!(roots, ["nv-account:4"], "only the removed account's names go");
+    assert!(h.core.recent_searches.list("nv-account:3").unwrap().is_empty());
+    assert_eq!(h.core.recent_searches.list("nv-account:4").unwrap(), ["taxes"]);
+}
