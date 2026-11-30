@@ -2568,5 +2568,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>See on toru või seade, mitte fail.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Esimene %n tulemus</numerusform>
+            <numerusform>Esimesed %n tulemust</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Kõiki tulemusi ei näidata. Ülejäänute nägemiseks kitsenda otsingut.</translation>
+    </message>
 </context>
 </TS>

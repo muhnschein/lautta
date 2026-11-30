@@ -28,6 +28,17 @@ ApplicationWindow {
              qsTrId("lautta-err-permission-unnamed"), "change unnamed says change")
     }
 
+    function checkConnectionLost() {
+        same(ErrorText.message("ConnectionLost", { "item": "a.mp4", "location": "NAS", "open": true }),
+             qsTrId("lautta-err-unreachable").arg("NAS"), "an open file that can't be reopened promises no retry")
+        same(ErrorText.message("ConnectionLost", { "open": true }),
+             qsTrId("lautta-err-unreachable-unnamed"), "unnamed open file promises no retry")
+        same(ErrorText.message("ConnectionLost", { "location": "NAS" }),
+             qsTrId("lautta-err-connection-lost").arg("NAS"), "a folder that retries says so")
+        same(ErrorText.message("ConnectionLost", {}),
+             qsTrId("lautta-err-connection-lost-unnamed"), "unnamed folder that retries says so")
+    }
+
     function checkPasswords() {
         same(ErrorText.message("PasswordRequired", { "item": "a.zip" }),
              qsTrId("lautta-err-password-required").arg("a.zip"), "locked names the file")
@@ -179,6 +190,7 @@ ApplicationWindow {
             id: picker
             Component.onCompleted: {
                 test.checkPermission()
+                test.checkConnectionLost()
                 test.checkPasswords()
                 test.checkNoSound()
                 test.checkItemStates()
