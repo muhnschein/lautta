@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Copying or extracting a large file from a server or an archive to the memory card no longer fails with *Not enough space* when the phone's own storage is short. Lautta used to keep a full copy in its cache on the phone first; now it writes straight to the destination and checks free space there. Copies from a server to the phone also no longer need twice the file's size free ([#365](https://github.com/muhnschein/lautta/issues/365)).
 - Long texts and Markdown files with a non-breaking space or a Japanese or Chinese full-width space no longer close Lautta in the reading view ([#336](https://github.com/muhnschein/lautta/issues/336)).
 - Moving files to the memory card, from a server to the phone, or into the Trash across storage now waits until the copy is safely on storage before deleting the original. Before, a power cut or a pulled card right after the move could leave an empty or cut-off copy with the original already gone ([#352](https://github.com/muhnschein/lautta/issues/352)).
 - Moving a folder that holds a link to another folder now moves the link itself, so it still points at the same folder. Before, Lautta moved the files the link pointed at and emptied the folder it pointed to. When the destination can't keep links, such as a server, Lautta copies the files the link shows and leaves the folder it points to alone ([#335](https://github.com/muhnschein/lautta/issues/335)).
