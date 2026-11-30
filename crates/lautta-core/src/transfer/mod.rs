@@ -28,6 +28,10 @@ pub trait Trasher: Send + Sync {
     async fn trash(&self, uri: &Uri) -> Result<bool>;
 }
 
+pub trait MoveListener: Send + Sync {
+    fn moved(&self, from: &Uri, to: &Uri);
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferEvent {
     Added(TransferId),
@@ -65,6 +69,7 @@ pub(crate) mod testutil {
             conflict: None,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 
