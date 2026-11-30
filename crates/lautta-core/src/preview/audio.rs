@@ -12,7 +12,6 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 pub const READ_BUDGET: u64 = 16 * 1024 * 1024;
 const BLOCK: u64 = 64 * 1024;
-const HEAD_BYTES: usize = 36;
 const MAX_TEXT_CHARS: usize = 200;
 const FOLDER_COVER_STEMS: [&str; 3] = ["cover", "folder", "front"];
 const FOLDER_COVER_EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
@@ -45,11 +44,8 @@ fn parse<R: Read + Seek>(mut reader: R, want_cover: bool) -> Option<AudioRead> {
         .read_properties(false)
         .read_cover_art(want_cover)
         .parsing_mode(ParsingMode::BestAttempt);
-    let mut head = Vec::with_capacity(HEAD_BYTES);
-    (&mut reader)
-        .take(HEAD_BYTES as u64)
-        .read_to_end(&mut head)
-        .ok()?;
+    let mut head = Vec::new();
+    (&mut reader).take(BLOCK).read_to_end(&mut head).ok()?;
     reader.rewind().ok()?;
     let probe = Probe::new(reader).options(options).guess_file_type().ok()?;
     if mpeg_guessed_from_junk(probe.file_type(), &head) {
@@ -72,6 +68,54 @@ fn mpeg_guessed_from_junk(guess: Option<FileType>, head: &[u8]) -> bool {
     matches!(guess, Some(FileType::Mpeg | FileType::Aac))
         && !head.starts_with(b"ID3")
         && FileType::from_buffer(head).is_none()
+        && !two_mpeg_frames_after_junk(head)
+}
+
+fn two_mpeg_frames_after_junk(head: &[u8]) -> bool {
+    (0..head.len().min(ParseOptions::DEFAULT_MAX_JUNK_BYTES + 1)).any(|i| {
+        mpeg_frame_len(&head[i..]).is_some_and(|len| head.get(i + len..).and_then(mpeg_frame_len).is_some())
+    })
+}
+
+const MPEG_KBPS: [[u16; 15]; 5] = [
+    [
+        0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+    ],
+    [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+    [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+    [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+    [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+];
+
+fn mpeg_frame_len(header: &[u8]) -> Option<usize> {
+    let &[0xFF, b1, b2, _, ..] = header else {
+        return None;
+    };
+    let (version, layer) = ((b1 >> 3) & 3, (b1 >> 1) & 3);
+    let (kbps, rate, padding) = (
+        (b2 >> 4) as usize,
+        ((b2 >> 2) & 3) as usize,
+        ((b2 >> 1) & 1) as usize,
+    );
+    if b1 & 0xE0 != 0xE0 || version == 1 || layer == 0 || kbps == 0 || kbps == 15 || rate == 3 {
+        return None;
+    }
+    let mpeg1 = version == 3;
+    let table = match (mpeg1, layer) {
+        (true, 3) => 0,
+        (true, 2) => 1,
+        (true, _) => 2,
+        (false, 3) => 3,
+        _ => 4,
+    };
+    let bits_per_second = MPEG_KBPS[table][kbps] as usize * 1000;
+    let hz = [44_100, 48_000, 32_000][rate] >> [2, 0, 1, 0][version as usize];
+    Some(match layer {
+        3 => (12 * bits_per_second / hz + padding) * 4,
+        2 => 144 * bits_per_second / hz + padding,
+        _ if mpeg1 => 144 * bits_per_second / hz + padding,
+        _ => 72 * bits_per_second / hz + padding,
+    })
 }
 
 fn merged(tags: &[&Tag]) -> AudioTags {
