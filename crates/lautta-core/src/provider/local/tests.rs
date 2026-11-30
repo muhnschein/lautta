@@ -1286,6 +1286,17 @@ async fn checksum_errors() {
 }
 
 #[tokio::test]
+async fn sync_reaches_the_file_it_names() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("a"), b"data").unwrap();
+    p.sync(&vp("a")).await.unwrap();
+    assert_eq!(
+        p.sync(&vp("missing")).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+}
+
+#[tokio::test]
 async fn space_reports_free_and_total() {
     let (_d, p) = setup();
     let s = p.space(&VPath::root()).await.unwrap();
