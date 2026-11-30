@@ -67,6 +67,7 @@ fn capabilities_come_from_the_filesystem() {
         cap::SET_MTIME,
         cap::SERVER_COPY,
         cap::SYMLINKS,
+        cap::RESUME_UPLOAD,
     ] {
         assert!(c.has(f), "{f}");
     }
@@ -1311,6 +1312,17 @@ async fn a_local_write_never_replaces_what_it_creates() {
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::AlreadyExists);
     assert_eq!(std::fs::read(d.path().join("a")).unwrap(), b"old");
+}
+
+#[tokio::test]
+async fn sync_reaches_the_file_it_names() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("a"), b"data").unwrap();
+    p.sync(&vp("a")).await.unwrap();
+    assert_eq!(
+        p.sync(&vp("missing")).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
 }
 
 #[tokio::test]
