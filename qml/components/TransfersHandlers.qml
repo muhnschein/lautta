@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Nemo.KeepAlive 1.2
+import Nemo.DBus 2.0
 import Lautta 1.0
 
 Item {
@@ -17,7 +18,7 @@ Item {
         var top = pageStack.currentPage
         if (top && top.objectName === "transfersPage")
             return
-        pageStack.push(Qt.resolvedUrl("../pages/TransfersPage.qml"))
+        pages.push(Qt.resolvedUrl("../pages/TransfersPage.qml"), {})
     }
 
     function ask(transferId, item, conflict) {
@@ -58,6 +59,10 @@ Item {
             showTransfers()
     }
 
+    function openPage(page, transferId) {
+        openFromNotification(page, parseInt(transferId, 10) || 0)
+    }
+
     function openFromNotification(page, transferId) {
         if (page === "conflict")
             askFirstOpen(transferId)
@@ -76,8 +81,25 @@ Item {
 
     TransferNotifications {
         id: notifications
+    }
 
-        onOpenRequested: root.openFromNotification(page, transferId)
+    Loader {
+        active: Qt.application.arguments.indexOf("--qml-check") < 0
+        sourceComponent: DBusAdaptor {
+            service: notifications.dbusService
+            path: notifications.dbusPath
+            iface: notifications.dbusIface
+            xml: "  <interface name=\"" + notifications.dbusIface + "\">\n"
+                 + "    <method name=\"openPage\">\n"
+                 + "      <arg name=\"page\" type=\"s\" direction=\"in\"/>\n"
+                 + "      <arg name=\"transferId\" type=\"s\" direction=\"in\"/>\n"
+                 + "    </method>\n"
+                 + "  </interface>\n"
+
+            function openPage(page, transferId) {
+                root.openPage(page, transferId)
+            }
+        }
     }
 
     Connections {
