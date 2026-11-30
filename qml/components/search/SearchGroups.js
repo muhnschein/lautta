@@ -25,6 +25,10 @@ function name(group) {
     return group.kind === "device" ? qsTrId("lautta-search-group-device") : group.name
 }
 
+function limited(groups) {
+    return groups.some(function (g) { return !!g.limited })
+}
+
 function failed(group) {
     return !!group && group.state === "failed"
 }
@@ -55,6 +59,9 @@ function status(group) {
         //% "Search failed"
         return qsTrId("lautta-search-failed")
     default:
+        if (group.limited)
+            //% "First %n results"
+            return qsTrId("lautta-search-group-first", group.hits)
         return group.hits > 0
                //% "%n results"
                ? qsTrId("lautta-search-group-found", group.hits)

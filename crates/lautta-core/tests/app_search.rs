@@ -463,6 +463,27 @@ mod scope {
     }
 
     #[tokio::test]
+    async fn a_server_search_that_fills_its_limit_says_the_list_is_cut() {
+        use lautta_core::provider::SEARCH_LIMIT;
+        let h = home().await;
+        let nc = cloud(&h, "nv-cloud", "Cloud");
+        for i in 0..SEARCH_LIMIT - 1 {
+            nc.add_file(&format!("Docs/note-{i}.txt"), b"x", 0);
+        }
+        let scope = SearchScope::Location("nv-cloud".into());
+        let (_, seen) = run(&h, scope.clone(), None, "note").await;
+        let below = seen.done[&0].as_ref().unwrap();
+        assert_eq!(below.hits, u64::from(SEARCH_LIMIT - 1));
+        assert!(!below.limited, "one under the limit is the whole list");
+        nc.add_file("Docs/note-last.txt", b"x", 0);
+        nc.add_file("Docs/note-more.txt", b"x", 0);
+        let (_, seen) = run(&h, scope, None, "note").await;
+        let full = seen.done[&0].as_ref().unwrap();
+        assert_eq!(full.hits, u64::from(SEARCH_LIMIT));
+        assert!(full.limited, "the server stopped at the limit");
+    }
+
+    #[tokio::test]
     async fn filters_apply_to_what_the_server_found_and_trouble_is_reported() {
         let h = home().await;
         let nc = cloud(&h, "nv-cloud", "Cloud");

@@ -498,6 +498,25 @@ Page {
                         group: modelData
                     }
                 }
+                Item {
+                    visible: SearchGroups.limited(page.groups)
+                    width: parent.width
+                    height: limitedLabel.height + 2 * Theme.paddingLarge
+
+                    Label {
+                        id: limitedLabel
+
+                        objectName: "searchLimited"
+                        x: Theme.horizontalPageMargin
+                        y: Theme.paddingLarge
+                        width: parent.width - 2 * x
+                        wrapMode: Text.Wrap
+                        //% "Not all results are shown. Narrow the search to see the rest."
+                        text: qsTrId("lautta-search-limited")
+                        color: Theme.secondaryHighlightColor
+                        font.pixelSize: Theme.fontSizeSmall
+                    }
+                }
             }
 
             ViewPlaceholder {
