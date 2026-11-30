@@ -60,6 +60,8 @@ function message(kind, context) {
                      //% "The item is open elsewhere."
                      qsTrId("lautta-err-locked-unnamed"))
     case "ConnectionLost":
+        if (c.open)
+            return message("NetworkUnreachable", c)
         return _pick(loc,
                      //% "Connection to %1 was lost. Retrying…"
                      qsTrId("lautta-err-connection-lost"),

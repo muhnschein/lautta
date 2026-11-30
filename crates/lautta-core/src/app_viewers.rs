@@ -254,6 +254,7 @@ pub struct ReadAhead {
     handle: Arc<dyn ReadHandle>,
     size: u64,
     shared: Arc<Shared>,
+    failure: Mutex<Option<Error>>,
 }
 
 struct Shared {
@@ -322,11 +323,16 @@ impl ReadAhead {
                 state: Mutex::new(Cache::default()),
                 changed: tokio::sync::watch::channel(()).0,
             }),
+            failure: Mutex::new(None),
         })
     }
 
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    pub fn failure(&self) -> Option<Error> {
+        lock(&self.failure).clone()
     }
 
     pub async fn read(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
@@ -337,7 +343,8 @@ impl ReadAhead {
         while out.len() < want {
             let part = self
                 .read_piece(offset + out.len() as u64, want - out.len())
-                .await?;
+                .await
+                .inspect_err(|e| *lock(&self.failure) = Some(e.clone()))?;
             if part.is_empty() {
                 break;
             }
@@ -1412,6 +1419,24 @@ mod tests {
             h.calls().iter().filter(|c| c.0 == at).count(),
             2,
             "fetch's read, then the player's"
+        );
+        assert_eq!(r.failure(), None, "the player got its data");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_read_of_the_player_is_kept_for_it() {
+        let h = Gated::new(4 << 20, OPEN);
+        let r = ReadAhead::new(h.clone()).unwrap();
+        *h.fail_at.lock().unwrap() = Some(0);
+        assert_eq!(r.failure(), None);
+        let err = r.read(0, 4096).await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::ConnectionLost);
+        assert_eq!(r.failure().map(|e| e.kind), Some(ErrorKind::ConnectionLost));
+        r.read(0, 4096).await.unwrap();
+        assert_eq!(
+            r.failure().map(|e| e.kind),
+            Some(ErrorKind::ConnectionLost),
+            "the player was already left without data"
         );
     }
 

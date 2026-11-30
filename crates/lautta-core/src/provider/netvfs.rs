@@ -20,6 +20,7 @@ use lautta_bridge_proto::{
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use tokio::sync::mpsc;
 
@@ -334,7 +335,11 @@ impl Provider for NetvfsProvider {
             .await)?;
         Ok(Box::new(NetvfsReadHandle {
             link,
-            handle,
+            loc: self.loc.clone(),
+            path: path.clone(),
+            lane,
+            handle: AtomicU32::new(handle),
+            reopening: tokio::sync::Mutex::new(()),
             size: u64::try_from(size).ok(),
         }))
     }
@@ -525,8 +530,50 @@ impl ReadHandle for RangedReadHandle {
 
 struct NetvfsReadHandle {
     link: Arc<Link>,
-    handle: u32,
+    loc: String,
+    path: VPath,
+    lane: Lane,
+    handle: AtomicU32,
+    reopening: tokio::sync::Mutex<()>,
     size: Option<u64>,
+}
+
+impl NetvfsReadHandle {
+    async fn read_from(&self, handle: u32, offset: i64, want: u32) -> Result<Vec<u8>> {
+        rpc(self.link.proxy().read(handle, offset, want).await.map(|b| b.0))
+    }
+
+    async fn reopen(&self, lost: u32) -> Result<u32> {
+        let _turn = self.reopening.lock().await;
+        let current = self.handle.load(Ordering::Acquire);
+        if current != lost {
+            return Ok(current);
+        }
+        let (handle, size) = rpc(self
+            .link
+            .proxy()
+            .open_read(&self.loc, self.path.as_bytes(), self.lane.wire())
+            .await)?;
+        if u64::try_from(size).ok() != self.size {
+            close_later(&self.link, handle);
+            return Err(Error::new(
+                ErrorKind::ConnectionLost,
+                "the file changed while the connection was lost",
+            ));
+        }
+        self.handle.store(handle, Ordering::Release);
+        close_later(&self.link, lost);
+        Ok(handle)
+    }
+}
+
+fn close_later(link: &Arc<Link>, handle: u32) {
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        let link = link.clone();
+        rt.spawn(async move {
+            let _ = link.proxy().close(handle).await;
+        });
+    }
 }
 
 #[async_trait]
@@ -542,12 +589,14 @@ impl ReadHandle for NetvfsReadHandle {
         let offset =
             i64::try_from(offset).map_err(|_| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
         let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ_BYTES);
-        rpc(self
-            .link
-            .proxy()
-            .read(self.handle, offset, want)
-            .await
-            .map(|b| b.0))
+        let handle = self.handle.load(Ordering::Acquire);
+        match self.read_from(handle, offset, want).await {
+            Err(e) if e.kind == ErrorKind::ConnectionLost => {
+                let handle = self.reopen(handle).await?;
+                self.read_from(handle, offset, want).await
+            }
+            read => read,
+        }
     }
 
     async fn read_ahead(&self, offset: u64, bytes: u64) -> Result<()> {
@@ -556,20 +605,14 @@ impl ReadHandle for NetvfsReadHandle {
         rpc(self
             .link
             .proxy()
-            .read_ahead(self.handle, offset, to_i64(bytes))
+            .read_ahead(self.handle.load(Ordering::Acquire), offset, to_i64(bytes))
             .await)
     }
 }
 
 impl Drop for NetvfsReadHandle {
     fn drop(&mut self) {
-        if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            let link = self.link.clone();
-            let handle = self.handle;
-            rt.spawn(async move {
-                let _ = link.proxy().close(handle).await;
-            });
-        }
+        close_later(&self.link, *self.handle.get_mut());
     }
 }
 
