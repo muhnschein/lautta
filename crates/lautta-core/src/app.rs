@@ -309,9 +309,11 @@ impl Core {
     pub async fn plan(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Plan> {
         let settings = self.settings();
         let dest_is_local = self.locations.to_local_path(&dest).is_some();
+        let all_local = dest_is_local && sources.iter().all(|s| self.locations.to_local_path(s).is_some());
         let opts = PlanOptions {
             threshold_items: settings.large_op_items,
             threshold_bytes: settings.large_op_bytes,
+            same_provider_kind: (kind == OperationKind::Move && all_local).then_some(true),
             dest_is_local,
             ..PlanOptions::default()
         };
