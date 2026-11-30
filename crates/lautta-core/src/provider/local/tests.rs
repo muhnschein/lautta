@@ -392,6 +392,9 @@ async fn read_only_provider_refuses_every_write() {
     ro(p.set_attributes(&vp("f"), AttributeChanges::default()).await);
     ro(p.make_symlink(b"f", &vp("l")).await);
     ro(p.make_hardlink(&vp("f"), &vp("h")).await);
+    ro(p.open_local_write(&vp("w"), &WriteOptions::default())
+        .await
+        .map(|_| ()));
     ro(p.upload_from(
         fd_of(&d.path().join("f")),
         &vp("u"),
@@ -1282,6 +1285,32 @@ async fn checksum_errors() {
         p.checksum(&vp("none"), "md5").await.unwrap_err().kind,
         ErrorKind::NotFound
     );
+}
+
+#[tokio::test]
+async fn a_local_write_resumes_at_its_offset() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("part"), b"0123XX").unwrap();
+    let opts = WriteOptions {
+        disposition: Disposition::Resume,
+        offset: 4,
+        ..WriteOptions::default()
+    };
+    let fd = p.open_local_write(&vp("part"), &opts).await.unwrap().unwrap();
+    File::from(fd).write_all(b"45").unwrap();
+    assert_eq!(std::fs::read(d.path().join("part")).unwrap(), b"012345");
+}
+
+#[tokio::test]
+async fn a_local_write_never_replaces_what_it_creates() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("a"), b"old").unwrap();
+    let err = p
+        .open_local_write(&vp("a"), &WriteOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(d.path().join("a")).unwrap(), b"old");
 }
 
 #[tokio::test]
