@@ -331,10 +331,11 @@ Item {
 
     function share(uris) {
         var type = dir.shareType(JSON.stringify(uris))
-        if (uris.length === 1 && !App.isLocal(uris[0])) {
-            var getting = openDialog("../../dialogs/OpenRemoteDialog.qml", { "uri": uris[0], "share": true })
-            getting.fetched.connect(function (fileUrl) {
-                shareAction.resources = [fileUrl]
+        var onServer = uris.some(function (uri) { return !App.isLocal(uri) })
+        if (onServer) {
+            var getting = openDialog("../../dialogs/OpenRemoteDialog.qml", { "uris": uris, "share": true })
+            getting.fetched.connect(function (fileUrls) {
+                shareAction.resources = fileUrls
                 shareAction.mimeType = type
                 shareAction.trigger()
             })

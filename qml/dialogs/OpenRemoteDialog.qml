@@ -9,14 +9,25 @@ Page {
     id: page
 
     property string uri
+    property var uris: []
     property bool share
+    property var fileUrls: []
 
     readonly property string fileName: App.nameOf(uri)
     property bool working: true
+    property bool done
     property string errorKind
     property string errorMessage
 
-    signal fetched(string fileUrl)
+    signal fetched(var fileUrls)
+
+    function begin() {
+        if (share) {
+            fileUrls = []
+            uri = uris[0]
+        }
+        start()
+    }
 
     function start() {
         working = true
@@ -25,19 +36,41 @@ Page {
     }
 
     function finish(fileUrl) {
+        if (share && fileUrls.length + 1 < uris.length) {
+            fileUrls = fileUrls.concat([fileUrl])
+            uri = uris[fileUrls.length]
+            start()
+            return
+        }
         working = false
         hint.value = true
         if (share) {
-            fetched(fileUrl)
+            fetched(fileUrls.concat([fileUrl]))
         } else {
             tools.noteOpened(uri)
             Qt.openUrlExternally(fileUrl)
         }
-        pageStack.pop()
+        done = true
+        leaveLater.restart()
+    }
+
+    onStatusChanged: if (done && status === PageStatus.Active) leaveLater.restart()
+
+    Timer {
+        id: leaveLater
+        interval: 50
+        onTriggered: {
+            if (page.status !== PageStatus.Active || !page.done)
+                return
+            if (pageStack.busy)
+                restart()
+            else
+                pageStack.pop()
+        }
     }
 
     allowedOrientations: Orientation.All
-    Component.onCompleted: start()
+    Component.onCompleted: begin()
 
     ViewerTools { id: tools }
 
