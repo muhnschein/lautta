@@ -2568,5 +2568,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>ਇਹ ਇੱਕ ਪਾਈਪ ਜਾਂ ਡਿਵਾਈਸ ਹੈ, ਫ਼ਾਈਲ ਨਹੀਂ।</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>ਪਹਿਲਾ %n ਨਤੀਜਾ</numerusform>
+            <numerusform>ਪਹਿਲੇ %n ਨਤੀਜੇ</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>ਸਾਰੇ ਨਤੀਜੇ ਨਹੀਂ ਦਿਖਾਏ ਗਏ। ਬਾਕੀ ਵੇਖਣ ਲਈ ਖੋਜ ਨੂੰ ਸੀਮਤ ਕਰੋ।</translation>
+    </message>
 </context>
 </TS>

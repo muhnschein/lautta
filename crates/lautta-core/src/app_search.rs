@@ -501,7 +501,7 @@ impl Core {
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
         query: &search::SearchQuery,
-    ) -> Result<Vec<SearchHit>> {
+    ) -> Result<(Vec<SearchHit>, bool)> {
         let (core, root, indexed, query) = (self.clone(), root.clone(), indexed.clone(), query.clone());
         tokio::task::spawn_blocking(move || core.indexed_hits_now(&root, &indexed, &query))
             .await
@@ -513,7 +513,7 @@ impl Core {
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
         query: &search::SearchQuery,
-    ) -> Result<Vec<SearchHit>> {
+    ) -> Result<(Vec<SearchHit>, bool)> {
         let needle = literal_needle(query.text.trim(), query.mode);
         let matcher = search::Matcher::new(query)?;
         Ok(self.index_query(indexed, &needle, query.include_hidden, &|h| {
@@ -527,7 +527,7 @@ impl Core {
         &self,
         root: &SearchRoot,
         query: &search::SearchQuery,
-    ) -> Option<Result<Vec<SearchHit>>> {
+    ) -> Option<Result<(Vec<SearchHit>, bool)>> {
         if self.locations.to_local_path(&root.uri).is_some() {
             return None;
         }
@@ -551,7 +551,8 @@ impl Core {
             Ok(matcher) => matcher,
             Err(e) => return Some(Err(e)),
         };
-        Some(Ok(found
+        let limited = found.len() >= crate::provider::SEARCH_LIMIT as usize;
+        let hits = found
             .into_iter()
             .filter_map(|(path, entry)| {
                 let found = IndexedEntry {
@@ -562,7 +563,8 @@ impl Core {
                 crate::app_index::index_hit(&root.uri.location, &root.uri.path, found, query.include_hidden)
             })
             .filter(|h| matcher.matches(&h.entry, &classify_by_extension))
-            .collect()))
+            .collect();
+        Some(Ok((hits, limited)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -575,8 +577,8 @@ impl Core {
         query: &search::SearchQuery,
         cancel: &Arc<AtomicBool>,
         out: &mpsc::Sender<ScopeEvent>,
-    ) -> Result<u64> {
-        let first = self.indexed_hits(root, indexed, query).await?;
+    ) -> Result<(u64, bool)> {
+        let (first, limited) = self.indexed_hits(root, indexed, query).await?;
         let mut shown: std::collections::HashSet<Uri> = first.iter().map(|h| h.uri.clone()).collect();
         if !first.is_empty() {
             let _ = out
@@ -592,12 +594,12 @@ impl Core {
             .get(&indexed.location)
             .is_some_and(|l| l.is_local());
         if !local || cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            return Ok(shown.len() as u64);
+            return Ok((shown.len() as u64, limited));
         }
         if self.index_refresh_root(indexed, cancel).await.is_err() {
-            return Ok(shown.len() as u64);
+            return Ok((shown.len() as u64, limited));
         }
-        let fresh = self.indexed_hits(root, indexed, query).await?;
+        let (fresh, limited) = self.indexed_hits(root, indexed, query).await?;
         let now: std::collections::HashSet<Uri> = fresh.iter().map(|h| h.uri.clone()).collect();
         let gone: Vec<Uri> = shown.iter().filter(|u| !now.contains(*u)).cloned().collect();
         let added: Vec<SearchHit> = fresh.into_iter().filter(|h| !shown.contains(&h.uri)).collect();
@@ -614,7 +616,7 @@ impl Core {
                 .await;
         }
         shown = now;
-        Ok(shown.len() as u64)
+        Ok((shown.len() as u64, limited))
     }
 
     async fn search_group(
@@ -637,9 +639,10 @@ impl Core {
                     .search_index(group, root_index, root, &indexed, query, &cancel, &out)
                     .await
                 {
-                    Ok(hits) => {
+                    Ok((hits, limited)) => {
                         searched += 1;
                         total.hits += hits;
+                        total.limited |= limited;
                     }
                     Err(e) => {
                         total.errors += 1;
@@ -649,9 +652,10 @@ impl Core {
                 continue;
             }
             match self.server_hits(root, query).await {
-                Some(Ok(hits)) => {
+                Some(Ok((hits, limited))) => {
                     searched += 1;
                     total.hits += hits.len() as u64;
+                    total.limited |= limited;
                     if !hits.is_empty() {
                         let _ = out
                             .send(ScopeEvent::Hits {

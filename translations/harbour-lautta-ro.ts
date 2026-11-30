@@ -2623,5 +2623,17 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Acesta este un canal sau un dispozitiv, nu un fișier.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Primul %n rezultat</numerusform>
+            <numerusform>Primele %n rezultate</numerusform>
+            <numerusform>Primele %n de rezultate</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Nu sunt afișate toate rezultatele. Restrânge căutarea ca să vezi restul.</translation>
+    </message>
 </context>
 </TS>

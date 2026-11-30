@@ -234,6 +234,7 @@ pub struct SearchSummary {
     pub hits: u64,
     pub errors: u64,
     pub canceled: bool,
+    pub limited: bool,
 }
 
 pub type FolderProgress = Arc<dyn Fn(u64) + Send + Sync>;
@@ -316,6 +317,7 @@ pub async fn search(
         hits,
         errors: stats.errors,
         canceled: options.cancel.load(Ordering::Relaxed),
+        limited: false,
     })
 }
 
