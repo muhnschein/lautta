@@ -228,6 +228,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
     if is_move(env) {
+        env.dst.sync(&plan.dst.path).await?;
         remove_if_exists(&*env.src, &plan.src.path).await?;
     }
     Ok(())
@@ -957,6 +958,28 @@ mod tests {
             .filter(|c| c.starts_with("checksum"))
             .collect();
         assert_eq!(sums.len(), 2, "both sides were summed: {sums:?}");
+    }
+
+    #[tokio::test]
+    async fn a_move_keeps_the_source_until_the_copy_is_on_storage() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        dst.fail_next("sync", "a", Error::kind(ErrorKind::Io));
+        let e = env(&src, &dst, false, OperationKind::Move);
+        let err = run_item(&e, &job(item("a", "a", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Io);
+        assert_eq!(src.read_file("a").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_does_not_wait_for_storage() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        run_item(&e, &job(item("a", "a", Kind::File, 4))).await.unwrap();
+        assert!(!dst.calls().iter().any(|c| c.starts_with("sync")));
     }
 
     #[tokio::test]

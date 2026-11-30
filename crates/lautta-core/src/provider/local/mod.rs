@@ -722,6 +722,11 @@ impl Provider for LocalProvider {
         })
         .await
     }
+
+    async fn sync(&self, path: &VPath) -> Result<()> {
+        let real = self.real_path(path);
+        blocking(move || Ok(sys::sync_entry(&real)?)).await
+    }
 }
 
 #[cfg(test)]
