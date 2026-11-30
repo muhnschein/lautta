@@ -67,6 +67,7 @@ fn capabilities_come_from_the_filesystem() {
         cap::SET_MTIME,
         cap::SERVER_COPY,
         cap::SYMLINKS,
+        cap::RESUME_UPLOAD,
     ] {
         assert!(c.has(f), "{f}");
     }

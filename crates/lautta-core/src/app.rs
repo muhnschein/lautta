@@ -308,11 +308,9 @@ impl Core {
 
     pub async fn plan(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Plan> {
         let settings = self.settings();
-        let dest_is_local = self.locations.to_local_path(&dest).is_some();
         let opts = PlanOptions {
             threshold_items: settings.large_op_items,
             threshold_bytes: settings.large_op_bytes,
-            dest_is_local,
             ..PlanOptions::default()
         };
         let cancel = AtomicBool::new(false);

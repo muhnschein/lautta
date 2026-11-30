@@ -39,6 +39,8 @@ pub struct ItemEnv {
 pub struct ItemJob {
     pub plan: PlanItem,
     pub temp_name: Vec<u8>,
+    pub fresh: bool,
+    pub children_planned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,6 +162,11 @@ pub async fn cleanup_temp(dst: &dyn Provider, job: &ItemJob) {
     }
 }
 
+async fn same_file(env: &ItemEnv, plan: &PlanItem) -> bool {
+    let src = env.src.file_id(&plan.src.path).await;
+    src.is_some() && src == env.dst.file_id(&plan.dst.path).await
+}
+
 async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     let can_resume = env.dst.capabilities().has(cap::RESUME_UPLOAD);
@@ -176,6 +183,9 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         can_resume,
         add_only,
     ) {
+        Decision::Proceed(_) if existing.is_some() && same_file(env, plan).await => {
+            return Ok(Outcome::Skipped)
+        }
         Decision::Proceed(m) => m,
         Decision::Skip => return Ok(Outcome::Skipped),
         Decision::KeepBoth => return keep_both(env, plan).await,
@@ -223,7 +233,9 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     if env.same_location && caps.has(cap::SERVER_COPY) && !mode.resume {
         server_copy_to(env, plan, &write_path, temp_used, mode).await?;
     } else {
-        let offset = committed_offset(env, &write_path, total, mode, temp_used).await?;
+        let partial_is_ours =
+            !job.fresh && plan.size == src_entry.size && plan.mtime_ms == src_entry.modified_ms();
+        let offset = committed_offset(env, &write_path, total, mode, temp_used, partial_is_ours).await?;
         stream_to(env, job, &write_path, offset, total, mode, &src_entry).await?;
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
@@ -262,8 +274,13 @@ async fn committed_offset(
     total: Option<u64>,
     mode: WriteMode,
     temp_used: bool,
+    partial_is_ours: bool,
 ) -> Result<u64> {
     if !temp_used && !mode.resume {
+        return Ok(0);
+    }
+    if !mode.resume && !partial_is_ours {
+        remove_if_exists(&*env.dst, write_path).await?;
         return Ok(0);
     }
     let Some(existing) = stat_opt(&*env.dst, write_path).await? else {
@@ -553,16 +570,22 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Decision::Ask(c) => return Ok(Outcome::Ask(c)),
     };
     commit(env, true)?;
-    if env.same_location && is_move(env) && !mode.merge {
+    let one_rename = env.same_location && is_move(env);
+    if one_rename && !mode.merge {
         match env
             .dst
             .rename(&plan.src.path, &plan.dst.path, RenameMode::NoReplace)
             .await
         {
             Ok(()) => return Ok(Outcome::Subtree),
-            Err(e) if rename_unavailable(&e) => {}
+            Err(e) if rename_unavailable(&e) && (job.children_planned || is_empty_dir(env, plan).await?) => {}
             Err(e) => return Err(e),
         }
+    } else if one_rename && !job.children_planned && !is_empty_dir(env, plan).await? {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "a folder moved within one place cannot be merged into an existing folder",
+        ));
     }
     match env.dst.make_dir(&plan.dst.path, !mode.merge).await {
         Ok(()) => Ok(Outcome::Done),
@@ -574,6 +597,10 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         },
         Err(e) => Err(e),
     }
+}
+
+async fn is_empty_dir(env: &ItemEnv, plan: &PlanItem) -> Result<bool> {
+    Ok(list_all(&*env.src, &plan.src.path, Lane::Bulk).await?.is_empty())
 }
 
 async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
@@ -597,9 +624,13 @@ async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     };
     commit(env, true)?;
     if mode.replace {
-        env.dst.remove_file(&plan.dst.path).await?;
+        let temp = temp_path(&plan.dst, &job.temp_name)?;
+        remove_if_exists(&*env.dst, &temp).await?;
+        env.dst.make_symlink(&target, &temp).await?;
+        env.dst.rename(&temp, &plan.dst.path, RenameMode::Replace).await?;
+    } else {
+        env.dst.make_symlink(&target, &plan.dst.path).await?;
     }
-    env.dst.make_symlink(&target, &plan.dst.path).await?;
     if is_move(env) {
         remove_if_exists(&*env.src, &plan.src.path).await?;
     }
@@ -689,6 +720,8 @@ mod tests {
         ItemJob {
             temp_name: temp_name_for(&name, 1, 0),
             plan,
+            fresh: false,
+            children_planned: false,
         }
     }
 
@@ -943,6 +976,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_folder_whose_rename_crosses_devices_is_not_done_without_its_contents() {
+        let p = MemoryProvider::default();
+        p.add_file("d/f", b"data", 1);
+        p.fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
+        let e = env(&p, &p, true, OperationKind::Move);
+        let out = run_item(&e, &job(item("d", "e", Kind::Dir, 0))).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::CrossesDevice);
+        assert!(p.exists("d/f"));
+        assert!(!p.exists("e"));
+    }
+
+    #[tokio::test]
+    async fn a_folder_whose_rename_crosses_devices_is_made_when_empty_or_its_children_are_planned() {
+        for (children_planned, file) in [(false, None), (true, Some("d/f"))] {
+            let p = MemoryProvider::default();
+            p.add_dir("d");
+            if let Some(f) = file {
+                p.add_file(f, b"data", 1);
+            }
+            p.fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
+            let e = env(&p, &p, true, OperationKind::Move);
+            let j = ItemJob {
+                children_planned,
+                ..job(item("d", "e", Kind::Dir, 0))
+            };
+            assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+            assert!(p.exists("e"));
+        }
+    }
+
+    #[tokio::test]
+    async fn merging_a_folder_moved_within_one_place_needs_its_children_planned() {
+        for (children_planned, merged) in [(false, false), (true, true)] {
+            let p = MemoryProvider::default();
+            p.add_file("d/f", b"data", 1);
+            p.add_dir("e");
+            let e = env(&p, &p, true, OperationKind::Move);
+            let mut it = item("d", "e", Kind::Dir, 0);
+            it.resolution = Some(ConflictChoice::Merge);
+            let j = ItemJob {
+                children_planned,
+                ..job(it)
+            };
+            let out = run_item(&e, &j).await;
+            assert_eq!(out.is_ok(), merged, "{out:?}");
+            assert!(p.exists("d/f"));
+        }
+    }
+
+    #[tokio::test]
+    async fn replacing_a_file_with_a_link_that_cannot_be_made_keeps_the_file() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_symlink("l", "target");
+        dst.add_file("l", b"keep me", 1);
+        let mut it = item("l", "l", Kind::Symlink, 0);
+        it.resolution = Some(ConflictChoice::Replace);
+        let j = job(it);
+        let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+        dst.fail_next("make_symlink", &temp, Error::kind(ErrorKind::PermissionDenied));
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let out = run_item(&e, &j).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::PermissionDenied);
+        assert_eq!(dst.read_file("l").as_deref(), Some(&b"keep me"[..]));
+        assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+        assert_eq!(dst.read_link(&vp("l")).await.unwrap(), b"target");
+        assert!(!dst.exists(&temp));
+    }
+
+    #[tokio::test]
     async fn cross_location_move_copies_verifies_and_deletes_the_source() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
         src.add_file("a", b"data", 1);
@@ -999,14 +1101,46 @@ mod tests {
     #[tokio::test]
     async fn resumes_from_the_partial_temp_file() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
-        src.add_file("big", b"0123456789", 1);
+        src.add_file("big", b"0123456789", 5000);
         let j = job(item("big", "big", Kind::File, 10));
         let temp = String::from_utf8(j.temp_name.clone()).unwrap();
-        dst.add_file(&temp, b"0123", 1);
+        dst.add_file(&temp, b"ABCD", 1);
         let e = env(&src, &dst, false, OperationKind::Copy);
         run_item(&e, &j).await.unwrap();
-        assert_eq!(dst.read_file("big").unwrap(), b"0123456789");
+        assert_eq!(dst.read_file("big").unwrap(), b"ABCD456789");
         assert!(!dst.exists(&temp));
+    }
+
+    #[tokio::test]
+    async fn a_fresh_copy_does_not_continue_a_stale_partial_of_another_file() {
+        for stale in [&b"OLD"[..], b"OLD content"] {
+            let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+            src.add_file("f", b"new content", 5000);
+            let j = ItemJob {
+                fresh: true,
+                ..job(item("f", "f", Kind::File, 11))
+            };
+            let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+            dst.add_file(&temp, stale, 1);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            run_item(&e, &j).await.unwrap();
+            assert_eq!(dst.read_file("f").unwrap(), b"new content");
+            assert!(!dst.exists(&temp));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partial_is_not_continued_once_its_source_changed() {
+        for (size, mtime_ms) in [(11, 6000), (12, 5000)] {
+            let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+            src.add_file("f", &b"new content!"[..size], mtime_ms);
+            let j = job(item("f", "f", Kind::File, 11));
+            let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+            dst.add_file(&temp, b"old c", 1);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            run_item(&e, &j).await.unwrap();
+            assert_eq!(dst.read_file("f").unwrap(), &b"new content!"[..size]);
+        }
     }
 
     #[tokio::test]
@@ -1025,7 +1159,7 @@ mod tests {
     #[tokio::test]
     async fn an_oversized_or_complete_partial_is_handled() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
-        src.add_file("f", b"0123", 1);
+        src.add_file("f", b"0123", 5000);
         let j = job(item("f", "f", Kind::File, 4));
         let temp = String::from_utf8(j.temp_name.clone()).unwrap();
         dst.add_file(&temp, b"0123456", 1);

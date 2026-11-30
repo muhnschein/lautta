@@ -751,6 +751,8 @@ impl Inner {
                     &ItemJob {
                         plan: item.plan,
                         temp_name,
+                        fresh: false,
+                        children_planned: false,
                     },
                 )
                 .await;
@@ -1105,6 +1107,7 @@ impl Inner {
                 ));
                 job.plan = item.plan.clone();
                 job.temp_name = item.temp_name.clone().unwrap_or_default();
+                job.fresh = true;
             } else if item.state == ItemState::Pending && item.plan.dst.is_inside(&old) {
                 let rel = item.plan.dst.path.strip_prefix(&old.path).unwrap_or_default();
                 item.plan.dst = Uri::new(new_dst.location.clone(), new_dst.path.join_path(&rel));
@@ -1259,11 +1262,12 @@ impl Inner {
     }
 
     fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
-        let (plan, temp_name, op, options) = {
+        let (plan, temp_name, fresh, children_planned, op, options) = {
             let mut st = self.lock();
             let live = st.live.get_mut(&pick.transfer)?;
             let item = live.t.items.get_mut(pick.seq as usize)?;
-            if item.temp_name.is_none() {
+            let fresh = item.temp_name.is_none();
+            if fresh {
                 let name = item.plan.dst.name().unwrap_or(b"item").to_vec();
                 item.temp_name = Some(exec::temp_name_for(&name, pick.transfer, pick.seq));
                 self.write_item(live, pick.seq);
@@ -1272,6 +1276,11 @@ impl Inner {
             (
                 item.plan.clone(),
                 item.temp_name.clone().unwrap_or_default(),
+                fresh,
+                live.t
+                    .items
+                    .get(pick.seq as usize + 1)
+                    .is_some_and(|next| next.plan.src.is_inside(&item.plan.src)),
                 live.t.kind,
                 live.t.options.clone(),
             )
@@ -1306,7 +1315,12 @@ impl Inner {
         };
         Some(Prepared {
             env,
-            job: ItemJob { plan, temp_name },
+            job: ItemJob {
+                plan,
+                temp_name,
+                fresh,
+                children_planned,
+            },
         })
     }
 }
@@ -1320,6 +1334,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
     let mut attempt = 0;
     loop {
         let res = exec::run_item(&env, &job).await;
+        job.fresh = false;
         match inner.on_result(pick, &mut job, res, attempt) {
             Next::Stop => return,
             Next::Rerun => {}
@@ -1426,6 +1441,8 @@ mod tests {
             let mut job = ItemJob {
                 plan: file_item("f", "f"),
                 temp_name: Vec::new(),
+                fresh: false,
+                children_planned: false,
             };
             tokio::spawn(async move {
                 assert!(!inner.commit(pick, true), "commit");
