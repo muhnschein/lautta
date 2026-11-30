@@ -20,7 +20,7 @@ use crate::vpath::VPath;
 use async_trait::async_trait;
 use blocks::{from_io, BlockSource, BLOCK};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -250,7 +250,7 @@ impl Index {
         if path.is_root() {
             return;
         }
-        let node = Node {
+        let mut node = Node {
             kind: raw.kind,
             size: raw.size,
             mtime: raw.mtime,
@@ -258,9 +258,25 @@ impl Index {
             link: raw.link,
             loc: raw.loc,
         };
+        if node.kind == Kind::File && node.link.is_some() {
+            let Some(target) = self.hard_link_target(node.link.as_deref().unwrap_or_default()) else {
+                self.skipped += 1;
+                return;
+            };
+            node.size = target.size;
+            node.loc = target.loc.clone();
+            node.link = None;
+        }
         if !self.insert(path, node) {
             self.skipped += 1;
         }
+    }
+
+    fn hard_link_target(&self, name: &[u8]) -> Option<&Node> {
+        let path = sanitize(name)?;
+        self.nodes
+            .get(&path)
+            .filter(|n| n.kind == Kind::File && n.link.is_none())
     }
 
     fn insert(&mut self, path: VPath, node: Node) -> bool {
@@ -444,20 +460,32 @@ impl Inner {
     }
 
     fn resolve(&self, path: &VPath, follow: bool) -> Result<(VPath, &Node)> {
-        let mut cur = path.clone();
-        for _ in 0..=MAX_HOPS {
-            let node = self.node(&cur)?;
-            if !follow || node.kind != Kind::Symlink {
-                return Ok((cur, node));
+        let mut rest: VecDeque<Vec<u8>> = path.components().map(<[u8]>::to_vec).collect();
+        let mut cur = VPath::root();
+        let mut hops = 0;
+        while let Some(name) = rest.pop_front() {
+            let next = cur.join(&name)?;
+            let node = self.node(&next)?;
+            if node.kind != Kind::Symlink || (rest.is_empty() && !follow) {
+                cur = next;
+                continue;
             }
-            let target = self.link_bytes(&cur, node)?;
-            cur = resolve_link(&cur.parent().unwrap_or_default(), &target)
-                .ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
+            hops += 1;
+            if hops > MAX_HOPS {
+                return Err(Error::new(
+                    ErrorKind::InvalidArgument,
+                    "too many levels of symbolic links",
+                ));
+            }
+            let target = self.link_bytes(&next, node)?;
+            let resolved = resolve_link(&cur, &target).ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
+            let mut next_rest: VecDeque<Vec<u8>> = resolved.components().map(<[u8]>::to_vec).collect();
+            next_rest.append(&mut rest);
+            rest = next_rest;
+            cur = VPath::root();
         }
-        Err(Error::new(
-            ErrorKind::InvalidArgument,
-            "too many levels of symbolic links",
-        ))
+        let node = self.node(&cur)?;
+        Ok((cur, node))
     }
 
     fn link_bytes(&self, _path: &VPath, node: &Node) -> Result<Vec<u8>> {
