@@ -15,6 +15,8 @@ ApplicationWindow {
     property bool removed
     property var page
     property var gone: []
+    property var row
+    property var menu
 
     ViewerTools { id: tools }
 
@@ -67,17 +69,25 @@ ApplicationWindow {
         return null
     }
 
-    function openMenu() {
-        var menus = findAll(win, function(x) {
-            return x._activatedMenuItem !== undefined && x._expanded === true
-        }, [])
-        return menus.length === 1 ? menus[0] : null
+    function rowOf(tile) {
+        var row = tile
+        while (row && row.objectName !== "trashGridRow")
+            row = row.parent
+        return row
     }
 
-    function anyMenuOpen() {
-        return findAll(win, function(x) {
-            return x._activatedMenuItem !== undefined && (x._expanded === true || x.active === true)
-        }, []).length > 0
+    function holdTile(name) {
+        var t = tile(name)
+        win.row = rowOf(t)
+        if (!win.row)
+            return win.fail("the grid row of " + name)
+        t.openMenu()
+        win.menu = win.row._menuItem || win.row.openMenu()
+        return true
+    }
+
+    function menuShown() {
+        return win.menu && win.row.menuOpen && win.menu._expanded === true
     }
 
     function deleteNow(menu) {
@@ -108,8 +118,8 @@ ApplicationWindow {
                 return win.fail("step " + win.step + " timed out, page " + (win.page ? win.page.status + " grid " + win.page.gridMode : "none")
                                 + ", tiles " + win.findAll(win.page, function(x) { return x.objectName === "trashGridTile" }, []).length
                                 + ", remorse " + !!win.remorse() + ", removed " + JSON.stringify(win.gone)
-                                + ", menus " + win.findAll(win, function(x) { return x._activatedMenuItem !== undefined }, [])
-                                    .map(function(m) { return m._expanded + "/" + m.active }).join(","))
+                                + ", row " + !!win.row + " menu open " + (win.row ? win.row.menuOpen : "-")
+                                + ", menu " + (win.menu ? win.menu._expanded : "none"))
             switch (win.step) {
             case 0:
                 for (var i = 0; i < win.files.length; ++i) {
@@ -131,28 +141,28 @@ ApplicationWindow {
             case 2:
                 if (win.page.status !== PageStatus.Active || !win.page.gridMode || !win.tile(win.files[0]) || !win.tile(win.files[1]))
                     break
-                win.tile(win.files[0]).openMenu()
+                if (win.holdTile(win.files[0]) !== true)
+                    return
                 win.next()
                 break
             case 3:
-                var first = win.openMenu()
-                if (!first)
+                if (!win.menuShown())
                     break
-                if (win.deleteNow(first) !== true)
+                if (win.deleteNow(win.menu) !== true)
                     return
                 win.next()
                 break
             case 4:
-                if (!win.remorse() || win.anyMenuOpen())
+                if (!win.remorse() || win.row.menuOpen)
                     break
-                win.tile(win.files[1]).openMenu()
+                if (win.holdTile(win.files[1]) !== true)
+                    return
                 win.next()
                 break
             case 5:
-                var second = win.openMenu()
-                if (!second)
+                if (!win.menuShown())
                     break
-                if (win.deleteNow(second) !== true)
+                if (win.deleteNow(win.menu) !== true)
                     return
                 win.next()
                 break
