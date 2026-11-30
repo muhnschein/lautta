@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says the connection was lost instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
+- A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says so instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
 - On Home, the pictures inside the Documents, Downloads, Pictures and other standard folder icons sit a little higher, so they look centred in the folder.
 - *View options* no longer has *Largest server file with a thumbnail* and *Thumbnail cache*. Lautta now always makes thumbnails of server pictures and PDFs up to 20 MB and keeps up to 200 MB of thumbnails, the values it used before unless you changed them. If you had picked other values, they are forgotten and these apply.
 - The blue edge around the page in Lautta's app icon is now the same width all the way round. Before, it was wider at the top left and narrower at the top right.
