@@ -18,7 +18,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      languages: ${{ steps.diff.outputs.languages }}
       query_tests: ${{ steps.diff.outputs.query_tests }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -28,7 +27,7 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
-        run: ./tools/ci/codeql-languages.sh >> "$GITHUB_OUTPUT"
+        run: ./tools/ci/codeql-query-tests.sh >> "$GITHUB_OUTPUT"
 
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -40,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ${{ fromJSON(needs.changes.outputs.languages) }}
+        language: [actions, rust]
     env:
       CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: -test
       CODEQL_EXTRACTOR_RUST_OPTION_CARGO_FEATURES: default
