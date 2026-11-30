@@ -7,9 +7,10 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
+use crate::room::Room;
 use crate::uri::Uri;
 use crate::vpath::{validate_name, VPath};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,6 +65,7 @@ pub struct CompressOptions {
     pub level: u32,
     pub total_hint: Option<u64>,
     pub spool_dir: Option<std::path::PathBuf>,
+    pub room: Room,
     pub progress: ProgressSink,
     pub cancel: Arc<AtomicBool>,
     pub password: Option<Password>,
@@ -76,6 +78,7 @@ impl CompressOptions {
             level: 6,
             total_hint: None,
             spool_dir: None,
+            room: Room::default(),
             password: None,
             progress: no_progress(),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -215,23 +218,32 @@ fn sevenz_err(e: sevenz_rust2::Error) -> io::Error {
     io::Error::other(format!("7z: {e}"))
 }
 
+trait Spool: Read + Write + Seek + Send {}
+
+impl<T: Read + Write + Seek + Send> Spool for T {}
+
 struct SevenZ<W: Sink> {
-    archive: sevenz_rust2::ArchiveWriter<std::fs::File>,
+    archive: sevenz_rust2::ArchiveWriter<Box<dyn Spool>>,
     level: u32,
     forward: Option<W>,
     aes: Option<sevenz_rust2::encoder_options::AesEncoderOptions>,
 }
 
 impl<W: Sink> SevenZ<W> {
-    fn new(sink: W, level: u32, spool_dir: Option<&Path>, password: Option<&Password>) -> io::Result<Self> {
-        let (file, forward) = match sink.into_file() {
-            Ok(file) => (file, None),
+    fn new(sink: W, level: u32, opts: &CompressOptions) -> io::Result<Self> {
+        let (file, forward): (Box<dyn Spool>, _) = match sink.into_file() {
+            Ok(file) => (Box::new(file), None),
             Err(sink) => {
-                let dir = spool_dir.map_or_else(std::env::temp_dir, Path::to_path_buf);
+                let dir = opts.spool_dir.clone().unwrap_or_else(std::env::temp_dir);
                 std::fs::create_dir_all(&dir)?;
-                (tempfile::tempfile_in(dir)?, Some(sink))
+                let spool = opts
+                    .room
+                    .guard(tempfile::tempfile_in(dir)?, 0)
+                    .map_err(|e| io::Error::new(io::ErrorKind::StorageFull, e))?;
+                (Box::new(spool), Some(sink))
             }
         };
+        let password = opts.password.as_ref();
         let archive = sevenz_rust2::ArchiveWriter::new(file).map_err(sevenz_err)?;
         let aes = password.map(|p| {
             let mut o = sevenz_rust2::encoder_options::AesEncoderOptions::new(p.as_str().into());
@@ -318,12 +330,7 @@ fn new_writer<W: Sink>(opts: &CompressOptions, sink: W) -> io::Result<Box<dyn Me
     let level = opts.level.min(9);
     Ok(match opts.kind {
         ArchiveKind::Zip => Box::new(zipstream::ZipStream::new(sink, level, opts.password.clone())),
-        ArchiveKind::SevenZ => Box::new(SevenZ::new(
-            sink,
-            level,
-            opts.spool_dir.as_deref(),
-            opts.password.as_ref(),
-        )?),
+        ArchiveKind::SevenZ => Box::new(SevenZ::new(sink, level, opts)?),
         ArchiveKind::TarXz => Box::new(Tar {
             builder: tar::Builder::new(xz2::write::XzEncoder::new(sink, level)),
             close: |e| e.finish()?.flush(),

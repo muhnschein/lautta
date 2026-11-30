@@ -231,6 +231,7 @@ fn io_kind(err: &std::io::Error) -> ErrorKind {
         K::TimedOut => ErrorKind::TimedOut,
         K::Unsupported => ErrorKind::Unsupported,
         K::Interrupted => ErrorKind::Canceled,
+        K::StorageFull => ErrorKind::NoSpace,
         _ => ErrorKind::Io,
     }
 }
@@ -272,6 +273,12 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_storage_without_an_errno_is_no_space() {
+        let err = std::io::Error::new(std::io::ErrorKind::StorageFull, "reserve reached");
+        assert_eq!(Error::from_io(&err).kind, ErrorKind::NoSpace);
+    }
 
     #[test]
     fn names_round_trip() {
