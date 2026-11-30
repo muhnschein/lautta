@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Long texts and Markdown files with a non-breaking space or a Japanese or Chinese full-width space no longer close Lautta in the reading view ([#336](https://github.com/muhnschein/lautta/issues/336)).
 - Moving files to the memory card, from a server to the phone, or into the Trash across storage now waits until the copy is safely on storage before deleting the original. Before, a power cut or a pulled card right after the move could leave an empty or cut-off copy with the original already gone ([#352](https://github.com/muhnschein/lautta/issues/352)).
 - Moving a folder that holds a link to another folder now moves the link itself, so it still points at the same folder. Before, Lautta moved the files the link pointed at and emptied the folder it pointed to. When the destination can't keep links, such as a server, Lautta copies the files the link shows and leaves the folder it points to alone ([#335](https://github.com/muhnschein/lautta/issues/335)).
 - Search with a size or date filter now finds files on the phone and memory card that were changed in place after they were added to the search list, such as a log that grew or a document saved without a temporary copy. Results also show their current size and date. Before, the filters used the size and date from when the file was first listed ([#354](https://github.com/muhnschein/lautta/issues/354)).
