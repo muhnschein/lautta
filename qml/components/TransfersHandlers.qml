@@ -29,6 +29,29 @@ Item {
         next()
     }
 
+    function stillOpen(entry) {
+        var open = JSON.parse(Transfers.questionsJson(entry.props.transferId))
+        for (var i = 0; i < open.length; ++i) {
+            if (open[i].item === entry.props.item)
+                return open[i]
+        }
+        return null
+    }
+
+    function dropSettled() {
+        var kept = []
+        for (var i = 0; i < queue.length; ++i) {
+            var fresh = stillOpen(queue[i])
+            if (fresh) {
+                queue[i].props.conflict = fresh
+                kept.push(queue[i])
+            } else {
+                delete asked[queue[i].key]
+            }
+        }
+        queue = kept
+    }
+
     function next() {
         if (dialogOpen || queue.length === 0)
             return
@@ -38,6 +61,7 @@ Item {
             var done = function () {
                 delete asked[entry.key]
                 dialogOpen = false
+                dropSettled()
                 next()
             }
             if (!dialog) {
