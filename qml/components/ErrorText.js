@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 .pragma library
+.import "Args.js" as Args
 .import Sailfish.Silica 1.0 as Silica
 
 function _size(bytes) {
@@ -163,9 +164,9 @@ function _noSpace(loc, c) {
     if (c.needed !== undefined && c.free !== undefined) {
         if (loc)
             //% "Not enough space on %1 (needs %2, %3 free)."
-            return qsTrId("lautta-err-no-space-sizes").arg(loc).arg(_size(c.needed)).arg(_size(c.free))
+            return Args.fill(qsTrId("lautta-err-no-space-sizes"), loc, _size(c.needed), _size(c.free))
         //% "Not enough space (needs %1, %2 free)."
-        return qsTrId("lautta-err-no-space-sizes-unnamed").arg(_size(c.needed)).arg(_size(c.free))
+        return Args.fill(qsTrId("lautta-err-no-space-sizes-unnamed"), _size(c.needed), _size(c.free))
     }
     return _pick(loc,
                  //% "Not enough space on %1."

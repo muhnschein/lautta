@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "../components/Args.js" as Args
 
 Dialog {
     id: dialog
@@ -14,7 +15,7 @@ Dialog {
     function message() {
         if (count === 1)
             //% "“%1” will be deleted from %2. This can't be undone."
-            return qsTrId("lautta-delete-permanent-one").arg(App.nameOf(uris[0])).arg(place)
+            return Args.fill(qsTrId("lautta-delete-permanent-one"), App.nameOf(uris[0]), place)
         //% "%n items will be deleted from %1. This can't be undone."
         return qsTrId("lautta-delete-permanent-many", count).arg(place)
     }

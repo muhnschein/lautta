@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- File, folder and server names that contain `%1`, `%2` or similar, such as `C%2B%2B Primer.pdf`, now show as they are in the delete question, in Activity, notifications and folder status lines. Before, part of the name could be replaced by another value, so the delete question could name a file that doesn't exist ([#375](https://github.com/muhnschein/lautta/issues/375)).
 - A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says so instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
 - A large Ogg file on a server, such as FLAC in Ogg or a Theora video, no longer takes seconds to show its thumbnail and audio details. Lautta used to download up to 16 MB of it looking for tags it cannot read; now it reads only the first 64 KB. The same goes for other formats Lautta has no tag reader for, such as CAF, TTA and E-AC-3 ([#314](https://github.com/muhnschein/lautta/issues/314)).
 - When a search finds more than Lautta shows for a place (2000 results per place from the search list or a server's own search), the search page now says so, and the place's heading reads *First 2000 results*. Narrowing such a search searches again instead of filtering the cut list ([#310](https://github.com/muhnschein/lautta/issues/310)).
