@@ -3,7 +3,6 @@
 use lautta_core::app::Core;
 use lautta_core::app_search::{ScopeEvent, SearchRequest, SearchScope};
 use lautta_core::entry::Capabilities;
-use lautta_core::index::sched::Mode;
 use lautta_core::index::store::RootState;
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::paths::AppPaths;
@@ -61,6 +60,7 @@ struct Seen {
     batches: Vec<(usize, Vec<String>)>,
     gone: Vec<String>,
     hits: BTreeMap<usize, u64>,
+    limited: BTreeMap<usize, bool>,
 }
 
 async fn search(
@@ -102,7 +102,9 @@ async fn search_with(
             }
             ScopeEvent::Gone { uris, .. } => seen.gone.extend(uris.iter().map(ToString::to_string)),
             ScopeEvent::Done { group, result } => {
-                seen.hits.insert(group, result.unwrap().hits);
+                let summary = result.unwrap();
+                seen.hits.insert(group, summary.hits);
+                seen.limited.insert(group, summary.limited);
             }
             _ => {}
         }
@@ -278,7 +280,10 @@ async fn the_worker_builds_the_device_index_while_the_app_is_open_and_pauses_beh
         .await
         .expect("device index built");
     let docs = index.store.root("user-documents", &VPath::root()).unwrap();
-    assert_eq!(h.core.index_query(&docs, "deep-note", false, &|_| true).len(), 1);
+    assert_eq!(
+        h.core.index_query(&docs, "deep-note", false, &|_| true).0.len(),
+        1
+    );
     h.core.index_set_conditions(|c| c.app_active = false);
     assert_eq!(index.running(), None, "no worker in the background");
     write(&h.root.join("Documents/charger-note.txt"));
@@ -292,6 +297,7 @@ async fn the_worker_builds_the_device_index_while_the_app_is_open_and_pauses_beh
         while h
             .core
             .index_query(&docs, "charger-note", false, &|_| true)
+            .0
             .is_empty()
         {
             changes.changed().await.unwrap();
@@ -339,10 +345,13 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
         c.charging = true;
         c.battery = Some(80);
     });
-    assert_eq!(index.running(), Some(Mode::Idle));
     assert!(!index.servers_running(), "no server crawl in the background");
     tokio::time::timeout(Duration::from_secs(20), async {
-        while index.running().is_some() {
+        loop {
+            let local: Vec<_> = h.core.index_status().into_iter().filter(|s| s.local).collect();
+            if !local.is_empty() && local.iter().all(|s| s.state == RootState::Ready) {
+                break;
+            }
             changes.changed().await.unwrap();
         }
     })
@@ -357,16 +366,33 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
         "the app in front crawls servers, search closed or not"
     );
     hold.reached.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while index.running().is_some() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the device crawl in front finds nothing new");
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    write(&h.root.join("Documents/charger-note.txt"));
+    index.store.set_state(docs.id, RootState::Pending, None).unwrap();
     h.core.index_set_conditions(|c| c.app_active = false);
     assert!(
         !index.servers_running(),
         "leaving the foreground stops the server crawl"
     );
-    assert_eq!(
-        index.running(),
-        Some(Mode::Idle),
-        "the charger keeps the device crawl going"
-    );
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while h
+            .core
+            .index_query(&docs, "charger-note", false, &|_| true)
+            .0
+            .is_empty()
+        {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the charger keeps the device crawl going");
     let _ = hold.release.send(());
     let listed = |c: &String| c.starts_with("list ");
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -393,7 +419,7 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
     .await
     .expect("the server index finishes in the foreground");
     let root = index.store.root("nv-nas", &VPath::root()).unwrap();
-    assert_eq!(h.core.index_query(&root, "holiday", false, &|_| true).len(), 1);
+    assert_eq!(h.core.index_query(&root, "holiday", false, &|_| true).0.len(), 1);
 }
 
 #[tokio::test]
@@ -475,7 +501,7 @@ async fn on_the_charger_servers_are_indexed_on_wifi_and_on_mobile_data_only_when
         .await
         .expect("the server index is built in the background");
     let root = index.store.root("nv-nas", &VPath::root()).unwrap();
-    assert_eq!(h.core.index_query(&root, "holiday", false, &|_| true).len(), 1);
+    assert_eq!(h.core.index_query(&root, "holiday", false, &|_| true).0.len(), 1);
 
     let hold = nas.hold_next("stat", "/");
     h.core.index_restart();
@@ -491,4 +517,24 @@ async fn on_the_charger_servers_are_indexed_on_wifi_and_on_mobile_data_only_when
     h.core.apply_settings(settings);
     h.core.index_kick();
     assert!(index.servers_running(), "the setting allows mobile data");
+}
+
+#[tokio::test]
+async fn an_indexed_search_past_its_limit_shows_the_limit_and_says_the_list_is_cut() {
+    use lautta_core::index::store::QUERY_LIMIT;
+    let h = home().await;
+    for i in 0..QUERY_LIMIT {
+        write(&h.root.join(format!("Documents/note-{i}.txt")));
+    }
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "note", false).await;
+    assert_eq!(seen.hits[&0], QUERY_LIMIT as u64);
+    assert!(!seen.limited[&0], "exactly the limit is the whole list");
+    write(&h.root.join("Documents/note-more.txt"));
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "note", false).await;
+    assert_eq!(seen.hits[&0], QUERY_LIMIT as u64);
+    assert!(seen.limited[&0], "one past the limit is cut");
+    let shown: usize = seen.batches.iter().map(|(_, b)| b.len()).sum();
+    assert_eq!(shown, QUERY_LIMIT);
 }

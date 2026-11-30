@@ -2513,5 +2513,15 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Đây là một pipe hoặc thiết bị, không phải tệp.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>%n kết quả đầu tiên</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Không phải mọi kết quả đều được hiển thị. Hãy thu hẹp tìm kiếm để xem phần còn lại.</translation>
+    </message>
 </context>
 </TS>

@@ -207,9 +207,9 @@ impl Core {
         text: &str,
         include_hidden: bool,
         keep: &dyn Fn(&SearchHit) -> bool,
-    ) -> Vec<SearchHit> {
+    ) -> (Vec<SearchHit>, bool) {
         let Some(index) = &self.index else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let mut hits = Vec::new();
         let _ = index.store.query_each(&[root.id], text, |found| {
@@ -218,9 +218,11 @@ impl Core {
                     hits.push(hit);
                 }
             }
-            hits.len() < QUERY_LIMIT
+            hits.len() <= QUERY_LIMIT
         });
-        hits
+        let limited = hits.len() > QUERY_LIMIT;
+        hits.truncate(QUERY_LIMIT);
+        (hits, limited)
     }
 
     pub async fn index_refresh_root(&self, root: &RootInfo, stop: &AtomicBool) -> Result<CrawlOutcome> {

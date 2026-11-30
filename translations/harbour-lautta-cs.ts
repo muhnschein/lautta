@@ -2623,5 +2623,17 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Toto je roura nebo zařízení, ne soubor.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>První %n výsledek</numerusform>
+            <numerusform>První %n výsledky</numerusform>
+            <numerusform>Prvních %n výsledků</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Nejsou zobrazeny všechny výsledky. Zbytek uvidíš, když hledání zúžíš.</translation>
+    </message>
 </context>
 </TS>

@@ -2568,5 +2568,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Dette er et rør eller en enhed, ikke en fil.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Første %n resultat</numerusform>
+            <numerusform>Første %n resultater</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Ikke alle resultater vises. Indsnævr søgningen for at se resten.</translation>
+    </message>
 </context>
 </TS>
