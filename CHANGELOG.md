@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Search with a size or date filter now finds files on the phone and memory card that were changed in place after they were added to the search list, such as a log that grew or a document saved without a temporary copy. Results also show their current size and date. Before, the filters used the size and date from when the file was first listed ([#354](https://github.com/muhnschein/lautta/issues/354)).
 - A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says so instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
 - A large Ogg file on a server, such as FLAC in Ogg or a Theora video, no longer takes seconds to show its thumbnail and audio details. Lautta used to download up to 16 MB of it looking for tags it cannot read; now it reads only the first 64 KB. The same goes for other formats Lautta has no tag reader for, such as CAF, TTA and E-AC-3 ([#314](https://github.com/muhnschein/lautta/issues/314)).
 - A search with a [...] set in it, such as `*.[jp][pn]g` or `*[0-9]*`, finds the same files in phone folders and on servers as anywhere else. Before, it could find only some of them, or none ([#343](https://github.com/muhnschein/lautta/issues/343)).

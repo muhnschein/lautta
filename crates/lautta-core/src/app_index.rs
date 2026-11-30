@@ -206,15 +206,15 @@ impl Core {
         root: &RootInfo,
         text: &str,
         include_hidden: bool,
-        keep: &dyn Fn(&SearchHit) -> bool,
+        keep: &dyn Fn(&mut SearchHit) -> bool,
     ) -> (Vec<SearchHit>, bool) {
         let Some(index) = &self.index else {
             return (Vec::new(), false);
         };
         let mut hits = Vec::new();
         let _ = index.store.query_each(&[root.id], text, |found| {
-            if let Some(hit) = index_hit(&root.location, &root.path, found, include_hidden) {
-                if keep(&hit) {
+            if let Some(mut hit) = index_hit(&root.location, &root.path, found, include_hidden) {
+                if keep(&mut hit) {
                     hits.push(hit);
                 }
             }

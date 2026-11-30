@@ -552,12 +552,29 @@ impl Core {
         let needle = literal_needle(query.text.trim(), query.mode);
         let matcher = search::Matcher::new(query)?;
         Ok(self.index_query(indexed, &needle, true, &|h| {
-            h.folder_uri.path.starts_with(&root.uri.path)
-                && h.uri != root.uri
-                && (query.include_hidden
-                    || !crate::app_index::hidden_below(&root.uri.path, &h.folder_uri.path))
-                && matcher.matches(&h.entry, &classify_by_extension)
+            if !h.folder_uri.path.starts_with(&root.uri.path)
+                || h.uri == root.uri
+                || (!query.include_hidden
+                    && crate::app_index::hidden_below(&root.uri.path, &h.folder_uri.path))
+            {
+                return false;
+            }
+            self.restat_file(h);
+            matcher.matches(&h.entry, &classify_by_extension)
         }))
+    }
+
+    fn restat_file(&self, hit: &mut SearchHit) {
+        let Some(path) = self.locations.to_local_path(&hit.uri) else {
+            return;
+        };
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_file() => {
+                hit.entry.size = Some(meta.len());
+                hit.entry.modified = meta.modified().ok();
+            }
+            _ => {}
+        }
     }
 
     async fn server_hits(
