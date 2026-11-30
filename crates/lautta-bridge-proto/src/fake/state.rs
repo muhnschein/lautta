@@ -5,7 +5,7 @@ use crate::access::{self, After, Level, Own};
 use crate::wire::{
     drive_info, feature, location_state, WireCapabilities, WireDrive, WireLocation, WireNearby,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -461,6 +461,7 @@ pub struct SessionState {
     next_id: u32,
     next_handle: u32,
     pub handles: HashMap<u32, (String, Vec<u8>)>,
+    pub lost_handles: HashSet<u32>,
     jobs: HashMap<u32, Arc<AtomicBool>>,
     pub discovering: bool,
 }
@@ -483,6 +484,7 @@ impl Session {
                 next_id: 1,
                 next_handle: 1,
                 handles: HashMap::new(),
+                lost_handles: HashSet::new(),
                 jobs: HashMap::new(),
                 discovering: false,
             }),
@@ -528,6 +530,10 @@ impl Session {
             s.handles.insert(id, (loc.to_owned(), path.to_vec()));
             id
         })
+    }
+
+    pub fn lose_handles(&self) {
+        self.with(|s| s.lost_handles.extend(s.handles.keys().copied()));
     }
 
     pub fn register_job(&self, id: u32) -> Arc<AtomicBool> {
@@ -658,6 +664,9 @@ mod tests {
         let h = s.add_handle("account:1", b"f");
         assert_eq!(s.open_handles(), 1);
         assert!(s.with(|st| st.handles.contains_key(&h)));
+        s.lose_handles();
+        let later = s.add_handle("account:1", b"g");
+        assert!(s.with(|st| st.lost_handles.contains(&h) && !st.lost_handles.contains(&later)));
     }
 
     #[test]

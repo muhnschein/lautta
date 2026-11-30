@@ -2568,5 +2568,16 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>ഇത് ഒരു പൈപ്പോ ഉപകരണമോ ആണ്, ഫയൽ അല്ല.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>ആദ്യ %n ഫലം</numerusform>
+            <numerusform>ആദ്യ %n ഫലങ്ങൾ</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>എല്ലാ ഫലങ്ങളും കാണിക്കുന്നില്ല. ബാക്കി കാണാൻ തിരയൽ ചുരുക്കുക.</translation>
+    </message>
 </context>
 </TS>
