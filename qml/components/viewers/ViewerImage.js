@@ -12,8 +12,7 @@ function placeholder(app, uri) {
 function systemThumbnail(app, uri) {
     if (!app.isLocal(uri))
         return ""
-    var path = app.localUrl(uri).substring("file://".length)
-    return "image://nemoThumbnail/file://" + path.split("/").map(encodeURIComponent).join("/")
+    return "image://nemoThumbnail/" + app.localUrl(uri)
 }
 
 function tile(app, uri, size) {
