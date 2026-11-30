@@ -68,14 +68,14 @@ ApplicationWindow {
     }
 
     function openMenu() {
-        var menus = findAll(win.page, function(x) {
+        var menus = findAll(win, function(x) {
             return x._activatedMenuItem !== undefined && x._expanded === true
         }, [])
         return menus.length === 1 ? menus[0] : null
     }
 
     function anyMenuOpen() {
-        return findAll(win.page, function(x) {
+        return findAll(win, function(x) {
             return x._activatedMenuItem !== undefined && (x._expanded === true || x.active === true)
         }, []).length > 0
     }
@@ -107,7 +107,9 @@ ApplicationWindow {
             if (win.waited > 100)
                 return win.fail("step " + win.step + " timed out, page " + (win.page ? win.page.status + " grid " + win.page.gridMode : "none")
                                 + ", tiles " + win.findAll(win.page, function(x) { return x.objectName === "trashGridTile" }, []).length
-                                + ", remorse " + !!win.remorse() + ", removed " + JSON.stringify(win.gone))
+                                + ", remorse " + !!win.remorse() + ", removed " + JSON.stringify(win.gone)
+                                + ", menus " + win.findAll(win, function(x) { return x._activatedMenuItem !== undefined }, [])
+                                    .map(function(m) { return m._expanded + "/" + m.active }).join(","))
             switch (win.step) {
             case 0:
                 for (var i = 0; i < win.files.length; ++i) {
