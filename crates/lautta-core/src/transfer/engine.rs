@@ -7,7 +7,7 @@ use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
 use super::store::{ProgressThrottle, Store, Write, DEFAULT_RETENTION_DAYS};
-use super::{TransferEvent, Trasher};
+use super::{MoveListener, TransferEvent, Trasher};
 use crate::db::Db;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
@@ -50,6 +50,7 @@ pub struct EngineDeps {
     pub db: Db,
     pub resolver: Arc<dyn ProviderResolver>,
     pub trasher: Option<Arc<dyn Trasher>>,
+    pub moves: Option<Arc<dyn MoveListener>>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -59,6 +60,7 @@ impl EngineDeps {
             db,
             resolver,
             trasher: None,
+            moves: None,
             clock: Arc::new(SystemClock),
         }
     }
@@ -1011,10 +1013,22 @@ impl Inner {
             }
         }
         self.write_item(live, pick.seq);
+        if state == ItemState::Done {
+            self.report_move(live, pick.seq);
+        }
         if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {
             self.settle_subtree(&mut st, pick, ItemState::Skipped);
         }
         self.after_settle(&mut st, pick.transfer);
+    }
+
+    fn report_move(&self, live: &Live, seq: u32) {
+        let (Some(moves), Some(item)) = (&self.deps.moves, live.t.items.get(seq as usize)) else {
+            return;
+        };
+        if live.t.kind == OperationKind::Move {
+            moves.moved(&item.plan.src, &item.plan.dst);
+        }
     }
 
     fn after_settle(self: &Arc<Self>, st: &mut State, id: TransferId) {
@@ -1060,6 +1074,7 @@ impl Inner {
         };
         live.t.set_item_state(pick.seq, ItemState::Done);
         self.write_item(live, pick.seq);
+        self.report_move(live, pick.seq);
         self.settle_subtree(&mut st, pick, ItemState::Done);
         self.after_settle(&mut st, pick.transfer);
     }
