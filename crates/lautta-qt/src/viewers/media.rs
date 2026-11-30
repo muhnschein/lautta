@@ -25,11 +25,13 @@ const POLL: Duration = Duration::from_millis(250);
 cpp! {{
     #include <QtMultimedia/QMediaPlayer>
     #include <QtMultimedia/QMediaContent>
+    #include <QtMultimedia/QMediaPlayerControl>
     #include <QtMultimedia/QMediaService>
     #include <QtCore/QCoreApplication>
     #include <QtCore/QEvent>
     #include <QtCore/QIODevice>
     #include <QtCore/QMetaProperty>
+    #include <QtCore/QTimer>
     #include <QtCore/QVariant>
     #include <QtQml/QQmlEngine>
     #include <QtQuick/QQuickItem>
@@ -93,15 +95,41 @@ cpp! {{
         bool m_held = false;
     };
 
+    class LauttaPlayer : public QMediaPlayer {
+    public:
+        LauttaPlayer() : QMediaPlayer(nullptr, QMediaPlayer::StreamPlayback)
+        {
+            if (QMediaService *s = service())
+                follow(s->requestControl<QMediaPlayerControl *>());
+        }
+        void follow(QMediaPlayerControl *control)
+        {
+            if (control)
+                connect(control, &QMediaPlayerControl::error, this, &LauttaPlayer::controlFailed);
+        }
+        void controlFailed(int code)
+        {
+            if (code != QMediaPlayer::MediaIsPlaylist || refused != NoError)
+                return;
+            refused = code;
+            QTimer::singleShot(0, this, [this]() {
+                if (refused != NoError)
+                    setMedia(QMediaContent());
+            });
+        }
+        int failure() const { return refused != NoError ? refused : int(error()); }
+        int refused = NoError;
+    };
+
     struct LauttaMedia {
-        QMediaPlayer *player = nullptr;
+        LauttaPlayer *player = nullptr;
         LauttaMediaDevice *device = nullptr;
     };
 
     static LauttaMedia *lauttaMediaNew()
     {
         auto *m = new LauttaMedia;
-        m->player = new QMediaPlayer(nullptr, QMediaPlayer::StreamPlayback);
+        m->player = new LauttaPlayer;
         return m;
     }
 
@@ -118,6 +146,7 @@ cpp! {{
     static void lauttaMediaStream(LauttaMedia *m, void *ctx, qint64 size)
     {
         lauttaMediaDropDevice(m);
+        m->player->refused = QMediaPlayer::NoError;
         m->device = new LauttaMediaDevice(ctx, size);
         m->player->setMedia(QMediaContent(), m->device);
     }
@@ -226,6 +255,7 @@ fn read_into(ctx: *mut c_void, off: i64, buf: *mut u8, want: i64) -> i64 {
 
 const FORMAT_ERROR: i32 = 2;
 const LOADING_MEDIA: i32 = 2;
+const MEDIA_IS_PLAYLIST: i32 = 6;
 
 fn plays_without_sound(code: i32, status: i32) -> bool {
     code == FORMAT_ERROR && (3..=7).contains(&status)
@@ -236,7 +266,7 @@ pub fn error_kind(code: i32, status: i32) -> &'static str {
         0 => "",
         _ if plays_without_sound(code, status) => "NoSound",
         FORMAT_ERROR if status == LOADING_MEDIA => "",
-        1 | 2 | 5 => "NotPlayable",
+        1 | 2 | 5 | MEDIA_IS_PLAYLIST => "NotPlayable",
         3 => "ConnectionLost",
         4 => "PermissionDenied",
         _ => "Internal",
@@ -335,7 +365,7 @@ impl MediaSource {
             case 0: return m->player->position();
             case 1: return m->player->duration();
             case 2: return m->player->state();
-            case 3: return m->player->error();
+            case 3: return m->player->failure();
             default: return m->player->mediaStatus();
             }
         })
@@ -692,6 +722,98 @@ mod tests {
         assert_eq!(due_seek(&mut pending, "playing", 0, 1), Some(15_000));
         assert_eq!(pending, None);
         assert_eq!(due_seek(&mut pending, "playing", 0, 250), None);
+    }
+
+    #[test]
+    fn a_stream_taken_for_a_playlist_is_not_playable_and_not_downloaded() {
+        for status in [1, 2, 3, 6, 8] {
+            assert_eq!(error_kind(6, status), "NotPlayable", "status {status}");
+            assert!(!fallback_applies(false, 6, status), "status {status}");
+        }
+    }
+
+    #[test]
+    fn the_player_reports_a_playlist_guess_of_its_current_stream_as_a_failure() {
+        use lautta_core::provider::memory::MemoryProvider;
+        use lautta_core::provider::{Lane, Provider};
+        let rt = crate::runtime::handle();
+        let mem = MemoryProvider::default();
+        mem.add_file("a.aac", &[0xffu8; 1000], 0);
+        let path = lautta_core::vpath::VPath::parse(b"a.aac").unwrap();
+        let reader = rt.block_on(async {
+            let h = mem.open_read(&path, Lane::Interactive).await.unwrap();
+            ReadAhead::new(Arc::from(h)).unwrap()
+        });
+        let ctx = reader_ptr(Arc::new(reader));
+        let got = cpp!(unsafe [ctx as "void*"] -> QString as "QString" {
+            static int argc = 1;
+            static char name[] = "test";
+            static char *argv[] = {name, nullptr};
+            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
+            Q_UNUSED(app);
+            struct FakeControl : QMediaPlayerControl {
+                QMediaPlayer::State state() const override { return QMediaPlayer::StoppedState; }
+                QMediaPlayer::MediaStatus mediaStatus() const override { return QMediaPlayer::LoadingMedia; }
+                qint64 duration() const override { return 0; }
+                qint64 position() const override { return 0; }
+                void setPosition(qint64) override {}
+                int volume() const override { return 100; }
+                void setVolume(int) override {}
+                bool isMuted() const override { return false; }
+                void setMuted(bool) override {}
+                int bufferStatus() const override { return 0; }
+                bool isAudioAvailable() const override { return false; }
+                bool isVideoAvailable() const override { return false; }
+                bool isSeekable() const override { return false; }
+                QMediaTimeRange availablePlaybackRanges() const override { return QMediaTimeRange(); }
+                qreal playbackRate() const override { return 1; }
+                void setPlaybackRate(qreal) override {}
+                QMediaContent media() const override { return QMediaContent(); }
+                const QIODevice *mediaStream() const override { return nullptr; }
+                void setMedia(const QMediaContent &, QIODevice *) override {}
+                void play() override {}
+                void pause() override {}
+                void stop() override {}
+            };
+            FakeControl control;
+            LauttaMedia *m = lauttaMediaNew();
+            m->player->follow(&control);
+            QStringList steps;
+            steps << QString::number(m->player->failure());
+            emit control.error(QMediaPlayer::ResourceError, QStringLiteral("other"));
+            steps << QString::number(m->player->failure());
+            emit control.error(QMediaPlayer::MediaIsPlaylist, QStringLiteral("Media is loaded as a playlist"));
+            steps << QString::number(m->player->failure());
+            QCoreApplication::processEvents();
+            steps << QString::number(m->player->failure());
+            lauttaMediaStream(m, ctx, 1000);
+            steps << QString::number(m->player->failure());
+            lauttaMediaFree(m);
+            return steps.join(QLatin1Char(' '));
+        });
+        assert_eq!(
+            got.to_string(),
+            "5 5 6 6 5",
+            "the player's own error (no backend here), other control errors stay the player's, playlist guess, kept, a new stream starts clean"
+        );
+    }
+
+    #[test]
+    fn a_source_reads_the_playlist_guess_as_its_player_error() {
+        let m = cpp!(unsafe [] -> *mut c_void as "LauttaMedia*" {
+            static int argc = 1;
+            static char name[] = "test";
+            static char *argv[] = {name, nullptr};
+            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
+            Q_UNUSED(app);
+            LauttaMedia *m = lauttaMediaNew();
+            m->player->controlFailed(QMediaPlayer::MediaIsPlaylist);
+            return m;
+        });
+        let mut source = MediaSource::default();
+        source.media = m as usize;
+        assert_eq!(source.player_info(3), 6);
+        assert_eq!(error_kind(source.player_info(3) as i32, 2), "NotPlayable");
     }
 
     #[test]
