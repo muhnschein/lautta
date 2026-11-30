@@ -496,6 +496,7 @@ mod tests {
             conflict,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 

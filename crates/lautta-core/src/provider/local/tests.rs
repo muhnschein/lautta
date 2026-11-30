@@ -67,6 +67,7 @@ fn capabilities_come_from_the_filesystem() {
         cap::SET_MTIME,
         cap::SERVER_COPY,
         cap::SYMLINKS,
+        cap::RESUME_UPLOAD,
     ] {
         assert!(c.has(f), "{f}");
     }
@@ -1280,6 +1281,17 @@ async fn checksum_errors() {
     );
     assert_eq!(
         p.checksum(&vp("none"), "md5").await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+}
+
+#[tokio::test]
+async fn sync_reaches_the_file_it_names() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("a"), b"data").unwrap();
+    p.sync(&vp("a")).await.unwrap();
+    assert_eq!(
+        p.sync(&vp("missing")).await.unwrap_err().kind,
         ErrorKind::NotFound
     );
 }

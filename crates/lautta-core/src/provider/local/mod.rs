@@ -10,8 +10,8 @@ pub use fskind::{fs_kind, FsKind};
 pub use names::Names;
 
 use super::{
-    AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ReadHandle, ReadOptions,
-    RenameMode, SpaceInfo, WriteOptions,
+    AttributeChanges, CopyOptions, Disposition, FileId, Lane, ProgressSink, Provider, ReadHandle,
+    ReadOptions, RenameMode, SpaceInfo, WriteOptions,
 };
 use crate::entry::{cap, Capabilities, Entry};
 use crate::error::{Error, ErrorKind, Result};
@@ -25,7 +25,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -528,6 +528,15 @@ impl Provider for LocalProvider {
         blocking(move || Ok(builder.stat_entry(&real, &name, follow)?)).await
     }
 
+    async fn file_id(&self, path: &VPath) -> Option<FileId> {
+        let real = self.real_path(path);
+        let meta = blocking(move || Ok(std::fs::metadata(real)?)).await.ok()?; // NOSONAR
+        Some(FileId {
+            device: meta.dev(),
+            inode: meta.ino(),
+        })
+    }
+
     async fn read_link(&self, path: &VPath) -> Result<Vec<u8>> {
         let real = self.real_path(path);
         let target = blocking(move || Ok(std::fs::read_link(real)?)).await?; // NOSONAR
@@ -721,6 +730,11 @@ impl Provider for LocalProvider {
             })
         })
         .await
+    }
+
+    async fn sync(&self, path: &VPath) -> Result<()> {
+        let real = self.real_path(path);
+        blocking(move || Ok(sys::sync_entry(&real)?)).await
     }
 }
 

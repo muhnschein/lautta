@@ -2,7 +2,7 @@
 
 use lautta_core::app::{Core, Started};
 use lautta_core::locations::LocationRegistry;
-use lautta_core::ops::OperationKind;
+use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::paths::AppPaths;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::TransferState;
@@ -352,4 +352,119 @@ async fn archives_open_as_locations() {
         .unwrap();
     assert_eq!(inner.len(), 1);
     assert_eq!(inner[0].name, b"readme.txt");
+}
+
+#[tokio::test]
+async fn moving_a_file_onto_itself_through_a_linked_folder_offers_no_replace_and_keeps_it() {
+    let h = home().await;
+    write(&h.root.join("Downloads/f.pdf"), b"only copy");
+    std::os::unix::fs::symlink(h.root.join("Downloads"), h.root.join("Documents/dl")).unwrap();
+    let mut plan = h
+        .core
+        .plan(
+            OperationKind::Move,
+            vec![uri("lautta://user-downloads/f.pdf")],
+            uri("lautta://user-documents/dl/"),
+        )
+        .await
+        .unwrap();
+    let item = plan
+        .items
+        .iter_mut()
+        .find(|i| i.conflict.is_some())
+        .expect("a conflict");
+    assert_eq!(
+        item.conflict.as_ref().unwrap().choices,
+        [ConflictChoice::KeepBoth, ConflictChoice::Skip]
+    );
+    item.resolution = Some(ConflictChoice::Replace);
+    let id = h.core.start_plan(plan).await.unwrap();
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| {
+            s.state.is_finished() || matches!(s.state, TransferState::Waiting(_))
+        })
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert_eq!(
+        std::fs::read(h.root.join("Downloads/f.pdf")).ok().as_deref(),
+        Some(&b"only copy"[..]),
+        "the file still exists"
+    );
+}
+
+#[tokio::test]
+async fn a_copy_into_its_own_folder_never_offers_to_replace_itself() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"a");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://user-documents/a.txt")],
+            uri("lautta://user-documents/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
+        .await
+        .unwrap();
+    let offered: Vec<_> = h
+        .core
+        .engine
+        .questions(id)
+        .unwrap()
+        .into_iter()
+        .flat_map(|(_, c)| c.choices)
+        .collect();
+    assert_eq!(offered, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
+}
+
+#[tokio::test]
+async fn resume_chosen_for_a_phone_folder_finishes_the_copy() {
+    let h = home().await;
+    let data: Vec<u8> = (0..4096u32).map(|i| i as u8).collect();
+    write(&h.root.join("Downloads/big.bin"), &data);
+    write(&h.root.join("Documents/big.bin"), &data[..1024]);
+    let mut plan = h
+        .core
+        .plan(
+            OperationKind::Copy,
+            vec![uri("lautta://user-downloads/big.bin")],
+            uri("lautta://user-documents/"),
+        )
+        .await
+        .unwrap();
+    let item = plan
+        .items
+        .iter_mut()
+        .find(|i| i.conflict.is_some())
+        .expect("a conflict");
+    assert!(
+        item.conflict
+            .as_ref()
+            .unwrap()
+            .choices
+            .contains(&ConflictChoice::Resume),
+        "Resume is offered"
+    );
+    item.resolution = Some(ConflictChoice::Resume);
+    let id = h.core.start_plan(plan).await.unwrap();
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| {
+            s.state.is_finished() || matches!(s.state, TransferState::Waiting(_))
+        })
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert_eq!(std::fs::read(h.root.join("Documents/big.bin")).unwrap(), data);
 }
