@@ -30,7 +30,6 @@ pub struct PlanOptions {
     pub threshold_bytes: u64,
     pub link_policy: LinkPolicy,
     pub same_provider_kind: Option<bool>,
-    pub dest_is_local: bool,
 }
 
 impl Default for PlanOptions {
@@ -40,7 +39,6 @@ impl Default for PlanOptions {
             threshold_bytes: DEFAULT_THRESHOLD_BYTES,
             link_policy: LinkPolicy::Auto,
             same_provider_kind: None,
-            dest_is_local: false,
         }
     }
 }
@@ -562,14 +560,15 @@ impl Scan<'_> {
             size: item.size,
             mtime_ms: item.mtime_ms,
         };
-        let ctx = ConflictContext {
-            dest_can_resume: self.opts.dest_is_local || self.dst_caps.has(cap::RESUME_UPLOAD),
+        let mut ctx = ConflictContext {
+            dest_can_resume: self.dst_caps.has(cap::RESUME_UPLOAD),
             same_item: item.src == item.dst,
             dest_add_only: self.dst_caps.has(cap::NO_CHANGE),
         };
         if check_dst {
             if let Some(found) = self.stat_dst(&item.dst).await? {
                 let dst = side_of(&found);
+                ctx.same_item = ctx.same_item || self.same_file(item).await?;
                 return Ok((Some(make_conflict(src, dst, ctx)), dst.is_dir));
             }
         }
@@ -583,6 +582,15 @@ impl Scan<'_> {
             make_conflict(src, dst, ctx)
         });
         Ok((conflict, false))
+    }
+
+    async fn same_file(&self, item: &PlanItem) -> Result<bool> {
+        let src = self
+            .resolver
+            .provider(&item.src.location)?
+            .file_id(&item.src.path)
+            .await;
+        Ok(src.is_some() && src == self.dst.file_id(&item.dst.path).await)
     }
 
     async fn stat_dst(&self, dst: &Uri) -> Result<Option<Entry>> {
@@ -1181,7 +1189,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_is_offered_for_local_or_capable_destinations() {
+    async fn resume_is_offered_only_for_capable_destinations() {
         let (mem, r) = setup();
         mem.add_file("s/f", &[0u8; 100], 5);
         mem.add_file("dst/f", &[0u8; 40], 1);
@@ -1195,14 +1203,6 @@ mod tests {
         let r2 = StaticResolver::default().with("m", Arc::new(no_resume));
         let p = plan(OperationKind::Copy, &["s/f"], "dst", &r2).await.unwrap();
         assert!(!p.items[0].conflict.as_ref().unwrap().resumable);
-        let opts = PlanOptions {
-            dest_is_local: true,
-            ..PlanOptions::default()
-        };
-        let p = plan_with(OperationKind::Copy, &["s/f"], "dst", &r2, &opts)
-            .await
-            .unwrap();
-        assert!(p.items[0].conflict.as_ref().unwrap().resumable);
     }
 
     #[tokio::test]

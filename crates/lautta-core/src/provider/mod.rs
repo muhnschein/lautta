@@ -71,6 +71,12 @@ pub struct CopyOptions {
     pub preserve_mtime: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileId {
+    pub device: u64,
+    pub inode: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SpaceInfo {
     pub free: u64,
@@ -200,6 +206,10 @@ pub trait Provider: Send + Sync {
 
     async fn known_capabilities(&self) -> Capabilities {
         self.capabilities()
+    }
+
+    async fn file_id(&self, _path: &VPath) -> Option<FileId> {
+        None
     }
 
     async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()>;
