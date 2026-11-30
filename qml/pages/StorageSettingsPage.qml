@@ -25,18 +25,22 @@ Page {
             notice.text = qsTrId("lautta-settings-cache-cleared")
             notice.show()
         }
-        onAppDataCleared: {
-            App.loadSettings("{}")
-            pageStack.pop(null)
-        }
-        onFailed: {
-            notice.text = kind === "Locked"
-                          //% "Finish or cancel running tasks first"
-                          ? qsTrId("lautta-settings-busy")
-                          //% "Couldn't clear the data"
-                          : qsTrId("lautta-settings-clear-failed")
-            notice.show()
-        }
+        onFailed: page.showFailure(kind)
+    }
+
+    Connections {
+        target: App
+        onAppDataCleared: pageStack.pop(null)
+        onAppDataFailed: page.showFailure(kind)
+    }
+
+    function showFailure(kind) {
+        notice.text = kind === "Locked"
+                      //% "Finish or cancel running tasks first"
+                      ? qsTrId("lautta-settings-busy")
+                      //% "Couldn't clear the data"
+                      : qsTrId("lautta-settings-clear-failed")
+        notice.show()
     }
 
     Notice {
@@ -87,13 +91,13 @@ Page {
             Button {
                 objectName: "clearAppDataButton"
                 anchors.horizontalCenter: parent.horizontalCenter
-                enabled: !cache.busy
+                enabled: !cache.busy && !App.clearingAppData
                 //% "Clear app data"
                 text: qsTrId("lautta-settings-clear-data")
                 onClicked: Remorse.popupAction(page,
                                                //% "Clearing app data"
                                                qsTrId("lautta-settings-clearing-data"),
-                                               function () { cache.clearAppData() },
+                                               function () { App.clearAppData() },
                                                page.remorseMs)
             }
             Label {
