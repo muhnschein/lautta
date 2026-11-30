@@ -342,9 +342,18 @@ impl ReadAhead {
     }
 
     pub fn cached(&self, offset: u64, max: usize) -> Option<Vec<u8>> {
-        let hit = lock(&self.shared.state).take(offset, max)?;
+        let want = usize::try_from(self.size.saturating_sub(offset))
+            .unwrap_or(usize::MAX)
+            .min(max);
+        let mut cache = lock(&self.shared.state);
+        let mut out = Vec::with_capacity(want);
+        while out.len() < want {
+            out.extend(cache.find(offset + out.len() as u64, want - out.len())?);
+        }
+        cache.pos = offset + want as u64;
+        drop(cache);
         self.shared.changed.send_replace(());
-        Some(hit)
+        Some(out)
     }
 
     pub async fn read(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
@@ -1310,6 +1319,14 @@ mod tests {
         assert!(h.calls().is_empty(), "and the file is not asked");
         r.read(0, 4096).await.unwrap();
         h.until(|c| reach(c) >= 4096 + (4 << 20)).await;
+        let seam = FIRST_BYTES - 10;
+        assert_eq!(
+            r.cached(seam as u64, 100).unwrap(),
+            h.data[seam..seam + 100],
+            "whole across two pieces"
+        );
+        let edge = reach(&h.calls()) as usize - 10;
+        assert_eq!(r.cached(edge as u64, 100), None, "never a part of what was asked");
         let at = 3usize << 20;
         assert_eq!(r.cached(at as u64, 100).unwrap(), h.data[at..at + 100]);
         assert_eq!(r.cached(11 << 20, 10), None, "not fetched yet");

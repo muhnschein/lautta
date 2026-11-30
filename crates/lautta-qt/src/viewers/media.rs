@@ -1095,6 +1095,21 @@ mod tests {
     }
 
     #[test]
+    fn a_read_across_two_cached_pieces_comes_back_whole() {
+        let file = Paced::new(12 << 20, 12 << 20);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let device = new_device(ctx, 12 << 20);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        assert!(wait_ready(device, 1));
+        assert!(file.wait_asked(|a| a.contains(&((256 << 10) + (512 << 10)))));
+        let seam = (256 << 10) - 10;
+        let (got, data) = read_at(device, seam, 100);
+        assert_eq!(got, 100, "the player never gets a short read");
+        assert_eq!(data[10], ((256u64 << 10) % 251) as u8);
+        free_device(device);
+    }
+
+    #[test]
     fn a_file_that_ends_early_wakes_nobody_after_a_wait() {
         let file = Paced::new(1000, 500);
         let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
