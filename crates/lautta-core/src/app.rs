@@ -192,6 +192,9 @@ impl Core {
     pub fn apply_settings(&self, settings: Settings) {
         let settings = settings.sanitised();
         self.recents.set_enabled(settings.recents_enabled);
+        if let Err(e) = self.dircache.set_max_age_days(settings.listing_cache_days) {
+            log::warn!("stored listings not purged: {e}");
+        }
         if let Some(index) = &self.index {
             index.set_settings(settings.index_on_charger, settings.index_on_mobile);
         }
