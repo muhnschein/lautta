@@ -550,7 +550,7 @@ mod tests {
                 .collect();
         assert_eq!(
             rows,
-            [again.local_path.clone()],
+            std::slice::from_ref(&again.local_path),
             "the edited copy is no longer managed"
         );
         r.clock.advance(2 * EXPIRY_MS);
