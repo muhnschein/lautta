@@ -312,3 +312,160 @@ fn fetches_never_ask_past_the_block_and_extra_bytes_are_dropped() {
         );
     }
 }
+
+fn ogg_page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
+    let mut lacing = Vec::new();
+    for packet in packets {
+        lacing.extend(std::iter::repeat_n(255u8, packet.len() / 255));
+        lacing.push((packet.len() % 255) as u8);
+    }
+    let mut page = b"OggS\x00".to_vec();
+    page.push(flags);
+    page.extend_from_slice(&0u64.to_le_bytes());
+    page.extend_from_slice(&0x1234u32.to_le_bytes());
+    page.extend_from_slice(&sequence.to_le_bytes());
+    page.extend_from_slice(&[0; 4]);
+    page.push(lacing.len() as u8);
+    page.extend_from_slice(&lacing);
+    packets.iter().for_each(|p| page.extend_from_slice(p));
+    page
+}
+
+fn ogg(first_packet: &[u8], packet: &[u8], per_page: usize, bytes: usize) -> Vec<u8> {
+    let mut out = ogg_page(0x02, 0, &[first_packet]);
+    let page = vec![packet; per_page];
+    for sequence in 1..=(bytes / (packet.len() * per_page)) as u32 {
+        out.extend(ogg_page(0, sequence, &page));
+    }
+    out
+}
+
+fn noise(bytes: usize) -> Vec<u8> {
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    (0..bytes)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+#[test]
+fn an_ogg_stream_without_a_tag_reader_costs_only_its_first_block() {
+    const SIZE: usize = 20 * 1024 * 1024;
+    let mut flac_frame = vec![0xFF, 0xF8, 0x69, 0x08, 0x00, 0x00];
+    flac_frame.resize(254, 0x5A);
+    let flac_in_ogg = ogg(
+        b"\x7fFLAC\x01\x00\x00\x01fLaC\x00\x00\x00\x22",
+        &flac_frame,
+        254,
+        SIZE,
+    );
+    let theora = ogg(
+        b"\x80theora\x03\x02\x01\x00\x28\x00\x11",
+        &noise(254 * 255),
+        1,
+        SIZE,
+    );
+    let costs: Vec<_> = [("FLAC in Ogg", flac_in_ogg), ("Theora", theora)]
+        .into_iter()
+        .map(|(name, file)| {
+            let mut reader = ranged(&file, READ_BUDGET);
+            let unread = parse(&mut reader, true).is_none();
+            (name, unread, reader.fetched())
+        })
+        .collect();
+    assert!(
+        costs
+            .iter()
+            .all(|(_, unread, fetched)| *unread && *fetched <= BLOCK),
+        "(file, unread, bytes fetched): {costs:?}"
+    );
+}
+
+#[test]
+fn an_mp3_that_starts_with_a_frame_keeps_its_id3v1_tags() {
+    let mut file = mp3(&[], None, 8).split_off(10);
+    let mut id3v1 = b"TAG".to_vec();
+    id3v1.extend_from_slice(b"Harbour Lights");
+    id3v1.resize(128, 0);
+    file.extend_from_slice(&id3v1);
+    let read = read_audio(Cursor::new(file), false).expect("parsed");
+    assert_eq!(read.tags.title.as_deref(), Some("Harbour Lights"));
+}
+
+fn padded_mp3(junk: &[u8]) -> Vec<u8> {
+    let mut file = junk.to_vec();
+    file.extend(mp3(&[], None, 8).split_off(10));
+    let mut id3v1 = b"TAG".to_vec();
+    id3v1.extend_from_slice(b"Harbour Lights");
+    id3v1.resize(128, 0);
+    file.extend_from_slice(&id3v1);
+    file
+}
+
+#[test]
+fn an_mp3_with_junk_before_its_first_frame_keeps_its_id3v1_tags() {
+    for (name, junk) in [
+        ("one zero", vec![0]),
+        ("zeros", vec![0; 1000]),
+        ("text", b"junk ".repeat(200)),
+    ] {
+        let file = padded_mp3(&junk);
+        let mut reader = ranged(&file, READ_BUDGET);
+        let read = parse(&mut reader, false);
+        assert_eq!(
+            read.and_then(|r| r.tags.title).as_deref(),
+            Some("Harbour Lights"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn noise_with_one_mpeg_frame_header_costs_only_its_first_block() {
+    let mut file = noise(20 * 1024 * 1024);
+    file[100..104].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x64]);
+    let mut reader = ranged(&file, READ_BUDGET);
+    let unread = parse(&mut reader, false).is_none();
+    assert!(
+        unread && reader.fetched() <= BLOCK,
+        "unread {unread}, fetched {}",
+        reader.fetched()
+    );
+}
+
+#[test]
+fn mpeg_frame_lengths_follow_version_layer_bitrate_and_rate() {
+    let cases: [([u8; 4], Option<usize>); 14] = [
+        ([0xFF, 0xFB, 0x90, 0x64], Some(417)),
+        ([0xFF, 0xFB, 0x92, 0x64], Some(418)),
+        ([0xFF, 0xFD, 0x90, 0x64], Some(522)),
+        ([0xFF, 0xFD, 0x92, 0x64], Some(523)),
+        ([0xFF, 0xFF, 0x90, 0x64], Some(312)),
+        ([0xFF, 0xFF, 0x92, 0x64], Some(316)),
+        ([0xFF, 0xF3, 0x90, 0x64], Some(261)),
+        ([0xFF, 0xE3, 0x94, 0x64], Some(480)),
+        ([0xFF, 0xEB, 0x90, 0x64], None),
+        ([0xFF, 0xF9, 0x90, 0x64], None),
+        ([0xFF, 0xFB, 0x00, 0x64], None),
+        ([0xFF, 0xFB, 0xF0, 0x64], None),
+        ([0xFF, 0xFB, 0x9C, 0x64], None),
+        ([0xFF, 0x1B, 0x90, 0x64], None),
+    ];
+    for (header, want) in cases {
+        assert_eq!(super::mpeg_frame_len(&header), want, "{header:02X?}");
+    }
+    assert_eq!(
+        super::mpeg_frame_len(&[0xFE, 0xFB, 0x90, 0x64]),
+        None,
+        "no sync byte"
+    );
+    assert_eq!(
+        super::mpeg_frame_len(&[0xFF, 0xFB, 0x90]),
+        None,
+        "header cut short"
+    );
+}

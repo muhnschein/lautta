@@ -355,6 +355,12 @@ impl FakeBridge {
         self.shared.with(|s| s.handoffs.clone())
     }
 
+    pub fn lose_server_connections(&self) {
+        for session in self.shared.sessions_snapshot() {
+            session.lose_handles();
+        }
+    }
+
     pub fn open_handles(&self) -> usize {
         self.shared
             .sessions_snapshot()

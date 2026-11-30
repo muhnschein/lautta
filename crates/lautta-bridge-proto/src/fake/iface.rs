@@ -870,9 +870,17 @@ impl Iface {
 
 impl Iface {
     fn handle(&self, handle: u32) -> Result<(String, Vec<u8>), Fail> {
-        self.session
-            .with(|s| s.handles.get(&handle).cloned())
-            .ok_or_else(|| Fail::net("NotFound", "No such handle"))
+        let (found, lost) = self
+            .session
+            .with(|s| (s.handles.get(&handle).cloned(), s.lost_handles.contains(&handle)));
+        match found {
+            Some(_) if lost => Err(Fail::net(
+                "ConnectionLost",
+                "The connection of this handle was closed",
+            )),
+            Some(h) => Ok(h),
+            None => Err(Fail::net("NotFound", "No such handle")),
+        }
     }
 }
 
