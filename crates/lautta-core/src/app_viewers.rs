@@ -286,6 +286,12 @@ impl Cache {
         })
     }
 
+    fn take(&mut self, offset: u64, max: usize) -> Option<Vec<u8>> {
+        let hit = self.find(offset, max)?;
+        self.pos = offset + hit.len() as u64;
+        Some(hit)
+    }
+
     fn insert(&mut self, offset: u64, data: Vec<u8>) {
         self.bytes += data.len();
         self.pieces.push_back((offset, Arc::new(data)));
@@ -335,6 +341,12 @@ impl ReadAhead {
         lock(&self.failure).clone()
     }
 
+    pub fn cached(&self, offset: u64, max: usize) -> Option<Vec<u8>> {
+        let hit = lock(&self.shared.state).take(offset, max)?;
+        self.shared.changed.send_replace(());
+        Some(hit)
+    }
+
     pub async fn read(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
         let want = usize::try_from(self.size.saturating_sub(offset))
             .unwrap_or(usize::MAX)
@@ -358,8 +370,7 @@ impl ReadAhead {
             let mut changed = self.shared.changed.subscribe();
             {
                 let mut cache = lock(&self.shared.state);
-                if let Some(hit) = cache.find(offset, max) {
-                    cache.pos = offset + hit.len() as u64;
+                if let Some(hit) = cache.take(offset, max) {
                     drop(cache);
                     self.shared.changed.send_replace(());
                     return Ok(hit);
@@ -1289,6 +1300,20 @@ mod tests {
             [(256 << 10, 4 << 20), ((256 << 10) + (4 << 20), 4 << 20)],
             "one hint per 4 MiB"
         );
+    }
+
+    #[tokio::test]
+    async fn a_cached_read_takes_only_what_is_there_and_moves_the_fetch_on() {
+        let h = Gated::new(12 << 20, OPEN);
+        let r = ReadAhead::new(h.clone()).unwrap();
+        assert_eq!(r.cached(0, 10), None, "nothing read yet");
+        assert!(h.calls().is_empty(), "and the file is not asked");
+        r.read(0, 4096).await.unwrap();
+        h.until(|c| reach(c) >= 4096 + (4 << 20)).await;
+        let at = 3usize << 20;
+        assert_eq!(r.cached(at as u64, 100).unwrap(), h.data[at..at + 100]);
+        assert_eq!(r.cached(11 << 20, 10), None, "not fetched yet");
+        h.until(|c| reach(c) >= at as u64 + 100 + (4 << 20)).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

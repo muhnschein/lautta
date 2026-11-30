@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{parse_uri, qstr, run_then};
-use crate::runtime::{core, handle};
+use crate::runtime::{core, spawn_then};
 use cpp::cpp;
 use lautta_core::app_viewers::ReadAhead;
 use lautta_core::error::{Error, Result};
@@ -11,6 +11,7 @@ use lautta_core::provider::local::read_file;
 use lautta_core::provider::{ProgressSink, ReadHandle};
 use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, QPointer};
+use std::mem::ManuallyDrop;
 use std::os::raw::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -83,9 +84,11 @@ cpp! {{
                 return 0;
             const qint64 want = qMin(maxlen, m_size - off);
             void *ctx = m_ctx;
-            return rust!(Lautta_media_read [ctx: *mut c_void as "void*", off: i64 as "qint64",
-                                            data: *mut u8 as "char*", want: i64 as "qint64"]
-                                           -> i64 as "qint64" { read_into(ctx, off, data, want) });
+            void *device = this;
+            return rust!(Lautta_media_read [ctx: *mut c_void as "void*", device: *mut c_void as "void*",
+                                            off: i64 as "qint64", data: *mut u8 as "char*",
+                                            want: i64 as "qint64"]
+                                           -> i64 as "qint64" { read_into(ctx, device, off, data, want) });
         }
         qint64 writeData(const char *, qint64) override { return -1; }
 
@@ -227,30 +230,65 @@ async fn playable(file: Arc<dyn ReadHandle>) -> Result<Option<Arc<ReadAhead>>> {
     Ok(Some(Arc::new(ReadAhead::new(file)?)))
 }
 
+struct MediaRead {
+    reader: Arc<ReadAhead>,
+    asked: AtomicU64,
+}
+
+const NOT_ASKED: u64 = u64::MAX;
+
 fn reader_ptr(r: Arc<ReadAhead>) -> *mut c_void {
-    Arc::into_raw(r) as *mut c_void
+    Arc::into_raw(Arc::new(MediaRead {
+        reader: r,
+        asked: AtomicU64::new(NOT_ASKED),
+    })) as *mut c_void
 }
 
 fn release_reader(ctx: *mut c_void) {
-    drop(unsafe { Arc::from_raw(ctx as *const ReadAhead) });
+    drop(unsafe { Arc::from_raw(ctx as *const MediaRead) });
 }
 
-fn read_into(ctx: *mut c_void, off: i64, buf: *mut u8, want: i64) -> i64 {
-    let reader = unsafe { &*(ctx as *const ReadAhead) };
+fn reader_of<'a>(ctx: *mut c_void) -> &'a ReadAhead {
+    &unsafe { &*(ctx as *const MediaRead) }.reader
+}
+
+fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want: i64) -> i64 {
+    let read = ManuallyDrop::new(unsafe { Arc::from_raw(ctx as *const MediaRead) });
     let (Ok(off), Ok(want)) = (u64::try_from(off), usize::try_from(want)) else {
         return -1;
     };
-    match handle().block_on(reader.read(off, want)) {
-        Ok(data) => {
-            let n = data.len().min(want);
-            unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), buf, n) };
-            i64::try_from(n).unwrap_or(-1)
-        }
-        Err(e) => {
-            log::debug!("media read failed: {e}");
-            -1
-        }
+    if let Some(e) = read.reader.failure() {
+        log::debug!("media read failed: {e}");
+        return -1;
     }
+    if let Some(data) = read.reader.cached(off, want) {
+        let n = data.len().min(want);
+        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), buf, n) };
+        return i64::try_from(n).unwrap_or(-1);
+    }
+    if read.asked.swap(off, Ordering::Relaxed) == off {
+        return 0;
+    }
+    let reader = Arc::clone(&read.reader);
+    let read = Arc::downgrade(&read);
+    let device = device as usize;
+    spawn_then(
+        async move { !reader.read(off, want).await.is_ok_and(|data| data.is_empty()) },
+        move |answered| {
+            let Some(read) = read.upgrade() else {
+                return;
+            };
+            let _ = read
+                .asked
+                .compare_exchange(off, NOT_ASKED, Ordering::Relaxed, Ordering::Relaxed);
+            if !answered {
+                return;
+            }
+            let device = device as *mut c_void;
+            cpp!(unsafe [device as "LauttaMediaDevice*"] { emit device->readyRead(); });
+        },
+    );
+    0
 }
 
 const FORMAT_ERROR: i32 = 2;
@@ -469,7 +507,7 @@ impl MediaSource {
         if ctx.is_null() {
             return None;
         }
-        unsafe { &*(ctx as *const ReadAhead) }.failure()
+        reader_of(ctx).failure()
     }
 
     fn read_failed(&mut self, e: &Error) -> bool {
@@ -678,6 +716,67 @@ impl Drop for MediaSource {
 mod tests {
     use super::*;
 
+    fn app() {
+        static APP: std::sync::Once = std::sync::Once::new();
+        APP.call_once(|| {
+            cpp!(unsafe [] {
+                static int argc = 1;
+                static char name[] = "test";
+                static char *argv[] = {name, nullptr};
+                if (!QCoreApplication::instance())
+                    new QCoreApplication(argc, argv);
+            });
+        });
+    }
+
+    fn new_device(ctx: *mut c_void, size: i64) -> *mut c_void {
+        app();
+        let device = cpp!(unsafe [ctx as "void*", size as "qint64"] -> *mut c_void as "LauttaMediaDevice*" {
+            return new LauttaMediaDevice(ctx, size);
+        });
+        count_ready(device);
+        device
+    }
+
+    fn count_ready(device: *mut c_void) {
+        cpp!(unsafe [device as "LauttaMediaDevice*"] {
+            QObject::connect(device, &QIODevice::readyRead, [device]() {
+                device->setProperty("ready", device->property("ready").toInt() + 1);
+            });
+        });
+    }
+
+    fn read_at(device: *mut c_void, at: i64, max: usize) -> (i64, Vec<u8>) {
+        let mut buf = vec![0u8; max];
+        let data = buf.as_mut_ptr();
+        let n = i64::try_from(max).unwrap();
+        let got = cpp!(unsafe [device as "LauttaMediaDevice*", at as "qint64", data as "char*", n as "qint64"]
+                        -> i64 as "qint64" {
+            device->seek(at);
+            return device->read(data, n);
+        });
+        buf.truncate(usize::try_from(got).unwrap_or(0));
+        (got, buf)
+    }
+
+    fn wait_ready(device: *mut c_void, count: i32) -> bool {
+        let give_up = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let ready = cpp!(unsafe [device as "LauttaMediaDevice*", count as "int"] -> bool as "bool" {
+                QEventLoop loop;
+                loop.processEvents(QEventLoop::AllEvents, 10);
+                return device->property("ready").toInt() >= count;
+            });
+            if ready || std::time::Instant::now() > give_up {
+                return ready;
+            }
+        }
+    }
+
+    fn free_device(device: *mut c_void) {
+        cpp!(unsafe [device as "LauttaMediaDevice*"] { delete device; });
+    }
+
     #[test]
     fn errors_map_to_app_kinds() {
         assert_eq!(error_kind(0, 6), "");
@@ -745,12 +844,8 @@ mod tests {
             ReadAhead::new(Arc::from(h)).unwrap()
         });
         let ctx = reader_ptr(Arc::new(reader));
+        app();
         let got = cpp!(unsafe [ctx as "void*"] -> QString as "QString" {
-            static int argc = 1;
-            static char name[] = "test";
-            static char *argv[] = {name, nullptr};
-            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
-            Q_UNUSED(app);
             struct FakeControl : QMediaPlayerControl {
                 QMediaPlayer::State state() const override { return QMediaPlayer::StoppedState; }
                 QMediaPlayer::MediaStatus mediaStatus() const override { return QMediaPlayer::LoadingMedia; }
@@ -800,12 +895,8 @@ mod tests {
 
     #[test]
     fn a_source_reads_the_playlist_guess_as_its_player_error() {
+        app();
         let m = cpp!(unsafe [] -> *mut c_void as "LauttaMedia*" {
-            static int argc = 1;
-            static char name[] = "test";
-            static char *argv[] = {name, nullptr};
-            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
-            Q_UNUSED(app);
             LauttaMedia *m = lauttaMediaNew();
             m->player->controlFailed(QMediaPlayer::MediaIsPlaylist);
             return m;
@@ -833,12 +924,8 @@ mod tests {
         }
         let reader = ReadAhead::new(Arc::new(Lost)).unwrap();
         let ctx = reader_ptr(Arc::new(reader));
+        app();
         let m = cpp!(unsafe [ctx as "void*"] -> *mut c_void as "LauttaMedia*" {
-            static int argc = 1;
-            static char name[] = "test";
-            static char *argv[] = {name, nullptr};
-            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
-            Q_UNUSED(app);
             LauttaMedia *m = lauttaMediaNew();
             lauttaMediaStream(m, ctx, 10000);
             return m;
@@ -849,9 +936,13 @@ mod tests {
         source.want_play = true;
         source.poll();
         assert_eq!(source.errorKind.to_string(), "NotPlayable", "no backend here");
-        let got =
-            cpp!(unsafe [m as "LauttaMedia*"] -> i64 as "qint64" { return m->device->read(100).size(); });
-        assert_eq!(got, 0, "the read failed");
+        let device = cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "LauttaMediaDevice*" {
+            return m->device;
+        });
+        count_ready(device);
+        assert_eq!(read_at(device, 0, 100).0, 0, "the file is asked, nothing yet");
+        assert!(wait_ready(device, 1), "the device says when the answer is in");
+        assert_eq!(read_at(device, 0, 100).0, -1, "the read failed");
         source.opened = false;
         source.poll();
         assert_eq!(
@@ -915,14 +1006,148 @@ mod tests {
             ReadAhead::new(Arc::from(h)).unwrap()
         });
         let ctx = reader_ptr(Arc::new(reader));
-        let mut buf = vec![0u8; 100];
-        assert_eq!(read_into(ctx, 250, buf.as_mut_ptr(), 100), 100);
-        assert_eq!(buf[0], 250);
-        assert_eq!(buf[10], 4);
-        assert_eq!(read_into(ctx, 9_990, buf.as_mut_ptr(), 100), 10, "cut at the end");
-        assert_eq!(read_into(ctx, 10_000, buf.as_mut_ptr(), 100), 0);
-        assert_eq!(read_into(ctx, -1, buf.as_mut_ptr(), 100), -1);
-        release_reader(ctx);
+        let mut buf = [0u8; 1];
+        assert_eq!(read_into(ctx, std::ptr::null_mut(), -1, buf.as_mut_ptr(), 1), -1);
+        let device = new_device(ctx, 10_000);
+        assert_eq!(read_at(device, 250, 100).0, 0, "not read yet");
+        assert!(wait_ready(device, 1));
+        let (got, data) = read_at(device, 250, 100);
+        assert_eq!(got, 100);
+        assert_eq!((data[0], data[10]), (250, 4));
+        assert_eq!(read_at(device, 9_990, 100).0, 10, "cut at the end");
+        free_device(device);
+    }
+
+    struct Paced {
+        size: u64,
+        end: u64,
+        asked: std::sync::Mutex<Vec<u64>>,
+        called: std::sync::Condvar,
+        gate: tokio::sync::Semaphore,
+        answered: std::sync::atomic::AtomicBool,
+    }
+
+    impl Paced {
+        fn new(size: u64, end: u64) -> Arc<Paced> {
+            Paced::gated(size, end, tokio::sync::Semaphore::MAX_PERMITS)
+        }
+
+        fn gated(size: u64, end: u64, permits: usize) -> Arc<Paced> {
+            Arc::new(Paced {
+                size,
+                end,
+                asked: Default::default(),
+                called: Default::default(),
+                gate: tokio::sync::Semaphore::new(permits),
+                answered: Default::default(),
+            })
+        }
+
+        fn wait_asked(&self, what: impl Fn(&[u64]) -> bool) -> bool {
+            let asked = self.asked.lock().unwrap();
+            let (asked, _) = self
+                .called
+                .wait_timeout_while(asked, Duration::from_secs(10), |a| !what(a))
+                .unwrap();
+            what(&asked)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ReadHandle for Paced {
+        fn size(&self) -> Option<u64> {
+            Some(self.size)
+        }
+        async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+            self.asked.lock().unwrap().push(offset);
+            self.called.notify_all();
+            if let Ok(Ok(permit)) = tokio::time::timeout(Duration::from_secs(10), self.gate.acquire()).await {
+                permit.forget();
+            }
+            self.answered.store(true, Ordering::Relaxed);
+            Ok((offset..self.end).take(max).map(|i| (i % 251) as u8).collect())
+        }
+    }
+
+    #[test]
+    fn a_part_dropped_from_the_cache_is_asked_for_again() {
+        let file = Paced::new(12 << 20, 12 << 20);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let device = new_device(ctx, 12 << 20);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        assert!(wait_ready(device, 1));
+        assert_eq!(read_at(device, 0, 100).0, 100);
+        let piece = |k: u64| (256 << 10) + k * (512 << 10);
+        assert!(file.wait_asked(|a| a.contains(&piece(4))));
+        assert_eq!(read_at(device, 2 << 20, 100).0, 100, "fetched ahead");
+        assert!(file.wait_asked(|a| a.contains(&piece(8))));
+        assert_eq!(read_at(device, 4 << 20, 100).0, 100, "fetched ahead");
+        assert!(file.wait_asked(|a| a.contains(&piece(12))));
+        assert_eq!(read_at(device, 0, 100).0, 0, "dropped once 6 MiB were cached");
+        assert!(wait_ready(device, 2), "asked again");
+        assert_eq!(
+            file.asked.lock().unwrap().iter().filter(|at| **at == 0).count(),
+            2
+        );
+        let (got, data) = read_at(device, 0, 100);
+        assert_eq!((got, data[99]), (100, 99));
+        free_device(device);
+    }
+
+    #[test]
+    fn a_file_that_ends_early_wakes_nobody_after_a_wait() {
+        let file = Paced::new(1000, 500);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let device = new_device(ctx, 1000);
+        assert_eq!(read_at(device, 600, 100).0, 0);
+        assert!(file.wait_asked(|a| a == [600]));
+        let end = std::time::Instant::now() + Duration::from_millis(300);
+        while std::time::Instant::now() < end {
+            wait_ready(device, 0);
+        }
+        let ready = cpp!(unsafe [device as "LauttaMediaDevice*"] -> i32 as "int" {
+            return device->property("ready").toInt();
+        });
+        assert_eq!(ready, 0, "no data to wake the player for");
+        free_device(device);
+    }
+
+    #[test]
+    fn a_read_the_reader_has_not_got_yet_never_waits_for_the_file() {
+        let file = Paced::gated(1000, 1000, 0);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let device = new_device(ctx, 1000);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        assert!(
+            !file.answered.load(Ordering::Relaxed),
+            "the read did not wait for the file"
+        );
+        file.gate.add_permits(1);
+        assert!(wait_ready(device, 1));
+        let (got, data) = read_at(device, 0, 100);
+        assert_eq!((got, data[99]), (100, 99));
+        free_device(device);
+    }
+
+    #[test]
+    fn a_read_asked_again_before_the_answer_asks_the_file_once_after_a_wait() {
+        let file = Paced::gated(1000, 1000, 0);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let device = new_device(ctx, 1000);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        assert!(file.wait_asked(|a| !a.is_empty()));
+        let (asked, _) = file
+            .called
+            .wait_timeout_while(file.asked.lock().unwrap(), Duration::from_millis(300), |a| {
+                a.len() < 2
+            })
+            .unwrap();
+        assert_eq!(*asked, [0]);
+        drop(asked);
+        file.gate.add_permits(tokio::sync::Semaphore::MAX_PERMITS - 1);
+        assert!(wait_ready(device, 1));
+        free_device(device);
     }
 
     #[test]
@@ -935,15 +1160,13 @@ mod tests {
         let path = lautta_core::vpath::VPath::parse(b"a.bin").unwrap();
         let reader = rt.block_on(async {
             let h = mem.open_read(&path, Lane::Interactive).await.unwrap();
-            ReadAhead::new(Arc::from(h)).unwrap()
+            let reader = ReadAhead::new(Arc::from(h)).unwrap();
+            reader.read(0, 1).await.unwrap();
+            reader
         });
         let ctx = reader_ptr(Arc::new(reader));
+        app();
         let got = cpp!(unsafe [ctx as "void*"] -> QString as "QString" {
-            static int argc = 1;
-            static char name[] = "test";
-            static char *argv[] = {name, nullptr};
-            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
-            Q_UNUSED(app);
             LauttaMediaDevice device(ctx, 100000);
             QStringList steps;
             auto step = [&]() {
