@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Extracting a solid 7z archive, the kind 7-Zip makes by default, or browsing pictures inside one, is much faster. Lautta used to unpack the archive from the start again for every file, so an archive of thousands of files could take hours; now it unpacks each part once ([#359](https://github.com/muhnschein/lautta/issues/359)).
 - A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says so instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
 - A large Ogg file on a server, such as FLAC in Ogg or a Theora video, no longer takes seconds to show its thumbnail and audio details. Lautta used to download up to 16 MB of it looking for tags it cannot read; now it reads only the first 64 KB. The same goes for other formats Lautta has no tag reader for, such as CAF, TTA and E-AC-3 ([#314](https://github.com/muhnschein/lautta/issues/314)).
 - When a search finds more than Lautta shows for a place (2000 results per place from the search list or a server's own search), the search page now says so, and the place's heading reads *First 2000 results*. Narrowing such a search searches again instead of filtering the cut list ([#310](https://github.com/muhnschein/lautta/issues/310)).

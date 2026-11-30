@@ -349,6 +349,7 @@ struct Inner {
     cache_dir: PathBuf,
     room: Room,
     spill: Mutex<Option<tarfmt::Spill>>,
+    solid: Mutex<Option<sevenz::Solid>>,
 }
 
 fn join_err(err: tokio::task::JoinError) -> Error {
@@ -432,7 +433,23 @@ impl Inner {
                     Err(Error::new(ErrorKind::ProtocolError, "tar entry is truncated"))
                 }
             }
-            Loc::SevenZ(name) => sevenz::copy_entry(self.cache_file()?, name, out, self.password.as_ref()),
+            Loc::SevenZ(name) => {
+                let mut solid = self
+                    .solid
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if solid.is_none() {
+                    *solid = Some(sevenz::Solid::open(self.cache_file()?, self.password.as_ref())?);
+                }
+                solid.as_mut().expect("solid just set").copy(
+                    name,
+                    out,
+                    || self.cache_file(),
+                    &self.cache_dir,
+                    &self.room,
+                    self.password.as_ref(),
+                )
+            }
         }
     }
 
@@ -619,6 +636,7 @@ async fn index_ranged(
         cache_dir,
         room,
         spill: Mutex::new(None),
+        solid: Mutex::new(None),
     })
 }
 
@@ -662,6 +680,7 @@ async fn index_cached(
         cache_dir,
         room,
         spill: Mutex::new(None),
+        solid: Mutex::new(None),
     })
 }
 

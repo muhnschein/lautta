@@ -946,3 +946,91 @@ async fn downloading_an_archive_removes_copies_no_process_holds() {
     drop((first, second, holder));
     assert_eq!(cache_names(&cache), ["archive-2-0", "other"]);
 }
+
+fn bytes_read_by_process() -> u64 {
+    std::fs::read_to_string("/proc/self/io")
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("rchar:"))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap()
+}
+
+fn solid_7z(blobs: &[Vec<u8>], names: &[String]) -> Vec<u8> {
+    let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    w.set_content_methods(vec![sevenz_rust2::encoder_options::ZstandardOptions::from_level(
+        1,
+    )
+    .into()]);
+    let entries = names
+        .iter()
+        .map(|n| sevenz_rust2::ArchiveEntry::new_file(n))
+        .collect();
+    let readers = blobs.iter().map(|b| b.as_slice().into()).collect();
+    w.push_archive_entries(entries, readers).unwrap();
+    w.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn reading_every_entry_of_a_solid_7z_reads_it_about_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..100).map(|i| noise(20_000, 11 + i)).collect();
+    let names: Vec<String> = (0..100).map(|i| format!("f{i:03}")).collect();
+    let data = solid_7z(&blobs, &names);
+    let p = open_named("solid.7z", &data, tmp.path()).await.unwrap();
+    let before = bytes_read_by_process();
+    for (name, want) in names.iter().zip(&blobs) {
+        assert_eq!(&read_entry(&p, name).await, want, "{name}");
+    }
+    let read = bytes_read_by_process() - before;
+    let unpacked: u64 = blobs.iter().map(|b| b.len() as u64).sum();
+    assert!(
+        read < 3 * (data.len() as u64 + unpacked),
+        "reading {} entries of a {}-byte solid 7z read {read} bytes",
+        names.len(),
+        data.len()
+    );
+}
+
+#[tokio::test]
+async fn a_damaged_solid_7z_still_reads_the_entries_before_the_damage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(20_000, 50 + i)).collect();
+    let names: Vec<String> = (0..20).map(|i| format!("f{i:03}")).collect();
+    let mut data = solid_7z(&blobs, &names);
+    let damaged = data.len() * 3 / 4;
+    data[damaged] ^= 0xff;
+    let p = open_named("damaged.7z", &data, tmp.path()).await.unwrap();
+    let last = async {
+        let h = p.open_read(&vp("f019"), Lane::Bulk).await?;
+        read_all(h.as_ref(), 1 << 30).await
+    };
+    assert!(last.await.is_err(), "the last entry is damaged");
+    assert_eq!(read_entry(&p, "f000").await, blobs[0]);
+    assert_eq!(read_entry(&p, "f001").await, blobs[1]);
+}
+
+#[tokio::test]
+async fn entries_of_a_non_solid_7z_are_read_without_a_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(50_000, 90 + i)).collect();
+    let names: Vec<String> = (0..20).map(|i| format!("f{i:03}")).collect();
+    let files: Vec<(&str, &[u8])> = names
+        .iter()
+        .map(String::as_str)
+        .zip(blobs.iter().map(Vec::as_slice))
+        .collect();
+    let data = sevenz_bytes(&files);
+    let p = open_named("plain.7z", &data, tmp.path()).await.unwrap();
+    let before = bytes_read_by_process();
+    for (name, want) in names.iter().zip(&blobs) {
+        assert_eq!(&read_entry(&p, name).await, want, "{name}");
+    }
+    let read = bytes_read_by_process() - before;
+    assert!(
+        read < data.len() as u64 * 3 / 2,
+        "reading {} entries of a {}-byte non-solid 7z read {read} bytes",
+        names.len(),
+        data.len()
+    );
+}
