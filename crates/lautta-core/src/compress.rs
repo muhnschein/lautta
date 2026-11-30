@@ -215,7 +215,11 @@ fn sevenz_dict(size: Option<u64>) -> u32 {
 }
 
 fn sevenz_err(e: sevenz_rust2::Error) -> io::Error {
-    io::Error::other(format!("7z: {e}"))
+    let kind = match &e {
+        sevenz_rust2::Error::Io(inner, _) => inner.kind(),
+        _ => io::ErrorKind::Other,
+    };
+    io::Error::new(kind, format!("7z: {e}"))
 }
 
 trait Spool: Read + Write + Seek + Send {}
