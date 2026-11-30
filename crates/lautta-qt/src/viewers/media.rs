@@ -4,7 +4,7 @@ use super::{parse_uri, qstr, run_then};
 use crate::runtime::{core, handle};
 use cpp::cpp;
 use lautta_core::app_viewers::ReadAhead;
-use lautta_core::error::Result;
+use lautta_core::error::{Error, Result};
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::boxes::nested_too_deeply;
 use lautta_core::provider::local::read_file;
@@ -55,6 +55,7 @@ cpp! {{
             return QIODevice::seek(pos);
         }
         void hold() { m_held = true; }
+        void *context() const { return m_ctx; }
         void releaseLater() { QCoreApplication::postEvent(this, new QEvent(releaseEvent())); }
         bool held() const { return m_held; }
 
@@ -415,7 +416,9 @@ impl MediaSource {
         self.duration = duration;
         self.state = qstr(state);
         self.playing = state == "playing";
-        if code != 0 && self.opened {
+        if let Some(e) = self.opened.then(|| self.read_failure()).flatten() {
+            changed |= self.read_failed(&e);
+        } else if code != 0 && self.opened {
             changed |= self.player_failed(code, status);
         }
         if self.downloading {
@@ -452,6 +455,31 @@ impl MediaSource {
         }
         self.errorKind = kind;
         self.errorMessage = self.player_error_text();
+        true
+    }
+
+    fn read_failure(&self) -> Option<Error> {
+        let m = self.player_ptr();
+        if m.is_null() {
+            return None;
+        }
+        let ctx = cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "void*" {
+            return m->device ? m->device->context() : nullptr;
+        });
+        if ctx.is_null() {
+            return None;
+        }
+        unsafe { &*(ctx as *const ReadAhead) }.failure()
+    }
+
+    fn read_failed(&mut self, e: &Error) -> bool {
+        let kind = qstr(e.kind.name());
+        if kind == self.errorKind {
+            return false;
+        }
+        self.errorKind = kind;
+        self.errorMessage = qstr(&e.message);
+        self.stop();
         true
     }
 
@@ -786,6 +814,60 @@ mod tests {
         source.media = m as usize;
         assert_eq!(source.player_info(3), 6);
         assert_eq!(error_kind(source.player_info(3) as i32, 2), "NotPlayable");
+    }
+
+    #[test]
+    fn a_read_the_stream_could_not_answer_stops_the_player_and_says_why() {
+        struct Lost;
+        #[async_trait::async_trait]
+        impl ReadHandle for Lost {
+            fn size(&self) -> Option<u64> {
+                Some(10_000)
+            }
+            async fn read_at(&self, _: u64, _: usize) -> Result<Vec<u8>> {
+                Err(Error::new(
+                    lautta_core::error::ErrorKind::ConnectionLost,
+                    "handle closed",
+                ))
+            }
+        }
+        let reader = ReadAhead::new(Arc::new(Lost)).unwrap();
+        let ctx = reader_ptr(Arc::new(reader));
+        let m = cpp!(unsafe [ctx as "void*"] -> *mut c_void as "LauttaMedia*" {
+            static int argc = 1;
+            static char name[] = "test";
+            static char *argv[] = {name, nullptr};
+            static QCoreApplication *app = QCoreApplication::instance() ? nullptr : new QCoreApplication(argc, argv);
+            Q_UNUSED(app);
+            LauttaMedia *m = lauttaMediaNew();
+            lauttaMediaStream(m, ctx, 10000);
+            return m;
+        });
+        let mut source = MediaSource::default();
+        source.media = m as usize;
+        source.opened = true;
+        source.want_play = true;
+        source.poll();
+        assert_eq!(source.errorKind.to_string(), "NotPlayable", "no backend here");
+        let got =
+            cpp!(unsafe [m as "LauttaMedia*"] -> i64 as "qint64" { return m->device->read(100).size(); });
+        assert_eq!(got, 0, "the read failed");
+        source.opened = false;
+        source.poll();
+        assert_eq!(
+            source.errorKind.to_string(),
+            "NotPlayable",
+            "a new file not yet opened keeps the old stream's failure out"
+        );
+        source.opened = true;
+        source.poll();
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        assert_eq!(source.errorMessage.to_string(), "handle closed");
+        assert!(!source.want_play, "the player is stopped");
+        assert!(!source.read_failed(&Error::new(
+            lautta_core::error::ErrorKind::ConnectionLost,
+            "again"
+        )));
     }
 
     #[test]
