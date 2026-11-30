@@ -5,6 +5,8 @@
 - A video or song on a server plays again after the server's connection was lost while it was open, for example when the server restarted. Before, the first video played afterwards could stay black and ignore seeking. If the server can't be reached, the player now says so instead of waiting forever ([#317](https://github.com/muhnschein/lautta/issues/317)).
 - A large Ogg file on a server, such as FLAC in Ogg or a Theora video, no longer takes seconds to show its thumbnail and audio details. Lautta used to download up to 16 MB of it looking for tags it cannot read; now it reads only the first 64 KB. The same goes for other formats Lautta has no tag reader for, such as CAF, TTA and E-AC-3 ([#314](https://github.com/muhnschein/lautta/issues/314)).
 - When a search finds more than Lautta shows for a place (2000 results per place from the search list or a server's own search), the search page now says so, and the place's heading reads *First 2000 results*. Narrowing such a search searches again instead of filtering the cut list ([#310](https://github.com/muhnschein/lautta/issues/310)).
+- A copy, extract or compress started right after Lautta opens no longer runs twice and ends as failed although its work is done ([#149](https://github.com/muhnschein/lautta/issues/149)).
+- Copies of archives opened from a server no longer pile up in Lautta's cache after Lautta was closed or stopped while an archive was open. The next archive opened from a server clears them, so later archives no longer fail with *Not enough space* ([#309](https://github.com/muhnschein/lautta/issues/309)).
 - A GIF on a server whose picture data ends early now gets a thumbnail, as it does on the phone. The missing part stays empty. Before, it showed only the generic icon ([#315](https://github.com/muhnschein/lautta/issues/315)).
 - On Home, the pictures inside the Documents, Downloads, Pictures and other standard folder icons sit a little higher, so they look centred in the folder.
 - *View options* no longer has *Largest server file with a thumbnail* and *Thumbnail cache*. Lautta now always makes thumbnails of server pictures and PDFs up to 20 MB and keeps up to 200 MB of thumbnails, the values it used before unless you changed them. If you had picked other values, they are forgotten and these apply.
@@ -19,6 +21,7 @@
 - A named pipe or a link to a device, such as `/dev/zero`, no longer hangs Lautta when you open it. Lautta says it is a pipe or a device, not a file, and shows no thumbnail for it ([#291](https://github.com/muhnschein/lautta/issues/291)).
 - An SVG nested thousands of levels deep no longer closes Lautta when it is shown or gets a thumbnail. Lautta says it can't show this image. SVG thumbnails are now drawn by Lautta itself ([#296](https://github.com/muhnschein/lautta/issues/296)).
 - In the PDF viewer, after zooming in, dragging a page moves it with your finger again. Before, the view jumped to the left edge of the page as soon as you dragged ([#293](https://github.com/muhnschein/lautta/issues/293)).
+- In the PDF viewer, while a page is zoomed in, swiping sideways only moves the page, also at its edges. Before, a swipe right at the page's left edge left the PDF and went back to the folder. Zoom out to go back ([#319](https://github.com/muhnschein/lautta/issues/319)).
 
 ## 1.1.0
 
