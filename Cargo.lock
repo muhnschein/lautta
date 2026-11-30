@@ -1486,6 +1486,7 @@ dependencies = [
 name = "lautta-qt"
 version = "1.1.0"
 dependencies = [
+ "async-trait",
  "cpp",
  "cpp_build",
  "lautta-bridge-proto",

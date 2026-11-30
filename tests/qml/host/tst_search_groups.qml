@@ -33,6 +33,10 @@ QtObject {
         same(SearchGroups.status(group("stopped")), "lautta-search-group-stopped", "stopped")
         same(SearchGroups.status(group("done", { "hits": 3 })), "lautta-search-group-found", "found some")
         same(SearchGroups.status(group("done")), "lautta-search-group-none", "found nothing")
+        same(SearchGroups.status(group("done", { "hits": 2000, "limited": true })), "lautta-search-group-first",
+             "a cut list says it shows the first results")
+        same(SearchGroups.limited([group("done"), group("done", { "limited": true })]), true, "one cut group is enough")
+        same(SearchGroups.limited([group("done", { "limited": false }), group("searching")]), false, "nothing cut")
         same(["TimedOut", "NetworkUnreachable", "ConnectionLost", "BridgeUnavailable", "TooManyConnections",
               "RateLimited", "LocationGone"].map(function (k) {
                   return SearchGroups.status(group("failed", { "errorKind": k }))

@@ -2623,5 +2623,17 @@
         <source>This is a pipe or a device, not a file.</source>
         <translation>Tas ir kanāls vai ierīce, nevis fails.</translation>
     </message>
+    <message id="lautta-search-group-first" numerus="yes">
+        <source>First %n results</source>
+        <translation>
+            <numerusform>Pirmais %n rezultāts</numerusform>
+            <numerusform>Pirmie %n rezultāti</numerusform>
+            <numerusform>Pirmie %n rezultātu</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-search-limited">
+        <source>Not all results are shown. Narrow the search to see the rest.</source>
+        <translation>Netiek rādīti visi rezultāti. Sašaurini meklēšanu, lai redzētu pārējos.</translation>
+    </message>
 </context>
 </TS>

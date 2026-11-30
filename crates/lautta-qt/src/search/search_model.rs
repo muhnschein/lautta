@@ -8,7 +8,7 @@ use lautta_core::app_search::{
 };
 use lautta_core::locations::LocationKind;
 use lautta_core::mime::category_of_name;
-use lautta_core::search::{MatchMode, SearchHit};
+use lautta_core::search::{MatchMode, SearchHit, SearchSummary};
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
@@ -56,6 +56,7 @@ struct GroupState {
     folders: u64,
     hits: u64,
     errors: u64,
+    limited: bool,
     rows: usize,
     #[serde(rename = "errorKind")]
     error_kind: String,
@@ -73,7 +74,7 @@ struct Finished {
 enum Event {
     Rows(usize, Vec<Row>, Vec<(usize, usize, SearchHit)>),
     Progress(usize, u64),
-    GroupDone(usize, Result<(u64, u64, u64), (String, String)>),
+    GroupDone(usize, Result<SearchSummary, (String, String)>),
     Gone(usize, Vec<String>),
     Finished,
 }
@@ -422,7 +423,7 @@ impl SearchModel {
             return false;
         }
         if let Some(prior) = self.finished.take() {
-            let narrows = prior.scope == scope && prior.root == root && request.narrows(&prior.request);
+            let narrows = prior.narrowed_by(&scope, root.as_ref(), &request);
             if narrows {
                 self.show_narrowed(&core, &prior, &request);
             }
@@ -453,6 +454,7 @@ impl SearchModel {
                 folders: 0,
                 hits: 0,
                 errors: 0,
+                limited: false,
                 rows: 0,
                 error_kind: String::new(),
             })
@@ -498,9 +500,7 @@ impl SearchModel {
                     }
                     ScopeEvent::Done { group, result } => post(Event::GroupDone(
                         group,
-                        result
-                            .map(|s| (s.folders, s.hits, s.errors))
-                            .map_err(|e| (e.kind.name().to_owned(), e.message)),
+                        result.map_err(|e| (e.kind.name().to_owned(), e.message)),
                     )),
                 }
             }
@@ -530,11 +530,12 @@ impl SearchModel {
             Event::GroupDone(group, result) => {
                 if let Some(g) = self.groups.get_mut(group) {
                     match result {
-                        Ok((folders, hits, errors)) => {
+                        Ok(summary) => {
                             g.state = "done";
-                            g.folders = folders;
-                            g.hits = hits;
-                            g.errors = errors;
+                            g.folders = summary.folders;
+                            g.hits = summary.hits;
+                            g.errors = summary.errors;
+                            g.limited = summary.limited;
                         }
                         Err((kind, message)) => {
                             g.state = "failed";
@@ -653,9 +654,56 @@ impl SearchModel {
     }
 }
 
+impl Finished {
+    fn narrowed_by(&self, scope: &SearchScope, root: Option<&Uri>, request: &SearchRequest) -> bool {
+        self.scope == *scope
+            && self.root.as_ref() == root
+            && !self.states.iter().any(|g| g.limited)
+            && request.narrows(&self.request)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::insert_at;
+    use super::{insert_at, Finished, GroupState};
+    use lautta_core::app_search::{SearchRequest, SearchScope};
+
+    fn finished(limited: bool) -> Finished {
+        Finished {
+            scope: SearchScope::Device,
+            root: None,
+            request: SearchRequest {
+                text: "note".into(),
+                ..Default::default()
+            },
+            groups: Vec::new(),
+            states: vec![GroupState {
+                key: "@device".into(),
+                name: String::new(),
+                kind: "device",
+                state: "done",
+                folders: 0,
+                hits: 2000,
+                errors: 0,
+                limited,
+                rows: 2000,
+                error_kind: String::new(),
+            }],
+            hits: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_cut_result_is_searched_again_instead_of_narrowed() {
+        let longer = SearchRequest {
+            text: "notes".into(),
+            ..Default::default()
+        };
+        assert!(longer.narrows(&finished(false).request));
+        assert!(finished(false).narrowed_by(&SearchScope::Device, None, &longer));
+        assert!(!finished(true).narrowed_by(&SearchScope::Device, None, &longer));
+        assert!(!finished(false).narrowed_by(&SearchScope::Everywhere, None, &longer));
+    }
 
     #[test]
     fn rows_of_a_group_go_after_its_own_and_before_later_groups() {
