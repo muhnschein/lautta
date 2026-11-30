@@ -123,6 +123,141 @@ async fn favourites_follow_moves() {
 }
 
 #[tokio::test]
+async fn a_cancelled_move_leaves_favourites_where_they_were() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/x")).unwrap();
+    std::fs::create_dir_all(h.root.join("Documents/sub/x")).unwrap();
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/sub/x"), "other x", None, true)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core.engine.cancel(id).unwrap();
+    h.core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert!(h.root.join("Documents/x").is_dir());
+    assert_eq!(
+        favourite_uris(&h),
+        ["lautta://user-documents/sub/x", "lautta://user-documents/x"]
+    );
+}
+
+#[tokio::test]
+async fn a_skipped_move_leaves_favourites_where_they_were() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/sub")).unwrap();
+    write(&h.root.join("Documents/x"), b"moved");
+    write(&h.root.join("Documents/sub/x"), b"stays");
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/sub/x"), "other x", None, true)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
+        .await
+        .unwrap();
+    h.core.engine.answer(id, 0, ConflictChoice::Skip, false).unwrap();
+    h.core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert!(h.root.join("Documents/x").is_file());
+    assert_eq!(
+        favourite_uris(&h),
+        ["lautta://user-documents/sub/x", "lautta://user-documents/x"]
+    );
+}
+
+#[tokio::test]
+async fn a_move_kept_beside_another_takes_its_favourite_to_the_new_name() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/sub")).unwrap();
+    write(&h.root.join("Documents/x"), b"moved");
+    write(&h.root.join("Documents/sub/x"), b"stays");
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/sub/x"), "other x", None, true)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
+        .await
+        .unwrap();
+    h.core
+        .engine
+        .answer(id, 0, ConflictChoice::KeepBoth, false)
+        .unwrap();
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    let mut names: Vec<String> = std::fs::read_dir(h.root.join("Documents/sub"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    let kept = names.iter().find(|n| *n != "x").unwrap();
+    let sub = uri("lautta://user-documents/sub/");
+    let mut wanted = vec![
+        sub.join(kept.as_bytes()).unwrap().to_string(),
+        sub.join(b"x").unwrap().to_string(),
+    ];
+    wanted.sort();
+    assert_eq!(favourite_uris(&h), wanted);
+}
+
+fn favourite_uris(h: &Home) -> Vec<String> {
+    let mut uris: Vec<String> = h
+        .core
+        .favourites
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|f| f.uri.to_string())
+        .collect();
+    uris.sort();
+    uris
+}
+
+#[tokio::test]
 async fn delete_to_the_trash_and_restore() {
     let h = home().await;
     write(&h.root.join("Documents/old.txt"), b"old");
