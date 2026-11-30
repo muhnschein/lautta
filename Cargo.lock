@@ -1438,6 +1438,7 @@ dependencies = [
  "flate2",
  "futures",
  "getrandom 0.4.3",
+ "gif",
  "glob",
  "hex",
  "hmac",

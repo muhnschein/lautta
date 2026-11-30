@@ -898,3 +898,51 @@ async fn compressed_tar_spill_stops_without_room() {
         .unwrap();
     assert_eq!(read_entry(&p, "top.txt").await, b"top level");
 }
+
+fn cache_names(cache: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(cache)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[tokio::test]
+async fn downloading_an_archive_removes_copies_no_process_holds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cache = tmp.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("archive-1-0"), b"left by a process that ended").unwrap();
+    std::fs::write(cache.join("archive-2-0"), b"held by another process").unwrap();
+    std::fs::write(cache.join("other"), b"not an archive copy").unwrap();
+    let holder = File::open(cache.join("archive-2-0")).unwrap();
+    holder.lock().unwrap();
+    let first = open_named(
+        "a.tar.gz",
+        &compressed(Compression::Gzip, &tar_bytes(&SAMPLE)),
+        &cache,
+    )
+    .await
+    .unwrap();
+    let after_first = cache_names(&cache);
+    assert!(
+        !after_first.contains(&"archive-1-0".to_owned()),
+        "{after_first:?}"
+    );
+    assert!(after_first.contains(&"archive-2-0".to_owned()), "{after_first:?}");
+    assert!(after_first.contains(&"other".to_owned()), "{after_first:?}");
+    assert_eq!(after_first.len(), 3, "{after_first:?}");
+    let second = open_named(
+        "b.tar.xz",
+        &compressed(Compression::Xz, &tar_bytes(&SAMPLE)),
+        &cache,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cache_names(&cache).len(), 4, "open copy of this process kept");
+    assert_eq!(read_entry(&first, "top.txt").await, b"top level");
+    assert_eq!(read_entry(&second, "docs/readme.md").await, b"# hello");
+    drop((first, second, holder));
+    assert_eq!(cache_names(&cache), ["archive-2-0", "other"]);
+}
