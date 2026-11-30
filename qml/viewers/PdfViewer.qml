@@ -166,6 +166,7 @@ Page {
     }
 
     allowedOrientations: Orientation.All
+    backNavigation: zoom <= 1
     onWidthChanged: { zoom = 1; renderZoom = 1 }
 
     PdfDocument {
