@@ -50,6 +50,7 @@ impl FsKind {
             cap::SET_MTIME,
             cap::SERVER_COPY,
             cap::ATOMIC_RENAME_NOREPLACE,
+            cap::RESUME_UPLOAD,
         ];
         if self.is_fat_like() {
             flags.extend([cap::CASE_INSENSITIVE, cap::RESTRICTED_NAMES]);
