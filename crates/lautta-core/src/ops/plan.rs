@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub const MAX_LINK_DEPTH: usize = 40;
+pub const MAX_LINKED_ITEMS: usize = 100_000;
 pub const DEFAULT_THRESHOLD_ITEMS: u64 = 1000;
 pub const DEFAULT_THRESHOLD_BYTES: u64 = 1 << 30;
 
@@ -31,6 +32,7 @@ pub struct PlanOptions {
     pub link_policy: LinkPolicy,
     pub same_provider_kind: Option<bool>,
     pub dest_is_local: bool,
+    pub max_linked_items: usize,
 }
 
 impl Default for PlanOptions {
@@ -41,6 +43,7 @@ impl Default for PlanOptions {
             link_policy: LinkPolicy::Auto,
             same_provider_kind: None,
             dest_is_local: false,
+            max_linked_items: MAX_LINKED_ITEMS,
         }
     }
 }
@@ -243,6 +246,7 @@ async fn plan_transfer(
         rename_move: false,
         items: Vec::new(),
         planned: HashMap::new(),
+        linked: 0,
     };
     for src in sources {
         scan.add_source(src, destination).await?;
@@ -302,6 +306,7 @@ struct Scan<'a> {
     rename_move: bool,
     items: Vec<PlanItem>,
     planned: HashMap<Vec<u8>, usize>,
+    linked: usize,
 }
 
 impl Scan<'_> {
@@ -510,6 +515,15 @@ impl Scan<'_> {
         frame: Frame,
         link_target: Option<Vec<u8>>,
     ) -> Result<Added> {
+        if frame.link_depth > 0 {
+            self.linked += 1;
+            if self.linked > self.opts.max_linked_items {
+                return Err(Error::new(
+                    ErrorKind::Unsupported,
+                    "links here lead to more items than Lautta can copy at once",
+                ));
+            }
+        }
         let safe = safe_name(&entry.name, self.rules);
         let dst = parent.join(&safe)?;
         let mut item = item_from(src.clone(), dst, kind, entry);
@@ -1421,6 +1435,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(p.items.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn links_that_fan_out_keep_the_plan_bounded() {
+        let (mem, r) = setup();
+        mem.add_file("l0/f", b"1", 1);
+        for k in 1..=16 {
+            mem.add_dir(&format!("l{k}"));
+            mem.add_symlink(&format!("l{k}/a"), &format!("/l{}", k - 1));
+            mem.add_symlink(&format!("l{k}/b"), &format!("/l{}", k - 1));
+        }
+        mem.add_dir("s");
+        mem.add_symlink("s/start", "/l16");
+        mem.add_dir("dst");
+        let opts = PlanOptions {
+            max_linked_items: 1000,
+            ..follow()
+        };
+        let Err(err) = plan_with(OperationKind::Copy, &["s"], "dst", &r, &opts).await else {
+            panic!("planned past the budget for linked items");
+        };
+        assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn only_items_reached_through_links_count_against_their_budget() {
+        let (mem, r) = setup();
+        for name in ["x", "y", "z"] {
+            mem.add_file(&format!("l0/{name}"), b"1", 1);
+        }
+        for i in 0..10 {
+            mem.add_file(&format!("s/plain{i}"), b"1", 1);
+        }
+        mem.add_symlink("s/start", "/l0");
+        mem.add_dir("dst");
+        let within = PlanOptions {
+            max_linked_items: 4,
+            ..follow()
+        };
+        let p = plan_with(OperationKind::Copy, &["s"], "dst", &r, &within)
+            .await
+            .unwrap();
+        assert_eq!(p.items.len(), 15);
+        let over = PlanOptions {
+            max_linked_items: 3,
+            ..follow()
+        };
+        assert!(plan_with(OperationKind::Copy, &["s"], "dst", &r, &over)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
