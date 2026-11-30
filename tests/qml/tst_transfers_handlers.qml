@@ -12,8 +12,17 @@ ApplicationWindow {
 
     initialPage: Component { Page { } }
 
+    property int transferId: 0
+    property bool transferFailed
+
     TransfersHandlers {
         id: handlers
+    }
+
+    Connections {
+        target: Transfers
+        onQueued: test.transferId = id
+        onFailed: test.transferFailed = true
     }
 
     Component {
@@ -31,7 +40,28 @@ ApplicationWindow {
     function waitFor(done, what) {
         for (var i = 0; i < 200 && !done(); ++i)
             tools.pump(50)
-        return expect(done(), "timed out waiting for " + what)
+        return expect(done(), "timed out waiting for " + (typeof what === "function" ? what() : what))
+    }
+
+    function findAll(item, pred, out, seen) {
+        seen = seen || []
+        if (!item || seen.indexOf(item) >= 0)
+            return out
+        seen.push(item)
+        if (pred(item))
+            out.push(item)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i)
+            findAll(kids[i], pred, out, seen)
+        if (item.contentItem)
+            findAll(item.contentItem, pred, out, seen)
+        return out
+    }
+
+    function one(item, name) {
+        var all = findAll(item, function (x) { return x.objectName === name }, [])
+        expect(all.length === 1, "one " + name + ", not " + all.length)
+        return all[0]
     }
 
     function conflictJson(name) {
@@ -73,9 +103,46 @@ ApplicationWindow {
         waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
     }
 
+    function openQuestions() {
+        return test.transferId > 0 ? JSON.parse(Transfers.questionsJson(test.transferId)).length : -1
+    }
+
+    function checkAnswerForAllClosesQueuedQuestions() {
+        var depth = pageStack.depth
+        var names = ["settled-a.md", "settled-b.md"]
+        for (var i = 0; i < names.length; ++i) {
+            if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/" + names[i])
+                        && tools.installFixture(Qt.resolvedUrl("host/fixtures/line.md"), "lautta://user-downloads/" + names[i]),
+                        "fixtures " + names[i]))
+                return
+        }
+        Transfers.queueCopy(JSON.stringify(names.map(function (n) { return "lautta://user-documents/" + n })),
+                            "lautta://user-downloads/")
+        if (!waitFor(function () {
+            return openQuestions() === 2 && handlers.queue.length === 1 && !pageStack.busy
+                   && pageStack.currentPage.transferId === test.transferId
+        }, function () {
+            return "two questions, one on screen and one queued: open " + openQuestions() + ", queued " + handlers.queue.length
+        }))
+            return
+        var conflict = pageStack.currentPage
+        conflict.choice = "KeepBoth"
+        one(conflict, "applyAll").checked = true
+        conflict.accept()
+        waitFor(function () {
+            return openQuestions() === 0 && !pageStack.busy && pageStack.depth === depth
+                   && !handlers.dialogOpen && handlers.queue.length === 0
+        }, function () {
+            return "no screen for a question already answered: open " + openQuestions() + ", depth " + pageStack.depth
+                   + " of " + depth + ", dialog open " + handlers.dialogOpen
+        })
+        expect(!test.transferFailed, "no answer was rejected")
+    }
+
     Component.onCompleted: {
         checkConflictWhileDialogCloses()
         checkConflictWhenIdle()
+        checkAnswerForAllClosesQueuedQuestions()
         reachedEnd = true
     }
 }
