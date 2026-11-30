@@ -56,9 +56,12 @@ ApplicationWindow {
     }
 
     function tile(name) {
+        var views = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        for (var v = 0; v < views.length; ++v)
+            views[v].forceLayout()
         var tiles = findAll(win.page, function(x) { return x.objectName === "trashGridTile" && x.visible }, [])
         for (var i = 0; i < tiles.length; ++i) {
-            if (findAll(tiles[i], function(x) { return x.text === name && x.truncationMode !== undefined }, []).length === 1)
+            if (findAll(tiles[i], function(x) { return x.captions !== undefined && x.name === name }, []).length === 1)
                 return tiles[i]
         }
         return null
@@ -102,7 +105,9 @@ ApplicationWindow {
         onTriggered: {
             win.waited++
             if (win.waited > 100)
-                return win.fail("step " + win.step + " timed out")
+                return win.fail("step " + win.step + " timed out, page " + (win.page ? win.page.status + " grid " + win.page.gridMode : "none")
+                                + ", tiles " + win.findAll(win.page, function(x) { return x.objectName === "trashGridTile" }, []).length
+                                + ", remorse " + !!win.remorse() + ", removed " + JSON.stringify(win.gone))
             switch (win.step) {
             case 0:
                 for (var i = 0; i < win.files.length; ++i) {
