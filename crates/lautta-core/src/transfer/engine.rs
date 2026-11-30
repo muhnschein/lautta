@@ -262,6 +262,9 @@ impl Engine {
         let mut resumable = Vec::new();
         for t in all {
             let id = t.id;
+            if st.live.contains_key(&id) {
+                continue;
+            }
             if !t.state.is_finished() {
                 resumable.push(id);
             }
