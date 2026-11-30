@@ -178,6 +178,29 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
     }
 }
 
+struct MovedDir {
+    src: Uri,
+    is_link: bool,
+}
+
+fn moved_dirs(items: &[TransferItem]) -> Vec<MovedDir> {
+    let all_done_below = |dir: &Uri| {
+        items
+            .iter()
+            .filter(|i| i.plan.src.path.starts_with(&dir.path))
+            .all(|i| i.state == ItemState::Done)
+    };
+    items
+        .iter()
+        .filter(|i| i.plan.kind == Kind::Dir && i.state == ItemState::Done && !i.plan.keep_source)
+        .filter(|i| i.plan.link_target.is_none() || all_done_below(&i.plan.src))
+        .map(|i| MovedDir {
+            src: i.plan.src.clone(),
+            is_link: i.plan.link_target.is_some(),
+        })
+        .collect()
+}
+
 fn not_found(id: TransferId) -> Error {
     Error::new(ErrorKind::NotFound, format!("no transfer {id}"))
 }
@@ -885,13 +908,7 @@ impl Inner {
             return;
         }
         if live.t.kind == OperationKind::Move {
-            let dirs: Vec<Uri> = live
-                .t
-                .items
-                .iter()
-                .filter(|i| i.plan.kind == Kind::Dir && i.state == ItemState::Done)
-                .map(|i| i.plan.src.clone())
-                .collect();
+            let dirs = moved_dirs(&live.t.items);
             if !dirs.is_empty() {
                 let inner = self.clone();
                 let handle = self.rt.spawn(async move {
@@ -906,13 +923,18 @@ impl Inner {
         self.complete(st, id);
     }
 
-    async fn remove_moved_dirs(&self, mut dirs: Vec<Uri>) {
-        dirs.sort_by_key(|d| std::cmp::Reverse(d.path.depth()));
+    async fn remove_moved_dirs(&self, mut dirs: Vec<MovedDir>) {
+        dirs.sort_by_key(|d| std::cmp::Reverse(d.src.path.depth()));
         for dir in dirs {
-            let Ok(p) = self.deps.resolver.provider(&dir.location) else {
+            let Ok(p) = self.deps.resolver.provider(&dir.src.location) else {
                 continue;
             };
-            if let Err(e) = p.remove_dir(&dir.path).await {
+            let removed = if dir.is_link {
+                p.remove_file(&dir.src.path).await
+            } else {
+                p.remove_dir(&dir.src.path).await
+            };
+            if let Err(e) = removed {
                 log::debug!("source folder stays: {e}");
             }
         }
@@ -1373,6 +1395,7 @@ mod tests {
             conflict: None,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 

@@ -56,6 +56,8 @@ pub struct PlanItem {
     pub conflict: Option<Conflict>,
     pub proposed_name: Option<Vec<u8>>,
     pub resolution: Option<ConflictChoice>,
+    #[serde(default)]
+    pub keep_source: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
