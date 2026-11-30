@@ -2,9 +2,10 @@
 
 use lautta_core::app::{Core, Started};
 use lautta_core::app_transfers::{ProgressBook, TransferGroup};
-use lautta_core::locations::LocationRegistry;
+use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::OperationKind;
 use lautta_core::paths::AppPaths;
+use lautta_core::provider::memory::MemoryProvider;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::{ErrorKind, Uri};
 use std::path::Path;
@@ -243,4 +244,195 @@ async fn unfinished_transfers_come_back_paused_or_resumed() {
         .wait_for(id, |s| s.state == TransferState::Waiting(WaitReason::Question))
         .await
         .unwrap();
+}
+
+async fn finished_move(h: &Home, sources: Vec<Uri>, dest: Uri) -> TransferState {
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, sources, dest)
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap()
+        .state
+}
+
+fn linked_project(h: &Home) {
+    write(&h.root.join("Pictures/Album/song.txt"), b"keep me");
+    write(&h.root.join("Downloads/proj/notes.txt"), b"notes");
+    std::os::unix::fs::symlink(
+        h.root.join("Pictures/Album"),
+        h.root.join("Downloads/proj/shared"),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn moving_a_folder_leaves_the_target_of_a_link_inside_it_alone() {
+    let h = home().await;
+    linked_project(&h);
+    let state = finished_move(
+        &h,
+        vec![uri("lautta://user-downloads/proj")],
+        uri("lautta://user-documents/"),
+    )
+    .await;
+    assert_eq!(state, TransferState::Completed);
+    assert!(
+        h.root.join("Documents/proj/notes.txt").exists(),
+        "the folder moved"
+    );
+    assert_eq!(
+        std::fs::read(h.root.join("Pictures/Album/song.txt"))
+            .ok()
+            .as_deref(),
+        Some(&b"keep me"[..]),
+        "a file outside the moved folder stays where it was"
+    );
+}
+
+#[tokio::test]
+async fn moving_a_folder_between_phone_folders_takes_its_link_along() {
+    let h = home().await;
+    linked_project(&h);
+    let state = finished_move(
+        &h,
+        vec![uri("lautta://user-downloads/proj")],
+        uri("lautta://user-documents/"),
+    )
+    .await;
+    assert_eq!(state, TransferState::Completed);
+    let moved = h.root.join("Documents/proj/shared");
+    assert_eq!(
+        std::fs::read_link(&moved).ok(),
+        Some(h.root.join("Pictures/Album")),
+        "the link moved and still points at the same folder"
+    );
+    assert!(!h.root.join("Downloads/proj").exists(), "nothing stays behind");
+}
+
+fn with_nas(h: &Home) -> MemoryProvider {
+    let nas = MemoryProvider::default();
+    h.core.locations.register(
+        Location::remote(
+            "nv-nas",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "NAS",
+            Some("sftp://nas.home".into()),
+        ),
+        Arc::new(nas.clone()),
+    );
+    nas
+}
+
+#[tokio::test]
+async fn moving_a_folder_to_a_server_copies_what_a_link_shows_and_leaves_it() {
+    let h = home().await;
+    let nas = with_nas(&h);
+    linked_project(&h);
+    std::fs::create_dir(h.root.join("Pictures/Album/Empty")).unwrap();
+    write(&h.root.join("Pictures/Album/Sub/deep.txt"), b"deep");
+    let state = finished_move(
+        &h,
+        vec![uri("lautta://user-downloads/proj")],
+        uri("lautta://nv-nas/"),
+    )
+    .await;
+    assert_eq!(state, TransferState::Completed);
+    assert_eq!(nas.read_file("proj/notes.txt").as_deref(), Some(&b"notes"[..]));
+    assert_eq!(
+        nas.read_file("proj/shared/song.txt").as_deref(),
+        Some(&b"keep me"[..]),
+        "the server gets what the link showed"
+    );
+    assert_eq!(
+        std::fs::read(h.root.join("Pictures/Album/song.txt"))
+            .ok()
+            .as_deref(),
+        Some(&b"keep me"[..]),
+        "the folder the link points at stays"
+    );
+    assert!(
+        h.root.join("Pictures/Album/Empty").is_dir(),
+        "folders inside the linked folder stay"
+    );
+    assert_eq!(
+        std::fs::read(h.root.join("Pictures/Album/Sub/deep.txt"))
+            .ok()
+            .as_deref(),
+        Some(&b"deep"[..]),
+        "files deeper inside the linked folder stay"
+    );
+    assert_eq!(
+        nas.read_file("proj/shared/Sub/deep.txt").as_deref(),
+        Some(&b"deep"[..])
+    );
+    assert!(
+        !h.root.join("Downloads/proj").exists(),
+        "the link and its folder are gone from where they were"
+    );
+}
+
+#[tokio::test]
+async fn a_link_stays_when_what_it_shows_could_not_all_move() {
+    let h = home().await;
+    let nas = with_nas(&h);
+    linked_project(&h);
+    std::fs::create_dir(h.root.join("Pictures/Album/Empty")).unwrap();
+    nas.fail_next(
+        "make_dir",
+        "proj/shared/Empty",
+        lautta_core::Error::kind(ErrorKind::PermissionDenied),
+    );
+    let state = finished_move(
+        &h,
+        vec![uri("lautta://user-downloads/proj")],
+        uri("lautta://nv-nas/"),
+    )
+    .await;
+    assert_eq!(state, TransferState::Failed);
+    assert_eq!(
+        std::fs::read_link(h.root.join("Downloads/proj/shared")).ok(),
+        Some(h.root.join("Pictures/Album")),
+        "the link stays so nothing it showed is lost from view"
+    );
+}
+
+#[tokio::test]
+async fn copying_a_folder_between_phone_folders_copies_what_a_link_shows() {
+    let h = home().await;
+    linked_project(&h);
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://user-downloads/proj")],
+            uri("lautta://user-documents/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    let copied = h.root.join("Documents/proj/shared");
+    assert!(!copied.is_symlink(), "a copy holds the files, not a link");
+    assert_eq!(
+        std::fs::read(copied.join("song.txt")).ok().as_deref(),
+        Some(&b"keep me"[..])
+    );
 }
