@@ -956,6 +956,26 @@ fn bytes_read_by_process() -> u64 {
         .unwrap()
 }
 
+fn measured_in_own_process(test: &str) -> bool {
+    if std::env::var_os("LAUTTA_TEST_OWN_PROCESS").is_some() {
+        return true;
+    }
+    let module = module_path!().split_once("::").unwrap().1;
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("{module}::{test}"), "--exact", "--test-threads=1"])
+        .env("LAUTTA_TEST_OWN_PROCESS", "1")
+        .output()
+        .unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{report}");
+    assert!(report.contains("1 passed"), "{report}");
+    false
+}
+
 fn solid_7z(blobs: &[Vec<u8>], names: &[String]) -> Vec<u8> {
     let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
     w.set_content_methods(vec![sevenz_rust2::encoder_options::ZstandardOptions::from_level(
@@ -973,6 +993,9 @@ fn solid_7z(blobs: &[Vec<u8>], names: &[String]) -> Vec<u8> {
 
 #[tokio::test]
 async fn reading_every_entry_of_a_solid_7z_reads_it_about_once() {
+    if !measured_in_own_process("reading_every_entry_of_a_solid_7z_reads_it_about_once") {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let blobs: Vec<Vec<u8>> = (0..100).map(|i| noise(20_000, 11 + i)).collect();
     let names: Vec<String> = (0..100).map(|i| format!("f{i:03}")).collect();
@@ -1012,6 +1035,9 @@ async fn a_damaged_solid_7z_still_reads_the_entries_before_the_damage() {
 
 #[tokio::test]
 async fn entries_of_a_non_solid_7z_are_read_without_a_copy() {
+    if !measured_in_own_process("entries_of_a_non_solid_7z_are_read_without_a_copy") {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(50_000, 90 + i)).collect();
     let names: Vec<String> = (0..20).map(|i| format!("f{i:03}")).collect();
