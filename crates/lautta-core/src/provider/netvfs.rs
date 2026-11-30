@@ -341,6 +341,7 @@ impl Provider for NetvfsProvider {
             handle: AtomicU32::new(handle),
             reopening: tokio::sync::Mutex::new(()),
             size: u64::try_from(size).ok(),
+            rt: tokio::runtime::Handle::current(),
         }))
     }
 
@@ -536,6 +537,7 @@ struct NetvfsReadHandle {
     handle: AtomicU32,
     reopening: tokio::sync::Mutex<()>,
     size: Option<u64>,
+    rt: tokio::runtime::Handle,
 }
 
 impl NetvfsReadHandle {
@@ -555,22 +557,20 @@ impl NetvfsReadHandle {
             .open_read(&self.loc, self.path.as_bytes(), self.lane.wire())
             .await)?;
         if u64::try_from(size).ok() != self.size {
-            close_later(&self.link, handle);
+            self.close_later(handle);
             return Err(Error::new(
                 ErrorKind::ConnectionLost,
                 "the file changed while the connection was lost",
             ));
         }
         self.handle.store(handle, Ordering::Release);
-        close_later(&self.link, lost);
+        self.close_later(lost);
         Ok(handle)
     }
-}
 
-fn close_later(link: &Arc<Link>, handle: u32) {
-    if let Ok(rt) = tokio::runtime::Handle::try_current() {
-        let link = link.clone();
-        rt.spawn(async move {
+    fn close_later(&self, handle: u32) {
+        let link = self.link.clone();
+        self.rt.spawn(async move {
             let _ = link.proxy().close(handle).await;
         });
     }
@@ -612,7 +612,8 @@ impl ReadHandle for NetvfsReadHandle {
 
 impl Drop for NetvfsReadHandle {
     fn drop(&mut self) {
-        close_later(&self.link, *self.handle.get_mut());
+        let handle = *self.handle.get_mut();
+        self.close_later(handle);
     }
 }
 
