@@ -71,7 +71,7 @@ Item {
         if (isDir)
             openFolder(itemUri)
         else
-            Open.open(pageStack, App, Operations, itemUri, false, mimeType, uri, tileSize)
+            Open.open(pageStack, App, itemUri, false, mimeType, uri, tileSize)
     }
 
     function offered(isDir) {

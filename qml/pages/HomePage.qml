@@ -50,7 +50,7 @@ Page {
         switch (row.kind) {
         case "favourite":
             if (row.isFile)
-                Open.open(pageStack, App, Operations, row.uri, false, "", "")
+                Open.open(pageStack, App, row.uri, false, "", "")
             else
                 openDirectory(row.uri)
             break
@@ -95,7 +95,7 @@ Page {
         if (tile.kind === "transferred")
             openDirectory(App.parentUri(tile.uri))
         else
-            Open.open(pageStack, App, Operations, tile.uri, false, "", "", tileSize)
+            Open.open(pageStack, App, tile.uri, false, "", "", tileSize)
     }
 
     function openFavourite(uri) {

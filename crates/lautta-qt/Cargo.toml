@@ -30,6 +30,7 @@ serde_json = "1"
 
 [dev-dependencies]
 async-trait = "0.1"
+bzip2 = "0.4"
 tempfile = "3"
 libc = "0.2"
 lautta-pdf = { path = "../lautta-pdf", features = ["sample"] }
