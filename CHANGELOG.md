@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the Trash in grid view, choosing *Delete now* on a second item while the first one's countdown runs now deletes the first one for good and gives the second its full countdown. Before, the first stayed in the Trash and the second went early ([#358](https://github.com/muhnschein/lautta/issues/358)).
 - Pausing or cancelling a server transfer, or leaving a server folder, right after it starts now also stops it in netvfs. Before, if the server was still connecting, the upload, download or listing went on in the background, and a resumed transfer could run next to it ([#363](https://github.com/muhnschein/lautta/issues/363)).
 - Extracting a solid 7z archive, the kind 7-Zip makes by default, or browsing pictures inside one, is much faster. Lautta used to unpack the archive from the start again for every file, so an archive of thousands of files could take hours; now it unpacks each part once ([#359](https://github.com/muhnschein/lautta/issues/359)).
 - *Keep stored listings* in Storage settings now works. Lautta keeps a stored folder listing for as many days as you set, and drops older ones at start and when you change the setting. Before, listings were always kept for 7 days, and listings of folders you never opened again stayed until *Clear cache* ([#355](https://github.com/muhnschein/lautta/issues/355)).
