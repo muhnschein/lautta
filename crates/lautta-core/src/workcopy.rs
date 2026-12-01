@@ -9,7 +9,7 @@ use crate::transfer::clock::Clock;
 use crate::uri::Uri;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -180,25 +180,48 @@ impl WorkingCopies {
         let Some(c) = self.find(remote).await? else {
             return Ok(None);
         };
-        let path = c.local_path.clone();
-        if !blocking(move || Ok(path.exists())).await? {
-            self.delete_row(c.id).await?;
-            return Ok(None);
+        let (path, stored) = (c.local_path.clone(), c.clone());
+        let edited = blocking(move || {
+            Ok(match local_stamp(&path) {
+                Ok((size, mtime)) => Some(locally_changed(&stored, size, mtime)),
+                Err(e) if e.kind == ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            })
+        });
+        match edited.await? {
+            Some(false) => Ok(Some(c)),
+            Some(true) | None => {
+                self.delete_row(c.id).await?;
+                Ok(None)
+            }
         }
-        Ok(Some(c))
     }
 
     async fn refresh(&self, provider: &dyn Provider, c: WorkingCopy) -> Result<WorkingCopy> {
         let entry = provider.stat(&c.remote.path, true, Lane::Interactive).await?;
-        let path = c.local_path.clone();
+        let mut name = OsString::from(".");
+        name.push(c.local_path.file_name().unwrap_or_default());
+        name.push(".refresh");
+        let temp = c.local_path.with_file_name(name);
+        let path = temp.clone();
         let file = blocking(move || {
             Ok(std::fs::OpenOptions::new() // NOSONAR
                 .write(true)
+                .create(true)
                 .truncate(true)
                 .open(path)?)
         })
         .await?;
-        download(provider, &c.remote, file, &c.local_path, entry.size).await?;
+        let (from, to) = (temp.clone(), c.local_path.clone());
+        let fetched = match download(provider, &c.remote, file, &temp, entry.size).await {
+            Ok(()) => blocking(move || Ok(std::fs::rename(from, to)?)).await, // NOSONAR
+            Err(e) => Err(e),
+        };
+        if let Err(e) = fetched {
+            let path = temp.clone();
+            let _ = blocking(move || Ok(std::fs::remove_file(path)?)).await; // NOSONAR
+            return Err(e);
+        }
         self.refetched(c.id).await
     }
 
@@ -496,6 +519,61 @@ mod tests {
         assert!(r.wc.expire().await.unwrap().is_empty());
         r.clock.advance(EXPIRY_MS);
         assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn opening_again_keeps_edits_made_to_the_opened_copy() {
+        let r = rig();
+        r.remote.add_file("docs/notes.txt", b"hello", 5000);
+        let c =
+            r.wc.open_for_view(&r.remote, &uri("docs/notes.txt"))
+                .await
+                .unwrap();
+        write_local(&c, b"hello, edited", T0 + 60_000);
+        let again =
+            r.wc.open_for_view(&r.remote, &uri("docs/notes.txt"))
+                .await
+                .unwrap();
+        assert_eq!(
+            std::fs::read(&c.local_path).unwrap(),
+            b"hello, edited",
+            "the edited copy is kept"
+        );
+        assert_ne!(again.local_path, c.local_path);
+        assert_eq!(std::fs::read(&again.local_path).unwrap(), b"hello");
+        let rows: Vec<PathBuf> =
+            r.wc.list()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|w| w.local_path)
+                .collect();
+        assert_eq!(
+            rows,
+            std::slice::from_ref(&again.local_path),
+            "the edited copy is no longer managed"
+        );
+        r.clock.advance(2 * EXPIRY_MS);
+        r.wc.expire().await.unwrap();
+        assert!(c.local_path.exists(), "expiry never removes the edited copy");
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_fails_leaves_the_previous_copy_whole() {
+        let r = rig();
+        r.remote.add_file("pic.jpg", b"v1", 1000);
+        let v = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap();
+        r.remote.add_file("pic.jpg", b"version two", 2000);
+        r.remote
+            .fail_next("download_into", "pic.jpg", Error::kind(ErrorKind::ConnectionLost));
+        let err = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::ConnectionLost);
+        assert_eq!(std::fs::read(&v.local_path).unwrap(), b"v1");
+        let dir: Vec<_> = std::fs::read_dir(v.local_path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(dir, [v.local_path.file_name().unwrap().to_owned()], "no leftover");
     }
 
     #[tokio::test]
