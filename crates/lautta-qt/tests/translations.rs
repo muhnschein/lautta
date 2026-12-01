@@ -833,6 +833,62 @@ fn polish_counts_follow_polish_rules() {
     });
 }
 
+fn english_texts(ts: &str) -> Vec<(String, String)> {
+    messages(ts)
+        .into_iter()
+        .filter(|m| m.forms.len() == 1)
+        .map(|m| (m.id, m.source))
+        .collect()
+}
+
+fn english_shown_in_qml(ts: &str) -> i32 {
+    let home = tempfile::tempdir().unwrap();
+    std::env::set_var("HOME", home.path());
+    std::env::set_var("QT_QPA_PLATFORM", "offscreen");
+    let dir = tempfile::tempdir().unwrap();
+    release(ts, dir.path(), "harbour-lautta");
+    let texts = serde_json::to_string(&english_texts(ts)).unwrap();
+    let qml = dir.path().join("english.qml");
+    std::fs::write(
+        &qml,
+        format!(
+            "import QtQuick 2.6
+QtObject {{
+    property bool reachedEnd
+    Component.onCompleted: {{
+        var shownAsId = {texts}.filter(function (t) {{ return qsTrId(t[0]) !== t[1] }})
+        if (shownAsId.length > 0)
+            console.error(\"FAILED: \" + JSON.stringify(shownAsId))
+        reachedEnd = true
+    }}
+}}
+"
+        ),
+    )
+    .unwrap();
+    check(dir.path(), &qml)
+}
+
+#[test]
+fn every_text_shows_its_english() {
+    let ts = catalogue();
+    assert!(english_texts(&ts)
+        .iter()
+        .any(|(id, _)| id == "lautta-index-state-no-space"));
+    assert_eq!(english_shown_in_qml(&ts), 0, "a text shows its id");
+    let empty = ts.replacen(
+        "<translation type=\"unfinished\"></translation>",
+        "<translation></translation>",
+        1,
+    );
+    assert_ne!(empty, ts);
+    assert_ne!(
+        english_shown_in_qml(&empty),
+        0,
+        "an empty finished text goes unnoticed"
+    );
+}
+
 fn qml_sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- When the search list runs out of space, Settings › Search now says *Not enough space* instead of showing `lautta-index-state-no-space`, in English and in languages without their own translation ([#372](https://github.com/muhnschein/lautta/issues/372)).
 - Copying a file with a long name in a non-Latin script, such as 70 Chinese characters, to the memory card or a server no longer fails. Its temporary name used to be cut in the middle of a character ([#366](https://github.com/muhnschein/lautta/issues/366)).
 - Tapping a Lautta notification now opens the page it names even after Lautta was closed, for example *N tasks stopped* opens Activity and *Lautta needs an answer* opens the question. Before, such a tap at best started Lautta on its home page ([#377](https://github.com/muhnschein/lautta/issues/377)).
 - *Clear app data* now always resets the settings, also when you leave the Storage page during the countdown or while the data is being removed. Before, favourites, history and the Trash were removed, but all settings stayed as they were ([#376](https://github.com/muhnschein/lautta/issues/376)).
