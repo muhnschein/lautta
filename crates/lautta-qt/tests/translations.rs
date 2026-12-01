@@ -832,3 +832,92 @@ fn polish_counts_follow_polish_rules() {
         assert_ne!(reads_in(&swapped), 0);
     });
 }
+
+fn qml_sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            qml_sources(&path, out);
+        } else if path.extension().is_some_and(|e| e == "qml" || e == "js") {
+            out.push(path);
+        }
+    }
+}
+
+fn closing_paren(text: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0;
+    let mut quote: Option<u8> = None;
+    let mut i = open;
+    while i < text.len() {
+        let c = text[i];
+        match quote {
+            Some(_) if c == b'\\' => i += 1,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == b'"' || c == b'\'' => quote = Some(c),
+            None if c == b'(' => depth += 1,
+            None if c == b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            None => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn chained_args(source: &str) -> Vec<usize> {
+    let text = source.as_bytes();
+    source
+        .match_indices(".arg(")
+        .filter_map(|(at, call)| {
+            let close = closing_paren(text, at + call.len() - 1)?;
+            let rest = source[close + 1..].trim_start();
+            rest.starts_with(".arg(")
+                .then(|| source[..at].matches('\n').count() + 1)
+        })
+        .collect()
+}
+
+#[test]
+fn chained_args_are_found_across_lines_and_strings() {
+    assert_eq!(chained_args("t.arg(a).arg(b)"), [1]);
+    assert_eq!(chained_args("x\nt.arg(f(\")\", 1))\n    .arg(b)"), [2]);
+    assert_eq!(chained_args("t.arg(a) + u.arg(b)"), Vec::<usize>::new());
+    assert_eq!(chained_args("Args.fill(t, a, b)"), Vec::<usize>::new());
+}
+
+#[test]
+fn texts_with_several_values_fill_them_in_one_pass() {
+    let mut files = Vec::new();
+    qml_sources(&root().join("qml"), &mut files);
+    let chained: Vec<String> = files
+        .iter()
+        .flat_map(|f| {
+            let source = std::fs::read_to_string(f).unwrap();
+            let name = f.strip_prefix(root()).unwrap().display().to_string();
+            chained_args(&source)
+                .into_iter()
+                .map(move |line| format!("{name}:{line}"))
+        })
+        .collect();
+    assert!(files.iter().any(|f| f.ends_with("qml/dialogs/DeleteDialog.qml")));
+    assert!(
+        chained.is_empty(),
+        "use Args.fill: a value given by .arg() is searched by the next .arg(): {chained:?}"
+    );
+}
+
+#[test]
+fn names_with_placeholders_stay_as_they_are_in_english() {
+    let home = tempfile::tempdir().unwrap();
+    std::env::set_var("HOME", home.path());
+    std::env::set_var("QT_QPA_PLATFORM", "offscreen");
+    let dir = tempfile::tempdir().unwrap();
+    release(&catalogue(), dir.path(), "harbour-lautta");
+    let qml = root().join("tests/translations/tst_names_with_placeholders.qml");
+    assert_eq!(check(dir.path(), &qml), 0);
+}

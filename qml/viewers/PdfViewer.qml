@@ -8,6 +8,7 @@ import "../dialogs"
 import "../components/ErrorText.js" as ErrorText
 import "../components/FileIcons.js" as FileIcons
 import "../components/viewers/PdfText.js" as PdfText
+import "../components/Args.js" as Args
 
 Page {
     id: page
@@ -526,7 +527,7 @@ Page {
             font.pixelSize: Theme.fontSizeSmall
             color: Theme.highlightColor
             //% "Page %1 of %2"
-            text: qsTrId("lautta-viewers-pdf-page").arg(page.currentPage).arg(doc.pageCount)
+            text: Args.fill(qsTrId("lautta-viewers-pdf-page"), page.currentPage, doc.pageCount)
         }
 
         Timer {
