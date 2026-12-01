@@ -837,3 +837,13 @@ async fn the_network_kind_follows_the_bridge() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_read_handle_dropped_off_the_runtime_still_closes() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let handle = rig.provider().open_read(&p("v.bin"), Lane::Stream).await.unwrap();
+    assert_eq!(rig.fake.open_handles(), 1);
+    std::thread::spawn(move || drop(handle)).join().unwrap();
+    eventually("the handle to close", || rig.fake.open_handles() == 0).await;
+}
