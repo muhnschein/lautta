@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removing a server account now also removes the file names Lautta had indexed for it and the searches you typed for it. Before, both stayed on the phone ([#356](https://github.com/muhnschein/lautta/issues/356)).
 - Copying or extracting folders whose links point to each other many times over now stops with an error once the links lead to more than 100,000 items. Before, a small archive or folder like that made Lautta plan billions of items until it ran out of memory ([#361](https://github.com/muhnschein/lautta/issues/361)).
 - Copying or extracting a large file from a server or an archive to the memory card no longer fails with *Not enough space* when the phone's own storage is short. Lautta used to keep a full copy in its cache on the phone first; now it writes straight to the destination and checks free space there. Copies from a server to the phone also no longer need twice the file's size free ([#365](https://github.com/muhnschein/lautta/issues/365)).
 - Long texts and Markdown files with a non-breaking space or a Japanese or Chinese full-width space no longer close Lautta in the reading view ([#336](https://github.com/muhnschein/lautta/issues/336)).
