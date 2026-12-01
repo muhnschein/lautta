@@ -871,22 +871,24 @@ QtObject {{
 
 #[test]
 fn every_text_shows_its_english() {
-    let ts = catalogue();
-    assert!(english_texts(&ts)
-        .iter()
-        .any(|(id, _)| id == "lautta-index-state-no-space"));
-    assert_eq!(english_shown_in_qml(&ts), 0, "a text shows its id");
-    let empty = ts.replacen(
-        "<translation type=\"unfinished\"></translation>",
-        "<translation></translation>",
-        1,
-    );
-    assert_ne!(empty, ts);
-    assert_ne!(
-        english_shown_in_qml(&empty),
-        0,
-        "an empty finished text goes unnoticed"
-    );
+    in_own_process("every_text_shows_its_english", "C", || {
+        let ts = catalogue();
+        assert!(english_texts(&ts)
+            .iter()
+            .any(|(id, _)| id == "lautta-index-state-no-space"));
+        assert_eq!(english_shown_in_qml(&ts), 0, "a text shows its id");
+        let empty = ts.replacen(
+            "<translation type=\"unfinished\"></translation>",
+            "<translation></translation>",
+            1,
+        );
+        assert_ne!(empty, ts);
+        assert_ne!(
+            english_shown_in_qml(&empty),
+            0,
+            "an empty finished text goes unnoticed"
+        );
+    });
 }
 
 fn qml_sources(dir: &Path, out: &mut Vec<PathBuf>) {
