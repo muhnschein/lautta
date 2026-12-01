@@ -337,6 +337,65 @@ fn an_item_that_could_not_be_removed_after_the_copy_is_not_copied() {
 }
 
 #[test]
+fn a_read_only_folder_in_the_trash_does_not_stop_the_purge() {
+    if is_root() {
+        return;
+    }
+    let e = env();
+    e.trash(&e.put("older.txt", "x"), "older.txt").unwrap();
+    let sub = e.put("tree/sub/f.txt", "x").parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let tree = e.trash(&e.loc.join("tree"), "tree").unwrap();
+    let purged = e.trash.purge_before(i64::MAX);
+    let stored_sub = tree.stored_path().join("sub");
+    if stored_sub.exists() {
+        std::fs::set_permissions(&stored_sub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_eq!(purged.unwrap(), 2);
+    assert!(e.trash.list().unwrap().is_empty());
+    assert_eq!(count(e.trash.dir()), 0);
+}
+
+#[test]
+fn a_purge_goes_on_past_an_item_it_cannot_remove() {
+    if is_root() {
+        return;
+    }
+    let e = env();
+    let older = e.trash(&e.put("older.txt", "x"), "older.txt").unwrap();
+    let locked = e.trash.dir().join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::write(locked.join("item"), "x").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    {
+        let conn = e.trash.db.lock();
+        conn.execute(
+            "UPDATE trash_items SET trashed_at = 500 WHERE id = ?1",
+            params![older.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO trash_items(original_uri, trashed_at, stored_name, is_dir, size) \
+             VALUES (?1, 1000, 'locked/item', 0, 1)",
+            params![uri("stuck.txt").to_string()],
+        )
+        .unwrap();
+    }
+    let err = e.trash.purge_before(i64::MAX).unwrap_err();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(err.kind, ErrorKind::PermissionDenied);
+    assert!(!older.stored_path().exists(), "the older item went");
+    let left: Vec<String> = e
+        .trash
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|i| i.stored_name)
+        .collect();
+    assert_eq!(left, ["locked/item"]);
+}
+
+#[test]
 fn same_names_get_distinct_stored_names() {
     let e = env();
     let mut names = Vec::new();
