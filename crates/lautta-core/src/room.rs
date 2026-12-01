@@ -103,6 +103,18 @@ impl<W: Write + AsFd> Write for Guarded<W> {
     }
 }
 
+impl<W: io::Read> io::Read for Guarded<W> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.inner.read(buf)
+    }
+}
+
+impl<W: io::Seek> io::Seek for Guarded<W> {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

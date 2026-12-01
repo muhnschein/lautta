@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::blocks::from_io;
+use super::tarfmt::{spill_file, SPILL_CAP};
 use super::{Loc, RawEntry};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::password::Password;
+use crate::room::Room;
 use sevenz_rust2::{Archive, ArchiveReader, BlockDecoder, EncoderMethod};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Write};
+use std::os::fd::AsFd;
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 const UNIX_EXTENSION: u32 = 0x8000;
@@ -147,27 +154,33 @@ pub fn index(file: File, password: Option<&Password>) -> Result<(Vec<RawEntry>, 
     Ok((out, locked))
 }
 
-pub fn copy_entry(
+fn threads() -> u32 {
+    std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(1))
+}
+
+fn position(archive: &Archive, name: &str) -> Result<usize> {
+    archive
+        .files
+        .iter()
+        .position(|e| e.name() == name)
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "entry vanished from archive"))
+}
+
+fn copy_member(
     mut file: File,
-    name: &str,
+    archive: &Archive,
+    index: usize,
     out: &mut dyn Write,
     password: Option<&Password>,
 ) -> Result<()> {
     let key = key(password);
-    let archive = Archive::read(&mut file, &key).map_err(map_err)?;
-    let index = archive
-        .files
-        .iter()
-        .position(|e| e.name() == name)
-        .ok_or_else(|| Error::new(ErrorKind::NotFound, "entry vanished from archive"))?;
     let Some(block) = archive.stream_map.file_block_index[index] else {
         return Ok(());
     };
     let wanted = &archive.files[index];
-    let threads = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(1));
     let mut failure: Option<io::Error> = None;
     let res =
-        BlockDecoder::new(threads, block, &archive, &key, &mut file).for_each_entries(&mut |entry, data| {
+        BlockDecoder::new(threads(), block, archive, &key, &mut file).for_each_entries(&mut |entry, data| {
             let target = std::ptr::eq(entry, wanted);
             let copied = if target {
                 io::copy(data, out)
@@ -189,9 +202,124 @@ pub fn copy_entry(
     res.map_err(map_err).map(drop)
 }
 
+struct SpilledBlock {
+    index: usize,
+    file: Arc<File>,
+    members: HashMap<String, (u64, u64)>,
+}
+
+pub struct Solid {
+    archive: Archive,
+    spilled: Option<SpilledBlock>,
+}
+
+impl Solid {
+    pub fn open(mut file: File, password: Option<&Password>) -> Result<Solid> {
+        let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
+        Ok(Solid {
+            archive,
+            spilled: None,
+        })
+    }
+
+    pub fn copy(
+        &mut self,
+        name: &str,
+        out: &mut dyn Write,
+        archive_file: impl Fn() -> Result<File>,
+        spill_dir: &Path,
+        room: &Room,
+        password: Option<&Password>,
+    ) -> Result<()> {
+        let index = position(&self.archive, name)?;
+        let Some(block) = self.archive.stream_map.file_block_index[index] else {
+            return Ok(());
+        };
+        if !self.worth_spilling(block) {
+            return copy_member(archive_file()?, &self.archive, index, out, password);
+        }
+        if self.spilled.as_ref().is_none_or(|s| s.index != block) {
+            self.spilled = None;
+            self.spilled = Some(self.spill(block, archive_file()?, spill_dir, room, password)?);
+        }
+        let spilled = self.spilled.as_ref().expect("block just spilled");
+        match spilled.members.get(name) {
+            Some(&(at, len)) => {
+                let mut range = super::FileRange::new(Arc::clone(&spilled.file), at, len);
+                io::copy(&mut range, out).map_err(from_io)?;
+                Ok(())
+            }
+            None => copy_member(archive_file()?, &self.archive, index, out, password),
+        }
+    }
+
+    fn worth_spilling(&self, block: usize) -> bool {
+        let members = self
+            .archive
+            .stream_map
+            .file_block_index
+            .iter()
+            .filter(|b| **b == Some(block))
+            .count();
+        members > 1 && self.archive.blocks[block].get_unpack_size() <= SPILL_CAP
+    }
+
+    fn spill(
+        &self,
+        block: usize,
+        mut archive_file: File,
+        dir: &Path,
+        room: &Room,
+        password: Option<&Password>,
+    ) -> Result<SpilledBlock> {
+        let file = spill_file(dir)?;
+        let mut meter = room.meter();
+        let mut members = HashMap::new();
+        let mut at = 0u64;
+        let mut buf = vec![0u8; 256 * 1024];
+        let _ = BlockDecoder::new(threads(), block, &self.archive, &key(password), &mut archive_file)
+            .for_each_entries(&mut |entry, data| {
+                let start = at;
+                loop {
+                    let n = match data.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(_) => return Ok(false),
+                    };
+                    if meter.before_write(file.as_fd(), n as u64).is_err()
+                        || file.write_all_at(&buf[..n], at).is_err()
+                    {
+                        return Ok(false);
+                    }
+                    at += n as u64;
+                }
+                members
+                    .entry(entry.name().to_owned())
+                    .or_insert((start, at - start));
+                Ok(true)
+            });
+        Ok(SpilledBlock {
+            index: block,
+            file: Arc::new(file),
+            members,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copy_entry(
+        mut file: File,
+        name: &str,
+        out: &mut dyn Write,
+        password: Option<&Password>,
+    ) -> Result<()> {
+        let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
+        let index = position(&archive, name)?;
+        copy_member(file, &archive, index, out, password)
+    }
 
     #[test]
     fn classify_uses_unix_bits_when_present() {

@@ -712,6 +712,17 @@ impl Core {
         self.location_prefs.remove(location)?;
         self.home_layout.forget(location)?;
         self.dircache.invalidate_location(location)?;
+        self.recent_searches.clear(location)?;
+        if let Some(index) = &self.index {
+            for root in index
+                .store
+                .roots()?
+                .into_iter()
+                .filter(|r| r.location == location)
+            {
+                index.store.remove_root(root.id)?;
+            }
+        }
         Ok(())
     }
 

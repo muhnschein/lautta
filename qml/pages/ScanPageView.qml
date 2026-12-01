@@ -6,6 +6,7 @@ import "../components/viewers"
 import "../components/viewers/gallery"
 import "../components/ErrorText.js" as ErrorText
 import "../components/FileIcons.js" as FileIcons
+import "../components/Args.js" as Args
 
 FullscreenContentPage {
     id: page
@@ -117,7 +118,7 @@ FullscreenContentPage {
             x: Theme.horizontalPageMargin
             anchors.verticalCenter: dismissButton.verticalCenter
             //% "%1 of %2"
-            text: qsTrId("lautta-scan-page-of").arg(page.current + 1).arg(page.pages)
+            text: Args.fill(qsTrId("lautta-scan-page-of"), page.current + 1, page.pages)
         }
 
         IconButton {
