@@ -244,6 +244,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
     if moves_source(env, plan) {
+        env.dst.sync(&plan.dst.path).await?;
         remove_if_exists(&*env.src, &plan.src.path).await?;
     }
     Ok(())
@@ -350,17 +351,23 @@ async fn stream_to(
     if let Some(fd) = env.src.open_local(&plan.src.path).await? {
         return upload_direct(env, job, write_path, offset, total, mode, src_entry, fd).await;
     }
+    let opts = WriteOptions {
+        disposition: disposition(job, write_path, offset, mode),
+        offset,
+        size: total,
+        modified: wanted_mtime(env, plan, src_entry),
+        mode: wanted_mode(env, src_entry),
+    };
+    if let Some(fd) = env.dst.open_local_write(write_path, &opts).await? {
+        return download_direct(env, plan, offset, total, File::from(fd)).await;
+    }
     let dir = env.scratch_dir.clone();
     let scratch = blocking(move || {
         std::fs::create_dir_all(&dir)?; // NOSONAR
         tempfile::tempfile_in(dir)
     })
     .await?;
-    let (room, probe) = (env.room.clone(), scratch.try_clone().map_err(Error::from)?);
-    let need = total.unwrap_or(0).saturating_sub(offset);
-    tokio::task::spawn_blocking(move || room.ensure(probe.as_fd(), need))
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
+    ensure_room(env, &scratch, total.unwrap_or(0).saturating_sub(offset)).await?;
     let (down, up) = phase_sinks(env.progress.clone(), offset, total);
     let fd = OwnedFd::from(scratch.try_clone().map_err(Error::from)?);
     env.src
@@ -382,6 +389,27 @@ async fn stream_to(
     };
     env.dst
         .upload_from(OwnedFd::from(scratch), write_path, opts, up)
+        .await
+}
+
+async fn ensure_room(env: &ItemEnv, file: &File, need: u64) -> Result<()> {
+    let (room, probe) = (env.room.clone(), file.try_clone().map_err(Error::from)?);
+    tokio::task::spawn_blocking(move || room.ensure(probe.as_fd(), need))
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+}
+
+async fn download_direct(
+    env: &ItemEnv,
+    plan: &PlanItem,
+    offset: u64,
+    total: Option<u64>,
+    file: File,
+) -> Result<()> {
+    ensure_room(env, &file, total.unwrap_or(0).saturating_sub(offset)).await?;
+    let fd = OwnedFd::from(file.try_clone().map_err(Error::from)?);
+    env.src
+        .download_into(&plan.src.path, fd, ReadOptions { offset }, env.progress.clone())
         .await
 }
 
@@ -937,6 +965,70 @@ mod tests {
         (out, dst, d)
     }
 
+    type Probed = Arc<std::sync::Mutex<Vec<PathBuf>>>;
+
+    fn watched_disk(free: u64) -> (Room, Probed) {
+        let probed = Probed::default();
+        let seen = probed.clone();
+        let room = Room::new(
+            0,
+            Arc::new(move |fd| {
+                use std::os::fd::AsRawFd;
+                let path = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+                seen.lock().unwrap().push(path);
+                Ok(crate::sys::VfsInfo {
+                    free,
+                    total: 1 << 40,
+                    used: 0,
+                    read_only: false,
+                    name_max: 255,
+                })
+            }),
+        );
+        (room, probed)
+    }
+
+    fn download_to_phone(src: &MemoryProvider, room: Room) -> (ItemEnv, tempfile::TempDir) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("phone")).unwrap();
+        let phone = crate::provider::local::LocalProvider::new(d.path().join("phone"));
+        let e = ItemEnv {
+            dst: Arc::new(phone),
+            scratch_dir: d.path().join("scratch"),
+            room,
+            ..env(src, &MemoryProvider::default(), false, OperationKind::Copy)
+        };
+        (e, d)
+    }
+
+    #[tokio::test]
+    async fn a_download_to_the_phone_goes_straight_into_place_and_checks_room_there() {
+        let src = MemoryProvider::default();
+        src.add_file("a", b"data", 1);
+        let (room, probed) = watched_disk(1 << 30);
+        let (e, d) = download_to_phone(&src, room);
+        run_item(&e, &job(item("a", "b", Kind::File, 4))).await.unwrap();
+        assert_eq!(std::fs::read(d.path().join("phone/b")).unwrap(), b"data");
+        assert!(!d.path().join("scratch").exists(), "no copy in the cache first");
+        let probed = probed.lock().unwrap().clone();
+        assert_eq!(probed.len(), 1, "{probed:?}");
+        assert!(probed[0].starts_with(d.path().join("phone")), "{probed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_download_to_a_full_phone_fails_before_reading() {
+        let src = MemoryProvider::default();
+        src.add_file("a", b"data", 1);
+        let (room, _) = watched_disk(0);
+        let (e, d) = download_to_phone(&src, room);
+        let err = run_item(&e, &job(item("a", "b", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NoSpace);
+        assert!(!src.calls().iter().any(|c| c.starts_with("download_into")));
+        assert!(!d.path().join("phone/b").exists());
+    }
+
     #[tokio::test]
     async fn archive_entry_bigger_than_free_space_fails_before_the_scratch_copy() {
         let (out, dst, _d) = extract_bomb((8 << 20) - 1).await;
@@ -1106,6 +1198,28 @@ mod tests {
             .filter(|c| c.starts_with("checksum"))
             .collect();
         assert_eq!(sums.len(), 2, "both sides were summed: {sums:?}");
+    }
+
+    #[tokio::test]
+    async fn a_move_keeps_the_source_until_the_copy_is_on_storage() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        dst.fail_next("sync", "a", Error::kind(ErrorKind::Io));
+        let e = env(&src, &dst, false, OperationKind::Move);
+        let err = run_item(&e, &job(item("a", "a", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Io);
+        assert_eq!(src.read_file("a").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_does_not_wait_for_storage() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        run_item(&e, &job(item("a", "a", Kind::File, 4))).await.unwrap();
+        assert!(!dst.calls().iter().any(|c| c.starts_with("sync")));
     }
 
     #[tokio::test]

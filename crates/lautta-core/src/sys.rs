@@ -114,6 +114,27 @@ fn statx_unavailable(e: Errno) -> bool {
     e == Errno::NOSYS || e == Errno::PERM || e == Errno::INVAL
 }
 
+pub fn sync_tree(path: &Path) -> io::Result<()> {
+    let st = stat(path, false)?;
+    if st.is_symlink() {
+        return Ok(());
+    }
+    if st.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            sync_tree(&entry?.path())?;
+        }
+    }
+    File::open(path)?.sync_all()
+}
+
+pub fn sync_entry(path: &Path) -> io::Result<()> {
+    sync_tree(path)?;
+    match path.parent() {
+        Some(parent) => File::open(parent)?.sync_all(),
+        None => Ok(()),
+    }
+}
+
 pub fn same_device(a: &Path, b: &Path) -> io::Result<bool> {
     Ok(stat(a, true)?.dev == stat(b, true)?.dev)
 }

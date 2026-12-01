@@ -248,8 +248,14 @@ pub trait Provider: Send + Sync {
     async fn open_local(&self, _path: &VPath) -> Result<Option<OwnedFd>> {
         Ok(None)
     }
+    async fn open_local_write(&self, _path: &VPath, _opts: &WriteOptions) -> Result<Option<OwnedFd>> {
+        Ok(None)
+    }
     async fn checksum(&self, path: &VPath, algorithm: &str) -> Result<Vec<u8>>;
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo>;
+    async fn sync(&self, _path: &VPath) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub async fn list_all(provider: &dyn Provider, dir: &VPath, lane: Lane) -> Result<Vec<Entry>> {

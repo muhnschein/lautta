@@ -652,6 +652,20 @@ impl Provider for LocalProvider {
         .await
     }
 
+    async fn open_local_write(&self, path: &VPath, opts: &WriteOptions) -> Result<Option<OwnedFd>> {
+        self.require_write()?;
+        let real = self.real_path(path);
+        let opts = opts.clone();
+        blocking(move || {
+            let mut file = open_for_upload(&real, &opts)?;
+            if opts.disposition == Disposition::Resume {
+                position_for_resume(&mut file, opts.offset)?;
+            }
+            Ok(Some(OwnedFd::from(file)))
+        })
+        .await
+    }
+
     async fn upload_from(
         &self,
         src: OwnedFd,
@@ -730,6 +744,11 @@ impl Provider for LocalProvider {
             })
         })
         .await
+    }
+
+    async fn sync(&self, path: &VPath) -> Result<()> {
+        let real = self.real_path(path);
+        blocking(move || Ok(sys::sync_entry(&real)?)).await
     }
 }
 

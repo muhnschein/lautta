@@ -123,6 +123,141 @@ async fn favourites_follow_moves() {
 }
 
 #[tokio::test]
+async fn a_cancelled_move_leaves_favourites_where_they_were() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/x")).unwrap();
+    std::fs::create_dir_all(h.root.join("Documents/sub/x")).unwrap();
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/sub/x"), "other x", None, true)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core.engine.cancel(id).unwrap();
+    h.core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert!(h.root.join("Documents/x").is_dir());
+    assert_eq!(
+        favourite_uris(&h),
+        ["lautta://user-documents/sub/x", "lautta://user-documents/x"]
+    );
+}
+
+#[tokio::test]
+async fn a_skipped_move_leaves_favourites_where_they_were() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/sub")).unwrap();
+    write(&h.root.join("Documents/x"), b"moved");
+    write(&h.root.join("Documents/sub/x"), b"stays");
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/sub/x"), "other x", None, true)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
+        .await
+        .unwrap();
+    h.core.engine.answer(id, 0, ConflictChoice::Skip, false).unwrap();
+    h.core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert!(h.root.join("Documents/x").is_file());
+    assert_eq!(
+        favourite_uris(&h),
+        ["lautta://user-documents/sub/x", "lautta://user-documents/x"]
+    );
+}
+
+#[tokio::test]
+async fn a_move_kept_beside_another_takes_its_favourite_to_the_new_name() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/sub")).unwrap();
+    write(&h.root.join("Documents/x"), b"moved");
+    write(&h.root.join("Documents/sub/x"), b"stays");
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/sub/x"), "other x", None, true)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
+        .await
+        .unwrap();
+    h.core
+        .engine
+        .answer(id, 0, ConflictChoice::KeepBoth, false)
+        .unwrap();
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    let mut names: Vec<String> = std::fs::read_dir(h.root.join("Documents/sub"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    let kept = names.iter().find(|n| *n != "x").unwrap();
+    let sub = uri("lautta://user-documents/sub/");
+    let mut wanted = vec![
+        sub.join(kept.as_bytes()).unwrap().to_string(),
+        sub.join(b"x").unwrap().to_string(),
+    ];
+    wanted.sort();
+    assert_eq!(favourite_uris(&h), wanted);
+}
+
+fn favourite_uris(h: &Home) -> Vec<String> {
+    let mut uris: Vec<String> = h
+        .core
+        .favourites
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|f| f.uri.to_string())
+        .collect();
+    uris.sort();
+    uris
+}
+
+#[tokio::test]
 async fn delete_to_the_trash_and_restore() {
     let h = home().await;
     write(&h.root.join("Documents/old.txt"), b"old");
@@ -317,6 +452,53 @@ async fn listing_uses_the_cache_first() {
     let mut after = None;
     h.core.list(&docs, |c| after = Some(c.len())).await.unwrap();
     assert_eq!(after, None, "changes made by the app drop the cached listing");
+}
+
+fn stored_listings(core: &Core) -> i64 {
+    core.db
+        .lock()
+        .query_row("SELECT count(*) FROM dircache", [], |r| r.get(0))
+        .unwrap()
+}
+
+async fn restart_with_listings_aged(h: Home, days: i64) -> (tempfile::TempDir, Arc<Core>) {
+    let Home { _dir, root, core } = h;
+    core.list(&uri("lautta://user-documents/"), |_| {}).await.unwrap();
+    assert_eq!(stored_listings(&core), 1);
+    core.db
+        .lock()
+        .execute(
+            "UPDATE dircache SET fetched_ms = fetched_ms - ?1",
+            [days * 24 * 60 * 60 * 1000],
+        )
+        .unwrap();
+    let paths = core.paths.clone();
+    drop(core);
+    let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+    (_dir, Core::open_with(paths, registry).await.unwrap())
+}
+
+#[tokio::test]
+async fn keep_stored_listings_sets_how_long_listings_are_kept() {
+    let (_dir, core) = restart_with_listings_aged(home().await, 8).await;
+    core.apply_settings(Settings {
+        listing_cache_days: 30,
+        ..Settings::default()
+    });
+    let docs = uri("lautta://user-documents/");
+    assert!(core.dircache.get(&docs).unwrap().is_some(), "kept past a week");
+    core.apply_settings(Settings {
+        listing_cache_days: 1,
+        ..Settings::default()
+    });
+    assert_eq!(stored_listings(&core), 0, "purged when the setting changes");
+}
+
+#[tokio::test]
+async fn stored_listings_past_their_age_are_purged_at_start() {
+    let (_dir, core) = restart_with_listings_aged(home().await, 8).await;
+    core.apply_settings(Settings::default());
+    assert_eq!(stored_listings(&core), 0);
 }
 
 #[tokio::test]
