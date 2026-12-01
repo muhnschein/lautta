@@ -838,6 +838,47 @@ async fn the_network_kind_follows_the_bridge() {
     .await;
 }
 
+async fn dropped_once_the_bridge_has(rig: &Rig, method: &str, task: tokio::task::JoinHandle<()>) {
+    eventually(&format!("the {method} call"), || {
+        !rig.fake.calls_of(method).is_empty()
+    })
+    .await;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+}
+
+#[tokio::test]
+async fn a_listing_dropped_before_its_id_arrives_is_cancelled_on_the_bridge() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"d/f", b"x");
+    rig.fake.set_latency(Duration::from_secs(1));
+    let provider = rig.provider();
+    let task = tokio::spawn(async move {
+        let (tx, _rx) = mpsc::channel(64);
+        let _ = provider.list(&p("d"), Lane::Interactive, tx).await;
+    });
+    dropped_once_the_bridge_has(&rig, "List", task).await;
+    rig.fake.set_latency(Duration::ZERO);
+    eventually("the Cancel", || !rig.fake.calls_of("Cancel").is_empty()).await;
+}
+
+#[tokio::test]
+async fn a_download_dropped_before_its_id_arrives_is_cancelled_on_the_bridge() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"big", &vec![b'x'; 1 << 20]);
+    rig.fake.set_latency(Duration::from_secs(1));
+    let provider = rig.provider();
+    let dst = tempfile::tempfile().unwrap();
+    let task = tokio::spawn(async move {
+        let _ = provider
+            .download_into(&p("big"), dst.into(), Default::default(), no_progress())
+            .await;
+    });
+    dropped_once_the_bridge_has(&rig, "Download", task).await;
+    rig.fake.set_latency(Duration::ZERO);
+    eventually("the Cancel", || !rig.fake.calls_of("Cancel").is_empty()).await;
+}
+
 #[tokio::test]
 async fn a_read_handle_dropped_off_the_runtime_still_closes() {
     let rig = Rig::ready().await;

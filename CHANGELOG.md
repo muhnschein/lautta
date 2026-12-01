@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pausing or cancelling a server transfer, or leaving a server folder, right after it starts now also stops it in netvfs. Before, if the server was still connecting, the upload, download or listing went on in the background, and a resumed transfer could run next to it ([#363](https://github.com/muhnschein/lautta/issues/363)).
 - Extracting a solid 7z archive, the kind 7-Zip makes by default, or browsing pictures inside one, is much faster. Lautta used to unpack the archive from the start again for every file, so an archive of thousands of files could take hours; now it unpacks each part once ([#359](https://github.com/muhnschein/lautta/issues/359)).
 - *Keep stored listings* in Storage settings now works. Lautta keeps a stored folder listing for as many days as you set, and drops older ones at start and when you change the setting. Before, listings were always kept for 7 days, and listings of folders you never opened again stayed until *Clear cache* ([#355](https://github.com/muhnschein/lautta/issues/355)).
 - Removing a server account now also removes the file names Lautta had indexed for it and the searches you typed for it. Before, both stayed on the phone ([#356](https://github.com/muhnschein/lautta/issues/356)).

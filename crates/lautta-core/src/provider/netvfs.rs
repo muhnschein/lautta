@@ -71,7 +71,8 @@ impl NetvfsProvider {
 
     pub async fn remove_tree(&self, path: &VPath, progress: ProgressSink) -> Result<JobOutcome> {
         let link = self.link()?;
-        link.run_job(link.proxy().remove_tree(&self.loc, path.as_bytes()), &progress)
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), path.as_bytes().to_vec());
+        link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &progress)
             .await
     }
 }
@@ -354,11 +355,9 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = upload_opts(&opts);
-        let start = async {
-            let started = link
-                .proxy()
-                .upload(&self.loc, dst.as_bytes(), Fd::from(&src), &wire)
-                .await;
+        let (proxy, loc, dst) = (link.proxy().clone(), self.loc.clone(), dst.as_bytes().to_vec());
+        let start = async move {
+            let started = proxy.upload(&loc, &dst, Fd::from(&src), &wire).await;
             drop(src);
             started
         };
@@ -374,11 +373,9 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = download_opts(&opts);
-        let start = async {
-            let started = link
-                .proxy()
-                .download(&self.loc, src.as_bytes(), Fd::from(&dst), &wire)
-                .await;
+        let (proxy, loc, src) = (link.proxy().clone(), self.loc.clone(), src.as_bytes().to_vec());
+        let start = async move {
+            let started = proxy.download(&loc, &src, Fd::from(&dst), &wire).await;
             drop(dst);
             started
         };
@@ -483,12 +480,13 @@ impl RangedReadHandle {
             .int("offset", to_i64(offset))
             .int("size", to_i64(length))
             .build();
-        let start = async {
-            let started = self
-                .link
-                .proxy()
-                .download(&self.loc, self.path.as_bytes(), Fd::from(&writer), &opts)
-                .await;
+        let (proxy, loc, path) = (
+            self.link.proxy().clone(),
+            self.loc.clone(),
+            self.path.as_bytes().to_vec(),
+        );
+        let start = async move {
+            let started = proxy.download(&loc, &path, Fd::from(&writer), &opts).await;
             drop(writer);
             started
         };
