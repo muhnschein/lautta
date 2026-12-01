@@ -454,6 +454,53 @@ async fn listing_uses_the_cache_first() {
     assert_eq!(after, None, "changes made by the app drop the cached listing");
 }
 
+fn stored_listings(core: &Core) -> i64 {
+    core.db
+        .lock()
+        .query_row("SELECT count(*) FROM dircache", [], |r| r.get(0))
+        .unwrap()
+}
+
+async fn restart_with_listings_aged(h: Home, days: i64) -> (tempfile::TempDir, Arc<Core>) {
+    let Home { _dir, root, core } = h;
+    core.list(&uri("lautta://user-documents/"), |_| {}).await.unwrap();
+    assert_eq!(stored_listings(&core), 1);
+    core.db
+        .lock()
+        .execute(
+            "UPDATE dircache SET fetched_ms = fetched_ms - ?1",
+            [days * 24 * 60 * 60 * 1000],
+        )
+        .unwrap();
+    let paths = core.paths.clone();
+    drop(core);
+    let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+    (_dir, Core::open_with(paths, registry).await.unwrap())
+}
+
+#[tokio::test]
+async fn keep_stored_listings_sets_how_long_listings_are_kept() {
+    let (_dir, core) = restart_with_listings_aged(home().await, 8).await;
+    core.apply_settings(Settings {
+        listing_cache_days: 30,
+        ..Settings::default()
+    });
+    let docs = uri("lautta://user-documents/");
+    assert!(core.dircache.get(&docs).unwrap().is_some(), "kept past a week");
+    core.apply_settings(Settings {
+        listing_cache_days: 1,
+        ..Settings::default()
+    });
+    assert_eq!(stored_listings(&core), 0, "purged when the setting changes");
+}
+
+#[tokio::test]
+async fn stored_listings_past_their_age_are_purged_at_start() {
+    let (_dir, core) = restart_with_listings_aged(home().await, 8).await;
+    core.apply_settings(Settings::default());
+    assert_eq!(stored_listings(&core), 0);
+}
+
 #[tokio::test]
 async fn archives_open_as_locations() {
     let h = home().await;
