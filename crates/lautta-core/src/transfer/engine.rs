@@ -7,7 +7,7 @@ use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
 use super::store::{ProgressThrottle, Store, Write, DEFAULT_RETENTION_DAYS};
-use super::{TransferEvent, Trasher};
+use super::{MoveListener, TransferEvent, Trasher};
 use crate::db::Db;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
@@ -50,6 +50,7 @@ pub struct EngineDeps {
     pub db: Db,
     pub resolver: Arc<dyn ProviderResolver>,
     pub trasher: Option<Arc<dyn Trasher>>,
+    pub moves: Option<Arc<dyn MoveListener>>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -59,6 +60,7 @@ impl EngineDeps {
             db,
             resolver,
             trasher: None,
+            moves: None,
             clock: Arc::new(SystemClock),
         }
     }
@@ -176,6 +178,29 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
         ErrorKind::NetworkUnreachable => Some(WaitReason::Network),
         _ => None,
     }
+}
+
+struct MovedDir {
+    src: Uri,
+    is_link: bool,
+}
+
+fn moved_dirs(items: &[TransferItem]) -> Vec<MovedDir> {
+    let all_done_below = |dir: &Uri| {
+        items
+            .iter()
+            .filter(|i| i.plan.src.path.starts_with(&dir.path))
+            .all(|i| i.state == ItemState::Done)
+    };
+    items
+        .iter()
+        .filter(|i| i.plan.kind == Kind::Dir && i.state == ItemState::Done && !i.plan.keep_source)
+        .filter(|i| i.plan.link_target.is_none() || all_done_below(&i.plan.src))
+        .map(|i| MovedDir {
+            src: i.plan.src.clone(),
+            is_link: i.plan.link_target.is_some(),
+        })
+        .collect()
 }
 
 fn not_found(id: TransferId) -> Error {
@@ -751,6 +776,8 @@ impl Inner {
                     &ItemJob {
                         plan: item.plan,
                         temp_name,
+                        fresh: false,
+                        children_planned: false,
                     },
                 )
                 .await;
@@ -883,13 +910,7 @@ impl Inner {
             return;
         }
         if live.t.kind == OperationKind::Move {
-            let dirs: Vec<Uri> = live
-                .t
-                .items
-                .iter()
-                .filter(|i| i.plan.kind == Kind::Dir && i.state == ItemState::Done)
-                .map(|i| i.plan.src.clone())
-                .collect();
+            let dirs = moved_dirs(&live.t.items);
             if !dirs.is_empty() {
                 let inner = self.clone();
                 let handle = self.rt.spawn(async move {
@@ -904,13 +925,18 @@ impl Inner {
         self.complete(st, id);
     }
 
-    async fn remove_moved_dirs(&self, mut dirs: Vec<Uri>) {
-        dirs.sort_by_key(|d| std::cmp::Reverse(d.path.depth()));
+    async fn remove_moved_dirs(&self, mut dirs: Vec<MovedDir>) {
+        dirs.sort_by_key(|d| std::cmp::Reverse(d.src.path.depth()));
         for dir in dirs {
-            let Ok(p) = self.deps.resolver.provider(&dir.location) else {
+            let Ok(p) = self.deps.resolver.provider(&dir.src.location) else {
                 continue;
             };
-            if let Err(e) = p.remove_dir(&dir.path).await {
+            let removed = if dir.is_link {
+                p.remove_file(&dir.src.path).await
+            } else {
+                p.remove_dir(&dir.src.path).await
+            };
+            if let Err(e) = removed {
                 log::debug!("source folder stays: {e}");
             }
         }
@@ -1011,10 +1037,22 @@ impl Inner {
             }
         }
         self.write_item(live, pick.seq);
+        if state == ItemState::Done {
+            self.report_move(live, pick.seq);
+        }
         if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {
             self.settle_subtree(&mut st, pick, ItemState::Skipped);
         }
         self.after_settle(&mut st, pick.transfer);
+    }
+
+    fn report_move(&self, live: &Live, seq: u32) {
+        let (Some(moves), Some(item)) = (&self.deps.moves, live.t.items.get(seq as usize)) else {
+            return;
+        };
+        if live.t.kind == OperationKind::Move {
+            moves.moved(&item.plan.src, &item.plan.dst);
+        }
     }
 
     fn after_settle(self: &Arc<Self>, st: &mut State, id: TransferId) {
@@ -1060,6 +1098,7 @@ impl Inner {
         };
         live.t.set_item_state(pick.seq, ItemState::Done);
         self.write_item(live, pick.seq);
+        self.report_move(live, pick.seq);
         self.settle_subtree(&mut st, pick, ItemState::Done);
         self.after_settle(&mut st, pick.transfer);
     }
@@ -1105,6 +1144,7 @@ impl Inner {
                 ));
                 job.plan = item.plan.clone();
                 job.temp_name = item.temp_name.clone().unwrap_or_default();
+                job.fresh = true;
             } else if item.state == ItemState::Pending && item.plan.dst.is_inside(&old) {
                 let rel = item.plan.dst.path.strip_prefix(&old.path).unwrap_or_default();
                 item.plan.dst = Uri::new(new_dst.location.clone(), new_dst.path.join_path(&rel));
@@ -1259,11 +1299,12 @@ impl Inner {
     }
 
     fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
-        let (plan, temp_name, op, options) = {
+        let (plan, temp_name, fresh, children_planned, op, options) = {
             let mut st = self.lock();
             let live = st.live.get_mut(&pick.transfer)?;
             let item = live.t.items.get_mut(pick.seq as usize)?;
-            if item.temp_name.is_none() {
+            let fresh = item.temp_name.is_none();
+            if fresh {
                 let name = item.plan.dst.name().unwrap_or(b"item").to_vec();
                 item.temp_name = Some(exec::temp_name_for(&name, pick.transfer, pick.seq));
                 self.write_item(live, pick.seq);
@@ -1272,6 +1313,11 @@ impl Inner {
             (
                 item.plan.clone(),
                 item.temp_name.clone().unwrap_or_default(),
+                fresh,
+                live.t
+                    .items
+                    .get(pick.seq as usize + 1)
+                    .is_some_and(|next| next.plan.src.is_inside(&item.plan.src)),
                 live.t.kind,
                 live.t.options.clone(),
             )
@@ -1306,7 +1352,12 @@ impl Inner {
         };
         Some(Prepared {
             env,
-            job: ItemJob { plan, temp_name },
+            job: ItemJob {
+                plan,
+                temp_name,
+                fresh,
+                children_planned,
+            },
         })
     }
 }
@@ -1320,6 +1371,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
     let mut attempt = 0;
     loop {
         let res = exec::run_item(&env, &job).await;
+        job.fresh = false;
         match inner.on_result(pick, &mut job, res, attempt) {
             Next::Stop => return,
             Next::Rerun => {}
@@ -1358,6 +1410,7 @@ mod tests {
             conflict: None,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 
@@ -1426,6 +1479,8 @@ mod tests {
             let mut job = ItemJob {
                 plan: file_item("f", "f"),
                 temp_name: Vec::new(),
+                fresh: false,
+                children_planned: false,
             };
             tokio::spawn(async move {
                 assert!(!inner.commit(pick, true), "commit");

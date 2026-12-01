@@ -878,3 +878,13 @@ async fn a_download_dropped_before_its_id_arrives_is_cancelled_on_the_bridge() {
     rig.fake.set_latency(Duration::ZERO);
     eventually("the Cancel", || !rig.fake.calls_of("Cancel").is_empty()).await;
 }
+
+#[tokio::test]
+async fn a_read_handle_dropped_off_the_runtime_still_closes() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let handle = rig.provider().open_read(&p("v.bin"), Lane::Stream).await.unwrap();
+    assert_eq!(rig.fake.open_handles(), 1);
+    std::thread::spawn(move || drop(handle)).join().unwrap();
+    eventually("the handle to close", || rig.fake.open_handles() == 0).await;
+}
