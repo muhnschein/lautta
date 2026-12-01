@@ -115,11 +115,9 @@ ApplicationWindow {
         expect(busyShown(page), "it shows it is busy")
         if (!waitFor(function () { return shown(page) }, "the compressed file's folder"))
             return
-        var root = page.uri
-        expect(Operations.isArchive(root), "the page shows the opened file: " + root)
+        expect(Operations.isArchive(page.uri), "the page shows the opened file: " + page.uri)
         expect(!busyShown(page), "busy no more")
         leave(page)
-        waitFor(function () { return !Operations.isArchive(root) }, "the file to close with its page")
     }
 
     function fillPassword(dialog, text) {
@@ -136,9 +134,13 @@ ApplicationWindow {
         expect(!dialog.wrong, "first ask")
         fillPassword(dialog, "pw")
         dialog.accept()
-        waitFor(function () { return !pageStack.busy && pageStack.currentPage === page && shown(page) },
-                "the locked file's folder on the same page")
+        if (!waitFor(function () { return !pageStack.busy && pageStack.currentPage === page && shown(page) },
+                     "the locked file's folder on the same page"))
+            return
+        var root = page.uri
+        expect(Operations.isArchive(root), "the page shows the opened file: " + root)
         leave(page)
+        waitFor(function () { return !Operations.isArchive(root) }, "the locked file to close with its page")
     }
 
     function checkDeclinedPasswordLeaves() {

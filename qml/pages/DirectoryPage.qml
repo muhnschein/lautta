@@ -79,17 +79,28 @@ Page {
     onStatusChanged: {
         if (status !== PageStatus.Active)
             return
-        if (abandoned) {
-            pageStack.pop()
-            return
-        }
-        if (askedPassword) {
-            askPassword()
+        if (abandoned || askedPassword) {
+            settleLater.restart()
             return
         }
         if (shown && view)
             view.model.revisit()
         shown = true
+    }
+
+    Timer {
+        id: settleLater
+        interval: 50
+        onTriggered: {
+            if (page.status !== PageStatus.Active)
+                return
+            if (pageStack.busy)
+                restart()
+            else if (page.abandoned)
+                pageStack.pop()
+            else if (page.askedPassword)
+                page.askPassword()
+        }
     }
 
     Connections {
