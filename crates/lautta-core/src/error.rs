@@ -114,6 +114,9 @@ impl ErrorKind {
 
     pub fn from_name(name: &str) -> ErrorKind {
         let bare = name.strip_prefix("org.netvfs.Error.").unwrap_or(name);
+        if bare == "Timeout" {
+            return ErrorKind::TimedOut;
+        }
         ErrorKind::ALL
             .iter()
             .copied()
@@ -231,6 +234,7 @@ fn io_kind(err: &std::io::Error) -> ErrorKind {
         K::TimedOut => ErrorKind::TimedOut,
         K::Unsupported => ErrorKind::Unsupported,
         K::Interrupted => ErrorKind::Canceled,
+        K::StorageFull => ErrorKind::NoSpace,
         _ => ErrorKind::Io,
     }
 }
@@ -274,6 +278,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_full_storage_without_an_errno_is_no_space() {
+        let err = std::io::Error::new(std::io::ErrorKind::StorageFull, "reserve reached");
+        assert_eq!(Error::from_io(&err).kind, ErrorKind::NoSpace);
+    }
+
+    #[test]
     fn names_round_trip() {
         for kind in ErrorKind::ALL {
             assert_eq!(ErrorKind::from_name(kind.name()), kind);
@@ -282,6 +292,15 @@ mod tests {
                 kind
             );
         }
+    }
+
+    #[test]
+    fn the_bridge_timeout_is_a_timeout() {
+        assert_eq!(
+            ErrorKind::from_name("org.netvfs.Error.Timeout"),
+            ErrorKind::TimedOut
+        );
+        assert_eq!(ErrorKind::from_name("Timeout"), ErrorKind::TimedOut);
     }
 
     #[test]

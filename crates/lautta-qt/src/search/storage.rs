@@ -16,11 +16,9 @@ pub struct CacheInfo {
 
     refresh: qt_method!(fn(&mut self)),
     clearCache: qt_method!(fn(&mut self)),
-    clearAppData: qt_method!(fn(&mut self)),
     clearRecents: qt_method!(fn(&mut self)),
 
     cacheCleared: qt_signal!(freedBytes: i64),
-    appDataCleared: qt_signal!(),
     recentsCleared: qt_signal!(),
     failed: qt_signal!(kind: QString, message: QString),
 }
@@ -61,27 +59,6 @@ impl CacheInfo {
                 match res {
                     Ok(freed) => {
                         m.cacheCleared(freed as i64);
-                        m.refresh();
-                    }
-                    Err((k, msg)) => m.failed(QString::from(k.as_str()), QString::from(msg.as_str())),
-                }
-            },
-        );
-    }
-
-    fn clearAppData(&mut self) {
-        let Some(core) = core() else { return };
-        self.set_busy(true);
-        let me = QPointer::from(&*self);
-        blocking_then(
-            move || core.clear_app_data().map_err(err),
-            move |res| {
-                let Some(model) = me.as_pinned() else { return };
-                let mut m = model.borrow_mut();
-                m.set_busy(false);
-                match res {
-                    Ok(()) => {
-                        m.appDataCleared();
                         m.refresh();
                     }
                     Err((k, msg)) => m.failed(QString::from(k.as_str()), QString::from(msg.as_str())),

@@ -754,6 +754,85 @@ async fn sevenz_goes_straight_into_a_file_and_spools_for_a_pipe() {
 }
 
 #[tokio::test]
+async fn a_spooled_sevenz_stops_before_it_fills_the_phone() {
+    let f = fixture();
+    let tmp = tempfile::tempdir().unwrap();
+    let mut opts = CompressOptions::new(ArchiveKind::SevenZ);
+    opts.spool_dir = Some(tmp.path().join("spool"));
+    opts.room = Room::new(
+        100,
+        Arc::new(|_| {
+            Ok(crate::sys::VfsInfo {
+                free: 50,
+                total: 10_000,
+                used: 9_950,
+                read_only: false,
+                name_max: 255,
+            })
+        }),
+    );
+    let file = std::fs::File::create(tmp.path().join("direct.7z")).unwrap();
+    compress(&f.resolver, &[uri("mem", "single.txt")], file, &opts)
+        .await
+        .unwrap();
+    let Err(err) = compress(
+        &f.resolver,
+        &[uri("mem", "single.txt")],
+        SharedBuf::default(),
+        &opts,
+    )
+    .await
+    else {
+        panic!("spooled although no room was left");
+    };
+    assert_eq!(err.kind, ErrorKind::NoSpace, "{err:?}");
+    assert_eq!(std::fs::read_dir(tmp.path().join("spool")).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_spooled_sevenz_that_runs_out_of_room_midway_says_no_space() {
+    let f = fixture();
+    f.mem.add_file("huge.bin", &noise(6 << 20, 9), 0);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut opts = CompressOptions::new(ArchiveKind::SevenZ);
+    opts.spool_dir = Some(tmp.path().join("spool"));
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = probes.clone();
+    opts.room = Room::new(
+        100,
+        Arc::new(move |_| {
+            let free = if seen.fetch_add(1, Ordering::Relaxed) == 0 {
+                1 << 30
+            } else {
+                0
+            };
+            Ok(crate::sys::VfsInfo {
+                free,
+                total: 1 << 40,
+                used: 0,
+                read_only: false,
+                name_max: 255,
+            })
+        }),
+    );
+    let Err(err) = compress(
+        &f.resolver,
+        &[uri("mem", "huge.bin")],
+        SharedBuf::default(),
+        &opts,
+    )
+    .await
+    else {
+        panic!("spooled past the reserve");
+    };
+    assert!(
+        probes.load(Ordering::Relaxed) >= 2,
+        "checked again while spooling"
+    );
+    assert_eq!(err.kind, ErrorKind::NoSpace, "{err:?}");
+}
+
+#[tokio::test]
 async fn a_pipe_is_no_seekable_file() {
     let (_read, write) = rustix::pipe::pipe().unwrap();
     assert!(std::fs::File::from(write).into_file().is_err());

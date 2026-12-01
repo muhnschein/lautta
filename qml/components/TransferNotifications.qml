@@ -7,20 +7,22 @@ import "transfers/TransferText.js" as TransferText
 Item {
     id: root
 
-    signal openRequested(string page, int transferId)
+    readonly property string dbusService: "org.netvfs.lautta"
+    readonly property string dbusPath: "/org/netvfs/lautta"
+    readonly property string dbusIface: "org.netvfs.lautta"
 
     readonly property bool inBackground: Qt.application.state !== Qt.ApplicationActive
     property int finishedCount
     property var questionNotes: ({})
 
-    function remoteAction(page) {
+    function remoteAction(page, transferId) {
         return [{
             "name": "default",
-            "service": "org.netvfs.lautta",
-            "path": "/org/netvfs/lautta",
-            "iface": "org.netvfs.lautta",
+            "service": dbusService,
+            "path": dbusPath,
+            "iface": dbusIface,
             "method": "openPage",
-            "arguments": [page]
+            "arguments": [page, String(transferId)]
         }]
     }
 
@@ -139,8 +141,7 @@ Item {
         category: "x-lautta.transfer.progress"
         resident: true
         isTransient: false
-        remoteActions: root.remoteAction("transfers")
-        onClicked: root.openRequested("transfers", 0)
+        remoteActions: root.remoteAction("transfers", 0)
     }
 
     Notification {
@@ -153,8 +154,7 @@ Item {
         //% "%n tasks"
         body: qsTrId("lautta-xfr-note-finished-count", root.finishedCount)
         itemCount: root.finishedCount
-        remoteActions: root.remoteAction("transfers")
-        onClicked: root.openRequested("transfers", 0)
+        remoteActions: root.remoteAction("transfers", 0)
         onClosed: root.finishedCount = 0
     }
 
@@ -163,7 +163,7 @@ Item {
 
         appName: "Lautta"
         category: "x-lautta.transfer.pending"
-        remoteActions: root.remoteAction("transfers")
+        remoteActions: root.remoteAction("transfers", 0)
     }
 
     Component {
@@ -174,8 +174,7 @@ Item {
 
             appName: "Lautta"
             category: "x-lautta.transfer.failed"
-            remoteActions: root.remoteAction("transfers")
-            onClicked: root.openRequested("transfers", transferId)
+            remoteActions: root.remoteAction("transfers", transferId)
             onClosed: destroy()
         }
     }
@@ -190,8 +189,7 @@ Item {
             category: "x-lautta.transfer.question"
             //% "Lautta needs an answer"
             summary: qsTrId("lautta-xfr-note-question")
-            remoteActions: root.remoteAction("conflict")
-            onClicked: root.openRequested("conflict", transferId)
+            remoteActions: root.remoteAction("conflict", transferId)
             onClosed: {
                 delete root.questionNotes[transferId]
                 destroy()
