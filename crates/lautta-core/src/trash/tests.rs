@@ -32,6 +32,26 @@ impl Trash {
             ..self
         }
     }
+
+    fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Trash {
+        let asked = asked.clone();
+        let probe: crate::room::SpaceProbe = Arc::new(move |fd| {
+            use std::os::fd::AsRawFd;
+            let dir = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+            asked.lock().unwrap().push(dir);
+            Ok(sys::VfsInfo {
+                free,
+                total: 1 << 40,
+                used: 0,
+                read_only: false,
+                name_max: 255,
+            })
+        });
+        Trash {
+            room: Room::new(0, probe),
+            ..self
+        }
+    }
 }
 
 type Synced = Arc<Mutex<Vec<(PathBuf, bool)>>>;
@@ -205,6 +225,53 @@ fn trashing_across_mounts_copies_the_item_then_removes_it() {
         "no temporary copy is left"
     );
     assert_eq!(trash.list().unwrap(), vec![item]);
+}
+
+const PROJECT_BYTES: u64 = 15;
+
+#[test]
+fn trashing_across_mounts_copies_only_what_fits_beside_the_trash() {
+    let e = env();
+    let asked = Arc::default();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let short = e.sandboxed().with_free(PROJECT_BYTES - 1, &asked);
+    let err = short.trash(&d, &uri("Project")).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoSpace);
+    assert_project(&d, when);
+    assert_eq!(count(short.dir()), 0, "nothing is copied");
+    assert!(short.list().unwrap().is_empty());
+    assert_eq!(*asked.lock().unwrap(), [short.dir().canonicalize().unwrap()]);
+    let room = e.sandboxed().with_free(PROJECT_BYTES, &asked);
+    room.trash(&d, &uri("Project")).unwrap();
+    assert!(!d.exists(), "exactly fits");
+}
+
+#[test]
+fn trashing_on_one_mount_needs_no_room() {
+    let e = env();
+    let asked = Arc::default();
+    let trash = e.trash.clone().with_free(0, &asked);
+    let f = e.put("big", "data");
+    trash.trash(&f, &uri("big")).unwrap();
+    assert!(!f.exists());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn restore_across_mounts_copies_only_what_fits_beside_the_original() {
+    let e = env();
+    let asked = Arc::default();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
+    let short = e.sandboxed().with_free(PROJECT_BYTES - 1, &asked);
+    let err = short.restore(item.id, &e.resolve()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoSpace);
+    assert_eq!(count(&e.loc), 0, "nothing is copied back");
+    assert_eq!(short.list().unwrap(), vec![item.clone()]);
+    assert_project(&item.stored_path(), when);
+    assert_eq!(*asked.lock().unwrap(), [e.loc.canonicalize().unwrap()]);
 }
 
 #[test]

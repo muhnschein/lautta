@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Moving a file or folder to the Trash no longer fills the phone's storage when it doesn't fit. Moving into the Trash from your own folders makes a copy, so Lautta now checks the free space first and says *Not enough space* before it starts. The same goes for restoring from the Trash ([#340](https://github.com/muhnschein/lautta/issues/340)).
 - After you answer a copy conflict with *Do this for the remaining conflicts*, Lautta no longer asks again about the other files. Before, it showed their questions anyway and silently ignored what you picked there ([#357](https://github.com/muhnschein/lautta/issues/357)).
 - In the Trash in grid view, choosing *Delete now* on a second item while the first one's countdown runs now deletes the first one for good and gives the second its full countdown. Before, the first stayed in the Trash and the second went early ([#358](https://github.com/muhnschein/lautta/issues/358)).
 - Pausing or cancelling a server transfer, or leaving a server folder, right after it starts now also stops it in netvfs. Before, if the server was still connecting, the upload, download or listing went on in the background, and a resumed transfer could run next to it ([#363](https://github.com/muhnschein/lautta/issues/363)).
