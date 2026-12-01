@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-pub const MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+pub const MAX_AGE_MS: i64 = 7 * DAY_MS;
 pub const DEFAULT_FRESH_MS: i64 = 30_000;
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -32,9 +33,14 @@ struct Inner {
     map: HashMap<String, MemEntry>,
     tick: u64,
     disabled: HashSet<LocationId>,
+    max_age_ms: Option<i64>,
 }
 
 impl Inner {
+    fn max_age_ms(&self) -> i64 {
+        self.max_age_ms.unwrap_or(MAX_AGE_MS)
+    }
+
     fn touch(&mut self, key: &str) -> Option<(i64, Vec<Entry>)> {
         self.tick += 1;
         let tick = self.tick;
@@ -120,7 +126,7 @@ impl DirCache {
         let Some((fetched_ms, entries)) = hit else {
             return Ok(None);
         };
-        if now - fetched_ms > MAX_AGE_MS {
+        if now - fetched_ms > inner.max_age_ms() {
             self.remove_key(&mut inner, &key)?;
             return Ok(None);
         }
@@ -208,9 +214,23 @@ impl DirCache {
         Ok(())
     }
 
+    pub fn set_max_age_days(&self, days: u32) -> Result<()> {
+        let ms = i64::from(days) * DAY_MS;
+        let mut inner = self.lock();
+        if inner.max_age_ms == Some(ms) {
+            return Ok(());
+        }
+        inner.max_age_ms = Some(ms);
+        self.purge_locked(&mut inner)
+    }
+
     pub fn purge_expired(&self) -> Result<()> {
         let mut inner = self.lock();
-        let cutoff = (self.clock)() - MAX_AGE_MS;
+        self.purge_locked(&mut inner)
+    }
+
+    fn purge_locked(&self, inner: &mut Inner) -> Result<()> {
+        let cutoff = (self.clock)() - inner.max_age_ms();
         inner.map.retain(|_, m| m.fetched_ms >= cutoff);
         self.db
             .lock()
@@ -496,6 +516,54 @@ mod tests {
         assert_eq!(f.cache.memory_len(), 1);
         assert!(f.cache.get(&new).unwrap().is_some());
         assert_eq!(f.cache.get(&old).unwrap(), None);
+    }
+
+    fn stored_rows(f: &Fixture) -> i64 {
+        f.db.lock()
+            .query_row("SELECT count(*) FROM dircache", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_shorter_max_age_drops_listings_sooner() {
+        let f = fixture(8);
+        f.cache.set_max_age_days(1).unwrap();
+        let u = uri("lautta://user-documents/a");
+        f.cache.put(&u, &sample()).unwrap();
+        f.now.fetch_add(DAY, Ordering::SeqCst);
+        assert!(f.cache.get(&u).unwrap().is_some());
+        f.now.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(f.cache.get(&u).unwrap(), None);
+    }
+
+    #[test]
+    fn a_longer_max_age_keeps_listings_past_a_week() {
+        let f = fixture(8);
+        f.cache.set_max_age_days(30).unwrap();
+        let u = uri("lautta://user-documents/a");
+        f.cache.put(&u, &sample()).unwrap();
+        f.now.fetch_add(8 * DAY, Ordering::SeqCst);
+        f.cache.purge_expired().unwrap();
+        assert!(f.cache.get(&u).unwrap().is_some());
+    }
+
+    #[test]
+    fn setting_the_max_age_purges_listings_never_read_again() {
+        let f = fixture(8);
+        let old = uri("lautta://nv-1/old");
+        let new = uri("lautta://nv-1/new");
+        f.cache.put(&old, &sample()).unwrap();
+        f.now.fetch_add(2 * DAY, Ordering::SeqCst);
+        f.cache.put(&new, &sample()).unwrap();
+        f.cache.set_max_age_days(1).unwrap();
+        assert_eq!(stored_rows(&f), 1);
+        assert_eq!(f.cache.memory_len(), 1);
+        f.now.fetch_add(DAY + 1, Ordering::SeqCst);
+        f.cache.set_max_age_days(1).unwrap();
+        assert_eq!(stored_rows(&f), 1, "the same age again purges nothing");
+        f.cache.set_max_age_days(2).unwrap();
+        f.cache.set_max_age_days(1).unwrap();
+        assert_eq!(stored_rows(&f), 0);
     }
 
     #[test]
