@@ -6,6 +6,7 @@ use lautta_core::Result;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
 use tokio::runtime::{Handle, Runtime};
+use tokio::task::AbortHandle;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CORE: OnceLock<Arc<Core>> = OnceLock::new();
@@ -53,7 +54,7 @@ pub fn core() -> Option<Arc<Core>> {
     CORE.get().cloned()
 }
 
-pub fn spawn_then<T, F, D>(fut: F, done: D)
+pub fn spawn_then<T, F, D>(fut: F, done: D) -> AbortHandle
 where
     T: Send + 'static,
     F: Future<Output = T> + Send + 'static,
@@ -65,9 +66,11 @@ where
             d(value);
         }
     });
-    runtime().spawn(async move {
-        callback(fut.await);
-    });
+    runtime()
+        .spawn(async move {
+            callback(fut.await);
+        })
+        .abort_handle()
 }
 
 pub fn blocking_then<T, F, D>(work: F, done: D)

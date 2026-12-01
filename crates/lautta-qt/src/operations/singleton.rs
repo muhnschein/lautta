@@ -30,6 +30,8 @@ struct State {
     jobs: HashMap<i64, Arc<AtomicBool>>,
     pages: HashMap<String, Vec<ArchiveHold>>,
     opened: HashMap<String, ArchiveHold>,
+    opening: HashMap<i32, tokio::task::AbortHandle>,
+    next_open: i32,
 }
 
 #[derive(QObject, Default)]
@@ -53,7 +55,8 @@ pub struct Operations {
     weakPassword: qt_method!(fn(&self, text: QString) -> bool),
     cancelJob: qt_method!(fn(&self, job_id: i32)),
     extract: qt_method!(fn(&self, archive_uri: QString, password: QString)),
-    openArchive: qt_method!(fn(&self, uri: QString, password: QString)),
+    openArchive: qt_method!(fn(&self, uri: QString, password: QString) -> i32),
+    cancelArchiveOpen: qt_method!(fn(&self, open_id: i32)),
     holdArchive: qt_method!(fn(&self, uri: QString)),
     releaseArchive: qt_method!(fn(&self, uri: QString)),
     isArchive: qt_method!(fn(&self, uri: QString) -> bool),
@@ -71,6 +74,7 @@ pub struct Operations {
     jobProgress: qt_signal!(jobId: i32, done: i64, total: i64),
     jobFinished: qt_signal!(jobId: i32, ok: bool, resultUri: QString),
     archiveOpened: qt_signal!(uri: QString, rootUri: QString),
+    archiveOpenFailed: qt_signal!(uri: QString),
     locked: qt_signal!(uri: QString, action: QString, wrong: bool),
 
     pending: Arc<PendingPlans>,
@@ -414,17 +418,24 @@ impl Operations {
         );
     }
 
-    fn openArchive(&self, uri: QString, password: QString) {
+    fn openArchive(&self, uri: QString, password: QString) -> i32 {
         let (Some(core), Some(archive)) = (core(), parse_uri(&uri)) else {
-            return self.emit_failed(&bad_arguments());
+            self.emit_failed(&bad_arguments());
+            return -1;
         };
         let password = password_of(&password);
+        let id = {
+            let mut state = self.state.borrow_mut();
+            state.next_open += 1;
+            state.next_open
+        };
         let me = QPointer::from(self);
-        spawn_then(
+        let task = spawn_then(
             async move { core.open_archive(&archive, password).await },
             move |res| {
                 let Some(p) = me.as_pinned() else { return };
                 let this = p.borrow();
+                this.state.borrow_mut().opening.remove(&id);
                 match res {
                     Ok((location, hold)) => {
                         let root = Uri::root(location.clone()).to_string();
@@ -434,11 +445,23 @@ impl Operations {
                     }
                     Err(e) => match asks_password(&e) {
                         Some(wrong) => this.locked(uri, QString::from("open"), wrong),
-                        None => this.emit_failed(&e),
+                        None => {
+                            this.emit_failed(&e);
+                            this.archiveOpenFailed(uri);
+                        }
                     },
                 }
             },
         );
+        self.state.borrow_mut().opening.insert(id, task);
+        id
+    }
+
+    fn cancelArchiveOpen(&self, open_id: i32) {
+        let task = self.state.borrow_mut().opening.remove(&open_id);
+        if let Some(task) = task {
+            task.abort();
+        }
     }
 
     fn holdArchive(&self, uri: QString) {

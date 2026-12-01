@@ -27,13 +27,10 @@ Item {
         pages.push(Qt.resolvedUrl("../pages/ShareTargetPage.qml"), { "resources": resources })
     }
 
-    function askPassword(uri, action, wrong) {
+    function askPassword(uri, wrong) {
         pages.push(Qt.resolvedUrl("../dialogs/LockedFileDialog.qml"), { "wrong": wrong }, function (dialog) {
             dialog.accepted.connect(function () {
-                if (action === "extract")
-                    Operations.extract(uri, dialog.password)
-                else
-                    Operations.openArchive(uri, dialog.password)
+                Operations.extract(uri, dialog.password)
                 dialog.forget()
             })
         })
@@ -63,8 +60,10 @@ Item {
             "planId": planId,
             "summary": JSON.parse(summaryJson)
         })
-        onArchiveOpened: pages.push(Qt.resolvedUrl("../pages/DirectoryPage.qml"), { "uri": rootUri })
-        onLocked: handlers.askPassword(uri, action, wrong)
+        onLocked: {
+            if (action === "extract")
+                handlers.askPassword(uri, wrong)
+        }
         onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject)))
         onStarted: handlers.background()
         onJobStarted: handlers.background()

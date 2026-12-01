@@ -163,8 +163,7 @@ Page {
 
     function openHit(row, tileSize) {
         page.remember()
-        Open.open(pageStack, App, typeof Operations !== "undefined" ? Operations : null,
-                  row.uri, row.isDir, "", row.folderUri, tileSize)
+        Open.open(pageStack, App, row.uri, row.isDir, "", row.folderUri, tileSize)
     }
 
     function showMode() {

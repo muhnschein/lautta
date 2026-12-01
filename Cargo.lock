@@ -1488,6 +1488,7 @@ name = "lautta-qt"
 version = "1.1.0"
 dependencies = [
  "async-trait",
+ "bzip2 0.4.4",
  "cpp",
  "cpp_build",
  "lautta-bridge-proto",
