@@ -32,6 +32,43 @@ impl Trash {
             ..self
         }
     }
+
+    fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Trash {
+        let asked = asked.clone();
+        let probe: crate::room::SpaceProbe = Arc::new(move |fd| {
+            use std::os::fd::AsRawFd;
+            let dir = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+            asked.lock().unwrap().push(dir);
+            Ok(sys::VfsInfo {
+                free,
+                total: 1 << 40,
+                used: 0,
+                read_only: false,
+                name_max: 255,
+            })
+        });
+        Trash {
+            room: Room::new(0, probe),
+            ..self
+        }
+    }
+}
+
+type Synced = Arc<Mutex<Vec<(PathBuf, bool)>>>;
+
+impl Trash {
+    fn syncing_while_watching(self, original: PathBuf) -> (Trash, Synced) {
+        let synced = Synced::default();
+        let seen = synced.clone();
+        let trash = Trash {
+            sync: Arc::new(move |path| {
+                seen.lock().unwrap().push((path.to_path_buf(), original.exists()));
+                Ok(())
+            }),
+            ..self
+        };
+        (trash, synced)
+    }
 }
 
 impl Env {
@@ -188,6 +225,53 @@ fn trashing_across_mounts_copies_the_item_then_removes_it() {
         "no temporary copy is left"
     );
     assert_eq!(trash.list().unwrap(), vec![item]);
+}
+
+const PROJECT_BYTES: u64 = 15;
+
+#[test]
+fn trashing_across_mounts_copies_only_what_fits_beside_the_trash() {
+    let e = env();
+    let asked = Arc::default();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let short = e.sandboxed().with_free(PROJECT_BYTES - 1, &asked);
+    let err = short.trash(&d, &uri("Project")).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoSpace);
+    assert_project(&d, when);
+    assert_eq!(count(short.dir()), 0, "nothing is copied");
+    assert!(short.list().unwrap().is_empty());
+    assert_eq!(*asked.lock().unwrap(), [short.dir().canonicalize().unwrap()]);
+    let room = e.sandboxed().with_free(PROJECT_BYTES, &asked);
+    room.trash(&d, &uri("Project")).unwrap();
+    assert!(!d.exists(), "exactly fits");
+}
+
+#[test]
+fn trashing_on_one_mount_needs_no_room() {
+    let e = env();
+    let asked = Arc::default();
+    let trash = e.trash.clone().with_free(0, &asked);
+    let f = e.put("big", "data");
+    trash.trash(&f, &uri("big")).unwrap();
+    assert!(!f.exists());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn restore_across_mounts_copies_only_what_fits_beside_the_original() {
+    let e = env();
+    let asked = Arc::default();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
+    let short = e.sandboxed().with_free(PROJECT_BYTES - 1, &asked);
+    let err = short.restore(item.id, &e.resolve()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoSpace);
+    assert_eq!(count(&e.loc), 0, "nothing is copied back");
+    assert_eq!(short.list().unwrap(), vec![item.clone()]);
+    assert_project(&item.stored_path(), when);
+    assert_eq!(*asked.lock().unwrap(), [e.loc.canonicalize().unwrap()]);
 }
 
 #[test]
@@ -439,6 +523,53 @@ fn restore_across_mounts_copies_the_tree_back_then_removes_it() {
     assert!(!item.stored_path().exists(), "moved, not copied");
     assert!(trash.list().unwrap().is_empty());
     assert_eq!(names(&e.loc), ["Project"], "no temporary copy is left");
+}
+
+#[test]
+fn trashing_across_mounts_puts_the_copy_on_storage_before_removing_the_item() {
+    let e = env();
+    let d = e.loc.join("Project");
+    project(&d);
+    let (trash, synced) = e.sandboxed().syncing_while_watching(d.clone());
+    let item = trash.trash(&d, &uri("Project")).unwrap();
+    assert_eq!(*synced.lock().unwrap(), vec![(item.stored_path(), true)]);
+    assert!(!d.exists());
+}
+
+#[test]
+fn a_trash_copy_that_cannot_reach_storage_keeps_the_item() {
+    let e = env();
+    let f = e.put("a.txt", "data");
+    let trash = Trash {
+        sync: Arc::new(|_| Err(Error::kind(ErrorKind::Io))),
+        ..e.sandboxed()
+    };
+    let err = trash.trash(&f, &uri("a.txt")).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Io);
+    assert_eq!(std::fs::read(&f).unwrap(), b"data");
+    assert_eq!(count(trash.dir()), 0, "the copy is cleaned up");
+    assert!(trash.list().unwrap().is_empty());
+}
+
+#[test]
+fn restore_across_mounts_puts_the_copy_on_storage_before_emptying_the_trash() {
+    let e = env();
+    let d = e.loc.join("Project");
+    project(&d);
+    let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
+    let (trash, synced) = e.sandboxed().syncing_while_watching(item.stored_path());
+    trash.restore(item.id, &e.resolve()).unwrap();
+    assert_eq!(*synced.lock().unwrap(), vec![(d, true)]);
+    assert!(!item.stored_path().exists());
+}
+
+#[test]
+fn syncing_a_tree_passes_over_links_even_dangling_ones() {
+    let e = env();
+    let d = e.loc.join("Project");
+    project(&d);
+    symlink("missing", d.join("sub/dangling")).unwrap();
+    sys::sync_entry(&d).unwrap();
 }
 
 #[test]
