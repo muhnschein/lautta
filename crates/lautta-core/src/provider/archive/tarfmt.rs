@@ -211,7 +211,7 @@ impl Spill {
     }
 }
 
-fn spill_file(dir: &Path) -> Result<File> {
+pub fn spill_file(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(super::unique_name("spill"));
     let file = std::fs::OpenOptions::new()
