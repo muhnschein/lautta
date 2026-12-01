@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::json::{from_json, json_value_to_qvariant, to_json};
-use crate::runtime::{core, handle, spawn_then};
+use crate::runtime::{blocking_then, core, handle, spawn_then};
 use lautta_core::app_directory::file_url;
 use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
@@ -34,6 +34,12 @@ pub struct App {
     setVolumeNames: qt_method!(fn(&self, card: QString, usb: QString)),
     setAppActive: qt_method!(fn(&self, active: bool)),
     setSearchOpen: qt_method!(fn(&self, open: bool)),
+
+    clearingAppData: qt_property!(bool; NOTIFY clearingAppDataChanged),
+    clearingAppDataChanged: qt_signal!(),
+    clearAppData: qt_method!(fn(&mut self)),
+    appDataCleared: qt_signal!(),
+    appDataFailed: qt_signal!(kind: QString, message: QString),
 
     childUri: qt_method!(fn(&self, parent: QString, name: QString) -> QString),
     parentUri: qt_method!(fn(&self, uri: QString) -> QString),
@@ -124,6 +130,34 @@ impl App {
                 log::warn!("tidying the Trash failed: {e}");
             }
         });
+    }
+
+    fn clearAppData(&mut self) {
+        let Some(core) = core() else { return };
+        self.set_clearing_app_data(true);
+        let me = QPointer::from(&*self);
+        blocking_then(
+            move || core.clear_app_data(),
+            move |res| {
+                let Some(app) = me.as_pinned() else { return };
+                let mut app = app.borrow_mut();
+                app.set_clearing_app_data(false);
+                match res {
+                    Ok(()) => {
+                        app.loadSettings(QString::from("{}"));
+                        app.appDataCleared();
+                    }
+                    Err(e) => {
+                        app.appDataFailed(QString::from(e.kind.name()), QString::from(e.message.as_str()))
+                    }
+                }
+            },
+        );
+    }
+
+    fn set_clearing_app_data(&mut self, clearing: bool) {
+        self.clearingAppData = clearing;
+        self.clearingAppDataChanged();
     }
 
     fn setAppActive(&self, active: bool) {
