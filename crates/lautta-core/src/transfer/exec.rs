@@ -55,11 +55,19 @@ pub enum Outcome {
 pub fn temp_name_for(name: &[u8], transfer: i64, seq: u32) -> Vec<u8> {
     let t = u32::try_from(transfer & 0xffff_ffff).unwrap_or(0);
     let short = t.wrapping_mul(0x9E37_79B1) ^ seq;
-    let stem = &name[..name.len().min(MAX_TEMP_STEM)];
+    let stem = &name[..temp_stem_len(name)];
     let mut out = vec![b'.'];
     out.extend_from_slice(stem);
     out.extend_from_slice(format!(".lautta-{short:08x}.partial").as_bytes());
     out
+}
+
+fn temp_stem_len(name: &[u8]) -> usize {
+    let cut = name.len().min(MAX_TEMP_STEM);
+    match std::str::from_utf8(name) {
+        Ok(text) => (0..=cut).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0),
+        Err(_) => cut,
+    }
 }
 
 pub fn common_algorithm(a: &Capabilities, b: &Capabilities) -> Option<String> {
@@ -775,6 +783,24 @@ mod tests {
 
     fn plain() -> MemoryProvider {
         MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::SET_MTIME]))
+    }
+
+    #[test]
+    fn a_long_utf8_name_keeps_a_valid_utf8_temp_name() {
+        let name = format!("{}.pdf", "東".repeat(70));
+        let n = temp_name_for(name.as_bytes(), 1, 0);
+        let text = std::str::from_utf8(&n).expect("valid UTF-8");
+        assert!(
+            text.starts_with(&format!(".{}.lautta-", "東".repeat(66))),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_long_name_that_is_not_utf8_is_cut_at_the_byte_limit() {
+        let name = vec![0xff; 300];
+        let n = temp_name_for(&name, 1, 0);
+        assert_eq!(&n[..202], [&[b'.'][..], &[0xff; 200][..], &[b'.'][..]].concat());
     }
 
     #[test]
