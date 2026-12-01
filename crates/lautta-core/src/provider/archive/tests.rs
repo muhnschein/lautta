@@ -1343,3 +1343,94 @@ async fn a_zip_folder_entry_marked_as_a_regular_file_keeps_its_files() {
         ["a.txt"]
     );
 }
+
+fn xz_needing_dictionary(data: &[u8], bits: u8) -> Vec<u8> {
+    let mut xz = compressed(Compression::Xz, data);
+    let start = 12;
+    let size = (usize::from(xz[start]) + 1) * 4;
+    let flags = xz[start + 1];
+    let mut at = start + 2;
+    for present in [flags & 0x40 != 0, flags & 0x80 != 0] {
+        if present {
+            while xz[at] & 0x80 != 0 {
+                at += 1;
+            }
+            at += 1;
+        }
+    }
+    assert_eq!(&xz[at..at + 2], &[0x21, 0x01], "one LZMA2 filter");
+    xz[at + 2] = bits;
+    let mut crc = flate2::Crc::new();
+    crc.update(&xz[start..start + size - 4]);
+    xz[start + size - 4..start + size].copy_from_slice(&crc.sum().to_le_bytes());
+    xz
+}
+
+#[tokio::test]
+async fn xz_that_needs_more_memory_than_allowed_is_refused() {
+    let text = noise(10_000, 5);
+    let tar = tar_bytes(&SAMPLE);
+    for (name, data) in [
+        ("big.txt.xz", xz_needing_dictionary(&text, 36)),
+        ("big.tar.xz", xz_needing_dictionary(&tar, 36)),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let Err(err) = open_named(name, &data, tmp.path()).await else {
+            panic!("{name}: opened although its dictionary is 1 GiB");
+        };
+        assert_eq!(err.kind, ErrorKind::Unsupported, "{name}: {err:?}");
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let p = open_named("fine.txt.xz", &xz_needing_dictionary(&text, 26), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(
+        read_entry(&p, "fine.txt").await,
+        text,
+        "a 32 MiB dictionary is fine"
+    );
+}
+
+fn sevenz_with_dictionary(data: &[u8], dictionary: u32) -> Vec<u8> {
+    let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    let mut lzma = sevenz_rust2::encoder_options::Lzma2Options::from_level(1);
+    lzma.set_dictionary_size(dictionary);
+    w.set_content_methods(vec![lzma.into()]);
+    w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("a.txt"), Some(data))
+        .unwrap();
+    w.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn sevenz_that_needs_more_memory_than_allowed_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Err(err) = open_named("big.7z", &sevenz_with_dictionary(b"alpha", 768 << 20), tmp.path()).await
+    else {
+        panic!("opened although its dictionary is 768 MiB");
+    };
+    assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+    let p = open_named("fine.7z", &sevenz_with_dictionary(b"alpha", 32 << 20), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(read_entry(&p, "a.txt").await, b"alpha");
+}
+
+#[test]
+fn indexing_stops_when_its_open_is_dropped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("zeros.bz2");
+    std::fs::write(&path, compressed(Compression::Bzip2, &vec![0u8; 1 << 20])).unwrap();
+    let guard = StopOnDrop(Arc::new(AtomicBool::new(false)));
+    let stop = Arc::clone(&guard.0);
+    drop(guard);
+    let Err(err) = index_file(
+        ArchiveFormat::Single(Compression::Bzip2),
+        File::open(&path).unwrap(),
+        b"zeros.bz2",
+        None,
+        stop,
+    ) else {
+        panic!("indexed although its open was dropped");
+    };
+    assert_eq!(err.kind, ErrorKind::Canceled, "{err:?}");
+}

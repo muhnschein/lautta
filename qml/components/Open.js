@@ -11,14 +11,14 @@ var viewerPages = {
     "pdf": "../viewers/PdfViewer.qml"
 }
 
-function open(pageStack, app, operations, uri, isDir, mimeType, folderUri, tileSize) {
+function open(pageStack, app, uri, isDir, mimeType, folderUri, tileSize) {
     if (isDir) {
         pageStack.push(Qt.resolvedUrl("../pages/DirectoryPage.qml"), { "uri": uri })
         return "folder"
     }
     var viewer = app.viewerFor(uri, mimeType || "")
     if (viewer === "archive") {
-        operations.openArchive(uri, "")
+        pageStack.push(Qt.resolvedUrl("../pages/DirectoryPage.qml"), { "archiveSource": uri })
         return viewer
     }
     var page = viewerPages[viewer]

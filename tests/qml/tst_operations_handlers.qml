@@ -92,7 +92,7 @@ ApplicationWindow {
         dialog.accept()
         if (!expect(pageStack.busy, "the dialog closes"))
             return
-        Operations.locked("lautta://user-documents/missing.zip", "open", true)
+        Operations.locked("lautta://user-documents/missing.zip", "extract", true)
         if (!waitFor(function () {
             return !pageStack.busy && pageStack.currentPage.wrong !== undefined
         }, "the Locked file page to open, current page: " + pageStack.currentPage))
@@ -125,24 +125,8 @@ ApplicationWindow {
         waitFor(function () { return !pageStack.busy }, "the page to close")
     }
 
-    function checkArchiveWhileDialogCloses() {
-        var depth = pageStack.depth
-        var dialog = pageStack.push(plainDialog)
-        if (!waitFor(function () { return !pageStack.busy }, "the dialog to open"))
-            return
-        dialog.accept()
-        if (!expect(pageStack.busy, "the dialog closes"))
-            return
-        Operations.archiveOpened("lautta://user-documents/a.zip", "lautta://user-downloads/")
-        waitFor(function () {
-            return !pageStack.busy && pageStack.currentPage.uri === "lautta://user-downloads/"
-        }, "the folder page to open, current page: " + pageStack.currentPage)
-        expect(pageStack.depth === depth + 1, "folder page once: depth " + pageStack.depth)
-    }
-
     Component.onCompleted: {
         checkLockedWhileDialogCloses()
-        checkArchiveWhileDialogCloses()
         checkSummaryWhileDialogCloses()
         checkSummaryWhenIdle()
         checkShareWhileDialogCloses()

@@ -63,7 +63,7 @@ Page {
         if (row.kind === "transferred")
             pageStack.push(Qt.resolvedUrl("DirectoryPage.qml"), { "uri": App.parentUri(row.uri) })
         else
-            Open.open(pageStack, App, Operations, row.uri, false, "", "", tileSize)
+            Open.open(pageStack, App, row.uri, false, "", "", tileSize)
     }
 
     ViewerPrefetch { id: prefetch }

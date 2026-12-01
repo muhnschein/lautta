@@ -12,10 +12,12 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 pub const SPILL_CAP: u64 = 256 * 1024 * 1024;
+pub const MAX_ENTRIES: usize = 300_000;
 
 pub fn decoder<'a, R: Read + Send + 'a>(
     comp: Compression,
@@ -25,7 +27,11 @@ pub fn decoder<'a, R: Read + Send + 'a>(
         Compression::None => Box::new(input),
         Compression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(input)),
         Compression::Bzip2 => Box::new(bzip2::read::BzDecoder::new(input)),
-        Compression::Xz => Box::new(xz2::read::XzDecoder::new(input)),
+        Compression::Xz => Box::new(xz2::read::XzDecoder::new_stream(
+            input,
+            xz2::stream::Stream::new_stream_decoder(super::sevenz::DECODER_MEMORY, 0)
+                .map_err(io::Error::from)?,
+        )),
         Compression::Zstd => Box::new(zstd::stream::read::Decoder::new(input)?),
     })
 }
@@ -57,6 +63,40 @@ fn raw_entry<R: Read>(entry: &tar::Entry<'_, R>, loc: Loc) -> Option<RawEntry> {
 
 fn tar_err(err: io::Error) -> Error {
     from_io(err)
+}
+
+fn push_entry(out: &mut Vec<RawEntry>, found: Option<RawEntry>, limit: usize) -> Result<()> {
+    let Some(found) = found else {
+        return Ok(());
+    };
+    if out.len() >= limit {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "this archive has more entries than Lautta can list",
+        ));
+    }
+    out.push(found);
+    Ok(())
+}
+
+pub struct Stoppable<R> {
+    inner: R,
+    stop: Arc<AtomicBool>,
+}
+
+impl<R> Stoppable<R> {
+    pub fn new(inner: R, stop: Arc<AtomicBool>) -> Stoppable<R> {
+        Stoppable { inner, stop }
+    }
+}
+
+impl<R: Read> Read for Stoppable<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(io::Error::other(Error::kind(ErrorKind::Canceled)));
+        }
+        self.inner.read(buf)
+    }
 }
 
 const MAX_HEADER_BYTES: u64 = 1024 * 1024;
@@ -97,7 +137,7 @@ fn budgeted<R>(inner: R) -> (HeaderBudget<R>, Rc<Cell<u64>>) {
     (reader, left)
 }
 
-pub fn index_seek(reader: BlockReader) -> Result<Vec<RawEntry>> {
+pub fn index_seek(reader: BlockReader, limit: usize) -> Result<Vec<RawEntry>> {
     let (reader, left) = budgeted(reader);
     let mut archive = tar::Archive::new(reader);
     let mut out = Vec::new();
@@ -107,12 +147,12 @@ pub fn index_seek(reader: BlockReader) -> Result<Vec<RawEntry>> {
         let Some(entry) = entries.next() else { break };
         let entry = entry.map_err(tar_err)?;
         let loc = Loc::TarAt(entry.raw_file_position());
-        out.extend(raw_entry(&entry, loc));
+        push_entry(&mut out, raw_entry(&entry, loc), limit)?;
     }
     Ok(out)
 }
 
-pub fn index_stream(input: impl Read) -> Result<Vec<RawEntry>> {
+pub fn index_stream(input: impl Read, limit: usize) -> Result<Vec<RawEntry>> {
     let (input, left) = budgeted(input);
     let mut archive = tar::Archive::new(input);
     let mut out = Vec::new();
@@ -122,7 +162,7 @@ pub fn index_stream(input: impl Read) -> Result<Vec<RawEntry>> {
         let Some(entry) = entries.next() else { break };
         let mut entry = entry.map_err(tar_err)?;
         let loc = Loc::TarStream(entry.raw_file_position());
-        out.extend(raw_entry(&entry, loc));
+        push_entry(&mut out, raw_entry(&entry, loc), limit)?;
         left.set(u64::MAX);
         io::copy(&mut entry, &mut io::sink()).map_err(tar_err)?;
     }
@@ -255,7 +295,7 @@ mod tests {
 
     #[test]
     fn stream_index_has_links_and_data_offsets() {
-        let entries = index_stream(tar_bytes().as_slice()).unwrap();
+        let entries = index_stream(tar_bytes().as_slice(), MAX_ENTRIES).unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].kind, Kind::File);
         assert_eq!(entries[0].size, 5);
@@ -264,6 +304,53 @@ mod tests {
         assert_eq!(entries[1].kind, Kind::Symlink);
         assert_eq!(entries[1].link.as_deref(), Some(&b"dir/a.txt"[..]));
         assert!(matches!(entries[1].loc, Loc::TarStream(1536)));
+    }
+
+    #[test]
+    fn a_tar_with_more_entries_than_the_limit_is_refused() {
+        assert_eq!(index_stream(tar_bytes().as_slice(), 2).unwrap().len(), 2);
+        let Err(err) = index_stream(tar_bytes().as_slice(), 1) else {
+            panic!("listed past the limit");
+        };
+        assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+    }
+
+    struct StopAfter {
+        reads: usize,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Read for StopAfter {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.reads += 1;
+            if self.reads == 3 {
+                self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            buf.fill(0);
+            Ok(buf.len())
+        }
+    }
+
+    #[test]
+    fn counting_a_single_file_stops_when_told_to() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let endless = StopAfter {
+            reads: 0,
+            stop: Arc::clone(&stop),
+        };
+        let Err(err) = index_single(Stoppable::new(endless.take(1 << 30), stop), b"f".to_vec()) else {
+            panic!("counted to the end");
+        };
+        assert_eq!(err.kind, ErrorKind::Canceled, "{err:?}");
+    }
+
+    #[test]
+    fn listing_a_tar_stops_when_told_to() {
+        let stop = Arc::new(AtomicBool::new(true));
+        let Err(err) = index_stream(Stoppable::new(tar_bytes().as_slice(), stop), MAX_ENTRIES) else {
+            panic!("listed although stopped");
+        };
+        assert_eq!(err.kind, ErrorKind::Canceled, "{err:?}");
     }
 
     #[test]
@@ -305,9 +392,11 @@ mod tests {
 
     fn spill_of(entries: &[Vec<u8>]) -> (tempfile::TempDir, PathBuf, Vec<(u64, u64)>, Spill) {
         let (dir, path) = gz_of(entries);
-        let raw =
-            index_stream(decoder(Compression::Gzip, BufReader::new(File::open(&path).unwrap())).unwrap())
-                .unwrap();
+        let raw = index_stream(
+            decoder(Compression::Gzip, BufReader::new(File::open(&path).unwrap())).unwrap(),
+            MAX_ENTRIES,
+        )
+        .unwrap();
         let locs = raw
             .iter()
             .map(|e| match e.loc {

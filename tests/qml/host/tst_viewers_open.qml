@@ -21,7 +21,7 @@ QtObject {
 
     property QtObject app: QtObject {
         function viewerFor(uri, mimeType) {
-            return { "mp4": "video", "jpg": "image", "mp3": "audio" }[uri.replace(/^.*\./, "")]
+            return { "mp4": "video", "jpg": "image", "mp3": "audio", "bz2": "archive" }[uri.replace(/^.*\./, "")]
         }
         function parentUri(uri) {
             return uri.replace(/[^\/]*$/, "")
@@ -30,7 +30,7 @@ QtObject {
 
     function open(uri, folderUri, tileSize, mime) {
         pushed = []
-        var viewer = Open.open(stack, app, null, uri, false, mime, folderUri, tileSize)
+        var viewer = Open.open(stack, app, uri, false, mime, folderUri, tileSize)
         return { "viewer": viewer, "pushed": pushed }
     }
 
@@ -44,6 +44,9 @@ QtObject {
         same(open("lautta://user-music/c.mp3", "", 0), { "viewer": "audio", "pushed": [{ "page": "viewers/MediaPlayer.qml",
              "props": { "uri": "lautta://user-music/c.mp3" } }] },
              "audio keeps its own player")
+        same(open("lautta://user-documents/d.tar.bz2", "", 0), { "viewer": "archive", "pushed": [{ "page": "pages/DirectoryPage.qml",
+             "props": { "archiveSource": "lautta://user-documents/d.tar.bz2" } }] },
+             "an archive's folder page opens at once and opens the archive itself")
         reachedEnd = true
     }
 }
