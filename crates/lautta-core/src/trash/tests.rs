@@ -32,6 +32,43 @@ impl Trash {
             ..self
         }
     }
+
+    fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Trash {
+        let asked = asked.clone();
+        let probe: crate::room::SpaceProbe = Arc::new(move |fd| {
+            use std::os::fd::AsRawFd;
+            let dir = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+            asked.lock().unwrap().push(dir);
+            Ok(sys::VfsInfo {
+                free,
+                total: 1 << 40,
+                used: 0,
+                read_only: false,
+                name_max: 255,
+            })
+        });
+        Trash {
+            room: Room::new(0, probe),
+            ..self
+        }
+    }
+}
+
+type Synced = Arc<Mutex<Vec<(PathBuf, bool)>>>;
+
+impl Trash {
+    fn syncing_while_watching(self, original: PathBuf) -> (Trash, Synced) {
+        let synced = Synced::default();
+        let seen = synced.clone();
+        let trash = Trash {
+            sync: Arc::new(move |path| {
+                seen.lock().unwrap().push((path.to_path_buf(), original.exists()));
+                Ok(())
+            }),
+            ..self
+        };
+        (trash, synced)
+    }
 }
 
 impl Env {
@@ -190,6 +227,53 @@ fn trashing_across_mounts_copies_the_item_then_removes_it() {
     assert_eq!(trash.list().unwrap(), vec![item]);
 }
 
+const PROJECT_BYTES: u64 = 15;
+
+#[test]
+fn trashing_across_mounts_copies_only_what_fits_beside_the_trash() {
+    let e = env();
+    let asked = Arc::default();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let short = e.sandboxed().with_free(PROJECT_BYTES - 1, &asked);
+    let err = short.trash(&d, &uri("Project")).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoSpace);
+    assert_project(&d, when);
+    assert_eq!(count(short.dir()), 0, "nothing is copied");
+    assert!(short.list().unwrap().is_empty());
+    assert_eq!(*asked.lock().unwrap(), [short.dir().canonicalize().unwrap()]);
+    let room = e.sandboxed().with_free(PROJECT_BYTES, &asked);
+    room.trash(&d, &uri("Project")).unwrap();
+    assert!(!d.exists(), "exactly fits");
+}
+
+#[test]
+fn trashing_on_one_mount_needs_no_room() {
+    let e = env();
+    let asked = Arc::default();
+    let trash = e.trash.clone().with_free(0, &asked);
+    let f = e.put("big", "data");
+    trash.trash(&f, &uri("big")).unwrap();
+    assert!(!f.exists());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn restore_across_mounts_copies_only_what_fits_beside_the_original() {
+    let e = env();
+    let asked = Arc::default();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
+    let short = e.sandboxed().with_free(PROJECT_BYTES - 1, &asked);
+    let err = short.restore(item.id, &e.resolve()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoSpace);
+    assert_eq!(count(&e.loc), 0, "nothing is copied back");
+    assert_eq!(short.list().unwrap(), vec![item.clone()]);
+    assert_project(&item.stored_path(), when);
+    assert_eq!(*asked.lock().unwrap(), [e.loc.canonicalize().unwrap()]);
+}
+
 #[test]
 fn trashing_across_mounts_keeps_a_link_a_link() {
     let e = env();
@@ -250,6 +334,65 @@ fn an_item_that_could_not_be_removed_after_the_copy_is_not_copied() {
     trash.trash(&d.join("empty"), &uri("d/empty")).unwrap();
     std::fs::set_permissions(d.join("ro"), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(trash.list().unwrap().len(), 1);
+}
+
+#[test]
+fn a_read_only_folder_in_the_trash_does_not_stop_the_purge() {
+    if is_root() {
+        return;
+    }
+    let e = env();
+    e.trash(&e.put("older.txt", "x"), "older.txt").unwrap();
+    let sub = e.put("tree/sub/f.txt", "x").parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let tree = e.trash(&e.loc.join("tree"), "tree").unwrap();
+    let purged = e.trash.purge_before(i64::MAX);
+    let stored_sub = tree.stored_path().join("sub");
+    if stored_sub.exists() {
+        std::fs::set_permissions(&stored_sub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_eq!(purged.unwrap(), 2);
+    assert!(e.trash.list().unwrap().is_empty());
+    assert_eq!(count(e.trash.dir()), 0);
+}
+
+#[test]
+fn a_purge_goes_on_past_an_item_it_cannot_remove() {
+    if is_root() {
+        return;
+    }
+    let e = env();
+    let older = e.trash(&e.put("older.txt", "x"), "older.txt").unwrap();
+    let locked = e.trash.dir().join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::write(locked.join("item"), "x").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    {
+        let conn = e.trash.db.lock();
+        conn.execute(
+            "UPDATE trash_items SET trashed_at = 500 WHERE id = ?1",
+            params![older.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO trash_items(original_uri, trashed_at, stored_name, is_dir, size) \
+             VALUES (?1, 1000, 'locked/item', 0, 1)",
+            params![uri("stuck.txt").to_string()],
+        )
+        .unwrap();
+    }
+    let err = e.trash.purge_before(i64::MAX).unwrap_err();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(err.kind, ErrorKind::PermissionDenied);
+    assert!(!older.stored_path().exists(), "the older item went");
+    let left: Vec<String> = e
+        .trash
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|i| i.stored_name)
+        .collect();
+    assert_eq!(left, ["locked/item"]);
 }
 
 #[test]
@@ -380,6 +523,53 @@ fn restore_across_mounts_copies_the_tree_back_then_removes_it() {
     assert!(!item.stored_path().exists(), "moved, not copied");
     assert!(trash.list().unwrap().is_empty());
     assert_eq!(names(&e.loc), ["Project"], "no temporary copy is left");
+}
+
+#[test]
+fn trashing_across_mounts_puts_the_copy_on_storage_before_removing_the_item() {
+    let e = env();
+    let d = e.loc.join("Project");
+    project(&d);
+    let (trash, synced) = e.sandboxed().syncing_while_watching(d.clone());
+    let item = trash.trash(&d, &uri("Project")).unwrap();
+    assert_eq!(*synced.lock().unwrap(), vec![(item.stored_path(), true)]);
+    assert!(!d.exists());
+}
+
+#[test]
+fn a_trash_copy_that_cannot_reach_storage_keeps_the_item() {
+    let e = env();
+    let f = e.put("a.txt", "data");
+    let trash = Trash {
+        sync: Arc::new(|_| Err(Error::kind(ErrorKind::Io))),
+        ..e.sandboxed()
+    };
+    let err = trash.trash(&f, &uri("a.txt")).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Io);
+    assert_eq!(std::fs::read(&f).unwrap(), b"data");
+    assert_eq!(count(trash.dir()), 0, "the copy is cleaned up");
+    assert!(trash.list().unwrap().is_empty());
+}
+
+#[test]
+fn restore_across_mounts_puts_the_copy_on_storage_before_emptying_the_trash() {
+    let e = env();
+    let d = e.loc.join("Project");
+    project(&d);
+    let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
+    let (trash, synced) = e.sandboxed().syncing_while_watching(item.stored_path());
+    trash.restore(item.id, &e.resolve()).unwrap();
+    assert_eq!(*synced.lock().unwrap(), vec![(d, true)]);
+    assert!(!item.stored_path().exists());
+}
+
+#[test]
+fn syncing_a_tree_passes_over_links_even_dangling_ones() {
+    let e = env();
+    let d = e.loc.join("Project");
+    project(&d);
+    symlink("missing", d.join("sub/dangling")).unwrap();
+    sys::sync_entry(&d).unwrap();
 }
 
 #[test]

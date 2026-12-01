@@ -37,6 +37,8 @@ Page {
     }
 
     function deleteNow(id) {
+        if (deleteRemorse.active)
+            deleteRemorse.trigger()
         //% "Deleting"
         deleteRemorse.execute(qsTrId("lautta-trash-deleting"), function() { trash.remove(id) }, remorseMs)
     }

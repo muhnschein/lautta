@@ -71,6 +71,12 @@ pub struct CopyOptions {
     pub preserve_mtime: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileId {
+    pub device: u64,
+    pub inode: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SpaceInfo {
     pub free: u64,
@@ -202,6 +208,10 @@ pub trait Provider: Send + Sync {
         self.capabilities()
     }
 
+    async fn file_id(&self, _path: &VPath) -> Option<FileId> {
+        None
+    }
+
     async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()>;
     async fn stat(&self, path: &VPath, follow: bool, lane: Lane) -> Result<Entry>;
     async fn read_link(&self, path: &VPath) -> Result<Vec<u8>>;
@@ -238,8 +248,14 @@ pub trait Provider: Send + Sync {
     async fn open_local(&self, _path: &VPath) -> Result<Option<OwnedFd>> {
         Ok(None)
     }
+    async fn open_local_write(&self, _path: &VPath, _opts: &WriteOptions) -> Result<Option<OwnedFd>> {
+        Ok(None)
+    }
     async fn checksum(&self, path: &VPath, algorithm: &str) -> Result<Vec<u8>>;
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo>;
+    async fn sync(&self, _path: &VPath) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub async fn list_all(provider: &dyn Provider, dir: &VPath, lane: Lane) -> Result<Vec<Entry>> {

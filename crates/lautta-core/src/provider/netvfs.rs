@@ -71,7 +71,8 @@ impl NetvfsProvider {
 
     pub async fn remove_tree(&self, path: &VPath, progress: ProgressSink) -> Result<JobOutcome> {
         let link = self.link()?;
-        link.run_job(link.proxy().remove_tree(&self.loc, path.as_bytes()), &progress)
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), path.as_bytes().to_vec());
+        link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &progress)
             .await
     }
 }
@@ -341,6 +342,7 @@ impl Provider for NetvfsProvider {
             handle: AtomicU32::new(handle),
             reopening: tokio::sync::Mutex::new(()),
             size: u64::try_from(size).ok(),
+            rt: tokio::runtime::Handle::current(),
         }))
     }
 
@@ -353,11 +355,9 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = upload_opts(&opts);
-        let start = async {
-            let started = link
-                .proxy()
-                .upload(&self.loc, dst.as_bytes(), Fd::from(&src), &wire)
-                .await;
+        let (proxy, loc, dst) = (link.proxy().clone(), self.loc.clone(), dst.as_bytes().to_vec());
+        let start = async move {
+            let started = proxy.upload(&loc, &dst, Fd::from(&src), &wire).await;
             drop(src);
             started
         };
@@ -373,11 +373,9 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = download_opts(&opts);
-        let start = async {
-            let started = link
-                .proxy()
-                .download(&self.loc, src.as_bytes(), Fd::from(&dst), &wire)
-                .await;
+        let (proxy, loc, src) = (link.proxy().clone(), self.loc.clone(), src.as_bytes().to_vec());
+        let start = async move {
+            let started = proxy.download(&loc, &src, Fd::from(&dst), &wire).await;
             drop(dst);
             started
         };
@@ -482,12 +480,13 @@ impl RangedReadHandle {
             .int("offset", to_i64(offset))
             .int("size", to_i64(length))
             .build();
-        let start = async {
-            let started = self
-                .link
-                .proxy()
-                .download(&self.loc, self.path.as_bytes(), Fd::from(&writer), &opts)
-                .await;
+        let (proxy, loc, path) = (
+            self.link.proxy().clone(),
+            self.loc.clone(),
+            self.path.as_bytes().to_vec(),
+        );
+        let start = async move {
+            let started = proxy.download(&loc, &path, Fd::from(&writer), &opts).await;
             drop(writer);
             started
         };
@@ -536,6 +535,7 @@ struct NetvfsReadHandle {
     handle: AtomicU32,
     reopening: tokio::sync::Mutex<()>,
     size: Option<u64>,
+    rt: tokio::runtime::Handle,
 }
 
 impl NetvfsReadHandle {
@@ -555,22 +555,20 @@ impl NetvfsReadHandle {
             .open_read(&self.loc, self.path.as_bytes(), self.lane.wire())
             .await)?;
         if u64::try_from(size).ok() != self.size {
-            close_later(&self.link, handle);
+            self.close_later(handle);
             return Err(Error::new(
                 ErrorKind::ConnectionLost,
                 "the file changed while the connection was lost",
             ));
         }
         self.handle.store(handle, Ordering::Release);
-        close_later(&self.link, lost);
+        self.close_later(lost);
         Ok(handle)
     }
-}
 
-fn close_later(link: &Arc<Link>, handle: u32) {
-    if let Ok(rt) = tokio::runtime::Handle::try_current() {
-        let link = link.clone();
-        rt.spawn(async move {
+    fn close_later(&self, handle: u32) {
+        let link = self.link.clone();
+        self.rt.spawn(async move {
             let _ = link.proxy().close(handle).await;
         });
     }
@@ -612,7 +610,8 @@ impl ReadHandle for NetvfsReadHandle {
 
 impl Drop for NetvfsReadHandle {
     fn drop(&mut self) {
-        close_later(&self.link, *self.handle.get_mut());
+        let handle = *self.handle.get_mut();
+        self.close_later(handle);
     }
 }
 
