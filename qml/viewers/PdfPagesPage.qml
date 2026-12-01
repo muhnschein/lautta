@@ -9,6 +9,7 @@ Page {
     property string uri
     property string fileName
     property int pageCount
+    property real sheetRatio: 1.5
     property int currentPage
 
     signal chosen(int index)
@@ -26,7 +27,7 @@ Page {
 
         readonly property int columns: page.isLandscape ? 5 : 3
         readonly property real sheetWidth: Math.floor(cellWidth - 2 * Theme.paddingLarge)
-        readonly property real sheetHeight: Math.ceil(sheetWidth * 1.5)
+        readonly property real sheetHeight: Math.ceil(sheetWidth * page.sheetRatio)
 
         objectName: "pdfPagesGrid"
         anchors { top: parent.top; left: parent.left; right: parent.right; bottom: goTo.top }
