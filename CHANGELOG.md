@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Compressing to a .7z in a server folder now stops with *Not enough space* before the phone's storage is full. Lautta builds the archive on the phone first, and before, that copy could fill the storage completely ([#369](https://github.com/muhnschein/lautta/issues/369)).
 - When a server stops answering while a video or song from it plays, Lautta itself no longer freezes. Before, the whole app stopped responding until the server gave up, and back swipes were lost. Now only the playback waits ([#364](https://github.com/muhnschein/lautta/issues/364)).
 - Moving a file or folder to the Trash no longer fills the phone's storage when it doesn't fit. Moving into the Trash from your own folders makes a copy, so Lautta now checks the free space first and says *Not enough space* before it starts. The same goes for restoring from the Trash ([#340](https://github.com/muhnschein/lautta/issues/340)).
 - After you answer a copy conflict with *Do this for the remaining conflicts*, Lautta no longer asks again about the other files. Before, it showed their questions anyway and silently ignored what you picked there ([#357](https://github.com/muhnschein/lautta/issues/357)).
