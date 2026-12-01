@@ -495,11 +495,114 @@ async fn tar_symlinks_resolve_inside_the_archive() {
     assert_eq!(p.read_link(&vp("link")).await.unwrap(), b"real");
     let st = p.stat(&vp("link"), true, Lane::Interactive).await.unwrap();
     assert_eq!((st.kind, st.name.as_slice()), (Kind::Dir, &b"link"[..]));
-    let through = p.stat(&vp("link/f.txt"), false, Lane::Interactive).await;
-    assert_eq!(through.err().map(|e| e.kind), Some(ErrorKind::NotFound));
+    let through = p.stat(&vp("link/f.txt"), false, Lane::Interactive).await.unwrap();
+    assert_eq!((through.kind, through.size), (Kind::File, Some(7)));
     assert_eq!(
         p.read_link(&vp("real")).await.err().map(|e| e.kind),
         Some(ErrorKind::InvalidArgument)
+    );
+}
+
+#[tokio::test]
+async fn files_listed_through_a_folder_link_in_a_tar_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = tar::Builder::new(Vec::new());
+    tar_add(&mut b, "real/", b"", tar::EntryType::Directory);
+    tar_add(&mut b, "real/f.txt", b"payload", tar::EntryType::Regular);
+    tar_add(&mut b, "real/sub/g.txt", b"deeper", tar::EntryType::Regular);
+    tar_add(&mut b, "deep/", b"", tar::EntryType::Directory);
+    for (name, target) in [
+        ("link", "real"),
+        ("abs", "/real"),
+        ("hop", "link"),
+        ("deep/back", "../real"),
+    ] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        b.append_link(&mut h, name, target).unwrap();
+    }
+    let p = open_named("l.tar", &b.into_inner().unwrap(), tmp.path())
+        .await
+        .unwrap();
+    let listed = list_all(&p, &vp("link"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&listed), ["f.txt", "sub"]);
+    let opened = p.open_read(&vp("link/f.txt"), Lane::Bulk).await;
+    assert!(opened.is_ok(), "listed but can't be opened: {:?}", opened.err());
+    assert_eq!(read_entry(&p, "abs/sub/g.txt").await, b"deeper");
+    assert_eq!(read_entry(&p, "hop/sub/g.txt").await, b"deeper");
+    assert_eq!(read_entry(&p, "deep/back/f.txt").await, b"payload");
+    let sub = list_all(&p, &vp("link/sub"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&sub), ["g.txt"]);
+}
+
+#[tokio::test]
+async fn a_tar_link_loop_through_folders_stops() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = tar::Builder::new(Vec::new());
+    for (name, target) in [("a", "b/x"), ("b", "a/x")] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        b.append_link(&mut h, name, target).unwrap();
+    }
+    let p = open_named("loop.tar", &b.into_inner().unwrap(), tmp.path())
+        .await
+        .unwrap();
+    let err = p.stat(&vp("a/y"), false, Lane::Interactive).await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::InvalidArgument);
+}
+
+#[tokio::test]
+async fn tar_links_resolve_up_to_eight_hops() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = tar::Builder::new(Vec::new());
+    tar_add(&mut b, "real/f.txt", b"payload", tar::EntryType::Regular);
+    for i in 1..=9 {
+        let target = if i == 1 {
+            "real".to_owned()
+        } else {
+            format!("l{}", i - 1)
+        };
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        b.append_link(&mut h, format!("l{i}"), target).unwrap();
+    }
+    let p = open_named("chain.tar", &b.into_inner().unwrap(), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(read_entry(&p, "l8/f.txt").await, b"payload");
+    let err = p
+        .stat(&vp("l9/f.txt"), false, Lane::Interactive)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a_tar_hard_link_reads_as_the_file_it_links_to() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = tar::Builder::new(Vec::new());
+    tar_add(&mut b, "a.txt", b"payload", tar::EntryType::Regular);
+    tar_add(&mut b, "d/", b"", tar::EntryType::Directory);
+    for (name, target) in [("b.txt", "a.txt"), ("lost.txt", "missing.txt"), ("d.lnk", "d")] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Link);
+        h.set_size(0);
+        b.append_link(&mut h, name, target).unwrap();
+    }
+    let p = open_named("h.tar", &b.into_inner().unwrap(), tmp.path())
+        .await
+        .unwrap();
+    let st = p.stat(&vp("b.txt"), true, Lane::Interactive).await.unwrap();
+    assert_eq!((st.kind, st.size), (Kind::File, Some(7)));
+    assert_eq!(read_entry(&p, "b.txt").await, b"payload");
+    let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+    assert_eq!(
+        names(&root),
+        ["a.txt", "b.txt", "d"],
+        "links to nothing or to a folder are left out"
     );
 }
 

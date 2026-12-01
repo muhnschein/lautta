@@ -34,10 +34,10 @@ fn raw_entry<R: Read>(entry: &tar::Entry<'_, R>, loc: Loc) -> Option<RawEntry> {
     use tar::EntryType as T;
     let header = entry.header();
     let kind = match header.entry_type() {
-        T::Regular | T::Continuous => Kind::File,
+        T::Regular | T::Continuous | T::Link => Kind::File,
         T::Directory => Kind::Dir,
         T::Symlink => Kind::Symlink,
-        T::Link | T::Char | T::Block | T::Fifo => Kind::Special,
+        T::Char | T::Block | T::Fifo => Kind::Special,
         _ => return None,
     };
     let mtime = header
