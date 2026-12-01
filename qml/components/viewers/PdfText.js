@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 .pragma library
+.import "../Args.js" as Args
 
 function problem(name) {
     switch (name) {
@@ -20,7 +21,7 @@ function problem(name) {
 
 function hit(current, count, page) {
     //% "%1 of %2 · page %3"
-    return qsTrId("lautta-viewers-pdf-hit").arg(current).arg(count).arg(page)
+    return Args.fill(qsTrId("lautta-viewers-pdf-hit"), current, count, page)
 }
 
 function notFound(pages) {

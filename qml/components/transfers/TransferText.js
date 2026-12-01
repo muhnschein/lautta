@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 .pragma library
+.import "../Args.js" as Args
 .import Sailfish.Silica 1.0 as Silica
 .import "../PlaceText.js" as PlaceText
 
@@ -25,8 +26,7 @@ var ENDED = 2
 
 function withArgs(texts, first, second) {
     return texts.map(function (text) {
-        var t = first === undefined ? text : text.arg(first)
-        return second === undefined ? t : t.arg(second)
+        return Args.fill(text, first, second)
     })
 }
 
@@ -156,7 +156,7 @@ function ongoing(r) {
 
 function progressLine(done, total, rate, eta) {
     //% "%1 of %2"
-    var text = qsTrId("lautta-xfr-progress").arg(size(done)).arg(size(total))
+    var text = Args.fill(qsTrId("lautta-xfr-progress"), size(done), size(total))
     if (rate > 0)
         //% "%1/s"
         text += " · " + qsTrId("lautta-xfr-rate").arg(size(rate))
@@ -225,7 +225,7 @@ function rowLine(r, restored) {
     if (r.group === "history")
         return outcome(r)
     if (r.group === "active" && r.state === "running") {
-        var text = qsTrId("lautta-xfr-progress").arg(size(r.bytesDone)).arg(size(r.bytesTotal))
+        var text = Args.fill(qsTrId("lautta-xfr-progress"), size(r.bytesDone), size(r.bytesTotal))
         return r.rate > 0 && r.eta >= 0 ? text + " · " + qsTrId("lautta-xfr-eta-left").arg(duration(r.eta)) : text
     }
     return status(r, restored)
@@ -418,7 +418,7 @@ function barDetail(mode, s, others, questions) {
             text = progressLine(s.bytesDone, s.bytesTotal, s.rate, s.eta)
         else
             //% "%1 of %2 items"
-            text = qsTrId("lautta-xfr-items-progress").arg(s.itemsDone).arg(s.itemsTotal)
+            text = Args.fill(qsTrId("lautta-xfr-items-progress"), s.itemsDone, s.itemsTotal)
         break
     default:
         if (mode === "failed" && s.refusedLevel)

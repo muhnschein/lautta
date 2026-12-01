@@ -20,7 +20,7 @@ use crate::vpath::VPath;
 use async_trait::async_trait;
 use blocks::{from_io, BlockSource, BLOCK};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -34,6 +34,7 @@ use tokio::sync::mpsc;
 pub const MEMORY_LIMIT: u64 = 16 * 1024 * 1024;
 const LIST_BATCH: usize = 256;
 const MAX_HOPS: usize = 8;
+const IMPLICIT_DIR_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Compression {
@@ -222,6 +223,7 @@ struct Index {
     nodes: BTreeMap<VPath, Node>,
     children: HashMap<VPath, Vec<Vec<u8>>>,
     skipped: usize,
+    implicit_left: usize,
 }
 
 impl Index {
@@ -232,6 +234,7 @@ impl Index {
             nodes,
             children: HashMap::new(),
             skipped: 0,
+            implicit_left: IMPLICIT_DIR_BYTES,
         };
         for raw in entries {
             index.add_raw(raw);
@@ -250,7 +253,7 @@ impl Index {
         if path.is_root() {
             return;
         }
-        let node = Node {
+        let mut node = Node {
             kind: raw.kind,
             size: raw.size,
             mtime: raw.mtime,
@@ -258,18 +261,48 @@ impl Index {
             link: raw.link,
             loc: raw.loc,
         };
+        if node.kind == Kind::File && node.link.is_some() {
+            let Some(target) = self.hard_link_target(node.link.as_deref().unwrap_or_default()) else {
+                self.skipped += 1;
+                return;
+            };
+            node.size = target.size;
+            node.loc = target.loc.clone();
+            node.link = None;
+        }
         if !self.insert(path, node) {
             self.skipped += 1;
         }
     }
 
+    fn hard_link_target(&self, name: &[u8]) -> Option<&Node> {
+        let path = sanitize(name)?;
+        self.nodes
+            .get(&path)
+            .filter(|n| n.kind == Kind::File && n.link.is_none())
+    }
+
     fn insert(&mut self, path: VPath, node: Node) -> bool {
-        for ancestor in path.ancestors().into_iter().skip(1) {
-            match self.nodes.get(&ancestor) {
+        let mut missing = Vec::new();
+        let mut cost = 0;
+        let mut up = path.parent().filter(|p| !p.is_root());
+        while let Some(dir) = up {
+            match self.nodes.get(&dir) {
                 Some(n) if n.kind != Kind::Dir => return false,
-                Some(_) => {}
-                None => self.link_child(&ancestor, Node::implicit_dir()),
+                Some(_) => break,
+                None => {
+                    cost += dir.as_bytes().len();
+                    if cost > self.implicit_left {
+                        return false;
+                    }
+                    up = dir.parent().filter(|p| !p.is_root());
+                    missing.push(dir);
+                }
             }
+        }
+        self.implicit_left -= cost;
+        for dir in missing.into_iter().rev() {
+            self.link_child(&dir, Node::implicit_dir());
         }
         if let Some(existing) = self.nodes.get(&path) {
             if existing.kind == Kind::Dir && node.kind != Kind::Dir {
@@ -349,6 +382,7 @@ struct Inner {
     cache_dir: PathBuf,
     room: Room,
     spill: Mutex<Option<tarfmt::Spill>>,
+    solid: Mutex<Option<sevenz::Solid>>,
 }
 
 fn join_err(err: tokio::task::JoinError) -> Error {
@@ -432,7 +466,23 @@ impl Inner {
                     Err(Error::new(ErrorKind::ProtocolError, "tar entry is truncated"))
                 }
             }
-            Loc::SevenZ(name) => sevenz::copy_entry(self.cache_file()?, name, out, self.password.as_ref()),
+            Loc::SevenZ(name) => {
+                let mut solid = self
+                    .solid
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if solid.is_none() {
+                    *solid = Some(sevenz::Solid::open(self.cache_file()?, self.password.as_ref())?);
+                }
+                solid.as_mut().expect("solid just set").copy(
+                    name,
+                    out,
+                    || self.cache_file(),
+                    &self.cache_dir,
+                    &self.room,
+                    self.password.as_ref(),
+                )
+            }
         }
     }
 
@@ -444,20 +494,32 @@ impl Inner {
     }
 
     fn resolve(&self, path: &VPath, follow: bool) -> Result<(VPath, &Node)> {
-        let mut cur = path.clone();
-        for _ in 0..=MAX_HOPS {
-            let node = self.node(&cur)?;
-            if !follow || node.kind != Kind::Symlink {
-                return Ok((cur, node));
+        let mut rest: VecDeque<Vec<u8>> = path.components().map(<[u8]>::to_vec).collect();
+        let mut cur = VPath::root();
+        let mut hops = 0;
+        while let Some(name) = rest.pop_front() {
+            let next = cur.join(&name)?;
+            let node = self.node(&next)?;
+            if node.kind != Kind::Symlink || (rest.is_empty() && !follow) {
+                cur = next;
+                continue;
             }
-            let target = self.link_bytes(&cur, node)?;
-            cur = resolve_link(&cur.parent().unwrap_or_default(), &target)
-                .ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
+            hops += 1;
+            if hops > MAX_HOPS {
+                return Err(Error::new(
+                    ErrorKind::InvalidArgument,
+                    "too many levels of symbolic links",
+                ));
+            }
+            let target = self.link_bytes(&next, node)?;
+            let resolved = resolve_link(&cur, &target).ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
+            let mut next_rest: VecDeque<Vec<u8>> = resolved.components().map(<[u8]>::to_vec).collect();
+            next_rest.append(&mut rest);
+            rest = next_rest;
+            cur = VPath::root();
         }
-        Err(Error::new(
-            ErrorKind::InvalidArgument,
-            "too many levels of symbolic links",
-        ))
+        let node = self.node(&cur)?;
+        Ok((cur, node))
     }
 
     fn link_bytes(&self, _path: &VPath, node: &Node) -> Result<Vec<u8>> {
@@ -565,6 +627,16 @@ impl ArchiveProvider {
             .collect()
     }
 
+    async fn resolve(&self, path: &VPath, follow: bool) -> Result<(VPath, Node)> {
+        let path = path.clone();
+        self.run(move |inner| {
+            inner
+                .resolve(&path, follow)
+                .map(|(resolved, node)| (resolved, node.clone()))
+        })
+        .await
+    }
+
     async fn run<T: Send + 'static>(
         &self,
         f: impl FnOnce(&Inner) -> Result<T> + Send + 'static,
@@ -619,6 +691,7 @@ async fn index_ranged(
         cache_dir,
         room,
         spill: Mutex::new(None),
+        solid: Mutex::new(None),
     })
 }
 
@@ -662,6 +735,7 @@ async fn index_cached(
         cache_dir,
         room,
         spill: Mutex::new(None),
+        solid: Mutex::new(None),
     })
 }
 
@@ -897,8 +971,8 @@ impl Provider for ArchiveProvider {
     }
 
     async fn stat(&self, path: &VPath, follow: bool, _lane: Lane) -> Result<Entry> {
-        let (resolved, node) = self.inner.resolve(path, follow)?;
-        let mut entry = self.inner.make_entry(&resolved, node);
+        let (resolved, node) = self.resolve(path, follow).await?;
+        let mut entry = self.inner.make_entry(&resolved, &node);
         if follow {
             entry.name = path.name().unwrap_or_default().to_vec();
         }
@@ -948,11 +1022,10 @@ impl Provider for ArchiveProvider {
     }
 
     async fn open_read(&self, path: &VPath, _lane: Lane) -> Result<Box<dyn ReadHandle>> {
-        let (_, node) = self.inner.resolve(path, true)?;
+        let (_, node) = self.resolve(path, true).await?;
         if node.kind == Kind::Dir {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
-        let node = node.clone();
         self.run(move |inner| -> Result<Box<dyn ReadHandle>> {
             if node.size > MEMORY_LIMIT {
                 let file = extract_to_temp(inner, &node)?;
@@ -989,11 +1062,10 @@ impl Provider for ArchiveProvider {
         opts: ReadOptions,
         progress: ProgressSink,
     ) -> Result<()> {
-        let (_, node) = self.inner.resolve(src, true)?;
+        let (_, node) = self.resolve(src, true).await?;
         if node.kind == Kind::Dir {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
-        let node = node.clone();
         self.run(move |inner| {
             let total = node.size.saturating_sub(opts.offset);
             let out = inner.room.guard(File::from(dst), total)?;
@@ -1021,8 +1093,7 @@ impl Provider for ArchiveProvider {
                 format!("checksum {algorithm}"),
             ));
         }
-        let (_, node) = self.inner.resolve(path, true)?;
-        let node = node.clone();
+        let (_, node) = self.resolve(path, true).await?;
         self.run(move |inner| {
             let mut w = DigestWriter(Sha256::new());
             inner.copy_node(&node, &mut w)?;
