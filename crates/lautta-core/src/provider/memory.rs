@@ -804,6 +804,10 @@ impl Provider for MemoryProvider {
             used,
         })
     }
+
+    async fn sync(&self, path: &VPath) -> Result<()> {
+        self.enter("sync", path)
+    }
 }
 
 #[cfg(test)]

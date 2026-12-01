@@ -122,12 +122,47 @@ fn lower_chars(s: &str) -> Vec<char> {
 pub fn literal_needle(text: &str, mode: MatchMode) -> String {
     match mode {
         MatchMode::Substring => text.to_owned(),
-        MatchMode::Glob => text
-            .split(['*', '?', '[', ']'])
-            .max_by_key(|piece| piece.chars().count())
-            .unwrap_or("")
-            .to_owned(),
+        MatchMode::Glob => longest_glob_literal(text),
     }
+}
+
+fn longest_glob_literal(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut best: &[char] = &[];
+    let mut start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let next = match chars[i] {
+            '*' | '?' => i + 1,
+            '[' => glob_class_end(&chars, i + 1),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        if i - start > best.len() {
+            best = &chars[start..i];
+        }
+        i = next;
+        start = next;
+    }
+    if chars.len().saturating_sub(start) > best.len() {
+        best = &chars[start..];
+    }
+    best.iter().collect()
+}
+
+fn glob_class_end(chars: &[char], mut i: usize) -> usize {
+    if chars.get(i) == Some(&'!') {
+        i += 1;
+    }
+    if chars.get(i) == Some(&']') {
+        i += 1;
+    }
+    while i < chars.len() && chars[i] != ']' {
+        i += 1;
+    }
+    i + 1
 }
 
 pub fn highlight_span(name: &str, text: &str, mode: MatchMode) -> Option<(usize, usize)> {
@@ -516,11 +551,30 @@ impl Core {
     ) -> Result<(Vec<SearchHit>, bool)> {
         let needle = literal_needle(query.text.trim(), query.mode);
         let matcher = search::Matcher::new(query)?;
-        Ok(self.index_query(indexed, &needle, query.include_hidden, &|h| {
-            h.folder_uri.path.starts_with(&root.uri.path)
-                && h.uri != root.uri
-                && matcher.matches(&h.entry, &classify_by_extension)
+        Ok(self.index_query(indexed, &needle, true, &|h| {
+            if !h.folder_uri.path.starts_with(&root.uri.path)
+                || h.uri == root.uri
+                || (!query.include_hidden
+                    && crate::app_index::hidden_below(&root.uri.path, &h.folder_uri.path))
+            {
+                return false;
+            }
+            self.restat_file(h);
+            matcher.matches(&h.entry, &classify_by_extension)
         }))
+    }
+
+    fn restat_file(&self, hit: &mut SearchHit) {
+        let Some(path) = self.locations.to_local_path(&hit.uri) else {
+            return;
+        };
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_file() => {
+                hit.entry.size = Some(meta.len());
+                hit.entry.modified = meta.modified().ok();
+            }
+            _ => {}
+        }
     }
 
     async fn server_hits(
@@ -804,6 +858,38 @@ impl Core {
 mod tests {
     use super::*;
     use crate::vpath::VPath;
+
+    #[test]
+    fn a_glob_needle_is_part_of_every_name_the_glob_matches() {
+        for (glob, name) in [
+            ("*.[jp][pn]g", "photo.jpg"),
+            ("*[0-9]*", "report2.txt"),
+            ("[!.]*", "readme"),
+            ("[]x]ab*", "]abc"),
+            ("[!]]tail", "atail"),
+        ] {
+            let needle = literal_needle(glob, MatchMode::Glob);
+            assert!(
+                name.contains(&needle),
+                "{glob}: needle {needle:?} is not in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_glob_needle_is_the_longest_literal_outside_classes() {
+        for (glob, needle) in [
+            ("*.[jp][pn]g", "."),
+            ("*[0-9]*", ""),
+            ("holiday*[0-9].jp?", "holiday"),
+            ("a*[abcdefgh]*report", "report"),
+            ("x[ab", "x"),
+            ("[ab]", ""),
+            ("ab]cd*e", "ab]cd"),
+        ] {
+            assert_eq!(literal_needle(glob, MatchMode::Glob), needle, "{glob}");
+        }
+    }
 
     fn loc(id: &str, kind: LocationKind, name: &str) -> Location {
         Location::remote(id, kind, name, None)

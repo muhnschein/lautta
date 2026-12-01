@@ -45,6 +45,7 @@ enum Moved {
 }
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
+type SyncFn = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Trash {
@@ -53,6 +54,7 @@ pub struct Trash {
     turn: Arc<Mutex<()>>,
     rename: RenameFn,
     room: Room,
+    sync: SyncFn,
 }
 
 pub fn now_secs() -> i64 {
@@ -86,6 +88,7 @@ impl Trash {
             turn: Arc::default(),
             rename: move_without_replace,
             room: Room::default(),
+            sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
         }
     }
 
@@ -172,6 +175,10 @@ impl Trash {
         let tmp = to.with_file_name(unique_name(PARTIAL_PREFIX));
         if let Err(e) = copy_tree(from, &tmp).and_then(|()| move_without_replace(&tmp, to)) {
             let _ = remove_tree(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = (self.sync)(to) {
+            let _ = remove_tree(to);
             return Err(e);
         }
         Ok(Moved::Copied)

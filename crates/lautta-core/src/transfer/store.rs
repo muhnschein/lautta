@@ -315,6 +315,7 @@ fn read_item(r: &Row<'_>) -> Result<TransferItem> {
             conflict: extra.conflict,
             proposed_name: extra.proposed_name,
             resolution: extra.resolution,
+            keep_source: extra.keep_source,
         },
         state: ItemState::from_name(&r.get::<_, String>(6)?),
         committed: to_u64(r.get(7)?),
@@ -370,12 +371,23 @@ mod tests {
     }
 
     #[test]
+    fn item_extras_saved_before_copy_only_items_still_load() {
+        let extra: ItemExtra = serde_json::from_str(
+            r#"{"mtime_ms":5,"mode":null,"link_target":null,"conflict":null,"proposed_name":null,"resolution":null}"#,
+        )
+        .unwrap();
+        assert_eq!(extra.mtime_ms, Some(5));
+        assert!(!extra.keep_source);
+    }
+
+    #[test]
     fn round_trip_with_items_and_extras() {
         let db = Db::open_in_memory().unwrap();
         let store = Store::new(db.clone());
         let mut t = sample(&db, "Move 2");
         t.items[0].plan.resolution = Some(ConflictChoice::KeepBoth);
         t.items[0].plan.link_target = Some(b"tgt".to_vec());
+        t.items[0].plan.keep_source = true;
         t.items[0].state = ItemState::Failed;
         t.items[0].temp_name = Some(b".x.lautta-1.part".to_vec());
         t.items[0].committed = 4;

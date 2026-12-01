@@ -19,6 +19,7 @@ fn item(src: &str, dst: &str, kind: Kind, proposed: Option<&str>) -> PlanItem {
         conflict: None,
         proposed_name: proposed.map(|p| p.as_bytes().to_vec()),
         resolution: None,
+        keep_source: false,
     }
 }
 

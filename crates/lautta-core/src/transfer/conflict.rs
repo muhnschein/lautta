@@ -26,12 +26,16 @@ fn is_real_dir(e: &Entry) -> bool {
 pub fn build_conflict(plan: &PlanItem, dst: &Entry, can_resume: bool, add_only: bool) -> Conflict {
     let src_is_dir = plan.kind == Kind::Dir;
     let dst_is_dir = is_real_dir(dst);
-    let resumable = !src_is_dir
+    let same_item = plan.src == plan.dst;
+    let resumable = !same_item
+        && !src_is_dir
         && !dst_is_dir
         && can_resume
         && !add_only
         && matches!((dst.size, plan.size), (Some(d), Some(s)) if d > 0 && d < s);
-    let choices = if src_is_dir && dst_is_dir {
+    let choices = if same_item {
+        vec![ConflictChoice::KeepBoth, ConflictChoice::Skip]
+    } else if src_is_dir && dst_is_dir {
         vec![
             ConflictChoice::Merge,
             ConflictChoice::KeepBoth,
@@ -78,7 +82,10 @@ pub fn decide(
         return Decision::Proceed(WriteMode::default());
     };
     let conflict = build_conflict(plan, dst, can_resume, add_only);
-    let choice = plan.resolution.or(default);
+    let choice = plan
+        .resolution
+        .or(default)
+        .filter(|c| plan.src != plan.dst || matches!(c, ConflictChoice::KeepBoth | ConflictChoice::Skip));
     let both_dirs = conflict.src_is_dir && conflict.dst_is_dir;
     let both_files = !conflict.src_is_dir && !conflict.dst_is_dir;
     let replace = Decision::Proceed(WriteMode {
@@ -154,6 +161,57 @@ mod tests {
             resume,
             merge,
         })
+    }
+
+    fn same_item(kind: Kind) -> PlanItem {
+        let mut p = plan_item("x", "x", kind, 10);
+        p.dst = p.src.clone();
+        p
+    }
+
+    #[test]
+    fn the_same_item_is_only_kept_both_or_skipped_whatever_was_answered_before() {
+        let d = dst_entry(Kind::File, 3, 500);
+        for kind in [Kind::File, Kind::Dir] {
+            let dst = if kind == Kind::Dir {
+                dst_entry(Kind::Dir, 0, 500)
+            } else {
+                d.clone()
+            };
+            for answer in [
+                Some(ConflictChoice::Replace),
+                Some(ConflictChoice::ReplaceIfNewer),
+                Some(ConflictChoice::Resume),
+                Some(ConflictChoice::Merge),
+                None,
+            ] {
+                let Decision::Ask(c) = decide(&same_item(kind), Some(&dst), answer, true, false) else {
+                    panic!("{kind:?} with {answer:?} asks");
+                };
+                assert_eq!(c.choices, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
+                assert!(!c.resumable);
+            }
+            assert_eq!(
+                decide(
+                    &same_item(kind),
+                    Some(&dst),
+                    Some(ConflictChoice::KeepBoth),
+                    true,
+                    false
+                ),
+                Decision::KeepBoth
+            );
+            assert_eq!(
+                decide(
+                    &resolved(same_item(kind), ConflictChoice::Skip),
+                    Some(&dst),
+                    Some(ConflictChoice::Replace),
+                    true,
+                    false
+                ),
+                Decision::Skip
+            );
+        }
     }
 
     #[test]
