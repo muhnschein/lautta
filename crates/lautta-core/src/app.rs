@@ -17,7 +17,7 @@ use crate::search::RecentSearches;
 use crate::settings::{LocationPrefsStore, Settings};
 use crate::sort::SortKey;
 use crate::transfer::clock::SystemClock;
-use crate::transfer::{Engine, EngineConfig, EngineDeps, TransferId, TransferOptions, Trasher};
+use crate::transfer::{Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions, Trasher};
 use crate::trash::Trash;
 use crate::uri::Uri;
 use crate::viewprefs::{ViewMode, ViewPrefs};
@@ -86,6 +86,16 @@ impl Trasher for LocalTrasher {
     }
 }
 
+struct FavouritesFollow(Favourites);
+
+impl MoveListener for FavouritesFollow {
+    fn moved(&self, from: &Uri, to: &Uri) {
+        if from.location == to.location && from.parent() != to.parent() {
+            let _ = self.0.on_moved(from, to);
+        }
+    }
+}
+
 async fn trash_one(locations: &LocationRegistry, trash: &Trash, uri: &Uri) -> Result<()> {
     locations.provider(&uri.location)?;
     let path = locations
@@ -126,6 +136,7 @@ impl Core {
             locations: locations.clone(),
             trash: trash.clone(),
         }));
+        deps.moves = Some(Arc::new(FavouritesFollow(Favourites::new(db.clone()))));
         let cfg = EngineConfig {
             scratch_dir: paths.cache_dir(),
             ..EngineConfig::default()
@@ -311,11 +322,12 @@ impl Core {
 
     pub async fn plan(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Plan> {
         let settings = self.settings();
-        let dest_is_local = self.locations.to_local_path(&dest).is_some();
+        let all_local = self.locations.to_local_path(&dest).is_some()
+            && sources.iter().all(|s| self.locations.to_local_path(s).is_some());
         let opts = PlanOptions {
             threshold_items: settings.large_op_items,
             threshold_bytes: settings.large_op_bytes,
-            dest_is_local,
+            same_provider_kind: (kind == OperationKind::Move && all_local).then_some(true),
             ..PlanOptions::default()
         };
         let cancel = AtomicBool::new(false);
@@ -338,13 +350,6 @@ impl Core {
             self.provider(&dest.location)?.make_dir(&dest.path, false).await?;
             if let Some(parent) = dest.parent() {
                 self.invalidate(&parent);
-            }
-        }
-        if plan.kind == OperationKind::Move {
-            for item in &plan.items {
-                if item.src.location == item.dst.location && item.src.parent() != item.dst.parent() {
-                    self.after_move(&item.src, &item.dst);
-                }
             }
         }
         let options = TransferOptions {
