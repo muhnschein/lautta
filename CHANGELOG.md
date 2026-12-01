@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- File, folder and server names that contain `%1`, `%2` or similar, such as `C%2B%2B Primer.pdf`, now show as they are in the delete question, in Activity, notifications and folder status lines. Before, part of the name could be replaced by another value, so the delete question could name a file that doesn't exist ([#375](https://github.com/muhnschein/lautta/issues/375)).
 - Inside a tar archive, files shown through a link to a folder now open, and their subfolders list. Extracting a tar with such links, like a system image, no longer fails. Hard-linked files in a tar, as backups and system images often contain, now open with their content and extract instead of showing as empty or failing ([#367](https://github.com/muhnschein/lautta/issues/367), [#368](https://github.com/muhnschein/lautta/issues/368)).
 - A folder with a read-only folder inside can now be deleted from the Trash, and the Trash empties itself after the time you set again. Before, such a folder stayed in the Trash for good, and older items behind it were never removed either ([#374](https://github.com/muhnschein/lautta/issues/374)).
 - Compressing to a .7z in a server folder now stops with *Not enough space* before the phone's storage is full. Lautta builds the archive on the phone first, and before, that copy could fill the storage completely ([#369](https://github.com/muhnschein/lautta/issues/369)).

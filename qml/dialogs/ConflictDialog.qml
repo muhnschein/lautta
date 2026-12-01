@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../components/operations"
 import "../components/operations/Json.js" as Json
+import "../components/Args.js" as Args
 
 Dialog {
     id: dialog
@@ -112,7 +113,7 @@ Dialog {
                 objectName: "conflictPosition"
                 text: dialog.total > 1
                       //% "Conflict %1 of %2"
-                      ? qsTrId("lautta-conflict-position").arg(dialog.position).arg(dialog.total)
+                      ? Args.fill(qsTrId("lautta-conflict-position"), dialog.position, dialog.total)
                       //% "Conflict"
                       : qsTrId("lautta-conflict-one")
             }

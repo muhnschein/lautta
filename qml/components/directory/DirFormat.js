@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 .pragma library
+.import "../Args.js" as Args
 .import Sailfish.Silica 1.0 as Silica
 
 function _sameDay(a, b) {
@@ -28,7 +29,7 @@ function modifiedWithTime(ms) {
     if (day.length === 0 || _sameDay(date, new Date()))
         return day
     //% "%1, %2"
-    return qsTrId("lautta-dir-date-time").arg(day).arg(Silica.Format.formatDate(date, Silica.Formatter.TimeValue))
+    return Args.fill(qsTrId("lautta-dir-date-time"), day, Silica.Format.formatDate(date, Silica.Formatter.TimeValue))
 }
 
 function items(count, capped) {
@@ -66,10 +67,10 @@ function transferText(state, locationName) {
     switch (kind) {
     case "uploading":
         //% "Uploading to %1 · %2%"
-        return qsTrId("lautta-dir-uploading").arg(locationName).arg(percent)
+        return Args.fill(qsTrId("lautta-dir-uploading"), locationName, percent)
     case "downloading":
         //% "Downloading from %1 · %2%"
-        return qsTrId("lautta-dir-downloading").arg(locationName).arg(percent)
+        return Args.fill(qsTrId("lautta-dir-downloading"), locationName, percent)
     default:
         //% "Waiting in Activity"
         return qsTrId("lautta-dir-transfer-waiting")
