@@ -2,10 +2,12 @@
 
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
+use crate::room::Room;
 use crate::sys;
 use crate::uri::Uri;
 use rusqlite::params;
 use std::collections::HashSet;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -43,6 +45,7 @@ enum Moved {
 }
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
+type SyncFn = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Trash {
@@ -50,6 +53,8 @@ pub struct Trash {
     db: Db,
     turn: Arc<Mutex<()>>,
     rename: RenameFn,
+    room: Room,
+    sync: SyncFn,
 }
 
 pub fn now_secs() -> i64 {
@@ -82,6 +87,8 @@ impl Trash {
             db,
             turn: Arc::default(),
             rename: move_without_replace,
+            room: Room::default(),
+            sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
         }
     }
 
@@ -126,7 +133,7 @@ impl Trash {
             Err(e) => {
                 let _ = match moved {
                     Moved::Renamed => std::fs::rename(item.stored_path(), path).map_err(Into::into),
-                    Moved::Copied => remove_tree(&item.stored_path()),
+                    Moved::Copied => remove_stored(&item.stored_path()),
                 };
                 return Err(e);
             }
@@ -163,9 +170,15 @@ impl Trash {
                 "the folder of the item cannot be changed",
             ));
         }
+        let into = std::fs::File::open(to.parent().unwrap_or(to))?;
+        self.room.ensure(into.as_fd(), tree_size(from).unwrap_or(0))?;
         let tmp = to.with_file_name(unique_name(PARTIAL_PREFIX));
         if let Err(e) = copy_tree(from, &tmp).and_then(|()| move_without_replace(&tmp, to)) {
-            let _ = remove_tree(&tmp);
+            let _ = remove_stored(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = (self.sync)(to) {
+            let _ = remove_tree(to);
             return Err(e);
         }
         Ok(Moved::Copied)
@@ -247,7 +260,7 @@ impl Trash {
         let moved = self.put(&stored, dest)?;
         self.delete_row(id)?;
         if moved == Moved::Copied {
-            if let Err(e) = remove_tree(&stored) {
+            if let Err(e) = remove_stored(&stored) {
                 log::warn!("a restored trash item stays in the trash folder: {e}");
             }
         }
@@ -261,7 +274,7 @@ impl Trash {
 
     fn delete_unlocked(&self, id: i64) -> Result<()> {
         let item = self.get(id)?;
-        remove_tree(&item.stored_path())?;
+        remove_stored(&item.stored_path())?;
         self.delete_row(id)
     }
 
@@ -290,12 +303,17 @@ impl Trash {
             .filter(|i| i.trashed_at < cutoff)
             .map(|i| i.id)
             .collect();
+        let mut first_error = None;
         let mut removed = 0;
         for id in old {
-            self.delete_unlocked(id)?;
-            removed += 1;
+            match self.delete_unlocked(id) {
+                Ok(()) => removed += 1,
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
         }
-        Ok(removed)
+        first_error.map_or(Ok(removed), Err)
     }
 
     pub fn purge_older_than(&self, days: u32) -> Result<usize> {
@@ -329,7 +347,7 @@ fn remove_partials(dir: &Path) -> Result<()> {
             .as_bytes()
             .starts_with(PARTIAL_PREFIX.as_bytes())
         {
-            remove_tree(&entry.path())?;
+            remove_stored(&entry.path())?;
         }
     }
     Ok(())
@@ -342,7 +360,7 @@ fn remove_strays(dir: &Path, known: &HashSet<PathBuf>) -> Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         if !known.contains(&path) {
-            remove_tree(&path)?;
+            remove_stored(&path)?;
         }
     }
     Ok(())
@@ -452,6 +470,28 @@ fn tree_size(path: &Path) -> Option<u64> {
         }
     }
     Some(total)
+}
+
+fn remove_stored(path: &Path) -> Result<()> {
+    match remove_tree(path) {
+        Err(e) if e.kind == ErrorKind::PermissionDenied => {
+            open_up(path)?;
+            remove_tree(path)
+        }
+        other => other,
+    }
+}
+
+fn open_up(path: &Path) -> Result<()> {
+    let st = sys::stat(path, false)?;
+    if !st.is_dir() {
+        return Ok(());
+    }
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(st.permissions() | 0o700))?;
+    for entry in std::fs::read_dir(path)? {
+        open_up(&entry?.path())?;
+    }
+    Ok(())
 }
 
 pub fn remove_tree(path: &Path) -> Result<()> {

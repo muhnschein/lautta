@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../components/viewers"
 import "../components/viewers/ViewerText.js" as ViewerText
+import "../components/Args.js" as Args
 
 Page {
     id: page
@@ -172,7 +173,7 @@ Page {
             text: info.track <= 0 ? ""
                 : info.trackTotal >= info.track
                   //% "Track %1 of %2"
-                  ? qsTrId("lautta-viewers-media-track-of").arg(info.track).arg(info.trackTotal)
+                  ? Args.fill(qsTrId("lautta-viewers-media-track-of"), info.track, info.trackTotal)
                   //% "Track %1"
                   : qsTrId("lautta-viewers-media-track").arg(info.track)
             textFormat: Text.PlainText

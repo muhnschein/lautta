@@ -2,6 +2,7 @@
 
 use crate::json::{from_json, json_value_to_qvariant, to_json};
 use crate::runtime::{blocking_then, core, handle, spawn_then};
+use lautta_core::app_directory::file_url;
 use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
 use lautta_core::mime::{category_of_name, viewer_of, Viewer};
@@ -285,7 +286,7 @@ impl App {
                 .locations
                 .to_local_path(&u)
                 .filter(|p| !lautta_core::provider::local::is_special_file(p))
-                .map(|p| QString::from(format!("file://{}", p.display()).as_str()))
+                .map(|p| QString::from(file_url(&p).as_str()))
                 .unwrap_or_default(),
             _ => QString::default(),
         }
@@ -404,9 +405,7 @@ impl App {
                 let Some(app) = me.as_pinned() else { return };
                 let app = app.borrow();
                 match res {
-                    Ok(path) => {
-                        app.externalReady(key, QString::from(format!("file://{}", path.display()).as_str()))
-                    }
+                    Ok(path) => app.externalReady(key, QString::from(file_url(&path).as_str())),
                     Err(e) => app.externalFailed(
                         key,
                         QString::from(e.kind.name()),
