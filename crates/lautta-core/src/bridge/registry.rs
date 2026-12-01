@@ -99,7 +99,7 @@ impl<T> Registry<T> {
     }
 
     #[cfg(test)]
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.lock().slots.len()
     }
 }
