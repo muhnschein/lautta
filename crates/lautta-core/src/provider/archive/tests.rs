@@ -946,3 +946,297 @@ async fn downloading_an_archive_removes_copies_no_process_holds() {
     drop((first, second, holder));
     assert_eq!(cache_names(&cache), ["archive-2-0", "other"]);
 }
+
+fn bytes_read_by_process() -> u64 {
+    std::fs::read_to_string("/proc/self/io")
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("rchar:"))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap()
+}
+
+fn measured_in_own_process(test: &str) -> bool {
+    if std::env::var_os("LAUTTA_TEST_OWN_PROCESS").is_some() {
+        return true;
+    }
+    let module = module_path!().split_once("::").unwrap().1;
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("{module}::{test}"), "--exact", "--test-threads=1"])
+        .env("LAUTTA_TEST_OWN_PROCESS", "1")
+        .output()
+        .unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{report}");
+    assert!(report.contains("1 passed"), "{report}");
+    false
+}
+
+fn solid_7z(blobs: &[Vec<u8>], names: &[String]) -> Vec<u8> {
+    let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    w.set_content_methods(vec![sevenz_rust2::encoder_options::ZstandardOptions::from_level(
+        1,
+    )
+    .into()]);
+    let entries = names
+        .iter()
+        .map(|n| sevenz_rust2::ArchiveEntry::new_file(n))
+        .collect();
+    let readers = blobs.iter().map(|b| b.as_slice().into()).collect();
+    w.push_archive_entries(entries, readers).unwrap();
+    w.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn reading_every_entry_of_a_solid_7z_reads_it_about_once() {
+    if !measured_in_own_process("reading_every_entry_of_a_solid_7z_reads_it_about_once") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..100).map(|i| noise(20_000, 11 + i)).collect();
+    let names: Vec<String> = (0..100).map(|i| format!("f{i:03}")).collect();
+    let data = solid_7z(&blobs, &names);
+    let p = open_named("solid.7z", &data, tmp.path()).await.unwrap();
+    let before = bytes_read_by_process();
+    for (name, want) in names.iter().zip(&blobs) {
+        assert_eq!(&read_entry(&p, name).await, want, "{name}");
+    }
+    let read = bytes_read_by_process() - before;
+    let unpacked: u64 = blobs.iter().map(|b| b.len() as u64).sum();
+    assert!(
+        read < 3 * (data.len() as u64 + unpacked),
+        "reading {} entries of a {}-byte solid 7z read {read} bytes",
+        names.len(),
+        data.len()
+    );
+}
+
+#[tokio::test]
+async fn a_damaged_solid_7z_still_reads_the_entries_before_the_damage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(20_000, 50 + i)).collect();
+    let names: Vec<String> = (0..20).map(|i| format!("f{i:03}")).collect();
+    let mut data = solid_7z(&blobs, &names);
+    let damaged = data.len() * 3 / 4;
+    data[damaged] ^= 0xff;
+    let p = open_named("damaged.7z", &data, tmp.path()).await.unwrap();
+    let last = async {
+        let h = p.open_read(&vp("f019"), Lane::Bulk).await?;
+        read_all(h.as_ref(), 1 << 30).await
+    };
+    assert!(last.await.is_err(), "the last entry is damaged");
+    assert_eq!(read_entry(&p, "f000").await, blobs[0]);
+    assert_eq!(read_entry(&p, "f001").await, blobs[1]);
+}
+
+#[tokio::test]
+async fn entries_of_a_non_solid_7z_are_read_without_a_copy() {
+    if !measured_in_own_process("entries_of_a_non_solid_7z_are_read_without_a_copy") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(50_000, 90 + i)).collect();
+    let names: Vec<String> = (0..20).map(|i| format!("f{i:03}")).collect();
+    let files: Vec<(&str, &[u8])> = names
+        .iter()
+        .map(String::as_str)
+        .zip(blobs.iter().map(Vec::as_slice))
+        .collect();
+    let data = sevenz_bytes(&files);
+    let p = open_named("plain.7z", &data, tmp.path()).await.unwrap();
+    let before = bytes_read_by_process();
+    for (name, want) in names.iter().zip(&blobs) {
+        assert_eq!(&read_entry(&p, name).await, want, "{name}");
+    }
+    let read = bytes_read_by_process() - before;
+    assert!(
+        read < data.len() as u64 * 3 / 2,
+        "reading {} entries of a {}-byte non-solid 7z read {read} bytes",
+        names.len(),
+        data.len()
+    );
+}
+
+fn tar_with_header_member(kind: tar::EntryType, data: &[u8]) -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_gnu();
+    h.set_entry_type(kind);
+    h.set_size(data.len() as u64);
+    h.as_gnu_mut().unwrap().name[..13].copy_from_slice(b"././@LongLink");
+    h.set_cksum();
+    b.append(&h, data).unwrap();
+    tar_add(&mut b, "x", b"x", tar::EntryType::Regular);
+    tar_add(&mut b, "y", b"y", tar::EntryType::Regular);
+    b.into_inner().unwrap()
+}
+
+fn pax_path(value: &str) -> Vec<u8> {
+    let body = format!(" path={value}\n");
+    let mut len = body.len();
+    while format!("{len}{body}").len() != len {
+        len = format!("{len}{body}").len();
+    }
+    format!("{len}{body}").into_bytes()
+}
+
+#[tokio::test]
+async fn tar_header_members_over_a_mebibyte_are_refused_before_they_are_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let huge = "a".repeat(1024 * 1024 + 1);
+    for (kind, data) in [
+        (tar::EntryType::GNULongName, huge.clone().into_bytes()),
+        (tar::EntryType::GNULongLink, huge.clone().into_bytes()),
+        (tar::EntryType::XHeader, pax_path(&huge)),
+    ] {
+        let tar = tar_with_header_member(kind, &data);
+        for (name, bytes) in [
+            ("x.tar", tar.clone()),
+            ("x.tar.gz", compressed(Compression::Gzip, &tar)),
+        ] {
+            assert!(
+                open_named(name, &bytes, tmp.path()).await.is_err(),
+                "{kind:?} member of {} bytes in {name}",
+                data.len()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn tar_names_from_header_members_apply_unless_their_folders_take_too_much_memory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let deep = format!("{}f", "d/".repeat(3000));
+    let too_deep = format!("{}f", "e/".repeat(8000));
+    for (kind, data, path, listed) in [
+        (
+            tar::EntryType::GNULongName,
+            deep.clone().into_bytes(),
+            &deep,
+            true,
+        ),
+        (tar::EntryType::XHeader, pax_path(&deep), &deep, true),
+        (
+            tar::EntryType::GNULongName,
+            too_deep.clone().into_bytes(),
+            &too_deep,
+            false,
+        ),
+        (tar::EntryType::XHeader, pax_path(&too_deep), &too_deep, false),
+    ] {
+        let tar = tar_with_header_member(kind, &data);
+        for (name, bytes) in [
+            ("x.tar", tar.clone()),
+            ("x.tar.gz", compressed(Compression::Gzip, &tar)),
+        ] {
+            let p = open_named(name, &bytes, tmp.path()).await.unwrap();
+            assert_eq!(
+                p.stat(&vp(path), false, Lane::Interactive).await.is_ok(),
+                listed,
+                "{kind:?} name of {} bytes in {name}",
+                path.len()
+            );
+            assert_eq!(read_entry(&p, "y").await, b"y");
+        }
+    }
+}
+
+#[tokio::test]
+async fn compressed_tar_lists_entries_after_a_file_bigger_than_the_header_limit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let big = noise(3_000_000, 5);
+    let tar = tar_bytes(&[("big.bin", &big), ("after.txt", b"after")]);
+    let p = open_named("x.tar.gz", &compressed(Compression::Gzip, &tar), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(read_entry(&p, "after.txt").await, b"after");
+    assert_eq!(read_entry(&p, "big.bin").await, big);
+}
+
+#[tokio::test]
+async fn a_zip_name_whose_folders_take_too_much_memory_is_skipped_and_the_rest_opens() {
+    let tmp = tempfile::tempdir().unwrap();
+    let too_deep = format!("{}f", "a/".repeat(8000));
+    let deep = format!("{}f", "b/".repeat(3000));
+    let data = zip_bytes(
+        &[
+            (too_deep.as_str(), b"x"),
+            (deep.as_str(), b"y"),
+            ("top.txt", b"top"),
+        ],
+        zip::CompressionMethod::Stored,
+    );
+    let p = open_named("deep.zip", &data, tmp.path()).await.unwrap();
+    assert_eq!(
+        names(&list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap()),
+        ["b", "top.txt"]
+    );
+    assert_eq!(read_entry(&p, &deep).await, b"y");
+    assert_eq!(
+        names(
+            &list_all(&p, &vp(&deep[..deep.len() - 2]), Lane::Interactive)
+                .await
+                .unwrap()
+        ),
+        ["f"]
+    );
+}
+
+#[tokio::test]
+async fn a_zip_symlink_away_from_cached_blocks_resolves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o640);
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..40 {
+        if i == 20 {
+            w.add_symlink("dir/link", "f05.bin", opts).unwrap();
+        }
+        w.start_file(format!("dir/f{i:02}.bin"), opts).unwrap();
+        w.write_all(&noise(100_000, 7 + i)).unwrap();
+    }
+    let data = w.finish().unwrap().into_inner();
+    let p = open_named("links.zip", &data, tmp.path()).await.unwrap();
+    let entry = p.stat(&vp("dir/link"), true, Lane::Interactive).await.unwrap();
+    assert_eq!(entry.size, Some(100_000));
+    assert_eq!(read_entry(&p, "dir/link").await, noise(100_000, 12));
+    let mut out = tempfile::tempfile().unwrap();
+    p.download_into(
+        &vp("dir/link"),
+        out.try_clone().unwrap().into(),
+        ReadOptions::default(),
+        no_progress(),
+    )
+    .await
+    .unwrap();
+    let mut copied = Vec::new();
+    out.rewind().unwrap();
+    out.read_to_end(&mut copied).unwrap();
+    assert_eq!(copied, noise(100_000, 12));
+    assert_eq!(
+        p.checksum(&vp("dir/link"), "sha256").await.unwrap(),
+        p.checksum(&vp("dir/f05.bin"), "sha256").await.unwrap()
+    );
+}
+
+#[tokio::test]
+async fn a_zip_folder_entry_marked_as_a_regular_file_keeps_its_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o755);
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("dir/", opts).unwrap();
+    w.start_file("dir/a.txt", opts).unwrap();
+    w.write_all(b"a").unwrap();
+    let data = w.finish().unwrap().into_inner();
+    let p = open_named("perms.zip", &data, tmp.path()).await.unwrap();
+    assert_eq!(
+        names(&list_all(&p, &vp("dir"), Lane::Interactive).await.unwrap()),
+        ["a.txt"]
+    );
+}

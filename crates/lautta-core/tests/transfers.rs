@@ -285,6 +285,43 @@ async fn same_location_folder_move_is_a_single_rename() {
     assert!(!calls.iter().any(|c| c.starts_with("upload_from")), "{calls:?}");
 }
 
+#[tokio::test]
+async fn a_folder_move_whose_rename_crosses_devices_moves_its_planned_children_or_fails() {
+    for planned in [true, false] {
+        let r = rig();
+        r.local.add_file("d/f1", b"11111", 1);
+        r.local.add_dir("target");
+        r.local
+            .fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
+        let mut items = vec![item(LOCAL, "d", LOCAL, "target/d", Kind::Dir, 0)];
+        if planned {
+            items.push(item(LOCAL, "d/f1", LOCAL, "target/d/f1", Kind::File, 5));
+        }
+        let id = r
+            .engine
+            .add(
+                plan(OperationKind::Move, LOCAL, items),
+                "",
+                TransferOptions::default(),
+            )
+            .await
+            .unwrap();
+        let s = settled(&r.engine, id).await;
+        if planned {
+            assert_eq!(s.state, TransferState::Completed);
+            assert_eq!(r.local.read_file("target/d/f1").unwrap(), b"11111");
+            assert!(!r.local.exists("d"));
+        } else {
+            assert_eq!(
+                s.state,
+                TransferState::Failed,
+                "nothing moved, so the move is not done"
+            );
+            assert_eq!(r.local.read_file("d/f1").unwrap(), b"11111");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn transient_errors_back_off_one_two_four_seconds() {
     let cfg = EngineConfig::default();
@@ -489,9 +526,38 @@ async fn a_vanished_volume_waits_until_it_is_back() {
 }
 
 #[tokio::test]
-async fn resumes_a_partial_destination_file_when_capable() {
+async fn a_retried_item_continues_its_own_partial_file_when_capable() {
     let r = rig();
-    r.local.add_file("big", b"0123456789", 1);
+    r.local.add_file("big", b"0123456789", 1_000);
+    let temp = String::from_utf8(temp_name_for(b"big", 1, 0)).unwrap();
+    r.remote
+        .fail_next("rename", &temp, Error::kind(ErrorKind::TimedOut));
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![item(LOCAL, "big", REMOTE, "big", Kind::File, 10)],
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    assert_eq!(id, 1);
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("big").unwrap(), b"0123456789");
+    assert!(!r.remote.exists(&temp));
+    let uploads = r
+        .remote
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("upload_from"))
+        .count();
+    assert_eq!(
+        uploads, 1,
+        "the retry continues the partial file instead of uploading again"
+    );
+}
+
+#[tokio::test]
+async fn a_new_transfer_never_continues_a_partial_file_left_by_an_earlier_one() {
+    let r = rig();
+    r.local.add_file("big", b"0123456789", 1_000);
     let temp = String::from_utf8(temp_name_for(b"big", 1, 0)).unwrap();
     r.remote.add_file(&temp, b"XXXX", 1);
     let p = plan(
@@ -502,7 +568,7 @@ async fn resumes_a_partial_destination_file_when_capable() {
     let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
     assert_eq!(id, 1);
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
-    assert_eq!(r.remote.read_file("big").unwrap(), b"XXXX456789");
+    assert_eq!(r.remote.read_file("big").unwrap(), b"0123456789");
     assert!(!r.remote.exists(&temp));
 }
 

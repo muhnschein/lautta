@@ -2,10 +2,12 @@
 
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
+use crate::room::Room;
 use crate::sys;
 use crate::uri::Uri;
 use rusqlite::params;
 use std::collections::HashSet;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -43,6 +45,7 @@ enum Moved {
 }
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
+type SyncFn = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Trash {
@@ -50,6 +53,8 @@ pub struct Trash {
     db: Db,
     turn: Arc<Mutex<()>>,
     rename: RenameFn,
+    room: Room,
+    sync: SyncFn,
 }
 
 pub fn now_secs() -> i64 {
@@ -82,6 +87,8 @@ impl Trash {
             db,
             turn: Arc::default(),
             rename: move_without_replace,
+            room: Room::default(),
+            sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
         }
     }
 
@@ -163,9 +170,15 @@ impl Trash {
                 "the folder of the item cannot be changed",
             ));
         }
+        let into = std::fs::File::open(to.parent().unwrap_or(to))?;
+        self.room.ensure(into.as_fd(), tree_size(from).unwrap_or(0))?;
         let tmp = to.with_file_name(unique_name(PARTIAL_PREFIX));
         if let Err(e) = copy_tree(from, &tmp).and_then(|()| move_without_replace(&tmp, to)) {
             let _ = remove_tree(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = (self.sync)(to) {
+            let _ = remove_tree(to);
             return Err(e);
         }
         Ok(Moved::Copied)

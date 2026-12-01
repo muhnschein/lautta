@@ -114,6 +114,9 @@ impl ErrorKind {
 
     pub fn from_name(name: &str) -> ErrorKind {
         let bare = name.strip_prefix("org.netvfs.Error.").unwrap_or(name);
+        if bare == "Timeout" {
+            return ErrorKind::TimedOut;
+        }
         ErrorKind::ALL
             .iter()
             .copied()
@@ -282,6 +285,15 @@ mod tests {
                 kind
             );
         }
+    }
+
+    #[test]
+    fn the_bridge_timeout_is_a_timeout() {
+        assert_eq!(
+            ErrorKind::from_name("org.netvfs.Error.Timeout"),
+            ErrorKind::TimedOut
+        );
+        assert_eq!(ErrorKind::from_name("Timeout"), ErrorKind::TimedOut);
     }
 
     #[test]

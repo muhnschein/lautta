@@ -120,7 +120,7 @@ pub fn indexed_by_default(location: &Location) -> bool {
     )
 }
 
-fn hidden_below(root: &VPath, folder: &VPath) -> bool {
+pub(crate) fn hidden_below(root: &VPath, folder: &VPath) -> bool {
     folder
         .strip_prefix(root)
         .is_some_and(|rel| rel.components().any(|c| c.first() == Some(&b'.')))

@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub const MAX_LINK_DEPTH: usize = 40;
+pub const MAX_LINKED_ITEMS: usize = 100_000;
 pub const DEFAULT_THRESHOLD_ITEMS: u64 = 1000;
 pub const DEFAULT_THRESHOLD_BYTES: u64 = 1 << 30;
 
@@ -30,7 +31,7 @@ pub struct PlanOptions {
     pub threshold_bytes: u64,
     pub link_policy: LinkPolicy,
     pub same_provider_kind: Option<bool>,
-    pub dest_is_local: bool,
+    pub max_linked_items: usize,
 }
 
 impl Default for PlanOptions {
@@ -40,7 +41,7 @@ impl Default for PlanOptions {
             threshold_bytes: DEFAULT_THRESHOLD_BYTES,
             link_policy: LinkPolicy::Auto,
             same_provider_kind: None,
-            dest_is_local: false,
+            max_linked_items: MAX_LINKED_ITEMS,
         }
     }
 }
@@ -244,6 +245,7 @@ async fn plan_transfer(
         rename_move: false,
         items: Vec::new(),
         planned: HashMap::new(),
+        linked: 0,
     };
     for src in sources {
         scan.add_source(src, destination).await?;
@@ -305,6 +307,7 @@ struct Scan<'a> {
     rename_move: bool,
     items: Vec<PlanItem>,
     planned: HashMap<Vec<u8>, usize>,
+    linked: usize,
 }
 
 impl Scan<'_> {
@@ -526,6 +529,15 @@ impl Scan<'_> {
         frame: Frame,
         link_target: Option<Vec<u8>>,
     ) -> Result<Added> {
+        if frame.link_depth > 0 {
+            self.linked += 1;
+            if self.linked > self.opts.max_linked_items {
+                return Err(Error::new(
+                    ErrorKind::Unsupported,
+                    "links here lead to more items than Lautta can copy at once",
+                ));
+            }
+        }
         let safe = safe_name(&entry.name, self.rules);
         let dst = parent.join(&safe)?;
         let mut item = item_from(src.clone(), dst, kind, entry);
@@ -562,14 +574,15 @@ impl Scan<'_> {
             size: item.size,
             mtime_ms: item.mtime_ms,
         };
-        let ctx = ConflictContext {
-            dest_can_resume: self.opts.dest_is_local || self.dst_caps.has(cap::RESUME_UPLOAD),
+        let mut ctx = ConflictContext {
+            dest_can_resume: self.dst_caps.has(cap::RESUME_UPLOAD),
             same_item: item.src == item.dst,
             dest_add_only: self.dst_caps.has(cap::NO_CHANGE),
         };
         if check_dst {
             if let Some(found) = self.stat_dst(&item.dst).await? {
                 let dst = side_of(&found);
+                ctx.same_item = ctx.same_item || self.same_file(item).await?;
                 return Ok((Some(make_conflict(src, dst, ctx)), dst.is_dir));
             }
         }
@@ -583,6 +596,15 @@ impl Scan<'_> {
             make_conflict(src, dst, ctx)
         });
         Ok((conflict, false))
+    }
+
+    async fn same_file(&self, item: &PlanItem) -> Result<bool> {
+        let src = self
+            .resolver
+            .provider(&item.src.location)?
+            .file_id(&item.src.path)
+            .await;
+        Ok(src.is_some() && src == self.dst.file_id(&item.dst.path).await)
     }
 
     async fn stat_dst(&self, dst: &Uri) -> Result<Option<Entry>> {
@@ -1181,7 +1203,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_is_offered_for_local_or_capable_destinations() {
+    async fn resume_is_offered_only_for_capable_destinations() {
         let (mem, r) = setup();
         mem.add_file("s/f", &[0u8; 100], 5);
         mem.add_file("dst/f", &[0u8; 40], 1);
@@ -1195,14 +1217,6 @@ mod tests {
         let r2 = StaticResolver::default().with("m", Arc::new(no_resume));
         let p = plan(OperationKind::Copy, &["s/f"], "dst", &r2).await.unwrap();
         assert!(!p.items[0].conflict.as_ref().unwrap().resumable);
-        let opts = PlanOptions {
-            dest_is_local: true,
-            ..PlanOptions::default()
-        };
-        let p = plan_with(OperationKind::Copy, &["s/f"], "dst", &r2, &opts)
-            .await
-            .unwrap();
-        assert!(p.items[0].conflict.as_ref().unwrap().resumable);
     }
 
     #[tokio::test]
@@ -1438,6 +1452,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(p.items.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn links_that_fan_out_keep_the_plan_bounded() {
+        let (mem, r) = setup();
+        mem.add_file("l0/f", b"1", 1);
+        for k in 1..=16 {
+            mem.add_dir(&format!("l{k}"));
+            mem.add_symlink(&format!("l{k}/a"), &format!("/l{}", k - 1));
+            mem.add_symlink(&format!("l{k}/b"), &format!("/l{}", k - 1));
+        }
+        mem.add_dir("s");
+        mem.add_symlink("s/start", "/l16");
+        mem.add_dir("dst");
+        let opts = PlanOptions {
+            max_linked_items: 1000,
+            ..follow()
+        };
+        let Err(err) = plan_with(OperationKind::Copy, &["s"], "dst", &r, &opts).await else {
+            panic!("planned past the budget for linked items");
+        };
+        assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn only_items_reached_through_links_count_against_their_budget() {
+        let (mem, r) = setup();
+        for name in ["x", "y", "z"] {
+            mem.add_file(&format!("l0/{name}"), b"1", 1);
+        }
+        for i in 0..10 {
+            mem.add_file(&format!("s/plain{i}"), b"1", 1);
+        }
+        mem.add_symlink("s/start", "/l0");
+        mem.add_dir("dst");
+        let within = PlanOptions {
+            max_linked_items: 4,
+            ..follow()
+        };
+        let p = plan_with(OperationKind::Copy, &["s"], "dst", &r, &within)
+            .await
+            .unwrap();
+        assert_eq!(p.items.len(), 15);
+        let over = PlanOptions {
+            max_linked_items: 3,
+            ..follow()
+        };
+        assert!(plan_with(OperationKind::Copy, &["s"], "dst", &r, &over)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
