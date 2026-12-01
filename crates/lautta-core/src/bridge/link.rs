@@ -12,7 +12,7 @@ use lautta_bridge_proto::{
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobOutcome {
@@ -121,6 +121,22 @@ impl Link {
         }
     }
 
+    async fn start<F>(self: &Arc<Self>, kind: Kind, call: F) -> Result<RequestGuard>
+    where
+        F: Future<Output = ProxyResult<u32>> + Send + 'static,
+    {
+        let (reply, started) = oneshot::channel();
+        let link = self.clone();
+        tokio::spawn(async move {
+            if let Err(Ok(id)) = reply.send(call.await) {
+                link.forget(kind, id);
+                let _ = link.proxy().cancel(id).await;
+            }
+        });
+        let id = rpc(started.await.map_err(|_| lost())?)?;
+        Ok(RequestGuard::new(self, kind, id))
+    }
+
     pub(crate) async fn list(
         self: &Arc<Self>,
         loc: &str,
@@ -128,9 +144,10 @@ impl Link {
         lane: Lane,
         out: &mpsc::Sender<Vec<Entry>>,
     ) -> Result<()> {
-        let req = rpc(self.proxy().list(loc, dir, lane.wire(), 0).await)?;
-        let mut rx = self.lists.subscribe(req);
-        let mut guard = RequestGuard::new(self, Kind::List, req);
+        let (proxy, loc, dir) = (self.proxy().clone(), loc.to_owned(), dir.to_vec());
+        let call = async move { proxy.list(&loc, &dir, lane.wire(), 0).await };
+        let mut guard = self.start(Kind::List, call).await?;
+        let mut rx = self.lists.subscribe(guard.id);
         while let Some(event) = rx.recv().await {
             match event {
                 ListEvent::Batch(batch) => {
@@ -155,11 +172,10 @@ impl Link {
 
     pub(crate) async fn run_job<F>(self: &Arc<Self>, start: F, progress: &ProgressSink) -> Result<JobOutcome>
     where
-        F: Future<Output = ProxyResult<u32>>,
+        F: Future<Output = ProxyResult<u32>> + Send + 'static,
     {
-        let job = rpc(start.await)?;
-        let mut rx = self.jobs.subscribe(job);
-        let mut guard = RequestGuard::new(self, Kind::Job, job);
+        let mut guard = self.start(Kind::Job, start).await?;
+        let mut rx = self.jobs.subscribe(guard.id);
         while let Some(event) = rx.recv().await {
             match event {
                 JobEvent::Progress { done, total } => {
@@ -182,9 +198,10 @@ impl Link {
         items: &[WireCheckItem],
         lane: Lane,
     ) -> Result<Vec<WireCheckResult>> {
-        let job = rpc(self.proxy().check(loc, items, lane.wire()).await)?;
-        let mut rx = self.jobs.subscribe(job);
-        let mut guard = RequestGuard::new(self, Kind::Job, job);
+        let (proxy, loc, items) = (self.proxy().clone(), loc.to_owned(), items.to_vec());
+        let call = async move { proxy.check(&loc, &items, lane.wire()).await };
+        let mut guard = self.start(Kind::Job, call).await?;
+        let mut rx = self.jobs.subscribe(guard.id);
         let mut results = Vec::new();
         while let Some(event) = rx.recv().await {
             match event {
@@ -208,9 +225,15 @@ impl Link {
         limit: u32,
     ) -> Result<Vec<WireWalkItem>> {
         let opts = OptsBuilder::new().int("limit", i64::from(limit)).build();
-        let job = rpc(self.proxy().search(loc, root, text, &opts).await)?;
-        let mut rx = self.jobs.subscribe(job);
-        let mut guard = RequestGuard::new(self, Kind::Job, job);
+        let (proxy, loc, root, text) = (
+            self.proxy().clone(),
+            loc.to_owned(),
+            root.to_vec(),
+            text.to_owned(),
+        );
+        let call = async move { proxy.search(&loc, &root, &text, &opts).await };
+        let mut guard = self.start(Kind::Job, call).await?;
+        let mut rx = self.jobs.subscribe(guard.id);
         let mut found = Vec::new();
         while let Some(event) = rx.recv().await {
             match event {
@@ -272,6 +295,30 @@ mod tests {
     async fn link() -> Arc<Link> {
         let conn = FakeBridge::new().connect().await.unwrap();
         Link::new(conn)
+    }
+
+    #[tokio::test]
+    async fn a_start_dropped_before_its_reply_cancels_and_ignores_its_id() {
+        let fake = FakeBridge::new();
+        let link = Link::new(fake.connect().await.unwrap());
+        let (reply, id) = oneshot::channel::<u32>();
+        let mut start = Box::pin(link.start(Kind::Job, async move { ProxyResult::Ok(id.await.unwrap()) }));
+        assert!(futures::poll!(&mut start).is_pending());
+        drop(start);
+        reply.send(9).unwrap();
+        for _ in 0..3000 {
+            if !fake.calls_of("Cancel").is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(fake.calls_of("Cancel").len(), 1);
+        link.route(Signal::JobProgress {
+            job: 9,
+            done: 1,
+            total: 2,
+        });
+        assert_eq!(link.jobs.len(), 0, "signals of the dropped job are ignored");
     }
 
     #[test]

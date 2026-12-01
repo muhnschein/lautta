@@ -826,8 +826,12 @@ fn pieces(text: &str, max: usize) -> impl Iterator<Item = &str> {
             while !rest.is_char_boundary(half) {
                 half += 1;
             }
-            if let Some(space) = rest[half..end].rfind(char::is_whitespace) {
-                end = half + space + 1;
+            if let Some((space, c)) = rest[half..end]
+                .char_indices()
+                .rev()
+                .find(|(_, c)| c.is_whitespace())
+            {
+                end = half + space + c.len_utf8();
             }
         }
         let (piece, tail) = rest.split_at(end);
@@ -1578,6 +1582,25 @@ mod tests {
             finnish,
             "long text of two-byte chars cuts cleanly"
         );
+    }
+
+    #[test]
+    fn pieces_cut_after_a_space_of_several_bytes_and_never_inside_it() {
+        let cut = |t, max| pieces(t, max).collect::<Vec<_>>();
+        assert_eq!(cut("aaaa\u{a0}bbbbbb", 9), ["aaaa\u{a0}", "bbbbbb"]);
+        assert_eq!(cut("aaaaa\u{3000}bbbbbb", 10), ["aaaaa\u{3000}", "bbbbbb"]);
+        for text in ["word\u{a0}".repeat(3000), "\u{4e2d}\u{6587}\u{3000}".repeat(3000)] {
+            let cut: Vec<&str> = pieces(&text, BLOCK_BYTES).collect();
+            assert!(cut.len() > 1, "text longer than a block is cut");
+            assert_eq!(cut.concat(), text);
+        }
+    }
+
+    #[test]
+    fn japanese_prose_with_indented_paragraphs_renders() {
+        let text = "\u{3000}\u{4eca}\u{65e5}\u{306f}\u{96e8}\u{3002}\n".repeat(1200);
+        let blocks = render_prose(&text);
+        assert!(blocks.len() > 1, "prose longer than a block comes in blocks");
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub struct ItemEnv {
 pub struct ItemJob {
     pub plan: PlanItem,
     pub temp_name: Vec<u8>,
+    pub fresh: bool,
+    pub children_planned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +127,10 @@ fn is_move(env: &ItemEnv) -> bool {
     env.op == OperationKind::Move
 }
 
+fn moves_source(env: &ItemEnv, plan: &PlanItem) -> bool {
+    is_move(env) && !plan.keep_source
+}
+
 fn rename_mode(mode: WriteMode) -> RenameMode {
     if mode.replace {
         RenameMode::Replace
@@ -160,6 +166,11 @@ pub async fn cleanup_temp(dst: &dyn Provider, job: &ItemJob) {
     }
 }
 
+async fn same_file(env: &ItemEnv, plan: &PlanItem) -> bool {
+    let src = env.src.file_id(&plan.src.path).await;
+    src.is_some() && src == env.dst.file_id(&plan.dst.path).await
+}
+
 async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     let can_resume = env.dst.capabilities().has(cap::RESUME_UPLOAD);
@@ -176,6 +187,9 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         can_resume,
         add_only,
     ) {
+        Decision::Proceed(_) if existing.is_some() && same_file(env, plan).await => {
+            return Ok(Outcome::Skipped)
+        }
         Decision::Proceed(m) => m,
         Decision::Skip => return Ok(Outcome::Skipped),
         Decision::KeepBoth => return keep_both(env, plan).await,
@@ -200,7 +214,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     if src_entry.is_dir() {
         return Err(Error::kind(ErrorKind::IsADirectory));
     }
-    if env.same_location && is_move(env) && !mode.resume {
+    if env.same_location && moves_source(env, plan) && !mode.resume {
         commit(env, true)?;
         match env
             .dst
@@ -223,11 +237,14 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     if env.same_location && caps.has(cap::SERVER_COPY) && !mode.resume {
         server_copy_to(env, plan, &write_path, temp_used, mode).await?;
     } else {
-        let offset = committed_offset(env, &write_path, total, mode, temp_used).await?;
+        let partial_is_ours =
+            !job.fresh && plan.size == src_entry.size && plan.mtime_ms == src_entry.modified_ms();
+        let offset = committed_offset(env, &write_path, total, mode, temp_used, partial_is_ours).await?;
         stream_to(env, job, &write_path, offset, total, mode, &src_entry).await?;
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
-    if is_move(env) {
+    if moves_source(env, plan) {
+        env.dst.sync(&plan.dst.path).await?;
         remove_if_exists(&*env.src, &plan.src.path).await?;
     }
     Ok(())
@@ -262,8 +279,13 @@ async fn committed_offset(
     total: Option<u64>,
     mode: WriteMode,
     temp_used: bool,
+    partial_is_ours: bool,
 ) -> Result<u64> {
     if !temp_used && !mode.resume {
+        return Ok(0);
+    }
+    if !mode.resume && !partial_is_ours {
+        remove_if_exists(&*env.dst, write_path).await?;
         return Ok(0);
     }
     let Some(existing) = stat_opt(&*env.dst, write_path).await? else {
@@ -329,17 +351,23 @@ async fn stream_to(
     if let Some(fd) = env.src.open_local(&plan.src.path).await? {
         return upload_direct(env, job, write_path, offset, total, mode, src_entry, fd).await;
     }
+    let opts = WriteOptions {
+        disposition: disposition(job, write_path, offset, mode),
+        offset,
+        size: total,
+        modified: wanted_mtime(env, plan, src_entry),
+        mode: wanted_mode(env, src_entry),
+    };
+    if let Some(fd) = env.dst.open_local_write(write_path, &opts).await? {
+        return download_direct(env, plan, offset, total, File::from(fd)).await;
+    }
     let dir = env.scratch_dir.clone();
     let scratch = blocking(move || {
         std::fs::create_dir_all(&dir)?; // NOSONAR
         tempfile::tempfile_in(dir)
     })
     .await?;
-    let (room, probe) = (env.room.clone(), scratch.try_clone().map_err(Error::from)?);
-    let need = total.unwrap_or(0).saturating_sub(offset);
-    tokio::task::spawn_blocking(move || room.ensure(probe.as_fd(), need))
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
+    ensure_room(env, &scratch, total.unwrap_or(0).saturating_sub(offset)).await?;
     let (down, up) = phase_sinks(env.progress.clone(), offset, total);
     let fd = OwnedFd::from(scratch.try_clone().map_err(Error::from)?);
     env.src
@@ -361,6 +389,27 @@ async fn stream_to(
     };
     env.dst
         .upload_from(OwnedFd::from(scratch), write_path, opts, up)
+        .await
+}
+
+async fn ensure_room(env: &ItemEnv, file: &File, need: u64) -> Result<()> {
+    let (room, probe) = (env.room.clone(), file.try_clone().map_err(Error::from)?);
+    tokio::task::spawn_blocking(move || room.ensure(probe.as_fd(), need))
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+}
+
+async fn download_direct(
+    env: &ItemEnv,
+    plan: &PlanItem,
+    offset: u64,
+    total: Option<u64>,
+    file: File,
+) -> Result<()> {
+    ensure_room(env, &file, total.unwrap_or(0).saturating_sub(offset)).await?;
+    let fd = OwnedFd::from(file.try_clone().map_err(Error::from)?);
+    env.src
+        .download_into(&plan.src.path, fd, ReadOptions { offset }, env.progress.clone())
         .await
 }
 
@@ -553,16 +602,22 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Decision::Ask(c) => return Ok(Outcome::Ask(c)),
     };
     commit(env, true)?;
-    if env.same_location && is_move(env) && !mode.merge {
+    let one_rename = env.same_location && moves_source(env, plan);
+    if one_rename && !mode.merge {
         match env
             .dst
             .rename(&plan.src.path, &plan.dst.path, RenameMode::NoReplace)
             .await
         {
             Ok(()) => return Ok(Outcome::Subtree),
-            Err(e) if rename_unavailable(&e) => {}
+            Err(e) if rename_unavailable(&e) && (job.children_planned || is_empty_dir(env, plan).await?) => {}
             Err(e) => return Err(e),
         }
+    } else if one_rename && !job.children_planned && !is_empty_dir(env, plan).await? {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "a folder moved within one place cannot be merged into an existing folder",
+        ));
     }
     match env.dst.make_dir(&plan.dst.path, !mode.merge).await {
         Ok(()) => Ok(Outcome::Done),
@@ -574,6 +629,10 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         },
         Err(e) => Err(e),
     }
+}
+
+async fn is_empty_dir(env: &ItemEnv, plan: &PlanItem) -> Result<bool> {
+    Ok(list_all(&*env.src, &plan.src.path, Lane::Bulk).await?.is_empty())
 }
 
 async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
@@ -597,9 +656,13 @@ async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     };
     commit(env, true)?;
     if mode.replace {
-        env.dst.remove_file(&plan.dst.path).await?;
+        let temp = temp_path(&plan.dst, &job.temp_name)?;
+        remove_if_exists(&*env.dst, &temp).await?;
+        env.dst.make_symlink(&target, &temp).await?;
+        env.dst.rename(&temp, &plan.dst.path, RenameMode::Replace).await?;
+    } else {
+        env.dst.make_symlink(&target, &plan.dst.path).await?;
     }
-    env.dst.make_symlink(&target, &plan.dst.path).await?;
     if is_move(env) {
         remove_if_exists(&*env.src, &plan.src.path).await?;
     }
@@ -681,6 +744,7 @@ mod tests {
             conflict: None,
             proposed_name: None,
             resolution: None,
+            keep_source: false,
         }
     }
 
@@ -689,6 +753,8 @@ mod tests {
         ItemJob {
             temp_name: temp_name_for(&name, 1, 0),
             plan,
+            fresh: false,
+            children_planned: false,
         }
     }
 
@@ -899,6 +965,70 @@ mod tests {
         (out, dst, d)
     }
 
+    type Probed = Arc<std::sync::Mutex<Vec<PathBuf>>>;
+
+    fn watched_disk(free: u64) -> (Room, Probed) {
+        let probed = Probed::default();
+        let seen = probed.clone();
+        let room = Room::new(
+            0,
+            Arc::new(move |fd| {
+                use std::os::fd::AsRawFd;
+                let path = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+                seen.lock().unwrap().push(path);
+                Ok(crate::sys::VfsInfo {
+                    free,
+                    total: 1 << 40,
+                    used: 0,
+                    read_only: false,
+                    name_max: 255,
+                })
+            }),
+        );
+        (room, probed)
+    }
+
+    fn download_to_phone(src: &MemoryProvider, room: Room) -> (ItemEnv, tempfile::TempDir) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("phone")).unwrap();
+        let phone = crate::provider::local::LocalProvider::new(d.path().join("phone"));
+        let e = ItemEnv {
+            dst: Arc::new(phone),
+            scratch_dir: d.path().join("scratch"),
+            room,
+            ..env(src, &MemoryProvider::default(), false, OperationKind::Copy)
+        };
+        (e, d)
+    }
+
+    #[tokio::test]
+    async fn a_download_to_the_phone_goes_straight_into_place_and_checks_room_there() {
+        let src = MemoryProvider::default();
+        src.add_file("a", b"data", 1);
+        let (room, probed) = watched_disk(1 << 30);
+        let (e, d) = download_to_phone(&src, room);
+        run_item(&e, &job(item("a", "b", Kind::File, 4))).await.unwrap();
+        assert_eq!(std::fs::read(d.path().join("phone/b")).unwrap(), b"data");
+        assert!(!d.path().join("scratch").exists(), "no copy in the cache first");
+        let probed = probed.lock().unwrap().clone();
+        assert_eq!(probed.len(), 1, "{probed:?}");
+        assert!(probed[0].starts_with(d.path().join("phone")), "{probed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_download_to_a_full_phone_fails_before_reading() {
+        let src = MemoryProvider::default();
+        src.add_file("a", b"data", 1);
+        let (room, _) = watched_disk(0);
+        let (e, d) = download_to_phone(&src, room);
+        let err = run_item(&e, &job(item("a", "b", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NoSpace);
+        assert!(!src.calls().iter().any(|c| c.starts_with("download_into")));
+        assert!(!d.path().join("phone/b").exists());
+    }
+
     #[tokio::test]
     async fn archive_entry_bigger_than_free_space_fails_before_the_scratch_copy() {
         let (out, dst, _d) = extract_bomb((8 << 20) - 1).await;
@@ -931,6 +1061,48 @@ mod tests {
         );
     }
 
+    fn copy_only(mut plan: PlanItem) -> PlanItem {
+        plan.keep_source = true;
+        plan
+    }
+
+    #[tokio::test]
+    async fn a_copy_only_file_of_a_move_in_one_place_is_copied_not_renamed() {
+        let p = MemoryProvider::default();
+        p.add_file("a", b"data", 1);
+        let e = env(&p, &p, true, OperationKind::Move);
+        run_item(&e, &job(copy_only(item("a", "b", Kind::File, 4))))
+            .await
+            .unwrap();
+        assert_eq!(p.read_file("a").as_deref(), Some(&b"data"[..]));
+        assert_eq!(p.read_file("b").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_only_file_of_a_move_elsewhere_keeps_its_source() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Move);
+        run_item(&e, &job(copy_only(item("a", "a", Kind::File, 4))))
+            .await
+            .unwrap();
+        assert_eq!(src.read_file("a").as_deref(), Some(&b"data"[..]));
+        assert_eq!(dst.read_file("a").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_only_folder_of_a_move_in_one_place_is_made_not_renamed() {
+        let p = MemoryProvider::default();
+        p.add_file("d/x", b"data", 1);
+        let e = env(&p, &p, true, OperationKind::Move);
+        let outcome = run_item(&e, &job(copy_only(item("d", "e", Kind::Dir, 0))))
+            .await
+            .unwrap();
+        assert_eq!(outcome, Outcome::Done, "its files follow one by one");
+        assert!(p.exists("d/x"));
+        assert!(p.exists("e"));
+    }
+
     #[tokio::test]
     async fn rename_that_crosses_devices_falls_back_to_copy_then_delete() {
         let p = MemoryProvider::default();
@@ -940,6 +1112,75 @@ mod tests {
         run_item(&e, &job(item("a", "b", Kind::File, 4))).await.unwrap();
         assert!(!p.exists("a"));
         assert_eq!(p.read_file("b").unwrap(), b"data");
+    }
+
+    #[tokio::test]
+    async fn a_folder_whose_rename_crosses_devices_is_not_done_without_its_contents() {
+        let p = MemoryProvider::default();
+        p.add_file("d/f", b"data", 1);
+        p.fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
+        let e = env(&p, &p, true, OperationKind::Move);
+        let out = run_item(&e, &job(item("d", "e", Kind::Dir, 0))).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::CrossesDevice);
+        assert!(p.exists("d/f"));
+        assert!(!p.exists("e"));
+    }
+
+    #[tokio::test]
+    async fn a_folder_whose_rename_crosses_devices_is_made_when_empty_or_its_children_are_planned() {
+        for (children_planned, file) in [(false, None), (true, Some("d/f"))] {
+            let p = MemoryProvider::default();
+            p.add_dir("d");
+            if let Some(f) = file {
+                p.add_file(f, b"data", 1);
+            }
+            p.fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
+            let e = env(&p, &p, true, OperationKind::Move);
+            let j = ItemJob {
+                children_planned,
+                ..job(item("d", "e", Kind::Dir, 0))
+            };
+            assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+            assert!(p.exists("e"));
+        }
+    }
+
+    #[tokio::test]
+    async fn merging_a_folder_moved_within_one_place_needs_its_children_planned() {
+        for (children_planned, merged) in [(false, false), (true, true)] {
+            let p = MemoryProvider::default();
+            p.add_file("d/f", b"data", 1);
+            p.add_dir("e");
+            let e = env(&p, &p, true, OperationKind::Move);
+            let mut it = item("d", "e", Kind::Dir, 0);
+            it.resolution = Some(ConflictChoice::Merge);
+            let j = ItemJob {
+                children_planned,
+                ..job(it)
+            };
+            let out = run_item(&e, &j).await;
+            assert_eq!(out.is_ok(), merged, "{out:?}");
+            assert!(p.exists("d/f"));
+        }
+    }
+
+    #[tokio::test]
+    async fn replacing_a_file_with_a_link_that_cannot_be_made_keeps_the_file() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_symlink("l", "target");
+        dst.add_file("l", b"keep me", 1);
+        let mut it = item("l", "l", Kind::Symlink, 0);
+        it.resolution = Some(ConflictChoice::Replace);
+        let j = job(it);
+        let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+        dst.fail_next("make_symlink", &temp, Error::kind(ErrorKind::PermissionDenied));
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let out = run_item(&e, &j).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::PermissionDenied);
+        assert_eq!(dst.read_file("l").as_deref(), Some(&b"keep me"[..]));
+        assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+        assert_eq!(dst.read_link(&vp("l")).await.unwrap(), b"target");
+        assert!(!dst.exists(&temp));
     }
 
     #[tokio::test]
@@ -957,6 +1198,28 @@ mod tests {
             .filter(|c| c.starts_with("checksum"))
             .collect();
         assert_eq!(sums.len(), 2, "both sides were summed: {sums:?}");
+    }
+
+    #[tokio::test]
+    async fn a_move_keeps_the_source_until_the_copy_is_on_storage() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        dst.fail_next("sync", "a", Error::kind(ErrorKind::Io));
+        let e = env(&src, &dst, false, OperationKind::Move);
+        let err = run_item(&e, &job(item("a", "a", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Io);
+        assert_eq!(src.read_file("a").as_deref(), Some(&b"data"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_copy_does_not_wait_for_storage() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        run_item(&e, &job(item("a", "a", Kind::File, 4))).await.unwrap();
+        assert!(!dst.calls().iter().any(|c| c.starts_with("sync")));
     }
 
     #[tokio::test]
@@ -999,14 +1262,46 @@ mod tests {
     #[tokio::test]
     async fn resumes_from_the_partial_temp_file() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
-        src.add_file("big", b"0123456789", 1);
+        src.add_file("big", b"0123456789", 5000);
         let j = job(item("big", "big", Kind::File, 10));
         let temp = String::from_utf8(j.temp_name.clone()).unwrap();
-        dst.add_file(&temp, b"0123", 1);
+        dst.add_file(&temp, b"ABCD", 1);
         let e = env(&src, &dst, false, OperationKind::Copy);
         run_item(&e, &j).await.unwrap();
-        assert_eq!(dst.read_file("big").unwrap(), b"0123456789");
+        assert_eq!(dst.read_file("big").unwrap(), b"ABCD456789");
         assert!(!dst.exists(&temp));
+    }
+
+    #[tokio::test]
+    async fn a_fresh_copy_does_not_continue_a_stale_partial_of_another_file() {
+        for stale in [&b"OLD"[..], b"OLD content"] {
+            let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+            src.add_file("f", b"new content", 5000);
+            let j = ItemJob {
+                fresh: true,
+                ..job(item("f", "f", Kind::File, 11))
+            };
+            let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+            dst.add_file(&temp, stale, 1);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            run_item(&e, &j).await.unwrap();
+            assert_eq!(dst.read_file("f").unwrap(), b"new content");
+            assert!(!dst.exists(&temp));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partial_is_not_continued_once_its_source_changed() {
+        for (size, mtime_ms) in [(11, 6000), (12, 5000)] {
+            let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+            src.add_file("f", &b"new content!"[..size], mtime_ms);
+            let j = job(item("f", "f", Kind::File, 11));
+            let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+            dst.add_file(&temp, b"old c", 1);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            run_item(&e, &j).await.unwrap();
+            assert_eq!(dst.read_file("f").unwrap(), &b"new content!"[..size]);
+        }
     }
 
     #[tokio::test]
@@ -1025,7 +1320,7 @@ mod tests {
     #[tokio::test]
     async fn an_oversized_or_complete_partial_is_handled() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
-        src.add_file("f", b"0123", 1);
+        src.add_file("f", b"0123", 5000);
         let j = job(item("f", "f", Kind::File, 4));
         let temp = String::from_utf8(j.temp_name.clone()).unwrap();
         dst.add_file(&temp, b"0123456", 1);

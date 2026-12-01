@@ -70,8 +70,9 @@ ApplicationWindow {
 
     function checkTileUrl() {
         var local = App.localUrl(folder + "a%20b%23c.jpg")
+        expect(local.indexOf("/a%20b%23c.jpg") > 0, "local URL percent-encoded: " + local)
         expect(ViewerImage.tile(App, folder + "a%20b%23c.jpg", 170)
-               === "image://nemoThumbnail/" + local.replace(" ", "%20").replace("#", "%23"),
+               === "image://nemoThumbnail/" + local,
                "tile URL percent-encoded: " + ViewerImage.tile(App, folder + "a%20b%23c.jpg", 170))
         expect(ViewerImage.tile(App, folder + "a.jpg", 0) === "", "no tile size: no tile")
         expect(ViewerImage.tile(App, "lautta://nosuch/a.jpg", 170) === "", "image not on the device: no tile")

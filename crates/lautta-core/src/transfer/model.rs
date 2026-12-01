@@ -205,6 +205,8 @@ pub struct ItemExtra {
     pub conflict: Option<Conflict>,
     pub proposed_name: Option<Vec<u8>>,
     pub resolution: Option<ConflictChoice>,
+    #[serde(default)]
+    pub keep_source: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +233,7 @@ impl TransferItem {
             conflict: self.plan.conflict.clone(),
             proposed_name: self.plan.proposed_name.clone(),
             resolution: self.plan.resolution,
+            keep_source: self.plan.keep_source,
         }
     }
 }

@@ -5,11 +5,13 @@ use super::{Compression, Loc, RawEntry};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::room::{Meter, Room};
+use std::cell::Cell;
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -57,10 +59,52 @@ fn tar_err(err: io::Error) -> Error {
     from_io(err)
 }
 
+const MAX_HEADER_BYTES: u64 = 1024 * 1024;
+
+struct HeaderBudget<R> {
+    inner: R,
+    left: Rc<Cell<u64>>,
+}
+
+impl<R: Read> Read for HeaderBudget<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.left.get();
+        if left == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "tar header is too large",
+            ));
+        }
+        let want = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        let n = self.inner.read(&mut buf[..want])?;
+        self.left.set(left - n as u64);
+        Ok(n)
+    }
+}
+
+impl<R: Seek> Seek for HeaderBudget<R> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+fn budgeted<R>(inner: R) -> (HeaderBudget<R>, Rc<Cell<u64>>) {
+    let left = Rc::new(Cell::new(MAX_HEADER_BYTES));
+    let reader = HeaderBudget {
+        inner,
+        left: Rc::clone(&left),
+    };
+    (reader, left)
+}
+
 pub fn index_seek(reader: BlockReader) -> Result<Vec<RawEntry>> {
+    let (reader, left) = budgeted(reader);
     let mut archive = tar::Archive::new(reader);
     let mut out = Vec::new();
-    for entry in archive.entries_with_seek().map_err(tar_err)? {
+    let mut entries = archive.entries_with_seek().map_err(tar_err)?;
+    loop {
+        left.set(MAX_HEADER_BYTES);
+        let Some(entry) = entries.next() else { break };
         let entry = entry.map_err(tar_err)?;
         let loc = Loc::TarAt(entry.raw_file_position());
         out.extend(raw_entry(&entry, loc));
@@ -69,12 +113,18 @@ pub fn index_seek(reader: BlockReader) -> Result<Vec<RawEntry>> {
 }
 
 pub fn index_stream(input: impl Read) -> Result<Vec<RawEntry>> {
+    let (input, left) = budgeted(input);
     let mut archive = tar::Archive::new(input);
     let mut out = Vec::new();
-    for entry in archive.entries().map_err(tar_err)? {
-        let entry = entry.map_err(tar_err)?;
+    let mut entries = archive.entries().map_err(tar_err)?;
+    loop {
+        left.set(MAX_HEADER_BYTES);
+        let Some(entry) = entries.next() else { break };
+        let mut entry = entry.map_err(tar_err)?;
         let loc = Loc::TarStream(entry.raw_file_position());
         out.extend(raw_entry(&entry, loc));
+        left.set(u64::MAX);
+        io::copy(&mut entry, &mut io::sink()).map_err(tar_err)?;
     }
     Ok(out)
 }
@@ -161,7 +211,7 @@ impl Spill {
     }
 }
 
-fn spill_file(dir: &Path) -> Result<File> {
+pub fn spill_file(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(super::unique_name("spill"));
     let file = std::fs::OpenOptions::new()
