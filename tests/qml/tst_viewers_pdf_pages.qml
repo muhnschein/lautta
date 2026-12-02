@@ -190,10 +190,34 @@ ApplicationWindow {
         waitFor(function () { return pageStack.currentPage === viewer && !pageStack.busy }, "back from the mixed Pages")
     }
 
+    function checkLandscape(viewer) {
+        viewer.showPages()
+        waitFor(function () { return pageStack.currentPage !== viewer && !pageStack.busy }, "Pages of the landscape PDF")
+        var grid = named(pageStack.currentPage, "pdfPagesGrid")[0]
+        expect(Math.abs(grid.sheetHeight - grid.sheetWidth * 595 / 842) <= 1,
+               "a landscape document has landscape tiles: " + grid.sheetWidth + "x" + grid.sheetHeight)
+        for (var i = 0; i < 3; ++i) {
+            var tile = tileOf(grid, i)
+            if (!expect(tile, "tile of landscape page " + (i + 1)))
+                continue
+            var image = named(tile, "pdfPageThumb")[0]
+            waitFor(function () { return image.status === Image.Ready }, "thumbnail of landscape page " + (i + 1))
+            var top = image.mapToItem(tile, 0, 0).y
+            var number = named(tile, "pdfPageNumber")[0].mapToItem(tile, 0, 0).y
+            expect(Math.abs(image.width - grid.sheetWidth) <= 1 && Math.abs(image.height - grid.sheetHeight) <= 1
+                   && top <= Theme.paddingMedium + 1 && Math.abs(number - top - image.height) <= 1,
+                   "landscape page " + (i + 1) + " fills its tile, no gap above it: " + image.width + "x" + image.height
+                   + " at " + top + ", number at " + number + ", sheet " + grid.sheetWidth + "x" + grid.sheetHeight)
+        }
+        pageStack.pop(viewer, PageStackAction.Immediate)
+        waitFor(function () { return pageStack.currentPage === viewer && !pageStack.busy }, "back from the landscape Pages")
+    }
+
     Component.onCompleted: {
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/sixty-pages.pdf"), "lautta://user-documents/pages-sixty.pdf")
                 || !tools.installFixture(Qt.resolvedUrl("host/fixtures/linked.pdf"), "lautta://user-documents/pages-linked.pdf")
-                || !tools.installFixture(Qt.resolvedUrl("host/fixtures/two-pages.pdf"), "lautta://user-documents/pages-mixed.pdf"))
+                || !tools.installFixture(Qt.resolvedUrl("host/fixtures/two-pages.pdf"), "lautta://user-documents/pages-mixed.pdf")
+                || !tools.installFixture(Qt.resolvedUrl("host/fixtures/landscape-pages.pdf"), "lautta://user-documents/pages-landscape.pdf"))
             console.error("FAILED: fixture not installed")
         pageStack.push(emptyPage, {}, PageStackAction.Immediate)
         var viewer = pageStack.push(viewerComponent, {}, PageStackAction.Immediate)
@@ -212,6 +236,9 @@ ApplicationWindow {
         var mixed = pageStack.push(mixedComponent, {}, PageStackAction.Immediate)
         waitFor(function () { return mixed.document.loaded && !pageStack.busy }, "the mixed PDF")
         checkMixed(mixed)
+        var landscape = pageStack.push(landscapeComponent, {}, PageStackAction.Immediate)
+        waitFor(function () { return landscape.document.loaded && !pageStack.busy }, "the landscape PDF")
+        checkLandscape(landscape)
         reachedEnd = true
     }
 
@@ -228,6 +255,11 @@ ApplicationWindow {
     Component {
         id: mixedComponent
         PdfViewer { uri: "lautta://user-documents/pages-mixed.pdf" }
+    }
+
+    Component {
+        id: landscapeComponent
+        PdfViewer { uri: "lautta://user-documents/pages-landscape.pdf" }
     }
 
     Component {
