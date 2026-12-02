@@ -605,10 +605,12 @@ mod tests {
             "😀 annual report.pdf",
             "myreport.pdf",
             "notes.txt",
+            "xab a_b.txt",
             "",
         ];
         let queries = [
             "",
+            "ab",
             "report",
             "anrep",
             "'port'",
@@ -662,6 +664,7 @@ mod tests {
         assert_eq!(ranges("resume", "le r\u{e9}sum\u{e9}.txt"), [(3, 6)]);
         assert_eq!(ranges("txt report", "preport.txt"), [(1, 6), (8, 3)]);
         assert_eq!(ranges("report", "preport report.txt"), [(8, 6)]);
+        assert_eq!(ranges("port$", "port report"), [(7, 4)]);
         assert_eq!(ranges("reportt", "preport.txt"), [(1, 6), (8, 1)]);
         assert_eq!(
             score("report", "preport.txt"),
