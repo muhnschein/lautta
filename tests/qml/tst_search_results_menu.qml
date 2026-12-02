@@ -135,6 +135,14 @@ ApplicationWindow {
         return named("searchSelectionPanel").buttons.map(function (b) { return b.id })
     }
 
+    function inView(view, uri) {
+        var f = view.flickable
+        var row = view.model.indexOf(uri)
+        var top = f.indexAt(f.width / 2, f.contentY + 1)
+        var bottom = f.indexAt(f.width / 2, f.contentY + f.height - view.coveredHeight - 1)
+        return row > 0 && top >= 0 && top <= row && (bottom < 0 || row <= bottom)
+    }
+
     function flashing(uri) {
         return findAll(pageStack.currentPage, function (x) {
             return x.running === true && x.uri === uri && x.owner !== undefined
@@ -199,7 +207,8 @@ ApplicationWindow {
                         || shown.status !== PageStatus.Active)
                     break
                 win.expect(win.bare(shown.uri) === win.base + "a", "Show in folder opens the file's folder: " + shown.uri)
-                win.expect(shown.revealUri === win.base + "a/memo_one.txt", "the folder knows the file to show")
+                win.expect(win.inView(shown.view, win.base + "a/memo_one.txt"),
+                           "the found file is in view once the folder is shown")
                 win.next()
                 break
             case 4:
