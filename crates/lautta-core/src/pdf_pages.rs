@@ -11,6 +11,7 @@ pub const MAX_PAGE_THUMB_WIDTH: u32 = 400;
 pub const PAGE_THUMB_CACHE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_REFUSED_PAGES: usize = 256;
 const TALLEST: f32 = 1.5;
+const WIDEST: f32 = 1.0 / TALLEST;
 
 pub fn thumb_width(size: PageSize, asked: u32) -> u32 {
     let width = asked.clamp(1, MAX_PAGE_THUMB_WIDTH);
@@ -20,6 +21,14 @@ pub fn thumb_width(size: PageSize, asked: u32) -> u32 {
     } else {
         1
     }
+}
+
+pub fn sheet_ratio(pages: &[PageSize]) -> f32 {
+    pages
+        .iter()
+        .map(|p| p.height / p.width)
+        .fold(WIDEST, f32::max)
+        .min(TALLEST)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +206,39 @@ mod tests {
             height: 0.0,
         };
         assert_eq!(thumb_width(none, 300), 300);
+    }
+
+    fn sized(width: f32, height: f32) -> PageSize {
+        PageSize { width, height }
+    }
+
+    #[test]
+    fn tiles_take_the_shape_of_the_documents_tallest_page() {
+        let landscape = sized(841.89, 595.28);
+        assert_eq!(
+            sheet_ratio(&[landscape, landscape, landscape]),
+            595.28 / 841.89,
+            "a landscape document gets landscape tiles"
+        );
+        assert_eq!(
+            sheet_ratio(&[landscape, sized(595.0, 842.0), landscape]),
+            842.0 / 595.0,
+            "one portrait page makes every tile portrait"
+        );
+        assert_eq!(
+            sheet_ratio(&[landscape, sized(100.0, 3000.0)]),
+            1.5,
+            "no tile taller than 1.5 widths"
+        );
+        assert_eq!(
+            sheet_ratio(&[sized(600.0, 100.0)]),
+            1.0 / 1.5,
+            "no tile flatter than 1.5 heights"
+        );
+        assert_eq!(sheet_ratio(&[sized(0.0, 0.0), landscape]), 595.28 / 841.89);
+        assert_eq!(sheet_ratio(&[sized(0.0, 800.0), landscape]), 1.5);
+        assert_eq!(sheet_ratio(&[sized(300.0, f32::NAN), landscape]), 595.28 / 841.89);
+        assert_eq!(sheet_ratio(&[]), 1.0 / 1.5);
     }
 
     #[tokio::test]
