@@ -71,6 +71,7 @@ Page {
     readonly property var scopeChoices: SearchGroups.scopeChoices(rootUri.length > 0, searchModel.rootName,
                                                                   scopeLocations)
 
+    objectName: "searchPage"
     allowedOrientations: Orientation.All
     onStatusChanged: {
         App.setSearchOpen(status === PageStatus.Active)
