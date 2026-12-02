@@ -70,8 +70,15 @@ ApplicationWindow {
         return list.count
     }
 
-    function rowOf(uri) {
+    function widen() {
+        list.cacheBuffer = 100000
+        list.contentY += 1
+        list.contentY -= 1
         list.forceLayout()
+    }
+
+    function rowOf(uri) {
+        widen()
         var rows = findAll(list.contentItem, function (x) {
             return x.openMenu !== undefined && x.info !== undefined && x.info.uri === uri
         }, [])
@@ -79,7 +86,7 @@ ApplicationWindow {
     }
 
     function tileOf(name) {
-        list.forceLayout()
+        widen()
         var tiles = findAll(list.contentItem, function (x) { return x.objectName === "searchGridTile" && x.visible }, [])
         for (var i = 0; i < tiles.length; ++i) {
             if (findAll(tiles[i], function (x) { return x.metrics !== undefined && x.name === name }, []).length === 1)
@@ -276,7 +283,7 @@ ApplicationWindow {
                 if (pageStack.busy || dialog.newName === undefined || dialog.status !== PageStatus.Active)
                     break
                 var fields = win.findAll(dialog, function (x) {
-                    return x.inputMethodHints !== undefined && x.text === "memo_three.txt"
+                    return x.errorHighlight !== undefined && x.text === "memo_three.txt"
                 }, [])
                 if (fields.length !== 1)
                     return win.fail("the rename dialog shows the old name")
