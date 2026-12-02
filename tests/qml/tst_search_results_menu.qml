@@ -18,6 +18,7 @@ ApplicationWindow {
     property var list
     property var menu
     property var tile
+    property var gridRow
 
     SearchTestSupport { id: support }
 
@@ -78,13 +79,23 @@ ApplicationWindow {
 
     function tileOf(name) {
         list.forceLayout()
-        var captions = findAll(list.contentItem, function (x) { return x.metrics !== undefined && x.name === name }, [])
-        return captions.length > 0 ? captions[0].parent : null
+        var tiles = findAll(list.contentItem, function (x) { return x.objectName === "searchGridTile" && x.visible }, [])
+        for (var i = 0; i < tiles.length; ++i) {
+            if (findAll(tiles[i], function (x) { return x.metrics !== undefined && x.name === name }, []).length === 1)
+                return tiles[i]
+        }
+        return null
     }
 
-    function openMenu() {
-        var open = findAll(win.contentItem, function (x) { return x._expanded === true }, [])
-        return open.length > 0 ? open[0] : null
+    function gridRowOf(item) {
+        var row = item
+        while (row && row.objectName !== "searchGridRow")
+            row = row.parent
+        return row
+    }
+
+    function pulley() {
+        return findAll(page, function (x) { return x._isPullDownMenu === true }, [])[0]
     }
 
     function menuTexts(menu) {
@@ -160,7 +171,9 @@ ApplicationWindow {
             case 1:
                 if (win.rowCount() !== 3 || win.page.status !== PageStatus.Active)
                     break
-                win.expect(win.named("selectResults").visible, "results bring Select to the pulley")
+                win.pulley().active = true
+                win.expect(win.pulley().visible && win.named("selectResults").visible, "results bring Select to the pulley")
+                win.pulley().active = false
                 win.menu = win.rowOf(win.base + "a/memo_one.txt").openMenu()
                 win.next()
                 break
@@ -195,23 +208,25 @@ ApplicationWindow {
                 break
             case 6:
                 win.tile = win.page.gridMode ? win.tileOf("memo_two.txt") : null
-                if (!win.tile)
+                win.gridRow = win.gridRowOf(win.tile)
+                if (!win.gridRow)
                     break
                 win.tile.pressAndHold(null)
-                win.next()
+                win.menu = win.gridRow._menuItem
+                if (win.menu)
+                    win.next()
                 break
             case 7:
-                var gridMenu = win.openMenu()
-                if (!gridMenu)
+                if (!win.gridRow.menuOpen || !win.menu._expanded)
                     break
-                win.expectMenu(gridMenu, "a grid tile's menu")
+                win.expectMenu(win.menu, "a grid tile's menu")
                 win.expect(win.tile.lit, "the held tile stays lit while its menu is open")
-                gridMenu.close()
+                win.menu.close()
                 App.setSetting("view_mode", JSON.stringify("list"))
                 win.next()
                 break
             case 8:
-                if (win.page.gridMode || win.rowCount() !== 3 || win.openMenu() !== null)
+                if (win.page.gridMode || win.rowCount() !== 3)
                     break
                 win.named("selectResults").clicked(null)
                 win.next()
