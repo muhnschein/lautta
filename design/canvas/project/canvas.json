@@ -937,6 +937,14 @@
       "w": 400,
       "x": 6220,
       "y": 6580
+    },
+    "CoverActions.dc.html": {
+      "h": 930,
+      "is_interactive": true,
+      "title": "Cover actions Home and Search \u00b7 options A, B, C",
+      "w": 1245,
+      "x": 1760,
+      "y": 65600
     }
   },
   "createdOnFiles": {
@@ -1202,7 +1210,8 @@
     "HomeFoldersB.dc.html",
     "HomeFoldersC.dc.html",
     "HomeFoldersCompare.dc.html",
-    "CoversList.dc.html"
+    "CoversList.dc.html",
+    "CoverActions.dc.html"
   ],
   "pages": [],
   "title": "Lautta UI"
