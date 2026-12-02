@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the PDF viewer's *Pages*, a document of landscape pages gets landscape tiles, so the pages fill them. Before, every tile was shaped for a portrait page, which left a wide empty band above each landscape page.
 - The cover has two actions: Home opens Lautta on Home, Search opens search across all places ([#144](https://github.com/muhnschein/lautta/issues/144)).
 
 ## 1.1.1

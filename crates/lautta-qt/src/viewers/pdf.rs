@@ -9,7 +9,7 @@ use lautta_core::app_pdf::{
     parse_page_id, pdf_error_name, Link, LinkTarget, OpenedPdf, OutlineItem, PageHits, PageSize, PdfError,
     PdfFailure, PdfSearchResults,
 };
-use lautta_core::pdf_pages::MAX_PAGE_THUMB_WIDTH;
+use lautta_core::pdf_pages::{sheet_ratio, MAX_PAGE_THUMB_WIDTH};
 use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, queued_callback, QPointer};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +29,7 @@ pub struct PdfDocument {
     loading: qt_property!(bool; NOTIFY stateChanged),
     loaded: qt_property!(bool; NOTIFY stateChanged),
     pageCount: qt_property!(i32; NOTIFY stateChanged),
+    sheetRatio: qt_property!(f64; NOTIFY stateChanged),
     size: qt_property!(f64; NOTIFY stateChanged),
     errorKind: qt_property!(QString; NOTIFY stateChanged),
     errorMessage: qt_property!(QString; NOTIFY stateChanged),
@@ -176,6 +177,7 @@ impl PdfDocument {
                 self.size = pdf.size.map_or(-1.0, |s| s as f64);
                 self.lastPage = pdf.last_page.and_then(|p| i32::try_from(p).ok()).unwrap_or(-1);
                 self.outline = qstr(&outline_json(&pdf.outline));
+                self.sheetRatio = f64::from(sheet_ratio(&pdf.pages));
                 self.pages = pdf.pages;
             }
             Err(PdfFailure::Pdf(PdfError::Encrypted)) => {
