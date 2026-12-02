@@ -184,7 +184,7 @@ ApplicationWindow {
                 win.next()
                 break
             case 2:
-                if (win.rowCount() !== 3)
+                if (win.rowCount() !== 4)
                     break
                 win.checkFieldKept("thesis_1", "second search")
                 win.field.text = "thesis"
