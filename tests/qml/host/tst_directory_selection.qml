@@ -63,6 +63,15 @@ Item {
         same(ids(Selection.panelButtons(0, full)), ["done"], "waiting for the first item")
         same(Selection.context({ "changeable": false, "readable": true, "writable": true }),
              { "isDir": false, "changeable": false, "readable": true, "writable": true }, "the folder's level")
+        same(Selection.context({ "changeable": true, "readable": true, "writable": false, "inFolder": false }),
+             { "isDir": false, "changeable": true, "readable": true, "writable": false, "inFolder": false },
+             "search results say they are not in one folder")
+        same(ids(Selection.panelButtons(2, Selection.context({ "changeable": true, "readable": true, "writable": false,
+                                                                  "inFolder": false }))),
+             ["share", "copy", "cut", "delete", "done"], "results from several folders: nothing on More actions")
+        same(ids(Selection.moreRows(2, { "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                         "inFolder": false })),
+             ["compress"], "results from one folder: Compress, no Move to new folder")
         var buttons = Selection.panelButtons(1, full)
         same(buttons.map(function (b) { return b.icon }),
              ["image://theme/icon-m-share", "dir-copy", "dir-cut", "image://theme/icon-m-delete",

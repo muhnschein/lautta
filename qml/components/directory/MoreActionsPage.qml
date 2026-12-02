@@ -13,11 +13,13 @@ Page {
     property var info: ({})
     property bool selection
     property int count: 1
+    property var access: owner ? owner.model : ({})
     readonly property var ctx: ({
         "isDir": info.isDir,
-        "changeable": owner ? owner.model.changeable : false,
-        "readable": owner ? owner.model.readable : false,
-        "writable": owner ? owner.model.writable : false,
+        "changeable": access.changeable === true,
+        "readable": access.readable === true,
+        "writable": access.writable === true,
+        "inFolder": access.inFolder,
         "archive": count === 1 && info.isDir === false && App.viewerFor(info.uri || "", info.mimeType || "") === "archive",
         "checksumList": count === 1 && info.isDir === false && App.isChecksumList(info.uri || ""),
         "favourite": count === 1 && App.isFavourite(info.uri || "")

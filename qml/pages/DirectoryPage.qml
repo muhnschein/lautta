@@ -10,6 +10,7 @@ Page {
 
     property string uri
     property string archiveSource
+    property string revealUri
     property int openId: -1
     property bool shown
     property bool abandoned
@@ -85,6 +86,8 @@ Page {
         }
         if (shown && view)
             view.model.revisit()
+        else if (view && revealUri.length > 0)
+            view.reveal(revealUri)
         shown = true
     }
 

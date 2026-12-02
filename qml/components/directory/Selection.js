@@ -35,7 +35,13 @@ function buttonIcon(id) {
 }
 
 function context(model) {
-    return { "isDir": false, "changeable": model.changeable, "readable": model.readable, "writable": model.writable }
+    return {
+        "isDir": false,
+        "changeable": model.changeable,
+        "readable": model.readable,
+        "writable": model.writable,
+        "inFolder": model.inFolder
+    }
 }
 
 function allowed(order, ctx) {

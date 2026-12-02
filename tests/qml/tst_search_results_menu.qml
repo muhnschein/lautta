@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import Lautta 1.0
+import "../../qml/pages"
+import "../../qml/components/directory/ContextActions.js" as Actions
+
+ApplicationWindow {
+    id: win
+
+    readonly property string base: "lautta://user-documents/srch_menu/"
+    readonly property var menuIds: ["showFolder", "share", "copy", "cut", "rename", "delete", "more"]
+    property bool scenarioRunning: true
+    property bool reachedEnd
+    property int step: 0
+    property int waited: 0
+    property var page
+    property var list
+    property var menu
+    property var tile
+
+    SearchTestSupport { id: support }
+
+    function finish(what) {
+        App.setSetting("view_mode", JSON.stringify("list"))
+        App.setSetting("remorse_seconds", JSON.stringify(5))
+        if (what)
+            console.error("FAILED: " + what)
+        scenarioRunning = false
+    }
+
+    function fail(what) {
+        finish(what)
+    }
+
+    function expect(ok, what) {
+        if (!ok)
+            console.error("FAILED: " + what)
+    }
+
+    function next() {
+        step++
+        waited = 0
+    }
+
+    function findAll(item, pred, out, seen) {
+        seen = seen || []
+        if (!item || seen.indexOf(item) >= 0)
+            return out
+        seen.push(item)
+        if (pred(item))
+            out.push(item)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i)
+            findAll(kids[i], pred, out, seen)
+        if (item.contentItem)
+            findAll(item.contentItem, pred, out, seen)
+        return out
+    }
+
+    function named(name) {
+        var found = findAll(page, function (x) { return x.objectName === name }, [])
+        return found.length > 0 ? found[0] : null
+    }
+
+    function rowCount() {
+        list.forceLayout()
+        return list.count
+    }
+
+    function rowOf(uri) {
+        list.forceLayout()
+        var rows = findAll(list.contentItem, function (x) {
+            return x.openMenu !== undefined && x.info !== undefined && x.info.uri === uri
+        }, [])
+        return rows.length > 0 ? rows[0] : null
+    }
+
+    function tileOf(name) {
+        list.forceLayout()
+        var captions = findAll(list.contentItem, function (x) { return x.metrics !== undefined && x.name === name }, [])
+        return captions.length > 0 ? captions[0].parent : null
+    }
+
+    function openMenu() {
+        var open = findAll(win.contentItem, function (x) { return x._expanded === true }, [])
+        return open.length > 0 ? open[0] : null
+    }
+
+    function menuTexts(menu) {
+        return findAll(menu, function (x) { return x.hasOwnProperty("__silica_menuitem") && x.visible }, [])
+               .map(function (x) { return x.text })
+    }
+
+    function expectMenu(menu, what) {
+        var want = menuIds.map(function (id) { return Actions.text(id) })
+        expect(JSON.stringify(menuTexts(menu)) === JSON.stringify(want),
+               what + ": " + JSON.stringify(menuTexts(menu)) + " != " + JSON.stringify(want))
+    }
+
+    function activate(menu, id) {
+        var items = findAll(menu, function (x) {
+            return x.hasOwnProperty("__silica_menuitem") && x.visible && x.text === Actions.text(id)
+        }, [])
+        if (items.length !== 1)
+            return false
+        menu._activatedMenuItem(items[0])
+        return true
+    }
+
+    function bare(uri) {
+        return String(uri).replace(/\/+$/, "")
+    }
+
+    function buttons() {
+        return named("searchSelectionPanel").buttons.map(function (b) { return b.id })
+    }
+
+    function flashing(uri) {
+        return findAll(pageStack.currentPage, function (x) {
+            return x.running === true && x.uri === uri && x.owner !== undefined
+        }, []).length > 0
+    }
+
+    Component.onCompleted: {
+        support.prepare()
+        App.setSetting("view_mode", JSON.stringify("list"))
+        App.setSetting("remorse_seconds", JSON.stringify(1))
+        support.write("Documents/srch_menu/a/memo_one.txt", "1", 0)
+        support.write("Documents/srch_menu/a/memo_two.txt", "2", 0)
+        for (var i = 0; i < 30; ++i)
+            support.write("Documents/srch_menu/a/filler_" + (i < 10 ? "0" : "") + i + ".txt", "f", 0)
+        support.write("Documents/srch_menu/b/memo_three.txt", "3", 0)
+        pageStack.push(pageComponent, {}, PageStackAction.Immediate)
+    }
+
+    Component {
+        id: pageComponent
+
+        SearchPage { rootUri: "lautta://user-documents/srch_menu" }
+    }
+
+    Timer {
+        interval: 100
+        repeat: true
+        running: win.scenarioRunning
+        onTriggered: {
+            win.waited++
+            if (win.waited > 150)
+                return win.fail("step " + win.step + " timed out")
+            switch (win.step) {
+            case 0:
+                win.page = pageStack.currentPage
+                win.list = win.named("searchList")
+                if (!win.list)
+                    return win.fail("the result list is found")
+                win.named("searchField").text = "memo"
+                win.next()
+                break
+            case 1:
+                if (win.rowCount() !== 3 || win.page.status !== PageStatus.Active)
+                    break
+                win.expect(win.named("selectResults").visible, "results bring Select to the pulley")
+                win.menu = win.rowOf(win.base + "a/memo_one.txt").openMenu()
+                win.next()
+                break
+            case 2:
+                if (!win.menu._expanded)
+                    break
+                win.expectMenu(win.menu, "a found file's menu")
+                if (!win.activate(win.menu, "showFolder"))
+                    return win.fail("the menu offers Show in folder")
+                win.next()
+                break
+            case 3:
+                var shown = pageStack.currentPage
+                if (pageStack.busy || shown === win.page || shown.revealUri === undefined
+                        || shown.status !== PageStatus.Active)
+                    break
+                win.expect(win.bare(shown.uri) === win.base + "a", "Show in folder opens the file's folder: " + shown.uri)
+                win.expect(shown.revealUri === win.base + "a/memo_one.txt", "the folder knows the file to show")
+                win.next()
+                break
+            case 4:
+                if (!win.flashing(win.base + "a/memo_one.txt"))
+                    break
+                pageStack.pop()
+                win.next()
+                break
+            case 5:
+                if (pageStack.busy || pageStack.currentPage !== win.page || win.page.status !== PageStatus.Active)
+                    break
+                App.setSetting("view_mode", JSON.stringify("grid"))
+                win.next()
+                break
+            case 6:
+                win.tile = win.page.gridMode ? win.tileOf("memo_two.txt") : null
+                if (!win.tile)
+                    break
+                win.tile.pressAndHold(null)
+                win.next()
+                break
+            case 7:
+                var gridMenu = win.openMenu()
+                if (!gridMenu)
+                    break
+                win.expectMenu(gridMenu, "a grid tile's menu")
+                win.expect(win.tile.lit, "the held tile stays lit while its menu is open")
+                gridMenu.close()
+                App.setSetting("view_mode", JSON.stringify("list"))
+                win.next()
+                break
+            case 8:
+                if (win.page.gridMode || win.rowCount() !== 3 || win.openMenu() !== null)
+                    break
+                win.named("selectResults").clicked(null)
+                win.next()
+                break
+            case 9:
+                if (!win.named("searchSelectionPanel").open)
+                    break
+                win.expect(win.named("searchPageHeader").title === qsTrId("lautta-dir-selected", 0),
+                           "the header counts the selection: " + win.named("searchPageHeader").title)
+                win.expect(win.rowOf(win.base + "a/memo_one.txt").menu === null, "no menu while selecting")
+                win.rowOf(win.base + "a/memo_one.txt").clicked(null)
+                win.rowOf(win.base + "a/memo_two.txt").clicked(null)
+                win.expect(pageStack.currentPage === win.page, "a tap while selecting opens nothing")
+                win.expect(JSON.stringify(win.buttons()) === JSON.stringify(["share", "copy", "cut", "delete", "more", "done"]),
+                           "two files in one folder: " + JSON.stringify(win.buttons()))
+                win.rowOf(win.base + "b/memo_three.txt").clicked(null)
+                win.expect(JSON.stringify(win.buttons()) === JSON.stringify(["share", "copy", "cut", "delete", "done"]),
+                           "files of two folders: no More actions: " + JSON.stringify(win.buttons()))
+                win.rowOf(win.base + "b/memo_three.txt").clicked(null)
+                win.expect(win.named("searchPageHeader").title === qsTrId("lautta-dir-selected", 2),
+                           "two selected: " + win.named("searchPageHeader").title)
+                win.named("searchSelectionPanel").run("delete")
+                win.next()
+                break
+            case 10:
+                if (win.rowCount() !== 1 || support.exists("Documents/srch_menu/a/memo_one.txt")
+                        || support.exists("Documents/srch_menu/a/memo_two.txt"))
+                    break
+                win.expect(!win.named("searchSelectionPanel").open, "deleting ends the selection")
+                win.expect(win.rowOf(win.base + "b/memo_three.txt") !== null, "the unselected file stays")
+                win.menu = win.rowOf(win.base + "b/memo_three.txt").openMenu()
+                win.next()
+                break
+            case 11:
+                if (!win.menu._expanded)
+                    break
+                if (!win.activate(win.menu, "rename"))
+                    return win.fail("the menu offers Rename")
+                win.next()
+                break
+            case 12:
+                var dialog = pageStack.currentPage
+                if (pageStack.busy || dialog.newName === undefined || dialog.status !== PageStatus.Active)
+                    break
+                var fields = win.findAll(dialog, function (x) {
+                    return x.inputMethodHints !== undefined && x.text === "memo_three.txt"
+                }, [])
+                if (fields.length !== 1)
+                    return win.fail("the rename dialog shows the old name")
+                fields[0].text = "note_three.txt"
+                dialog.accept()
+                win.next()
+                break
+            case 13:
+                if (pageStack.busy || pageStack.currentPage !== win.page || !win.rowOf(win.base + "b/note_three.txt"))
+                    break
+                win.expect(support.exists("Documents/srch_menu/b/note_three.txt"), "the file is renamed on disk")
+                win.expect(win.rowOf(win.base + "b/memo_three.txt") === null, "the old row is gone")
+                win.reachedEnd = true
+                win.finish("")
+                break
+            }
+        }
+    }
+}
