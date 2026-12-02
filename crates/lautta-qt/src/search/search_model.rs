@@ -736,11 +736,12 @@ impl SearchModel {
     }
 
     fn kindOf(&self, uri: QString) -> QString {
-        QString::from(match self.index_of(&uri.to_string()).map(|i| self.rows[i].is_dir) {
+        let kind = match self.index_of(&uri.to_string()).map(|i| self.rows[i].is_dir) {
             Some(true) => "folder",
             Some(false) => "file",
             None => "",
-        })
+        };
+        QString::from(kind)
     }
 
     fn shareType(&self, uris_json: QString) -> QString {
