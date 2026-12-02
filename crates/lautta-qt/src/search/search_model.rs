@@ -12,7 +12,7 @@ use lautta_core::search::{MatchMode, SearchHit, SearchSummary};
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QPointer, USER_ROLE};
+use qmetaobject::{queued_callback, QPointer, QVariantList, USER_ROLE};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
