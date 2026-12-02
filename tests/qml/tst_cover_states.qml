@@ -487,9 +487,21 @@ ApplicationWindow {
         var room = cover.coverActionArea.height
         expect(room > 0 && cover.actionRoom === room, "the actions take the cover's action area: " + cover.actionRoom + " of " + room)
         expect(list.enabled && list.actions.length === 2, "Home and Search on Home's cover: " + list.enabled + " " + list.actions.length)
-        expect(String(list.actions[0].iconSource).match(/^file:\/\/.*\/qml\/icons\/home\.svg$/) !== null
+        var light = String(cover.homeIcon(Theme.DarkOnLight))
+        var dark = String(cover.homeIcon(Theme.LightOnDark))
+        expect(light.match(/^file:\/\/\/.*\/qml\/cover\/home-black\.svg$/) !== null && dark.match(/^file:\/\/\/.*\/qml\/cover\/home-white\.svg$/) !== null,
+               "the home screen draws the house from a whole file URL as it is: black on a light ambience, white on a dark one: " + light + " " + dark)
+        expect(String(list.actions[0].iconSource) === String(cover.homeIcon(Theme.colorScheme))
                && String(list.actions[1].iconSource) === "image://theme/icon-cover-search",
-               "Lautta's house, then the theme's search icon: " + list.actions[0].iconSource + " " + list.actions[1].iconSource)
+               "Lautta's house for this ambience, then the theme's search icon: " + list.actions[0].iconSource + " " + list.actions[1].iconSource)
+        var drawn = [light, dark].map(function (url) {
+            var image = Qt.createQmlObject("import QtQuick 2.6; Image { sourceSize.width: 32; sourceSize.height: 32 }", frame)
+            image.source = url
+            return image
+        })
+        if (waitFor(function () { return drawn.every(function (i) { return i.status !== Image.Loading }) }, "both houses drawn"))
+            expect(drawn.every(function (i) { return i.status === Image.Ready && i.paintedWidth === 32 }), "both files draw at icon size")
+        drawn.forEach(function (i) { i.destroy() })
         var fade = named(frame, "lanesFade")
         if (expect(fade.length === 1, "the lanes fade out")) {
             var gone = (fade[0].offset + 1 / fade[0].slope) * frame.height

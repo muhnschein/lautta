@@ -33,6 +33,10 @@ CoverBackground {
         return source && source[name] !== undefined ? source[name] : fallback
     }
 
+    function homeIcon(scheme) {
+        return Qt.resolvedUrl(scheme === Theme.DarkOnLight ? "home-black.svg" : "home-white.svg")
+    }
+
     function home() {
         return pageStack.find(function (page) { return page.coverKind === "home" })
     }
@@ -67,7 +71,7 @@ CoverBackground {
         enabled: !cover.transferring && cover.source !== null
 
         CoverAction {
-            iconSource: Qt.resolvedUrl("../icons/home.svg")
+            iconSource: cover.homeIcon(Theme.colorScheme)
             onTriggered: cover.goHome()
         }
         CoverAction {
