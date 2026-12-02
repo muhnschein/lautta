@@ -2624,5 +2624,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

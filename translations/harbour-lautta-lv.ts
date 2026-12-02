@@ -2635,5 +2635,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Netiek rādīti visi rezultāti. Sašaurini meklēšanu, lai redzētu pārējos.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Dokumenti</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Lejupielādes</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Attēli</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Mūzika</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Video</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Publiskie</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Atskaņošanas saraksti</translation>
+    </message>
 </context>
 </TS>

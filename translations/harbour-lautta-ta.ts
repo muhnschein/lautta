@@ -2579,5 +2579,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>எல்லா முடிவுகளும் காட்டப்படவில்லை. மீதியைக் காண தேடலைக் குறுக்குங்கள்.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>ஆவணங்கள்</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>பதிவிறக்கங்கள்</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>படங்கள்</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>இசை</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>வீடியோக்கள்</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>பொது</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>பிளேலிஸ்ட்கள்</translation>
+    </message>
 </context>
 </TS>

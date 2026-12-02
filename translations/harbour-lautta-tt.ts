@@ -2523,5 +2523,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Барлык нәтиҗәләр дә күрсәтелми. Калганнарын күрү өчен эзләүне тарайтыгыз.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Документлар</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Йөкләүләр</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Рәсемнәр</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Музыка</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Видеолар</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Гомуми</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Плейлистлар</translation>
+    </message>
 </context>
 </TS>

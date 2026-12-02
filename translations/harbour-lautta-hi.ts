@@ -2579,5 +2579,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>सभी परिणाम नहीं दिखाए गए हैं। बाकी देखने के लिए खोज को सीमित करें।</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>दस्तावेज़</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>डाउनलोड</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>तस्वीरें</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>संगीत</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>वीडियो</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>सार्वजनिक</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>प्लेलिस्ट</translation>
+    </message>
 </context>
 </TS>
