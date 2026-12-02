@@ -168,6 +168,7 @@ struct State {
     gone: BTreeMap<String, String>,
     vols: Vec<Volume>,
     words: VolumeWords,
+    folder_names: BTreeMap<String, String>,
 }
 
 impl State {
@@ -245,9 +246,15 @@ impl LocationRegistry {
     }
 
     pub fn refresh(&self) -> bool {
-        let user = self.scan_folders(&self.inner.paths.home, &USER_FOLDERS, LocationKind::UserFolder);
-        let android_root = self.inner.paths.home.join(ANDROID_DIR);
-        let android = self.scan_folders(&android_root, &ANDROID_FOLDERS, LocationKind::Android);
+        let names = self.state().folder_names.clone();
+        let home = &self.inner.paths.home;
+        let user = scan_folders(home, &USER_FOLDERS, LocationKind::UserFolder, &names);
+        let android = scan_folders(
+            &home.join(ANDROID_DIR),
+            &ANDROID_FOLDERS,
+            LocationKind::Android,
+            &names,
+        );
         let vols = volumes::scan(&self.inner.media_root);
         let mut changed = self.replace_slots(|s| &mut s.user, user);
         changed |= self.replace_slots(|s| &mut s.android, android);
@@ -256,18 +263,6 @@ impl LocationRegistry {
             self.notify();
         }
         changed
-    }
-
-    fn scan_folders(&self, base: &Path, table: &[(&str, &str)], kind: LocationKind) -> Vec<Location> {
-        table
-            .iter()
-            .filter_map(|(dir, id)| {
-                let root = base.join(dir);
-                (std::fs::metadata(&root).map(|m| m.is_dir()).unwrap_or(false)
-                    && std::fs::read_dir(&root).is_ok())
-                .then(|| Location::local(*id, kind.clone(), *dir, root))
-            })
-            .collect()
     }
 
     fn local_provider(&self, root: &Path, keeps_trash: bool) -> Arc<dyn Provider> {
@@ -349,6 +344,38 @@ impl LocationRegistry {
             state.vols.clone()
         };
         if self.apply_volumes_inner(vols) {
+            self.notify();
+        }
+    }
+
+    pub fn set_folder_names(&self, names: BTreeMap<String, String>) {
+        let changed = {
+            let mut state = self.state();
+            let State {
+                user,
+                android,
+                folder_names,
+                ..
+            } = &mut *state;
+            *folder_names = names;
+            let mut changed = false;
+            for slot in user.iter_mut().chain(android.iter_mut()) {
+                let dir = slot
+                    .location
+                    .local_root
+                    .as_deref()
+                    .and_then(Path::file_name)
+                    .map(|d| d.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let name = folder_name(folder_names, &slot.location.id, &dir);
+                if slot.location.name != name {
+                    slot.location.name = name;
+                    changed = true;
+                }
+            }
+            changed
+        };
+        if changed {
             self.notify();
         }
     }
@@ -513,6 +540,27 @@ impl LocationRegistry {
     }
 }
 
+fn scan_folders(
+    base: &Path,
+    table: &[(&str, &str)],
+    kind: LocationKind,
+    names: &BTreeMap<String, String>,
+) -> Vec<Location> {
+    table
+        .iter()
+        .filter_map(|(dir, id)| {
+            let root = base.join(dir);
+            (std::fs::metadata(&root).map(|m| m.is_dir()).unwrap_or(false)
+                && std::fs::read_dir(&root).is_ok())
+            .then(|| Location::local(*id, kind.clone(), folder_name(names, id, dir), root))
+        })
+        .collect()
+}
+
+fn folder_name(names: &BTreeMap<String, String>, id: &str, dir: &str) -> String {
+    names.get(id).cloned().unwrap_or_else(|| dir.to_owned())
+}
+
 fn slot_keeps_trash(slot: &Slot) -> bool {
     slot.location.local_root.is_some() && slot.provider.capabilities().has(cap::TRASH)
 }
@@ -652,6 +700,67 @@ mod tests {
         let dcim = e.reg.get("android-dcim").unwrap();
         assert_eq!(dcim.kind, LocationKind::Android);
         assert_eq!(dcim.local_root, Some(e.home.join("android_storage/DCIM")));
+    }
+
+    #[test]
+    fn standard_folders_show_given_names_and_keep_their_paths() {
+        let e = env_with(&[
+            "Documents",
+            "Music",
+            "android_storage/Download",
+            "android_storage/DCIM",
+        ]);
+        let mut rx = e.reg.subscribe();
+        let names: BTreeMap<String, String> = [
+            ("user-documents", "Asiakirjat"),
+            ("user-pictures", "Kuvat"),
+            ("android-download", "Lataukset"),
+        ]
+        .into_iter()
+        .map(|(id, name)| (id.to_owned(), name.to_owned()))
+        .collect();
+        e.reg.set_folder_names(names.clone());
+        assert!(rx.has_changed().unwrap());
+        let docs = e.reg.get("user-documents").unwrap();
+        assert_eq!(docs.name, "Asiakirjat");
+        assert_eq!(docs.local_root, Some(e.home.join("Documents")));
+        assert_eq!(e.reg.name("android-download").as_deref(), Some("Lataukset"));
+        assert_eq!(
+            e.reg.get("user-music").unwrap().name,
+            "Music",
+            "no name given, folder's own"
+        );
+        assert_eq!(e.reg.get("android-dcim").unwrap().name, "DCIM");
+        let inside = Uri::new("user-documents", VPath::parse(b"Uni/a.txt").unwrap());
+        assert_eq!(
+            e.reg.to_local_path(&inside),
+            Some(e.home.join("Documents/Uni/a.txt"))
+        );
+        assert_eq!(e.reg.display_address(&inside), "Asiakirjat › Uni › a.txt");
+
+        rx.borrow_and_update();
+        e.reg.set_folder_names(names);
+        assert!(!rx.has_changed().unwrap(), "same names, nothing signalled");
+        assert!(!e.reg.refresh(), "a rescan keeps the given names");
+        std::fs::create_dir(e.home.join("Pictures")).unwrap();
+        assert!(e.reg.refresh());
+        assert_eq!(e.reg.get("user-pictures").unwrap().name, "Kuvat");
+
+        e.reg.set_folder_names(BTreeMap::new());
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(e.reg.get("user-documents").unwrap().name, "Documents");
+        assert_eq!(e.reg.get("android-download").unwrap().name, "Download");
+    }
+
+    #[test]
+    fn every_standard_user_folder_has_a_translated_name() {
+        let js = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../qml/components/FolderNames.js"),
+        )
+        .unwrap();
+        for (_, id) in USER_FOLDERS {
+            assert!(js.contains(&format!("names[\"{id}\"] = qsTrId(")), "{id}");
+        }
     }
 
     #[test]

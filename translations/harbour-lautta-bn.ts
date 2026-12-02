@@ -2579,5 +2579,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>সব ফলাফল দেখানো হয়নি। বাকিগুলো দেখতে অনুসন্ধান সংকীর্ণ করুন।</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>ডকুমেন্ট</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>ডাউনলোড</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>ছবি</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>সঙ্গীত</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>ভিডিও</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>সর্বজনীন</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>প্লেলিস্ট</translation>
+    </message>
 </context>
 </TS>
