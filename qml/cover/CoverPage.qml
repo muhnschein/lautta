@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "../components"
 
 CoverBackground {
     id: cover
@@ -25,9 +26,54 @@ CoverBackground {
     readonly property alias tasks: transferCover
     readonly property bool transferring: transferCover.active
     readonly property string kind: transferring ? "tasks" : (source ? source.coverKind : "")
+    readonly property alias actions: actionList
+    readonly property real actionRoom: actionList.enabled && coverActionArea ? coverActionArea.height : 0
 
     function told(name, fallback) {
         return source && source[name] !== undefined ? source[name] : fallback
+    }
+
+    function home() {
+        return pageStack.find(function (page) { return page.coverKind === "home" })
+    }
+
+    function popHome() {
+        var start = home()
+        if (start && pageStack.currentPage !== start)
+            pageStack.pop(start, PageStackAction.Immediate)
+    }
+
+    function goHome() {
+        popHome()
+        __silica_applicationwindow_instance.activate()
+    }
+
+    function openSearch() {
+        var top = pageStack.currentPage
+        if (!top || top.objectName !== "searchPage" || top.rootUri !== "") {
+            popHome()
+            pages.push(Qt.resolvedUrl("../pages/SearchPage.qml"), {})
+        }
+        __silica_applicationwindow_instance.activate()
+    }
+
+    PageQueue {
+        id: pages
+    }
+
+    CoverActionList {
+        id: actionList
+
+        enabled: !cover.transferring && cover.source !== null
+
+        CoverAction {
+            iconSource: Qt.resolvedUrl("../icons/home.svg")
+            onTriggered: cover.goHome()
+        }
+        CoverAction {
+            iconSource: "image://theme/icon-cover-search"
+            onTriggered: cover.openSearch()
+        }
     }
 
     TransferCover {
@@ -47,13 +93,15 @@ CoverBackground {
         objectName: "coverContent"
         anchors.fill: parent
         active: (cover.live || (cover.keep && !cover.appActive)) && cover.source !== null
-        sourceComponent: cover.kind === "home" ? home : (cover.kind === "grid" || cover.kind === "list" ? folder : (cover.kind === "file" ? file : null))
+        sourceComponent: cover.kind === "home" ? lanes : (cover.kind === "grid" || cover.kind === "list" ? folder : (cover.kind === "file" ? file : null))
     }
 
     Component {
-        id: home
+        id: lanes
 
-        CoverLanes {}
+        CoverLanes {
+            room: cover.actionRoom
+        }
     }
 
     Component {
@@ -87,6 +135,7 @@ CoverBackground {
                     left: parent.left
                     right: parent.right
                     bottom: parent.bottom
+                    bottomMargin: cover.actionRoom
                 }
                 model: parent.rows ? null : parent.items
             }
@@ -96,13 +145,14 @@ CoverBackground {
                 objectName: "coverList"
                 y: header.y + header.height + Theme.paddingLarge
                 width: parent.width
-                height: parent.height - y
+                height: parent.height - y - cover.actionRoom
                 model: parent.rows ? parent.items : null
             }
             Label {
                 objectName: "coverEmpty"
                 visible: parent.count === 0 && parent.items !== null && parent.items.loading !== true
                 anchors.centerIn: parent
+                anchors.verticalCenterOffset: -cover.actionRoom / 2
                 width: parent.width - 2 * Theme.paddingMedium
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap

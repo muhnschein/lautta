@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The cover has two actions: Home opens Lautta on Home, Search opens search across all places ([#144](https://github.com/muhnschein/lautta/issues/144)).
+
 ## 1.1.1
 
 About 60 fixes, most of them found by jmacusik, who read through Lautta's code and filed 42 detailed bug reports. Thanks also to cedrix (Nextcloud uploads), spidernik84 (PDF panning) and JordyS (app icon outline).
