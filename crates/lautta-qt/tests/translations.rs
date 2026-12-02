@@ -109,40 +109,37 @@ fn the_start_page_and_its_settings_are_called_browse() {
 
 #[test]
 fn the_built_catalogue_has_english_plural_forms() {
-    let home = tempfile::tempdir().unwrap();
-    std::env::set_var("HOME", home.path());
-    std::env::set_var("QT_QPA_PLATFORM", "offscreen");
-    std::env::set_var("LC_ALL", "de_DE.UTF-8");
-    std::env::set_var("LANGUAGE", "de");
-    let ts = catalogue();
-    assert_eq!(read_in_qml(&ts), 0, "the shipped catalogue fails the plural test");
-    assert_eq!(german_over_english(&ts), 0, "German does not come over English");
+    in_own_process("the_built_catalogue_has_english_plural_forms", "de_DE", || {
+        let ts = catalogue();
+        assert_eq!(read_in_qml(&ts), 0, "the shipped catalogue fails the plural test");
+        assert_eq!(german_over_english(&ts), 0, "German does not come over English");
 
-    let broken_grid = plural_singular(&ts, "lautta-dir-grid-items");
-    assert_ne!(read_in_qml(&broken_grid), 0, "a wrong singular goes unnoticed");
-    let broken_paste = plural_singular(&ts, "lautta-dir-menu-paste");
-    assert_ne!(
-        german_over_english(&broken_paste),
-        0,
-        "a language without the message hides a wrong singular"
-    );
+        let broken_grid = plural_singular(&ts, "lautta-dir-grid-items");
+        assert_ne!(read_in_qml(&broken_grid), 0, "a wrong singular goes unnoticed");
+        let broken_paste = plural_singular(&ts, "lautta-dir-menu-paste");
+        assert_ne!(
+            german_over_english(&broken_paste),
+            0,
+            "a language without the message hides a wrong singular"
+        );
 
-    let no_rules = ts.replacen(" language=\"en\"", "", 1);
-    assert_ne!(no_rules, ts);
-    assert_ne!(
-        read_in_qml(&no_rules),
-        0,
-        "a catalogue without a language goes unnoticed"
-    );
+        let no_rules = ts.replacen(" language=\"en\"", "", 1);
+        assert_ne!(no_rules, ts);
+        assert_ne!(
+            read_in_qml(&no_rules),
+            0,
+            "a catalogue without a language goes unnoticed"
+        );
 
-    let empty = tempfile::tempdir().unwrap();
-    let nothing = empty.path().join("nothing.qml");
-    std::fs::write(&nothing, "import QtQuick 2.6\nQtObject {}\n").unwrap();
-    assert_ne!(
-        check(empty.path(), &nothing),
-        0,
-        "a missing catalogue goes unnoticed"
-    );
+        let empty = tempfile::tempdir().unwrap();
+        let nothing = empty.path().join("nothing.qml");
+        std::fs::write(&nothing, "import QtQuick 2.6\nQtObject {}\n").unwrap();
+        assert_ne!(
+            check(empty.path(), &nothing),
+            0,
+            "a missing catalogue goes unnoticed"
+        );
+    });
 }
 
 fn fill(text: &str) -> (i32, String, String) {
@@ -971,11 +968,10 @@ fn texts_with_several_values_fill_them_in_one_pass() {
 
 #[test]
 fn names_with_placeholders_stay_as_they_are_in_english() {
-    let home = tempfile::tempdir().unwrap();
-    std::env::set_var("HOME", home.path());
-    std::env::set_var("QT_QPA_PLATFORM", "offscreen");
-    let dir = tempfile::tempdir().unwrap();
-    release(&catalogue(), dir.path(), "harbour-lautta");
-    let qml = root().join("tests/translations/tst_names_with_placeholders.qml");
-    assert_eq!(check(dir.path(), &qml), 0);
+    in_own_process("names_with_placeholders_stay_as_they_are_in_english", "C", || {
+        let dir = tempfile::tempdir().unwrap();
+        release(&catalogue(), dir.path(), "harbour-lautta");
+        let qml = root().join("tests/translations/tst_names_with_placeholders.qml");
+        assert_eq!(check(dir.path(), &qml), 0);
+    });
 }

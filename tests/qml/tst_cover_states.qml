@@ -87,6 +87,7 @@ ApplicationWindow {
         }
     }
     Component { id: trashPage; TrashPage {} }
+    Component { id: searchPage; SearchPage {} }
     Component { id: recentsPage; RecentsPage {} }
     Component { id: imageViewer; ImageViewer {} }
     Component { id: markdownViewer; MarkdownViewer {} }
@@ -236,8 +237,9 @@ ApplicationWindow {
                        && i.sourceSize.width === Math.round(frame.width) && i.sourceSize.height === Math.round(frame.height)
                        && i.fillMode === Image.PreserveAspectCrop && i.status === Image.Ready && i.cache
                }), "both fill the cover, drawn at its size, ready, cached: " + lit[0].sourceSize + " " + lit[0].status)
-        var layers = listOf(lanes[0].children)
-        expect(lit[0].z >= faint[0].z && layers.indexOf(lit[0]) > layers.indexOf(faint[0]), "lit lanes over faint ones")
+        var layers = listOf(named(lanes[0], "lanesLayers")[0].children)
+        expect(lit[0].z >= faint[0].z && layers.indexOf(lit[0]) > layers.indexOf(faint[0]) && layers.indexOf(faint[0]) >= 0,
+               "lit lanes over faint ones")
         var shown = named(frame, "coverLanes")[0]
         cover.appActive = false
         cover.live = false
@@ -314,7 +316,8 @@ ApplicationWindow {
         expect(named(frame, "coverTile").length === 0 && texts(frame, "coverEmpty") === "lautta-dir-empty",
                "an empty folder says so: " + texts(frame, "coverEmpty"))
         var text = named(frame, "coverEmpty")[0]
-        expect(Math.abs(text.mapToItem(frame, text.width / 2, text.height / 2).y - frame.height / 2) <= 1, "in the cover's middle")
+        expect(Math.abs(text.mapToItem(frame, text.width / 2, text.height / 2).y - (frame.height - cover.actionRoom) / 2) <= 1,
+               "in the middle of the cover above its actions")
 
         var slow = push(slowPage, {})
         expect(texts(frame, "coverHeader") === "Slow" && named(frame, "coverEmpty").length === 0, "a folder still loading is not called empty")
@@ -396,7 +399,7 @@ ApplicationWindow {
         App.setSetting("view_mode", JSON.stringify("list"))
         var page = push(folderPage, { "uri": base })
         var total = files.length + 2
-        if (!waitFor(function () { return page.coverModel.count === total && named(frame, "coverLine").length >= 6 }, "the folder's lines"))
+        if (!waitFor(function () { return page.coverModel.count === total && named(frame, "coverLine").length >= 4 }, "the folder's lines"))
             return
         expect(cover.kind === "list" && texts(frame, "coverHeader") === "Cover121",
                "a folder in list view has a list cover under its name: " + cover.kind + " " + texts(frame, "coverHeader"))
@@ -430,7 +433,8 @@ ApplicationWindow {
         expect(Math.round(lines[0].mapToItem(frame, 0, 0).y) === Math.round(header.mapToItem(frame, 0, header.height).y + Theme.paddingLarge),
                "lines start where tiles would")
         var list = named(frame, "coverList")[0]
-        expect(list.clip && Math.round(list.mapToItem(frame, 0, list.height).y) === Math.round(frame.height), "and stay inside the cover")
+        expect(list.clip && Math.round(list.mapToItem(frame, 0, list.height).y) === Math.round(frame.height - cover.actionRoom),
+               "and stay inside the cover, above its actions: " + list.height)
         var ramp = findAll(list, function (x) { return x.sourceItem !== undefined && x.direction === OpacityRamp.TopToBottom }, [])
         expect(ramp.length === 1 && ramp[0].offset === 0.75 && ramp[0].slope === 4
                && named(ramp[0].sourceItem, "coverEdgeFade").length === 1,
@@ -442,7 +446,7 @@ ApplicationWindow {
                    "switched to grid, the cover shows tiles and builds no lines")
         App.setSetting("view_mode", JSON.stringify("list"))
         if (waitFor(function () { return cover.kind === "list" }, "the list cover"))
-            expect(named(frame, "coverLine").length >= 6 && named(frame, "coverTile").length === 0, "and back to lines")
+            expect(named(frame, "coverLine").length >= 4 && named(frame, "coverTile").length === 0, "and back to lines")
         page.coverModel.setViewPrefs(JSON.stringify({ "viewMode": "grid" }))
         if (waitFor(function () { return cover.kind === "grid" }, "the folder's own grid"))
             expect(named(frame, "coverTile").length >= 9, "a folder set to grid keeps tiles though the app shows lists")
@@ -476,6 +480,76 @@ ApplicationWindow {
                + trashed.map(function (i) { return i.category }).join(","))
         popTo(1)
         App.setSetting("view_mode", JSON.stringify("grid"))
+    }
+
+    function checkActions() {
+        var list = cover.actions
+        var room = cover.coverActionArea.height
+        expect(room > 0 && cover.actionRoom === room, "the actions take the cover's action area: " + cover.actionRoom + " of " + room)
+        var homeAction = cover.homeAction
+        var searchAction = cover.searchAction
+        expect(list.enabled, "Home's cover has its actions")
+        var light = String(cover.homeIcon(Theme.DarkOnLight))
+        var dark = String(cover.homeIcon(Theme.LightOnDark))
+        expect(light.match(/^file:\/\/\/.*\/qml\/cover\/home-black\.svg$/) !== null && dark.match(/^file:\/\/\/.*\/qml\/cover\/home-white\.svg$/) !== null,
+               "the home screen draws the house from a whole file URL as it is: black on a light ambience, white on a dark one: " + light + " " + dark)
+        expect(String(homeAction.iconSource) === String(cover.homeIcon(Theme.colorScheme))
+               && String(searchAction.iconSource) === "image://theme/icon-cover-search",
+               "Lautta's house for this ambience, then the theme's search icon: " + homeAction.iconSource + " " + searchAction.iconSource)
+        var drawn = [light, dark].map(function (url) {
+            var image = Qt.createQmlObject("import QtQuick 2.6; Image { sourceSize.width: 32; sourceSize.height: 32 }", frame)
+            image.source = url
+            return image
+        })
+        if (waitFor(function () { return drawn.every(function (i) { return i.status !== Image.Loading }) }, "both houses drawn"))
+            expect(drawn.every(function (i) { return i.status === Image.Ready && i.paintedWidth === 32 }), "both files draw at icon size")
+        drawn.forEach(function (i) { i.destroy() })
+        var fade = named(frame, "lanesFade")
+        if (expect(fade.length === 1, "the lanes fade out")) {
+            var gone = (fade[0].offset + 1 / fade[0].slope) * frame.height
+            expect(fade[0].direction === OpacityRamp.TopToBottom && fade[0].sourceItem === named(frame, "lanesLayers")[0]
+                   && Math.abs(gone - (frame.height - room)) < 0.5 && Math.abs(fade[0].offset * frame.height - (frame.height - 2 * room)) < 0.5,
+                   "both layers fade over an action row's height, gone where the actions start: " + fade[0].offset + " " + fade[0].slope)
+        }
+
+        cover.tasks.activeCount = 1
+        expect(!list.enabled && cover.actionRoom === 0, "a running task's cover keeps its own two actions")
+        cover.tasks.activeCount = 0
+        expect(list.enabled, "back once it ends")
+
+        push(folderPage, { "uri": base })
+        if (waitFor(function () { return named(frame, "coverTile").length >= 3 }, "the folder's tiles")) {
+            var grid = named(frame, "coverGrid")[0]
+            expect(list.enabled && Math.round(grid.mapToItem(frame, 0, grid.height).y) === Math.round(frame.height - room),
+                   "a folder's cover has the actions too, its tiles end above them: " + grid.height)
+        }
+        push(folderPage, { "uri": base + "Other/" })
+        homeAction.triggered()
+        if (waitFor(function () { return !pageStack.busy }, "the pages to settle"))
+            expect(pageStack.currentPage === win.home && pageStack.depth === 1, "Home goes straight back to Home: " + pageStack.depth)
+        homeAction.triggered()
+        expect(pageStack.currentPage === win.home && pageStack.depth === 1, "and stays there when on it")
+
+        push(folderPage, { "uri": base })
+        searchAction.triggered()
+        if (!waitFor(function () { return pageStack.currentPage.objectName === "searchPage" && !pageStack.busy }, "the search page"))
+            return
+        var search = pageStack.currentPage
+        expect(search.rootUri === "" && pageStack.depth === 2 && pageStack.previousPage(search) === win.home,
+               "Search opens the search of all locations right on top of Home: " + search.rootUri + " " + pageStack.depth)
+        searchAction.triggered()
+        expect(pageStack.currentPage === search && pageStack.depth === 2, "already open, it is kept as it was")
+
+        push(folderPage, { "uri": base })
+        var scoped = push(searchPage, { "rootUri": base })
+        searchAction.triggered()
+        if (waitFor(function () { return pageStack.currentPage !== scoped && pageStack.currentPage.objectName === "searchPage" && !pageStack.busy },
+                    "a new search page"))
+            expect(pageStack.currentPage.rootUri === "" && pageStack.depth === 2,
+                   "a folder's search on top is not it: Search opens the one of all locations over Home: " + pageStack.depth)
+        homeAction.triggered()
+        if (waitFor(function () { return !pageStack.busy }, "the pages to settle"))
+            expect(pageStack.currentPage === win.home && pageStack.depth === 1, "Home from the search")
     }
 
     function checkDialogClosing() {
@@ -571,6 +645,7 @@ ApplicationWindow {
             win.checkFile()
             win.checkLists()
             win.checkListView()
+            win.checkActions()
             win.checkDialogClosing()
             win.checkTaskCover()
             win.reachedEnd = true
