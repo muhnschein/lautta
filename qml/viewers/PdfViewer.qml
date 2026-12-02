@@ -83,6 +83,7 @@ Page {
             "uri": uri,
             "fileName": fileName,
             "pageCount": doc.pageCount,
+            "sheetRatio": doc.sheetRatio,
             "currentPage": currentPage - 1
         })
         pages.chosen.connect(function(index) {

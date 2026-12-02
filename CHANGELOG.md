@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the PDF viewer's *Pages*, a document of landscape pages gets landscape tiles, so the pages fill them. Before, every tile was shaped for a portrait page, which left a wide empty band above each landscape page.
 - Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. The folders themselves keep their names ([#416](https://github.com/muhnschein/lautta/issues/416)).
 
 ## 1.1.1
