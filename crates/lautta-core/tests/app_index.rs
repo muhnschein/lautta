@@ -30,7 +30,14 @@ fn indexed(
 ) -> Vec<lautta_core::search::SearchHit> {
     let names = lautta_core::search::NameMatcher::new(text, MatchMode::Substring).unwrap();
     h.core
-        .index_query(root, &VPath::root(), &names, false, &|_| true)
+        .index_query(
+            root,
+            &VPath::root(),
+            &names,
+            false,
+            &AtomicBool::new(false),
+            &|_| true,
+        )
         .0
 }
 
@@ -672,7 +679,9 @@ fn best_first(h: &Home, below: &str, text: &str, hidden: bool) -> (Vec<String>, 
     let docs = index.store.root("user-documents", &VPath::root()).unwrap();
     let names = lautta_core::search::NameMatcher::new(text, MatchMode::Fuzzy).unwrap();
     let below = VPath::parse(below.as_bytes()).unwrap();
-    let (hits, limited) = h.core.index_query(&docs, &below, &names, hidden, &|_| true);
+    let (hits, limited) = h
+        .core
+        .index_query(&docs, &below, &names, hidden, &AtomicBool::new(false), &|_| true);
     (hits.iter().map(|hit| hit.uri.path.display()).collect(), limited)
 }
 
@@ -777,6 +786,48 @@ async fn index_answers_come_best_match_first() {
 }
 
 #[tokio::test]
+async fn a_stopped_index_query_reads_no_further_and_answers_nothing() {
+    let h = home().await;
+    for i in 0..600 {
+        write(&h.root.join(format!("Documents/report-{i}.txt")));
+    }
+    index_everything(&h).await;
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    let names = lautta_core::search::NameMatcher::new("report", MatchMode::Fuzzy).unwrap();
+    let stopped = AtomicBool::new(true);
+    let asked = std::cell::Cell::new(0);
+    let (hits, limited) = h
+        .core
+        .index_query(&docs, &VPath::root(), &names, false, &stopped, &|_| {
+            asked.set(asked.get() + 1);
+            true
+        });
+    assert!(hits.is_empty() && !limited);
+    assert_eq!(asked.get(), 0, "no row is read once stopped");
+    let midway = AtomicBool::new(false);
+    let (hits, limited) = h
+        .core
+        .index_query(&docs, &VPath::root(), &names, false, &midway, &|_| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 300 {
+                midway.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            true
+        });
+    assert!(
+        hits.is_empty() && !limited,
+        "a stopped query gives no partial list"
+    );
+    assert_eq!(
+        asked.get(),
+        512,
+        "rows are read up to the end of the chunk it stopped in"
+    );
+    assert_eq!(best_first(&h, "/", "report", false).0.len(), 600);
+}
+
+#[tokio::test]
 async fn past_its_limit_the_index_keeps_the_best_matches_and_says_the_list_is_cut() {
     use lautta_core::index::store::QUERY_LIMIT;
     let h = home().await;
@@ -807,9 +858,12 @@ async fn past_its_limit_the_index_keeps_the_best_matches_and_says_the_list_is_cu
     let index = h.core.index.as_ref().unwrap();
     let docs = index.store.root("user-documents", &VPath::root()).unwrap();
     let names = lautta_core::search::NameMatcher::new("report", MatchMode::Fuzzy).unwrap();
-    let (kept, limited) = h.core.index_query(&docs, &VPath::root(), &names, false, &|hit| {
-        !hit.uri.path.display().contains("xrexpoxrtx-1")
-    });
+    let running = AtomicBool::new(false);
+    let (kept, limited) = h
+        .core
+        .index_query(&docs, &VPath::root(), &names, false, &running, &|hit| {
+            !hit.uri.path.display().contains("xrexpoxrtx-1")
+        });
     assert!(!limited, "names the filter drops do not count toward the limit");
     let dropped = (0..QUERY_LIMIT - 2)
         .filter(|i| i.to_string().starts_with('1'))

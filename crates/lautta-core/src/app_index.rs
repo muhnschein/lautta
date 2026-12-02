@@ -213,6 +213,7 @@ impl Core {
         below: &VPath,
         names: &NameMatcher,
         include_hidden: bool,
+        stop: &AtomicBool,
         keep: &dyn Fn(&mut SearchHit) -> bool,
     ) -> (Vec<SearchHit>, bool) {
         let Some(index) = &self.index else {
@@ -224,21 +225,28 @@ impl Core {
         let _ = index
             .store
             .names_each(root.id, below, names.literal(), |id, parent, name| {
+                if stop.load(Ordering::Relaxed) {
+                    return false;
+                }
                 if !include_hidden {
                     if folder.0 != parent {
                         folder = (parent.to_vec(), !hidden_path(below, parent));
                     }
                     if !folder.1 || name.first() == Some(&b'.') {
-                        return;
+                        return true;
                     }
                 }
                 if let Some(relevance) = names.relevance(name, &mut scratch) {
                     found.push((relevance, id));
                 }
+                true
             });
         found.sort_unstable();
         let mut hits = Vec::new();
         for best in found.chunks(LOOKUP_CHUNK) {
+            if stop.load(Ordering::Relaxed) {
+                return (Vec::new(), false);
+            }
             let ids: Vec<i64> = best.iter().map(|(_, id)| *id).collect();
             let mut entries = index.store.entries(&ids).unwrap_or_default();
             for id in ids {

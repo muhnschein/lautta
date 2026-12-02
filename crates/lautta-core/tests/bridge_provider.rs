@@ -22,6 +22,7 @@ fn indexed(store: &IndexStore, root: i64, text: &str) -> Vec<VPath> {
     store
         .names_each(root, &VPath::root(), text, |id, _, _| {
             ids.push(id);
+            true
         })
         .unwrap();
     store

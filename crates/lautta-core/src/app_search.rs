@@ -470,9 +470,11 @@ impl Core {
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
         query: &search::SearchQuery,
+        cancel: &Arc<AtomicBool>,
     ) -> Result<(Vec<SearchHit>, bool)> {
         let (core, root, indexed, query) = (self.clone(), root.clone(), indexed.clone(), query.clone());
-        tokio::task::spawn_blocking(move || core.indexed_hits_now(&root, &indexed, &query))
+        let cancel = cancel.clone();
+        tokio::task::spawn_blocking(move || core.indexed_hits_now(&root, &indexed, &query, &cancel))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, format!("index query failed: {e}")))?
     }
@@ -482,6 +484,7 @@ impl Core {
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
         query: &search::SearchQuery,
+        cancel: &AtomicBool,
     ) -> Result<(Vec<SearchHit>, bool)> {
         let matcher = search::Matcher::new(query)?;
         Ok(self.index_query(
@@ -489,6 +492,7 @@ impl Core {
             &root.uri.path,
             matcher.name(),
             query.include_hidden,
+            cancel,
             &|h| {
                 self.restat_file(h);
                 matcher.accepts(&h.entry, &classify_by_extension)
@@ -569,7 +573,7 @@ impl Core {
         cancel: &Arc<AtomicBool>,
         out: &mpsc::Sender<ScopeEvent>,
     ) -> Result<(u64, bool)> {
-        let (first, limited) = self.indexed_hits(root, indexed, query).await?;
+        let (first, limited) = self.indexed_hits(root, indexed, query, cancel).await?;
         let mut shown: std::collections::HashSet<Uri> = first.iter().map(|h| h.uri.clone()).collect();
         if !first.is_empty() {
             let _ = out
@@ -590,7 +594,7 @@ impl Core {
         if self.index_refresh_root(indexed, cancel).await.is_err() {
             return Ok((shown.len() as u64, limited));
         }
-        let (fresh, limited) = self.indexed_hits(root, indexed, query).await?;
+        let (fresh, limited) = self.indexed_hits(root, indexed, query, cancel).await?;
         let now: std::collections::HashSet<Uri> = fresh.iter().map(|h| h.uri.clone()).collect();
         let gone: Vec<Uri> = shown.iter().filter(|u| !now.contains(*u)).cloned().collect();
         let added: Vec<SearchHit> = fresh.into_iter().filter(|h| !shown.contains(&h.uri)).collect();

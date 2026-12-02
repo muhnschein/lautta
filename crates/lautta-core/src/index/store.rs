@@ -250,7 +250,7 @@ fn needle_glob(fold: &str) -> String {
 
 fn names_sql(by_literal: bool, below: &VPath) -> &'static str {
     if by_literal {
-        "SELECT n.id, n.parent, n.name FROM node_fts f JOIN node n ON n.id = f.rowid
+        "SELECT n.id, n.parent, n.name FROM node_fts f CROSS JOIN node n ON n.id = f.rowid
          WHERE n.root = ?1 AND f.fold GLOB ?2"
     } else if below.is_root() {
         "SELECT id, parent, name FROM node WHERE root = ?1"
@@ -608,7 +608,7 @@ impl IndexStore {
         root: i64,
         below: &VPath,
         literal: &str,
-        mut each: impl FnMut(i64, &[u8], &[u8]),
+        mut each: impl FnMut(i64, &[u8], &[u8]) -> bool,
     ) -> Result<()> {
         let fold = fold_text(literal.trim());
         let by_literal = fold.chars().count() >= TRIGRAM_MIN;
@@ -628,7 +628,9 @@ impl IndexStore {
             if !below.is_root() && parent != below.as_bytes() && !parent.starts_with(&low) {
                 continue;
             }
-            each(row.get(0).map_err(sql)?, parent, blob(row, 2)?);
+            if !each(row.get(0).map_err(sql)?, parent, blob(row, 2)?) {
+                break;
+            }
         }
         Ok(())
     }
@@ -709,6 +711,7 @@ pub(crate) fn names_containing(store: &IndexStore, root: i64, text: &str) -> Vec
             if fold_text(&String::from_utf8_lossy(name)).contains(&needle) {
                 ids.push(id);
             }
+            true
         })
         .unwrap();
     store
@@ -825,6 +828,7 @@ mod tests {
                 String::from_utf8_lossy(parent),
                 String::from_utf8_lossy(name)
             ));
+            true
         })
         .unwrap();
         out.sort();
@@ -945,11 +949,42 @@ mod tests {
     }
 
     #[test]
+    fn a_name_scan_ends_when_told_to() {
+        let (_d, s, root) = tree();
+        for literal in ["", "notes"] {
+            let mut seen = 0;
+            s.names_each(root, &VPath::root(), literal, |_, _, _| {
+                seen += 1;
+                seen < 2
+            })
+            .unwrap();
+            assert_eq!(seen, 2, "{literal:?}");
+        }
+    }
+
+    #[test]
+    fn a_scan_by_literal_asks_the_trigram_table_first() {
+        let (_d, s, _) = tree();
+        let conn = s.lock();
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", names_sql(true, &VPath::root())))
+            .unwrap()
+            .query_map(rusqlite::params![1, "*notes*"], |row| row.get(3))
+            .unwrap()
+            .map(|detail| detail.unwrap())
+            .collect();
+        assert_eq!(plan.len(), 2, "{plan:?}");
+        assert!(plan[0].contains("f VIRTUAL TABLE"), "{plan:?}");
+        assert!(plan[1].contains("n USING INTEGER PRIMARY KEY"), "{plan:?}");
+    }
+
+    #[test]
     fn entries_come_back_whole_under_their_ids() {
         let (_d, s, root) = tree();
         let mut ids = BTreeMap::new();
         s.names_each(root, &VPath::root(), "", |id, _, name| {
             ids.insert(String::from_utf8_lossy(name).into_owned(), id);
+            true
         })
         .unwrap();
         let (thesis, deep) = (ids["thesis.txt"], ids["Deep"]);
