@@ -14,7 +14,7 @@ Item {
         id: model
 
         rootUri: "lautta://user-documents/srch_r1"
-        onSelectedCountChanged: root.selectionSignals++
+        onSelectionChanged: root.selectionSignals++
     }
     Repeater {
         id: rows

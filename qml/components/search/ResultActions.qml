@@ -9,7 +9,7 @@ import "../directory/Selection.js" as Selection
 Item {
     id: actions
 
-    property var results
+    property QtObject results
     property bool selectionMode
     property bool selectionWaiting
     property Item moreActionsPage
@@ -172,7 +172,7 @@ Item {
 
     Connections {
         target: actions.results
-        onSelectedCountChanged: actions.selectionChanged()
+        onSelectionChanged: actions.selectionChanged()
     }
 
     DirectoryModel {

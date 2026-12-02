@@ -19,6 +19,7 @@ ApplicationWindow {
     property var menu
     property var tile
     property var gridRow
+    property string why
 
     SearchTestSupport { id: support }
 
@@ -158,7 +159,7 @@ ApplicationWindow {
         onTriggered: {
             win.waited++
             if (win.waited > 150)
-                return win.fail("step " + win.step + " timed out")
+                return win.fail("step " + win.step + " timed out: " + win.why)
             switch (win.step) {
             case 0:
                 win.page = pageStack.currentPage
@@ -209,6 +210,8 @@ ApplicationWindow {
             case 6:
                 win.tile = win.page.gridMode ? win.tileOf("memo_two.txt") : null
                 win.gridRow = win.gridRowOf(win.tile)
+                win.why = "grid " + win.page.gridMode + ", tile " + !!win.tile + ", row " + !!win.gridRow
+                          + (win.gridRow ? ", menu " + win.gridRow.menu + ", open " + win.gridRow.menuOpen : "")
                 if (!win.gridRow)
                     break
                 win.tile.pressAndHold(null)
@@ -217,6 +220,7 @@ ApplicationWindow {
                     win.next()
                 break
             case 7:
+                win.why = "open " + win.gridRow.menuOpen + ", expanded " + win.menu._expanded
                 if (!win.gridRow.menuOpen || !win.menu._expanded)
                     break
                 win.expectMenu(win.menu, "a grid tile's menu")
