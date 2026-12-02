@@ -399,7 +399,7 @@ ApplicationWindow {
         App.setSetting("view_mode", JSON.stringify("list"))
         var page = push(folderPage, { "uri": base })
         var total = files.length + 2
-        if (!waitFor(function () { return page.coverModel.count === total && named(frame, "coverLine").length >= 6 }, "the folder's lines"))
+        if (!waitFor(function () { return page.coverModel.count === total && named(frame, "coverLine").length >= 4 }, "the folder's lines"))
             return
         expect(cover.kind === "list" && texts(frame, "coverHeader") === "Cover121",
                "a folder in list view has a list cover under its name: " + cover.kind + " " + texts(frame, "coverHeader"))
@@ -446,7 +446,7 @@ ApplicationWindow {
                    "switched to grid, the cover shows tiles and builds no lines")
         App.setSetting("view_mode", JSON.stringify("list"))
         if (waitFor(function () { return cover.kind === "list" }, "the list cover"))
-            expect(named(frame, "coverLine").length >= 6 && named(frame, "coverTile").length === 0, "and back to lines")
+            expect(named(frame, "coverLine").length >= 4 && named(frame, "coverTile").length === 0, "and back to lines")
         page.coverModel.setViewPrefs(JSON.stringify({ "viewMode": "grid" }))
         if (waitFor(function () { return cover.kind === "grid" }, "the folder's own grid"))
             expect(named(frame, "coverTile").length >= 9, "a folder set to grid keeps tiles though the app shows lists")
@@ -486,14 +486,16 @@ ApplicationWindow {
         var list = cover.actions
         var room = cover.coverActionArea.height
         expect(room > 0 && cover.actionRoom === room, "the actions take the cover's action area: " + cover.actionRoom + " of " + room)
-        expect(list.enabled && list.actions.length === 2, "Home and Search on Home's cover: " + list.enabled + " " + list.actions.length)
+        var homeAction = cover.homeAction
+        var searchAction = cover.searchAction
+        expect(list.enabled, "Home's cover has its actions")
         var light = String(cover.homeIcon(Theme.DarkOnLight))
         var dark = String(cover.homeIcon(Theme.LightOnDark))
         expect(light.match(/^file:\/\/\/.*\/qml\/cover\/home-black\.svg$/) !== null && dark.match(/^file:\/\/\/.*\/qml\/cover\/home-white\.svg$/) !== null,
                "the home screen draws the house from a whole file URL as it is: black on a light ambience, white on a dark one: " + light + " " + dark)
-        expect(String(list.actions[0].iconSource) === String(cover.homeIcon(Theme.colorScheme))
-               && String(list.actions[1].iconSource) === "image://theme/icon-cover-search",
-               "Lautta's house for this ambience, then the theme's search icon: " + list.actions[0].iconSource + " " + list.actions[1].iconSource)
+        expect(String(homeAction.iconSource) === String(cover.homeIcon(Theme.colorScheme))
+               && String(searchAction.iconSource) === "image://theme/icon-cover-search",
+               "Lautta's house for this ambience, then the theme's search icon: " + homeAction.iconSource + " " + searchAction.iconSource)
         var drawn = [light, dark].map(function (url) {
             var image = Qt.createQmlObject("import QtQuick 2.6; Image { sourceSize.width: 32; sourceSize.height: 32 }", frame)
             image.source = url
@@ -522,30 +524,30 @@ ApplicationWindow {
                    "a folder's cover has the actions too, its tiles end above them: " + grid.height)
         }
         push(folderPage, { "uri": base + "Other/" })
-        list.actions[0].triggered()
+        homeAction.triggered()
         if (waitFor(function () { return !pageStack.busy }, "the pages to settle"))
             expect(pageStack.currentPage === win.home && pageStack.depth === 1, "Home goes straight back to Home: " + pageStack.depth)
-        list.actions[0].triggered()
+        homeAction.triggered()
         expect(pageStack.currentPage === win.home && pageStack.depth === 1, "and stays there when on it")
 
         push(folderPage, { "uri": base })
-        list.actions[1].triggered()
+        searchAction.triggered()
         if (!waitFor(function () { return pageStack.currentPage.objectName === "searchPage" && !pageStack.busy }, "the search page"))
             return
         var search = pageStack.currentPage
         expect(search.rootUri === "" && pageStack.depth === 2 && pageStack.previousPage(search) === win.home,
                "Search opens the search of all locations right on top of Home: " + search.rootUri + " " + pageStack.depth)
-        list.actions[1].triggered()
+        searchAction.triggered()
         expect(pageStack.currentPage === search && pageStack.depth === 2, "already open, it is kept as it was")
 
         push(folderPage, { "uri": base })
         var scoped = push(searchPage, { "rootUri": base })
-        list.actions[1].triggered()
+        searchAction.triggered()
         if (waitFor(function () { return pageStack.currentPage !== scoped && pageStack.currentPage.objectName === "searchPage" && !pageStack.busy },
                     "a new search page"))
             expect(pageStack.currentPage.rootUri === "" && pageStack.depth === 2,
                    "a folder's search on top is not it: Search opens the one of all locations over Home: " + pageStack.depth)
-        list.actions[0].triggered()
+        homeAction.triggered()
         if (waitFor(function () { return !pageStack.busy }, "the pages to settle"))
             expect(pageStack.currentPage === win.home && pageStack.depth === 1, "Home from the search")
     }

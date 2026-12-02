@@ -27,6 +27,8 @@ CoverBackground {
     readonly property bool transferring: transferCover.active
     readonly property string kind: transferring ? "tasks" : (source ? source.coverKind : "")
     readonly property alias actions: actionList
+    readonly property alias homeAction: homeAction
+    readonly property alias searchAction: searchAction
     readonly property real actionRoom: actionList.enabled && coverActionArea ? coverActionArea.height : 0
 
     function told(name, fallback) {
@@ -71,10 +73,14 @@ CoverBackground {
         enabled: !cover.transferring && cover.source !== null
 
         CoverAction {
+            id: homeAction
+
             iconSource: cover.homeIcon(Theme.colorScheme)
             onTriggered: cover.goHome()
         }
         CoverAction {
+            id: searchAction
+
             iconSource: "image://theme/icon-cover-search"
             onTriggered: cover.openSearch()
         }
