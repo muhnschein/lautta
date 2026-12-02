@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. The folders themselves keep their names ([#416](https://github.com/muhnschein/lautta/issues/416)).
+
 ## 1.1.1
 
 About 60 fixes, most of them found by jmacusik, who read through Lautta's code and filed 42 detailed bug reports. Thanks also to cedrix (Nextcloud uploads), spidernik84 (PDF panning) and JordyS (app icon outline).

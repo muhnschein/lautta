@@ -2523,5 +2523,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>未顯示全部結果。收窄搜尋範圍以查看其餘結果。</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>文件</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>下載</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>圖片</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>音樂</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>影片</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>公共</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>播放清單</translation>
+    </message>
 </context>
 </TS>

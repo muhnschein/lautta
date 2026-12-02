@@ -2523,5 +2523,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Không phải mọi kết quả đều được hiển thị. Hãy thu hẹp tìm kiếm để xem phần còn lại.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Tài liệu</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Tải xuống</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Hình ảnh</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Nhạc</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Video</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Công khai</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Danh sách phát</translation>
+    </message>
 </context>
 </TS>

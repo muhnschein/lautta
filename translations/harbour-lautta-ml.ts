@@ -2579,5 +2579,33 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>എല്ലാ ഫലങ്ങളും കാണിക്കുന്നില്ല. ബാക്കി കാണാൻ തിരയൽ ചുരുക്കുക.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>രേഖകൾ</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>ഡൗൺലോഡുകൾ</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>ചിത്രങ്ങൾ</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>സംഗീതം</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>വീഡിയോകൾ</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>പബ്ലിക്</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>പ്ലേലിസ്റ്റുകൾ</translation>
+    </message>
 </context>
 </TS>
