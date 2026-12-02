@@ -207,11 +207,6 @@ Item {
             dir.refresh()
     }
 
-    function reveal(itemUri) {
-        landed([itemUri], false)
-        revealMade()
-    }
-
     function revealMade() {
         if (made.length === 0 || dir.loading)
             return

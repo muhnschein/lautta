@@ -45,6 +45,17 @@ Page {
         pageStack.pop(pages[pages.length - 1])
     }
 
+    function reveal() {
+        var index = view && revealUri.length > 0 ? view.model.indexOf(revealUri) : -1
+        if (index < 0)
+            return
+        view.showIndex(index)
+        if (status !== PageStatus.Active)
+            return
+        view.flashed(revealUri)
+        revealUri = ""
+    }
+
     function leave() {
         abandoned = true
         if (status === PageStatus.Active)
@@ -86,8 +97,7 @@ Page {
         }
         if (shown && view)
             view.model.revisit()
-        else if (view && revealUri.length > 0)
-            view.reveal(revealUri)
+        reveal()
         shown = true
     }
 
@@ -125,6 +135,11 @@ Page {
             if (page.status === PageStatus.Active)
                 page.askPassword()
         }
+    }
+
+    Connections {
+        target: page.revealUri.length > 0 && page.view ? page.view.model : null
+        onStateChanged: page.reveal()
     }
 
     Connections {
