@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 fn indexed(store: &IndexStore, root: i64, text: &str) -> Vec<VPath> {
     let mut ids = Vec::new();
     store
-        .names_each(root, &VPath::root(), text, |id, _, _| {
+        .names_each(root, &VPath::root(), text, usize::MAX, |id, _, _| {
             ids.push(id);
             true
         })

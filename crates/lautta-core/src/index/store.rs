@@ -6,13 +6,14 @@ use crate::filter::fold_text;
 use crate::uri::LocationId;
 use crate::vpath::VPath;
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const SCHEMA_VERSION: i32 = 1;
 pub const QUERY_LIMIT: usize = 2000;
 const TRIGRAM_MIN: usize = 3;
+const WIDE_SHARE: usize = 8;
 
 const SCHEMA: &str = "
 CREATE TABLE root (
@@ -248,15 +249,19 @@ fn needle_glob(fold: &str) -> String {
     out
 }
 
-fn names_sql(by_literal: bool, below: &VPath) -> &'static str {
-    if by_literal {
-        "SELECT n.id, n.parent, n.name FROM node_fts f CROSS JOIN node n ON n.id = f.rowid
-         WHERE n.root = ?1 AND f.fold GLOB ?2"
-    } else if below.is_root() {
+const HOLDING_SQL: &str = "SELECT n.id, n.parent, n.name, n.root FROM node_fts f
+     CROSS JOIN node n ON n.id = f.rowid WHERE f.fold GLOB ?1";
+
+fn names_sql(below: &VPath) -> &'static str {
+    if below.is_root() {
         "SELECT id, parent, name FROM node WHERE root = ?1"
     } else {
         "SELECT id, parent, name FROM node WHERE root = ?1 AND parent >= ?2 AND parent < ?3"
     }
+}
+
+pub fn wide_after(names: i64) -> usize {
+    usize::try_from(names).unwrap_or(0) / WIDE_SHARE
 }
 
 fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8]> {
@@ -608,27 +613,52 @@ impl IndexStore {
         root: i64,
         below: &VPath,
         literal: &str,
+        wide_after: usize,
         mut each: impl FnMut(i64, &[u8], &[u8]) -> bool,
     ) -> Result<()> {
         let fold = fold_text(literal.trim());
-        let by_literal = fold.chars().count() >= TRIGRAM_MIN;
         let (low, high) = subtree_bounds(below);
+        let inside =
+            |parent: &[u8]| below.is_root() || parent == below.as_bytes() || parent.starts_with(&low);
         let conn = self.lock();
-        let mut stmt = conn.prepare(names_sql(by_literal, below)).map_err(sql)?;
-        let mut rows = if by_literal {
-            stmt.query(params![root, needle_glob(&fold)])
-        } else if below.is_root() {
+        let mut given: HashSet<i64> = HashSet::new();
+        if fold.chars().count() >= TRIGRAM_MIN {
+            let mut stmt = conn.prepare(HOLDING_SQL).map_err(sql)?;
+            let mut rows = stmt.query(params![needle_glob(&fold)]).map_err(sql)?;
+            let mut holding = 0usize;
+            loop {
+                let Some(row) = rows.next().map_err(sql)? else {
+                    return Ok(());
+                };
+                holding += 1;
+                if holding > wide_after {
+                    break;
+                }
+                let parent = blob(row, 1)?;
+                if row.get::<_, i64>(3).map_err(sql)? != root || !inside(parent) {
+                    continue;
+                }
+                let id = row.get(0).map_err(sql)?;
+                given.insert(id);
+                if !each(id, parent, blob(row, 2)?) {
+                    return Ok(());
+                }
+            }
+        }
+        let mut stmt = conn.prepare(names_sql(below)).map_err(sql)?;
+        let mut rows = if below.is_root() {
             stmt.query(params![root])
         } else {
             stmt.query(params![root, below.as_bytes(), high])
         }
         .map_err(sql)?;
         while let Some(row) = rows.next().map_err(sql)? {
+            let id = row.get(0).map_err(sql)?;
             let parent = blob(row, 1)?;
-            if !below.is_root() && parent != below.as_bytes() && !parent.starts_with(&low) {
+            if !inside(parent) || given.contains(&id) {
                 continue;
             }
-            if !each(row.get(0).map_err(sql)?, parent, blob(row, 2)?) {
+            if !each(id, parent, blob(row, 2)?) {
                 break;
             }
         }
@@ -707,7 +737,7 @@ pub(crate) fn names_containing(store: &IndexStore, root: i64, text: &str) -> Vec
     let needle = fold_text(text);
     let mut ids = Vec::new();
     store
-        .names_each(root, &VPath::root(), text, |id, _, name| {
+        .names_each(root, &VPath::root(), text, usize::MAX, |id, _, name| {
             if fold_text(&String::from_utf8_lossy(name)).contains(&needle) {
                 ids.push(id);
             }
@@ -821,8 +851,18 @@ mod tests {
     }
 
     fn scanned(s: &IndexStore, root: i64, below: &VPath, literal: &str) -> Vec<String> {
+        scanned_past(s, root, below, literal, usize::MAX)
+    }
+
+    fn scanned_past(
+        s: &IndexStore,
+        root: i64,
+        below: &VPath,
+        literal: &str,
+        wide_after: usize,
+    ) -> Vec<String> {
         let mut out = Vec::new();
-        s.names_each(root, below, literal, |_, parent, name| {
+        s.names_each(root, below, literal, wide_after, |_, parent, name| {
             out.push(format!(
                 "{}/{}",
                 String::from_utf8_lossy(parent),
@@ -937,7 +977,7 @@ mod tests {
         let conn = s.lock();
         for (below, args) in [(VPath::root(), 1), (vp("/Uni"), 3)] {
             let plan: Vec<String> = conn
-                .prepare(&format!("EXPLAIN QUERY PLAN {}", names_sql(false, &below)))
+                .prepare(&format!("EXPLAIN QUERY PLAN {}", names_sql(&below)))
                 .unwrap()
                 .query_map(rusqlite::params_from_iter(0..args), |row| row.get(3))
                 .unwrap()
@@ -951,15 +991,63 @@ mod tests {
     #[test]
     fn a_name_scan_ends_when_told_to() {
         let (_d, s, root) = tree();
-        for literal in ["", "notes"] {
-            let mut seen = 0;
-            s.names_each(root, &VPath::root(), literal, |_, _, _| {
-                seen += 1;
-                seen < 2
-            })
-            .unwrap();
-            assert_eq!(seen, 2, "{literal:?}");
+        for (literal, wide_after) in [("", usize::MAX), ("notes", usize::MAX), ("notes", 0), ("uni", 3)] {
+            for end in [1, 2, 4] {
+                let mut seen = 0;
+                s.names_each(root, &VPath::root(), literal, wide_after, |_, _, _| {
+                    seen += 1;
+                    seen < end
+                })
+                .unwrap();
+                assert_eq!(seen, end, "{literal:?} {wide_after}");
+            }
         }
+    }
+
+    #[test]
+    fn a_literal_too_many_names_hold_ends_in_the_scan_and_gives_each_name_once() {
+        let (_d, s, root) = tree();
+        let all = scanned(&s, root, &VPath::root(), "");
+        let holding = scanned(&s, root, &VPath::root(), "uni");
+        assert_eq!(holding.len(), 5);
+        assert!(all.len() > holding.len());
+        assert_eq!(scanned_past(&s, root, &VPath::root(), "uni", 6), holding);
+        for wide_after in 0..6 {
+            assert_eq!(
+                scanned_past(&s, root, &VPath::root(), "uni", wide_after),
+                all,
+                "{wide_after}"
+            );
+        }
+        let below = scanned(&s, root, &vp("/Uni"), "");
+        assert_eq!(below.len(), 3);
+        assert_eq!(scanned_past(&s, root, &vp("/Uni"), "uni", 4), below);
+        assert_eq!(
+            scanned_past(&s, root, &vp("/Unix"), "uni", 6),
+            ["Unix/unix notes.txt"]
+        );
+    }
+
+    #[test]
+    fn names_of_other_roots_that_hold_the_literal_count_as_well() {
+        let (_d, s, root) = tree();
+        let other = s.root("other", &VPath::root()).unwrap().id;
+        assert_ne!(other, root);
+        assert_eq!(scanned(&s, root, &VPath::root(), "uni").len(), 5);
+        assert_eq!(scanned_past(&s, other, &VPath::root(), "uni", 6), ["/Uni"]);
+        assert_eq!(
+            scanned_past(&s, other, &VPath::root(), "uni", 5),
+            ["/Uni", "/other notes.txt", "Uni/other thesis.txt"]
+        );
+    }
+
+    #[test]
+    fn a_literal_counts_as_wide_past_an_eighth_of_the_roots_names() {
+        assert_eq!(wide_after(0), 0);
+        assert_eq!(wide_after(7), 0);
+        assert_eq!(wide_after(8), 1);
+        assert_eq!(wide_after(100_000), 12_500);
+        assert_eq!(wide_after(-1), 0);
     }
 
     #[test]
@@ -967,9 +1055,9 @@ mod tests {
         let (_d, s, _) = tree();
         let conn = s.lock();
         let plan: Vec<String> = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", names_sql(true, &VPath::root())))
+            .prepare(&format!("EXPLAIN QUERY PLAN {HOLDING_SQL}"))
             .unwrap()
-            .query_map(rusqlite::params![1, "*notes*"], |row| row.get(3))
+            .query_map(rusqlite::params!["*notes*"], |row| row.get(3))
             .unwrap()
             .map(|detail| detail.unwrap())
             .collect();
@@ -982,7 +1070,7 @@ mod tests {
     fn entries_come_back_whole_under_their_ids() {
         let (_d, s, root) = tree();
         let mut ids = BTreeMap::new();
-        s.names_each(root, &VPath::root(), "", |id, _, name| {
+        s.names_each(root, &VPath::root(), "", usize::MAX, |id, _, name| {
             ids.insert(String::from_utf8_lossy(name).into_owned(), id);
             true
         })

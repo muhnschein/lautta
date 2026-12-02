@@ -5,7 +5,7 @@ use crate::error::{ErrorKind, Result};
 use crate::fuzzy::Scratch;
 use crate::index::crawl::{Crawl, CrawlOutcome};
 use crate::index::sched::{lower_this_thread, Conditions, Mode};
-use crate::index::store::{IndexStore, IndexedEntry, RootInfo, RootState, QUERY_LIMIT};
+use crate::index::store::{wide_after, IndexStore, IndexedEntry, RootInfo, RootState, QUERY_LIMIT};
 use crate::locations::{Location, LocationKind};
 use crate::search::{NameMatcher, Relevance, SearchHit};
 use crate::uri::{LocationId, Uri};
@@ -222,9 +222,12 @@ impl Core {
         let mut scratch = Scratch::default();
         let mut found: Vec<(Relevance, i64)> = Vec::new();
         let mut folder: (Vec<u8>, bool) = (Vec::new(), true);
-        let _ = index
-            .store
-            .names_each(root.id, below, names.literal(), |id, parent, name| {
+        let _ = index.store.names_each(
+            root.id,
+            below,
+            names.literal(),
+            wide_after(root.names),
+            |id, parent, name| {
                 if stop.load(Ordering::Relaxed) {
                     return false;
                 }
@@ -240,7 +243,8 @@ impl Core {
                     found.push((relevance, id));
                 }
                 true
-            });
+            },
+        );
         found.sort_unstable();
         let mut hits = Vec::new();
         for best in found.chunks(LOOKUP_CHUNK) {
