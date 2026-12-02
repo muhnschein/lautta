@@ -451,6 +451,7 @@ Page {
             }
             visible: !recentView.visible
             clip: true
+            currentIndex: -1
             model: searchModel
             delegate: listRow
 

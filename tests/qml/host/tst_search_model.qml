@@ -5,6 +5,9 @@ import Lautta 1.0
 Item {
     id: root
     property bool reachedEnd
+    property int resets: 0
+    property int removals: 0
+    property int inserts: 0
 
     SearchTestSupport { id: support }
     SearchModel {
@@ -277,6 +280,22 @@ Item {
               "a device row names its folder from the top: " + (rows.count === 1 ? rows.itemAt(0).rowPlace : rows.count))
         check(rows.itemAt(0).rowSection === "" && rows.itemAt(0).rowGroup === "@device", "no section, the group is kept")
         model.scope = "folder"
+
+        var alternating = []
+        for (var n = 0; n < 600; ++n) {
+            var numbered = "zq" + ("00" + n).slice(-3) + ".bin"
+            alternating.push(numbered)
+            support.write("Documents/srch_t1/Many/" + (n % 2 ? "odd" : "even") + "/" + numbered, "z", 1000000000)
+        }
+        model.modelReset.connect(function () { root.resets++ })
+        model.rowsRemoved.connect(function () { root.removals++ })
+        model.rowsInserted.connect(function () { root.inserts++ })
+        run("zq", "fuzzy", [], "any", "any", false)
+        check(ordered() === alternating.join(","),
+              "names of two folders that alternate in rank are listed in rank order: " + rows.count)
+        check(resets === 1, "later rows slide in, the list is only cleared as the search starts: " + resets)
+        check(inserts === 258, "the first folder is one insert, of the second 256 runs slide in and the rest is one: " + inserts)
+        check(removals === 1, "past the exact runs the rows below are replaced once: " + removals)
 
         model.rootUri = "lautta://user-documents/nonexistent_dir"
         run("x", "substring", [], "any", "any", false)

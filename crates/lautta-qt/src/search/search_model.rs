@@ -67,7 +67,7 @@ struct GroupState {
 
 type Rank = (Relevance, Reverse<i64>, String);
 
-const RESET_ABOVE: usize = 64;
+const EXACT_RUNS: usize = 256;
 
 struct Finished {
     ranked: bool,
@@ -150,6 +150,7 @@ pub struct SearchModel {
     scopeLocationsJson: qt_method!(fn(&self) -> QString),
 
     rows: Vec<Row>,
+    rest: std::vec::IntoIter<Row>,
     group_sizes: Vec<usize>,
     groups: Vec<GroupState>,
     generation: u64,
@@ -169,11 +170,14 @@ impl Drop for SearchModel {
 
 impl QAbstractListModel for SearchModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        (self.rows.len() + self.rest.len()) as i32
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
-        let Some(r) = usize::try_from(index.row()).ok().and_then(|i| self.rows.get(i)) else {
+        let Some(r) = usize::try_from(index.row())
+            .ok()
+            .and_then(|i| shown(&self.rows, &self.rest, i))
+        else {
             return QVariant::default();
         };
         let text = |s: &str| QVariant::from(QString::from(s));
@@ -668,28 +672,13 @@ impl SearchModel {
         }
     }
 
-    fn merge_rows(&mut self, mut rows: Vec<Row>) {
-        rows.sort_by(|a, b| a.rank.cmp(&b.rank));
-        if rows.len() > RESET_ABOVE && !self.rows.is_empty() {
-            self.begin_reset_model();
-            self.rows = merged(std::mem::take(&mut self.rows), rows);
-            self.end_reset_model();
-        } else {
-            for (at, run) in runs(&self.rows, rows) {
-                self.begin_insert_rows(at as i32, (at + run.len()) as i32 - 1);
-                self.rows.splice(at..at, run);
-                self.end_insert_rows();
-            }
-        }
-    }
-
     fn add_rows(&mut self, group: usize, rows: Vec<Row>) {
         if rows.is_empty() || group >= self.group_sizes.len() {
             return;
         }
         let n = rows.len();
         if self.ranked {
-            self.merge_rows(rows);
+            merge_ranked(self, rows, EXACT_RUNS);
         } else {
             let at = insert_at(&self.group_sizes, group);
             self.begin_insert_rows(at as i32, (at + n) as i32 - 1);
@@ -705,17 +694,97 @@ impl SearchModel {
     }
 }
 
-fn runs(old: &[Row], new: Vec<Row>) -> Vec<(usize, Vec<Row>)> {
+impl Ranked for SearchModel {
+    fn parts(&mut self) -> (&mut Vec<Row>, &mut std::vec::IntoIter<Row>) {
+        (&mut self.rows, &mut self.rest)
+    }
+
+    fn inserting(&mut self, at: usize, count: usize) {
+        self.begin_insert_rows(at as i32, (at + count) as i32 - 1);
+    }
+
+    fn inserted(&mut self) {
+        self.end_insert_rows();
+    }
+
+    fn removing(&mut self, at: usize, count: usize) {
+        self.begin_remove_rows(at as i32, (at + count) as i32 - 1);
+    }
+
+    fn removed(&mut self) {
+        self.end_remove_rows();
+    }
+}
+
+trait Ranked {
+    fn parts(&mut self) -> (&mut Vec<Row>, &mut std::vec::IntoIter<Row>);
+    fn inserting(&mut self, at: usize, count: usize);
+    fn inserted(&mut self);
+    fn removing(&mut self, at: usize, count: usize);
+    fn removed(&mut self);
+}
+
+fn shown<'a>(rows: &'a [Row], rest: &'a std::vec::IntoIter<Row>, at: usize) -> Option<&'a Row> {
+    match at.checked_sub(rows.len()) {
+        None => rows.get(at),
+        Some(behind) => rest.as_slice().get(behind),
+    }
+}
+
+fn merge_ranked(list: &mut impl Ranked, mut new: Vec<Row>, exact: usize) {
+    new.sort_by(|a, b| a.rank.cmp(&b.rank));
+    let (rows, rest) = list.parts();
+    let (runs, late) = runs(rows, new, exact);
+    *rest = std::mem::take(rows).into_iter();
+    let mut taken = 0;
+    for (before, run) in runs {
+        let (rows, rest) = list.parts();
+        rows.extend(rest.by_ref().take(before - taken));
+        taken = before;
+        let at = rows.len();
+        list.inserting(at, run.len());
+        list.parts().0.extend(run);
+        list.inserted();
+    }
+    if let Some(first) = late.first() {
+        let (rows, rest) = list.parts();
+        let kept = rest.as_slice().partition_point(|r| r.rank <= first.rank);
+        rows.extend(rest.by_ref().take(kept));
+        let (at, replaced) = (rows.len(), rest.len());
+        let mut tail = late;
+        if replaced > 0 {
+            list.removing(at, replaced);
+            let old: Vec<Row> = list.parts().1.by_ref().collect();
+            list.removed();
+            tail = merged(old, tail);
+        }
+        list.inserting(at, tail.len());
+        list.parts().0.extend(tail);
+        list.inserted();
+    }
+    let (rows, rest) = list.parts();
+    rows.extend(rest.by_ref());
+}
+
+fn runs(old: &[Row], new: Vec<Row>, exact: usize) -> (Vec<(usize, Vec<Row>)>, Vec<Row>) {
     let mut out: Vec<(usize, Vec<Row>)> = Vec::new();
+    let mut late = Vec::new();
     let mut from = 0;
-    for (added, row) in new.into_iter().enumerate() {
+    let mut new = new.into_iter();
+    for row in new.by_ref() {
         from += old[from..].partition_point(|r| r.rank <= row.rank);
+        let full = out.len() == exact;
         match out.last_mut() {
-            Some((start, run)) if *start + run.len() == from + added => run.push(row),
-            _ => out.push((from + added, vec![row])),
+            Some((before, run)) if *before == from => run.push(row),
+            _ if full => {
+                late.push(row);
+                break;
+            }
+            _ => out.push((from, vec![row])),
         }
     }
-    out
+    late.extend(new);
+    (out, late)
 }
 
 fn merged(old: Vec<Row>, new: Vec<Row>) -> Vec<Row> {
@@ -749,10 +818,13 @@ impl Finished {
 
 #[cfg(test)]
 mod tests {
-    use super::{insert_at, merged, runs, Finished, GroupState, Row};
+    use super::{
+        insert_at, merge_ranked, merged, runs, shown, Finished, GroupState, Ranked, Row, SearchModel,
+    };
     use lautta_core::app_search::{SearchRequest, SearchScope};
     use lautta_core::fuzzy::Scratch;
     use lautta_core::search::{MatchMode, NameMatcher};
+    use qmetaobject::QAbstractListModel;
     use std::cmp::Reverse;
 
     fn finished(limited: bool) -> Finished {
@@ -849,20 +921,22 @@ mod tests {
     }
 
     fn placed(old: &[Row], new: Vec<Row>) -> Vec<(usize, Vec<String>)> {
-        runs(old, new)
+        let (exact, late) = runs(old, new, usize::MAX);
+        assert!(late.is_empty());
+        exact
             .into_iter()
-            .map(|(at, run)| (at, run.into_iter().map(|r| r.uri).collect()))
+            .map(|(before, run)| (before, run.into_iter().map(|r| r.uri).collect()))
             .collect()
     }
 
     fn texts(runs: &[(usize, &[&str])]) -> Vec<(usize, Vec<String>)> {
         runs.iter()
-            .map(|(at, run)| (*at, run.iter().map(|uri| (*uri).to_owned()).collect()))
+            .map(|(before, run)| (*before, run.iter().map(|uri| (*uri).to_owned()).collect()))
             .collect()
     }
 
     #[test]
-    fn a_small_batch_goes_in_as_one_run_per_gap_behind_rows_that_rank_the_same() {
+    fn a_batch_goes_in_as_one_run_per_gap_behind_rows_that_rank_the_same() {
         let old = vec![
             row("report.txt", 1, "first"),
             row("report.txt", 1, "second"),
@@ -880,8 +954,8 @@ mod tests {
             placed(&old, new),
             texts(&[
                 (0, &["top-a", "top-b"]),
-                (4, &["same", "word"]),
-                (7, &["older", "last"])
+                (2, &["same", "word"]),
+                (3, &["older", "last"])
             ])
         );
         assert_eq!(
@@ -900,42 +974,200 @@ mod tests {
     }
 
     #[test]
-    fn runs_applied_in_turn_give_the_merged_order() {
-        let mut list = vec![
+    fn rows_past_the_exact_runs_are_left_for_the_tail() {
+        let old = vec![
             row("report.txt", 1, "o1"),
             row("a report.txt", 1, "o2"),
-            row("annualReport.txt", 1, "o3"),
-            row("myreport.txt", 1, "o4"),
+            row("myreport.txt", 1, "o3"),
         ];
         let new = || {
             vec![
                 row("report", 1, "n1"),
-                row("report.txt", 1, "n2"),
-                row("b report.txt", 3, "n3"),
-                row("annualReport.txt", 5, "n4"),
-                row("annualReport.txt", 0, "n5"),
-                row("myreports.txt", 1, "n6"),
+                row("report.txt", 0, "n2"),
+                row("report.txt", 0, "n3"),
+                row("b report.txt", 1, "n4"),
+                row("myreports.txt", 1, "n5"),
             ]
         };
-        let whole = merged(std::mem::take(&mut list), new());
-        let mut list = vec![
+        let (exact, late) = runs(&old, new(), 2);
+        assert_eq!(exact.len(), 2);
+        assert_eq!(exact[0].0, 0);
+        assert_eq!(uris(&exact[0].1), ["n1"]);
+        assert_eq!(exact[1].0, 1);
+        assert_eq!(uris(&exact[1].1), ["n2", "n3"]);
+        assert_eq!(uris(&late), ["n4", "n5"]);
+        let (exact, late) = runs(&old, new(), 0);
+        assert!(exact.is_empty());
+        assert_eq!(uris(&late), ["n1", "n2", "n3", "n4", "n5"]);
+        let (exact, late) = runs(&old, new(), 4);
+        assert_eq!(exact.len(), 4);
+        assert!(late.is_empty());
+    }
+
+    #[derive(Default)]
+    struct Watched {
+        rows: Vec<Row>,
+        rest: std::vec::IntoIter<Row>,
+        seen: Vec<String>,
+        change: Option<(usize, usize)>,
+        inserts: usize,
+        removes: usize,
+        dropped: Vec<(usize, usize)>,
+    }
+
+    impl Watched {
+        fn holding(rows: Vec<Row>) -> Watched {
+            Watched {
+                seen: rows.iter().map(|r| r.uri.clone()).collect(),
+                rows,
+                ..Watched::default()
+            }
+        }
+
+        fn listed(&self) -> Vec<String> {
+            let count = self.rows.len() + self.rest.len();
+            (0..count)
+                .map(|at| shown(&self.rows, &self.rest, at).unwrap().uri.clone())
+                .collect()
+        }
+
+        fn begin(&mut self, at: usize, count: usize) {
+            assert!(self.change.is_none());
+            assert!(count > 0);
+            assert_eq!(self.seen, self.listed());
+            self.change = Some((at, count));
+        }
+    }
+
+    impl Ranked for Watched {
+        fn parts(&mut self) -> (&mut Vec<Row>, &mut std::vec::IntoIter<Row>) {
+            (&mut self.rows, &mut self.rest)
+        }
+
+        fn inserting(&mut self, at: usize, count: usize) {
+            self.begin(at, count);
+        }
+
+        fn inserted(&mut self) {
+            let (at, count) = self.change.take().unwrap();
+            let listed = self.listed();
+            self.seen.splice(at..at, listed[at..at + count].iter().cloned());
+            assert_eq!(self.seen, listed);
+            self.inserts += 1;
+        }
+
+        fn removing(&mut self, at: usize, count: usize) {
+            self.begin(at, count);
+        }
+
+        fn removed(&mut self) {
+            let (at, count) = self.change.take().unwrap();
+            self.seen.drain(at..at + count);
+            assert_eq!(self.seen, self.listed());
+            self.removes += 1;
+            self.dropped.push((at, count));
+        }
+    }
+
+    fn old_rows() -> Vec<Row> {
+        vec![
             row("report.txt", 1, "o1"),
             row("a report.txt", 1, "o2"),
             row("annualReport.txt", 1, "o3"),
             row("myreport.txt", 1, "o4"),
-        ];
-        for (at, run) in runs(&list, new()) {
-            list.splice(at..at, run);
+        ]
+    }
+
+    fn new_rows() -> Vec<Row> {
+        vec![
+            row("myreports.txt", 1, "n6"),
+            row("report", 1, "n1"),
+            row("annualReport.txt", 0, "n5"),
+            row("report.txt", 1, "n2"),
+            row("annualReport.txt", 5, "n4"),
+            row("b report.txt", 3, "n3"),
+        ]
+    }
+
+    const MERGED: [&str; 10] = ["n1", "o1", "n2", "n3", "o2", "n4", "o3", "n5", "o4", "n6"];
+
+    #[test]
+    fn a_batch_slides_into_the_ranked_rows_one_insert_per_gap() {
+        let mut list = Watched::holding(old_rows());
+        merge_ranked(&mut list, new_rows(), 8);
+        assert_eq!(uris(&list.rows), MERGED);
+        assert_eq!(list.seen, MERGED);
+        assert_eq!(list.rest.len(), 0);
+        assert_eq!((list.inserts, list.removes), (5, 0));
+    }
+
+    #[test]
+    fn past_the_exact_runs_the_rows_below_are_replaced_in_one_go() {
+        for exact in 0..4 {
+            let mut list = Watched::holding(old_rows());
+            merge_ranked(&mut list, new_rows(), exact);
+            assert_eq!(uris(&list.rows), MERGED, "exact {exact}");
+            assert_eq!(list.seen, MERGED, "exact {exact}");
+            assert_eq!(list.rest.len(), 0);
+            assert_eq!((list.inserts, list.removes), (exact + 1, 1), "exact {exact}");
         }
-        assert_eq!(uris(&list), uris(&whole));
+        let mut list = Watched::holding(old_rows());
+        merge_ranked(&mut list, new_rows(), 4);
+        assert_eq!(uris(&list.rows), MERGED);
+        assert_eq!((list.inserts, list.removes), (5, 0));
+    }
+
+    #[test]
+    fn a_first_batch_is_one_insert_and_an_empty_one_is_none() {
+        let mut list = Watched::default();
+        merge_ranked(&mut list, new_rows(), 8);
+        assert_eq!(uris(&list.rows), ["n1", "n2", "n3", "n4", "n5", "n6"]);
+        assert_eq!((list.inserts, list.removes), (1, 0));
+        merge_ranked(&mut list, Vec::new(), 8);
+        assert_eq!(list.seen, ["n1", "n2", "n3", "n4", "n5", "n6"]);
+        assert_eq!((list.inserts, list.removes), (1, 0));
+        let mut list = Watched::default();
+        merge_ranked(&mut list, new_rows(), 0);
+        assert_eq!(list.seen, ["n1", "n2", "n3", "n4", "n5", "n6"]);
+        assert_eq!((list.inserts, list.removes), (1, 0));
+    }
+
+    #[test]
+    fn old_rows_that_rank_like_the_first_late_row_stay_in_place() {
+        let mut list = Watched::holding(old_rows());
+        merge_ranked(&mut list, vec![row("a report.txt", 1, "like-o2")], 0);
+        assert_eq!(list.seen, ["o1", "o2", "like-o2", "o3", "o4"]);
+        assert_eq!(list.dropped, [(2, 2)]);
+    }
+
+    #[test]
+    fn late_rows_that_all_rank_last_go_in_without_a_removal() {
+        let mut list = Watched::holding(old_rows());
+        let new = vec![
+            row("report", 1, "top"),
+            row("myreports.txt", 1, "end-a"),
+            row("myreports2.txt", 1, "end-b"),
+        ];
+        merge_ranked(&mut list, new, 1);
+        assert_eq!(list.seen, ["top", "o1", "o2", "o3", "o4", "end-a", "end-b"]);
+        assert_eq!((list.inserts, list.removes), (2, 0));
+    }
+
+    #[test]
+    fn rows_a_merge_has_not_reached_yet_still_count_and_show() {
+        let mut model = SearchModel::default();
+        model.rows = vec![row("report", 1, "moved")];
+        model.rest = vec![row("report.txt", 1, "next"), row("myreport.txt", 1, "last")].into_iter();
+        assert_eq!(model.row_count(), 3);
+        let at = |i| shown(&model.rows, &model.rest, i).map(|r| r.uri.as_str());
         assert_eq!(
-            uris(&list),
-            ["n1", "o1", "n2", "n3", "o2", "n4", "o3", "n5", "o4", "n6"]
+            [at(0), at(1), at(2), at(3)],
+            [Some("moved"), Some("next"), Some("last"), None]
         );
     }
 
     #[test]
-    fn a_big_batch_merges_into_the_ranked_rows_keeping_old_rows_first_among_equals() {
+    fn merged_rows_keep_old_rows_first_among_equals() {
         let old = vec![
             row("report.txt", 1, "old-best"),
             row("a report.txt", 1, "old-word"),
