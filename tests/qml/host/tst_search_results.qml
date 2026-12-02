@@ -105,6 +105,8 @@ Item {
               "text of two kinds: " + model.shareType(JSON.stringify([base + "a/plan_one.txt", base + "b/plan_two.md"])))
         check(model.shareType(JSON.stringify([base + "a/plan_one.txt", base + "plans"])) === "application/octet-stream",
               "a file and a folder")
+        check(model.shareType(JSON.stringify([base + "plans"])) === "inode/directory",
+              "a folder: " + model.shareType(JSON.stringify([base + "plans"])))
         check(model.shareType(JSON.stringify([base + "nowhere.txt"])) === "application/octet-stream",
               "an unknown uri has no type")
     }
