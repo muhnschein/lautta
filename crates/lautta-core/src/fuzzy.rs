@@ -52,6 +52,7 @@ struct Term {
     typed: String,
     text: String,
     atom: Atom,
+    piece: Option<Atom>,
 }
 
 fn is_subsequence(needle: &str, hay: &str) -> bool {
@@ -85,6 +86,8 @@ impl Term {
             CaseMatching::Ignore
         };
         let atom = Atom::new(&text, case, Normalization::Never, atom_kind, false);
+        let piece = (kind == Kind::Fuzzy)
+            .then(|| Atom::new(&text, case, Normalization::Never, AtomKind::Substring, false));
         Some(Term {
             kind,
             inverse,
@@ -92,6 +95,7 @@ impl Term {
             typed: raw.to_owned(),
             text,
             atom,
+            piece,
         })
     }
 
@@ -131,7 +135,12 @@ impl Term {
         let score = match marks {
             Some(marks) => {
                 let kept = marks.len();
-                let score = self.atom.indices(hay, matcher, marks);
+                let score = match &self.piece {
+                    Some(piece) if piece.indices(hay, matcher, marks).is_some() => {
+                        self.atom.score(hay, matcher)
+                    }
+                    _ => self.atom.indices(hay, matcher, marks),
+                };
                 if score.is_none() {
                     marks.truncate(kept);
                 }
@@ -643,6 +652,23 @@ mod tests {
         assert_eq!(ranges("zzz | rep | port", "report"), [(0, 3)]);
         assert_eq!(ranges("", "report"), []);
         assert_eq!(ranges("zzz", "report"), []);
+    }
+
+    #[test]
+    fn a_word_the_name_holds_in_one_piece_is_marked_in_one_piece() {
+        assert_eq!(ranges("report", "preport.txt"), [(1, 6)]);
+        assert_eq!(ranges("report", "My Report.txt"), [(3, 6)]);
+        assert_eq!(ranges("Report", "report Report.txt"), [(7, 6)]);
+        assert_eq!(ranges("resume", "le r\u{e9}sum\u{e9}.txt"), [(3, 6)]);
+        assert_eq!(ranges("txt report", "preport.txt"), [(1, 6), (8, 3)]);
+        assert_eq!(ranges("report", "preport report.txt"), [(8, 6)]);
+        assert_eq!(ranges("reportt", "preport.txt"), [(1, 6), (8, 1)]);
+        assert_eq!(
+            score("report", "preport.txt"),
+            Pattern::parse("report")
+                .locate("preport.txt", &mut Scratch::default())
+                .map(|found| found.score)
+        );
     }
 
     #[test]
