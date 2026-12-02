@@ -2579,5 +2579,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Не са показани всички резултати. Стеснете търсенето, за да видите останалите.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Размито търсене</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Намира имена, в които въведените букви са в този ред, дори с други букви между тях. Думите може да са в произволен ред. Главна буква съвпада само с главна буква. Знаците променят как съвпада една дума: &apos;дума трябва да е в името като едно цяло, ^дума в началото, дума$ в края, а !дума не трябва да е в името.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Най-добрите съвпадения първи</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Показва резултатите като един списък с най-добрите съвпадения най-горе. Когато е изключено, резултатите са групирани по място и подредени по име.</translation>
+    </message>
 </context>
 </TS>

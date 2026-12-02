@@ -248,6 +248,24 @@ fn needle_glob(fold: &str) -> String {
     out
 }
 
+fn names_sql(by_literal: bool, below: &VPath) -> &'static str {
+    if by_literal {
+        "SELECT n.id, n.parent, n.name FROM node_fts f JOIN node n ON n.id = f.rowid
+         WHERE n.root = ?1 AND f.fold GLOB ?2"
+    } else if below.is_root() {
+        "SELECT id, parent, name FROM node WHERE root = ?1"
+    } else {
+        "SELECT id, parent, name FROM node WHERE root = ?1 AND parent >= ?2 AND parent < ?3"
+    }
+}
+
+fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8]> {
+    row.get_ref(column)
+        .map_err(sql)?
+        .as_blob()
+        .map_err(|e| sql(e.into()))
+}
+
 fn subtree_bounds(folder: &VPath) -> (Vec<u8>, Vec<u8>) {
     let mut low = folder.as_bytes().to_vec();
     if !folder.is_root() {
@@ -585,64 +603,69 @@ impl IndexStore {
         tx.commit().map_err(sql)
     }
 
-    pub fn query(&self, roots: &[i64], text: &str, limit: usize) -> Result<Vec<IndexedEntry>> {
-        let mut out = Vec::new();
-        self.query_each(roots, text, |found| {
-            out.push(found);
-            out.len() < limit
-        })?;
-        Ok(out)
+    pub fn names_each(
+        &self,
+        root: i64,
+        below: &VPath,
+        literal: &str,
+        mut each: impl FnMut(i64, &[u8], &[u8]),
+    ) -> Result<()> {
+        let fold = fold_text(literal.trim());
+        let by_literal = fold.chars().count() >= TRIGRAM_MIN;
+        let (low, high) = subtree_bounds(below);
+        let conn = self.lock();
+        let mut stmt = conn.prepare(names_sql(by_literal, below)).map_err(sql)?;
+        let mut rows = if by_literal {
+            stmt.query(params![root, needle_glob(&fold)])
+        } else if below.is_root() {
+            stmt.query(params![root])
+        } else {
+            stmt.query(params![root, below.as_bytes(), high])
+        }
+        .map_err(sql)?;
+        while let Some(row) = rows.next().map_err(sql)? {
+            let parent = blob(row, 1)?;
+            if !below.is_root() && parent != below.as_bytes() && !parent.starts_with(&low) {
+                continue;
+            }
+            each(row.get(0).map_err(sql)?, parent, blob(row, 2)?);
+        }
+        Ok(())
     }
 
-    pub fn query_each(
-        &self,
-        roots: &[i64],
-        text: &str,
-        mut each: impl FnMut(IndexedEntry) -> bool,
-    ) -> Result<()> {
-        if roots.is_empty() {
-            return Ok(());
-        }
-        let fold = fold_text(text.trim());
-        let ids = roots.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    pub fn entries(&self, ids: &[i64]) -> Result<HashMap<i64, IndexedEntry>> {
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
         let conn = self.lock();
-        let base = "SELECT n.root, n.parent, n.name, n.kind, n.flags, n.size, n.mtime_ms FROM node n";
-        let (sql_text, arg) = if fold.chars().count() >= TRIGRAM_MIN {
-            (
-                format!(
-                    "{base} JOIN node_fts f ON f.rowid = n.id
-                     WHERE f.fold GLOB ?1 AND n.root IN ({ids})"
-                ),
-                needle_glob(&fold),
-            )
-        } else {
-            (
-                format!("{base} WHERE instr(n.fold, ?1) > 0 AND n.root IN ({ids})"),
-                fold,
-            )
-        };
-        let mut stmt = conn.prepare(&sql_text).map_err(sql)?;
-        let rows = stmt
-            .query_map(params![arg], |r| {
-                let parent: Vec<u8> = r.get(1)?;
-                let name: Vec<u8> = r.get(2)?;
-                let mut e = Entry::new(&name, kind_of(r.get(3)?));
-                e.flags = EntryFlags::from_bits_truncate(r.get::<_, i64>(4)? as u16);
-                e.size = r.get::<_, Option<i64>>(5)?.and_then(|s| u64::try_from(s).ok());
-                e.modified = r.get::<_, Option<i64>>(6)?.map(ms_to_system_time);
-                Ok((r.get::<_, i64>(0)?, parent, e))
-            })
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT id, root, parent, name, kind, flags, size, mtime_ms FROM node WHERE id IN ({list})"
+            ))
             .map_err(sql)?;
-        for row in rows {
-            let (root, parent, entry) = row.map_err(sql)?;
+        let mut rows = stmt.query([]).map_err(sql)?;
+        let mut out = HashMap::with_capacity(ids.len());
+        while let Some(r) = rows.next().map_err(sql)? {
+            let parent: Vec<u8> = r.get(2).map_err(sql)?;
             let Ok(folder) = VPath::parse(&parent) else {
                 continue;
             };
-            if !each(IndexedEntry { root, folder, entry }) {
-                break;
-            }
+            let name: Vec<u8> = r.get(3).map_err(sql)?;
+            let mut entry = Entry::new(&name, kind_of(r.get(4).map_err(sql)?));
+            entry.flags = EntryFlags::from_bits_truncate(r.get::<_, i64>(5).map_err(sql)? as u16);
+            entry.size = r
+                .get::<_, Option<i64>>(6)
+                .map_err(sql)?
+                .and_then(|s| u64::try_from(s).ok());
+            entry.modified = r.get::<_, Option<i64>>(7).map_err(sql)?.map(ms_to_system_time);
+            out.insert(
+                r.get(0).map_err(sql)?,
+                IndexedEntry {
+                    root: r.get(1).map_err(sql)?,
+                    folder,
+                    entry,
+                },
+            );
         }
-        Ok(())
+        Ok(out)
     }
 
     #[cfg(test)]
@@ -678,8 +701,28 @@ impl IndexStore {
 }
 
 #[cfg(test)]
+pub(crate) fn names_containing(store: &IndexStore, root: i64, text: &str) -> Vec<String> {
+    let needle = fold_text(text);
+    let mut ids = Vec::new();
+    store
+        .names_each(root, &VPath::root(), text, |id, _, name| {
+            if fold_text(&String::from_utf8_lossy(name)).contains(&needle) {
+                ids.push(id);
+            }
+        })
+        .unwrap();
+    store
+        .entries(&ids)
+        .unwrap()
+        .into_values()
+        .map(|found| found.folder.join(&found.entry.name).unwrap().display())
+        .collect()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use std::time::{Duration, SystemTime};
 
     fn store() -> (tempfile::TempDir, IndexStore) {
@@ -704,11 +747,9 @@ mod tests {
     }
 
     fn found(s: &IndexStore, roots: &[i64], text: &str) -> Vec<String> {
-        let mut out: Vec<String> = s
-            .query(roots, text, QUERY_LIMIT)
-            .unwrap()
-            .into_iter()
-            .map(|h| h.folder.join(&h.entry.name).unwrap().display())
+        let mut out: Vec<String> = roots
+            .iter()
+            .flat_map(|root| names_containing(s, *root, text))
             .collect();
         out.sort();
         out
@@ -774,6 +815,152 @@ mod tests {
         );
         assert!(found(&s, &[], "budget").is_empty());
         assert!(s.integrity_ok());
+    }
+
+    fn scanned(s: &IndexStore, root: i64, below: &VPath, literal: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        s.names_each(root, below, literal, |_, parent, name| {
+            out.push(format!(
+                "{}/{}",
+                String::from_utf8_lossy(parent),
+                String::from_utf8_lossy(name)
+            ));
+        })
+        .unwrap();
+        out.sort();
+        out
+    }
+
+    fn tree() -> (tempfile::TempDir, IndexStore, i64) {
+        let (d, s) = store();
+        let r = s.root("l", &VPath::root()).unwrap();
+        let other = s.root("other", &VPath::root()).unwrap();
+        s.replace_folder(
+            r.id,
+            &VPath::root(),
+            &[
+                dir("Uni"),
+                dir("Uni-old"),
+                dir("Uni.bak"),
+                dir("Unix"),
+                file("notes.txt"),
+            ],
+        )
+        .unwrap();
+        s.replace_folder(r.id, &vp("/Uni"), &[file("thesis.txt"), dir("Deep")])
+            .unwrap();
+        s.replace_folder(r.id, &vp("/Uni/Deep"), &[file("deep notes.md")])
+            .unwrap();
+        s.replace_folder(r.id, &vp("/Uni-old"), &[file("old notes.txt")])
+            .unwrap();
+        s.replace_folder(r.id, &vp("/Uni.bak"), &[file("bak notes.txt")])
+            .unwrap();
+        s.replace_folder(r.id, &vp("/Unix"), &[file("unix notes.txt")])
+            .unwrap();
+        s.replace_folder(other.id, &VPath::root(), &[dir("Uni"), file("other notes.txt")])
+            .unwrap();
+        s.replace_folder(other.id, &vp("/Uni"), &[file("other thesis.txt")])
+            .unwrap();
+        (d, s, r.id)
+    }
+
+    #[test]
+    fn a_name_scan_gives_every_name_of_the_root_and_none_of_another() {
+        let (_d, s, root) = tree();
+        assert_eq!(
+            scanned(&s, root, &VPath::root(), ""),
+            [
+                "/Uni",
+                "/Uni-old",
+                "/Uni.bak",
+                "/Unix",
+                "/notes.txt",
+                "Uni-old/old notes.txt",
+                "Uni.bak/bak notes.txt",
+                "Uni/Deep",
+                "Uni/Deep/deep notes.md",
+                "Uni/thesis.txt",
+                "Unix/unix notes.txt",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_scan_below_a_folder_leaves_out_folders_that_only_start_alike() {
+        let (_d, s, root) = tree();
+        let below = ["Uni/Deep", "Uni/Deep/deep notes.md", "Uni/thesis.txt"];
+        assert_eq!(scanned(&s, root, &vp("/Uni"), ""), below);
+        assert_eq!(
+            scanned(&s, root, &vp("/Uni"), "no"),
+            below,
+            "a short literal scans"
+        );
+        assert_eq!(
+            scanned(&s, root, &vp("/Uni"), "notes"),
+            ["Uni/Deep/deep notes.md"]
+        );
+        assert_eq!(
+            scanned(&s, root, &vp("/Uni/Deep"), ""),
+            ["Uni/Deep/deep notes.md"]
+        );
+        assert!(scanned(&s, root, &vp("/Un"), "").is_empty());
+    }
+
+    #[test]
+    fn a_literal_of_three_letters_narrows_the_scan_to_names_that_hold_it() {
+        let (_d, s, root) = tree();
+        assert_eq!(
+            scanned(&s, root, &VPath::root(), "NOTES"),
+            [
+                "/notes.txt",
+                "Uni-old/old notes.txt",
+                "Uni.bak/bak notes.txt",
+                "Uni/Deep/deep notes.md",
+                "Unix/unix notes.txt",
+            ]
+        );
+        assert_eq!(
+            scanned(&s, root, &VPath::root(), " uni "),
+            ["/Uni", "/Uni-old", "/Uni.bak", "/Unix", "Unix/unix notes.txt"]
+        );
+        assert_eq!(scanned(&s, root, &VPath::root(), "un").len(), 11);
+        assert!(scanned(&s, root, &VPath::root(), "nowhere").is_empty());
+    }
+
+    #[test]
+    fn the_name_scan_reads_only_the_name_index() {
+        let (_d, s, _) = tree();
+        let conn = s.lock();
+        for (below, args) in [(VPath::root(), 1), (vp("/Uni"), 3)] {
+            let plan: Vec<String> = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {}", names_sql(false, &below)))
+                .unwrap()
+                .query_map(rusqlite::params_from_iter(0..args), |row| row.get(3))
+                .unwrap()
+                .map(|detail| detail.unwrap())
+                .collect();
+            assert_eq!(plan.len(), 1, "{plan:?}");
+            assert!(plan[0].contains("USING COVERING INDEX"), "{plan:?}");
+        }
+    }
+
+    #[test]
+    fn entries_come_back_whole_under_their_ids() {
+        let (_d, s, root) = tree();
+        let mut ids = BTreeMap::new();
+        s.names_each(root, &VPath::root(), "", |id, _, name| {
+            ids.insert(String::from_utf8_lossy(name).into_owned(), id);
+        })
+        .unwrap();
+        let (thesis, deep) = (ids["thesis.txt"], ids["Deep"]);
+        let got = s.entries(&[thesis, deep, i64::MAX]).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[&thesis].root, root);
+        assert_eq!(got[&thesis].folder, vp("/Uni"));
+        assert_eq!(got[&thesis].entry, file("thesis.txt"));
+        assert_eq!(got[&deep].folder, vp("/Uni"));
+        assert_eq!(got[&deep].entry, dir("Deep"));
+        assert!(s.entries(&[]).unwrap().is_empty());
     }
 
     #[test]

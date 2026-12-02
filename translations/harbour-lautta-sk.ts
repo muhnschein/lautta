@@ -2635,5 +2635,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Nezobrazujú sa všetky výsledky. Zvyšok uvidíš, keď hľadanie zúžiš.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Približné vyhľadávanie</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Nájde názvy, ktoré obsahujú napísané písmená v tomto poradí, aj s inými písmenami medzi nimi. Slová môžu byť v ľubovoľnom poradí. Veľké písmeno zodpovedá len veľkému písmenu. Znaky menia, ako slovo zodpovedá: &apos;slovo musí byť v názve vcelku, ^slovo na začiatku, slovo$ na konci a !slovo v názve byť nesmie.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Najprv najlepšie zhody</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Zobrazí výsledky ako jeden zoznam s najlepšími zhodami hore. Keď je to vypnuté, výsledky sú zoskupené podľa umiestnenia a zoradené podľa názvu.</translation>
+    </message>
 </context>
 </TS>

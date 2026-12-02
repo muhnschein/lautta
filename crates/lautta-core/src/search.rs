@@ -4,11 +4,13 @@ use crate::db::Db;
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::filter::fold_text;
+use crate::fuzzy::{utf16_ranges, Pattern, Scratch};
 use crate::provider::{list_all, Lane, Provider, ProviderResolver};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use async_trait::async_trait;
 use futures::stream::{FuturesUnordered, StreamExt};
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -24,12 +26,15 @@ pub enum MatchMode {
     #[default]
     Substring,
     Glob,
+    Fuzzy,
 }
 
 impl MatchMode {
-    pub fn for_text(text: &str) -> MatchMode {
+    pub fn for_text(text: &str, fuzzy: bool) -> MatchMode {
         if text.contains(['*', '?', '[']) {
             MatchMode::Glob
+        } else if fuzzy {
+            MatchMode::Fuzzy
         } else {
             MatchMode::Substring
         }
@@ -169,34 +174,173 @@ fn enqueue_children(
     }
 }
 
-pub struct Matcher<'q> {
-    query: &'q SearchQuery,
-    needle: String,
-    glob: Option<glob::Pattern>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Relevance {
+    score: Reverse<u32>,
+    length: u32,
 }
 
-impl<'q> Matcher<'q> {
-    pub fn new(query: &'q SearchQuery) -> Result<Matcher<'q>> {
-        let glob = match query.mode {
-            MatchMode::Glob if !query.text.is_empty() => Some(
-                glob::Pattern::new(&fold_text(&query.text))
+fn lower_chars(s: &str) -> Vec<char> {
+    s.chars()
+        .map(|c| fold_text(&c.to_string()).chars().next().unwrap_or(c))
+        .collect()
+}
+
+fn longest_glob_literal(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut best: &[char] = &[];
+    let mut start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let next = match chars[i] {
+            '*' | '?' => i + 1,
+            '[' => glob_class_end(&chars, i + 1),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        if i - start > best.len() {
+            best = &chars[start..i];
+        }
+        i = next;
+        start = next;
+    }
+    if chars.len().saturating_sub(start) > best.len() {
+        best = &chars[start..];
+    }
+    best.iter().collect()
+}
+
+fn glob_class_end(chars: &[char], mut i: usize) -> usize {
+    if chars.get(i) == Some(&'!') {
+        i += 1;
+    }
+    if chars.get(i) == Some(&']') {
+        i += 1;
+    }
+    while i < chars.len() && chars[i] != ']' {
+        i += 1;
+    }
+    i + 1
+}
+
+fn literal_ranges(name: &str, literal: &[char]) -> Vec<(u32, u32)> {
+    if literal.is_empty() {
+        return Vec::new();
+    }
+    let hay = lower_chars(name);
+    let mut marked = Vec::new();
+    let mut at = 0;
+    while at + literal.len() <= hay.len() {
+        if hay[at..at + literal.len()] == *literal {
+            marked.extend(at as u32..(at + literal.len()) as u32);
+            at += literal.len();
+        } else {
+            at += 1;
+        }
+    }
+    utf16_ranges(name, &marked)
+}
+
+pub struct NameMatcher {
+    mode: MatchMode,
+    glob: Option<glob::Pattern>,
+    pattern: Pattern,
+    literal: String,
+    marked: Vec<char>,
+}
+
+impl NameMatcher {
+    pub fn new(text: &str, mode: MatchMode) -> Result<NameMatcher> {
+        let glob = match mode {
+            MatchMode::Glob if !text.is_empty() => Some(
+                glob::Pattern::new(&fold_text(text))
                     .map_err(|_| Error::new(ErrorKind::InvalidArgument, "invalid search pattern"))?,
             ),
             _ => None,
         };
-        Ok(Matcher {
-            query,
-            needle: fold_text(&query.text),
+        let pattern = match mode {
+            MatchMode::Fuzzy => Pattern::parse(text),
+            MatchMode::Substring => Pattern::literal(text),
+            MatchMode::Glob => Pattern::default(),
+        };
+        let literal = match mode {
+            MatchMode::Fuzzy => pattern.literal_part().to_owned(),
+            MatchMode::Substring => text.to_owned(),
+            MatchMode::Glob => longest_glob_literal(text),
+        };
+        let marked = match mode {
+            MatchMode::Fuzzy => Vec::new(),
+            _ => lower_chars(&literal),
+        };
+        Ok(NameMatcher {
+            mode,
             glob,
+            pattern,
+            literal,
+            marked,
         })
     }
 
-    fn name_matches(&self, entry: &Entry) -> bool {
-        let name = fold_text(&entry.display_name());
-        match &self.glob {
-            Some(pat) => pat.matches(&name),
-            None => name.contains(&self.needle),
+    pub fn literal(&self) -> &str {
+        &self.literal
+    }
+
+    pub fn asked_of_servers(&self) -> &str {
+        match self.mode {
+            MatchMode::Fuzzy => self.pattern.longest_word(),
+            _ => &self.literal,
         }
+    }
+
+    fn rank(&self, score: u32, length: usize) -> Relevance {
+        Relevance {
+            score: Reverse(score),
+            length: if self.pattern.is_empty() { 0 } else { length as u32 },
+        }
+    }
+
+    pub fn relevance(&self, name: &[u8], scratch: &mut Scratch) -> Option<Relevance> {
+        if let Some(glob) = &self.glob {
+            return glob
+                .matches(&fold_text(&String::from_utf8_lossy(name)))
+                .then(Relevance::default);
+        }
+        let score = self.pattern.score(name, scratch)?;
+        let length = if name.is_ascii() {
+            name.len()
+        } else {
+            String::from_utf8_lossy(name).chars().count()
+        };
+        Some(self.rank(score, length))
+    }
+
+    pub fn locate(&self, name: &str, scratch: &mut Scratch) -> Option<(Relevance, Vec<(u32, u32)>)> {
+        if self.mode == MatchMode::Fuzzy {
+            let found = self.pattern.locate(name, scratch)?;
+            return Some((self.rank(found.score, name.chars().count()), found.ranges));
+        }
+        let relevance = self.relevance(name.as_bytes(), scratch)?;
+        Some((relevance, literal_ranges(name, &self.marked)))
+    }
+}
+
+pub struct Matcher<'q> {
+    query: &'q SearchQuery,
+    name: NameMatcher,
+}
+
+impl<'q> Matcher<'q> {
+    pub fn new(query: &'q SearchQuery) -> Result<Matcher<'q>> {
+        Ok(Matcher {
+            query,
+            name: NameMatcher::new(&query.text, query.mode)?,
+        })
+    }
+
+    pub fn name(&self) -> &NameMatcher {
+        &self.name
     }
 
     fn attributes_match(&self, entry: &Entry) -> bool {
@@ -220,11 +364,22 @@ impl<'q> Matcher<'q> {
         q.modified_after.is_none_or(|a| t >= a) && q.modified_before.is_none_or(|b| t <= b)
     }
 
-    pub fn matches(&self, entry: &Entry, classify: &(dyn Fn(&Entry) -> String + Send + Sync)) -> bool {
+    pub fn accepts(&self, entry: &Entry, classify: &(dyn Fn(&Entry) -> String + Send + Sync)) -> bool {
         (self.query.include_hidden || !entry.is_hidden())
-            && self.name_matches(entry)
             && self.attributes_match(entry)
             && (self.query.types.is_empty() || self.query.types.contains(&classify(entry)))
+    }
+
+    pub fn relevance(
+        &self,
+        entry: &Entry,
+        classify: &(dyn Fn(&Entry) -> String + Send + Sync),
+        scratch: &mut Scratch,
+    ) -> Option<Relevance> {
+        if !self.accepts(entry, classify) {
+            return None;
+        }
+        self.name.relevance(&entry.name, scratch)
     }
 }
 
@@ -293,12 +448,13 @@ pub async fn search(
     let consume = async move {
         let mut hits = 0u64;
         let mut folders = 0u64;
+        let mut scratch = Scratch::default();
         while let Some(listing) = rx.recv().await {
             folders += 1;
             if let Some(report) = &progress {
                 report(folders);
             }
-            let batch = hits_in(matcher_ref, classify, &listing);
+            let batch = hits_in(matcher_ref, classify, &listing, &mut scratch);
             if batch.is_empty() {
                 continue;
             }
@@ -325,11 +481,12 @@ fn hits_in(
     matcher: &Matcher<'_>,
     classify: &(dyn Fn(&Entry) -> String + Send + Sync),
     listing: &FolderListing,
+    scratch: &mut Scratch,
 ) -> Vec<SearchHit> {
     listing
         .entries
         .iter()
-        .filter(|e| matcher.matches(e, classify))
+        .filter(|e| matcher.relevance(e, classify, scratch).is_some())
         .filter_map(|e| {
             Some(SearchHit {
                 uri: listing.folder.join(&e.name).ok()?,
@@ -347,9 +504,14 @@ pub fn filter_hits<T>(
     classify: &(dyn Fn(&Entry) -> String + Send + Sync),
 ) -> Result<Vec<T>> {
     let matcher = Matcher::new(query)?;
+    let mut scratch = Scratch::default();
     Ok(items
         .into_iter()
-        .filter(|item| matcher.matches(&hit(item).entry, classify))
+        .filter(|item| {
+            matcher
+                .relevance(&hit(item).entry, classify, &mut scratch)
+                .is_some()
+        })
         .collect())
 }
 
@@ -483,12 +645,212 @@ mod tests {
     #[test]
     fn wildcards_make_a_pattern_and_plain_text_a_substring() {
         for text in ["*.pdf", "IMG_20??", "[ab]c", "a*"] {
-            assert_eq!(MatchMode::for_text(text), MatchMode::Glob, "{text}");
+            assert_eq!(MatchMode::for_text(text, false), MatchMode::Glob, "{text}");
+            assert_eq!(MatchMode::for_text(text, true), MatchMode::Glob, "{text}");
         }
         for text in ["thesis", "", "budget 2026", "a.b-c_(1)"] {
-            assert_eq!(MatchMode::for_text(text), MatchMode::Substring, "{text}");
+            assert_eq!(MatchMode::for_text(text, false), MatchMode::Substring, "{text}");
+            assert_eq!(MatchMode::for_text(text, true), MatchMode::Fuzzy, "{text}");
         }
     }
+
+    fn glob_literal(glob: &str) -> String {
+        NameMatcher::new(glob, MatchMode::Glob)
+            .unwrap()
+            .literal()
+            .to_owned()
+    }
+
+    #[test]
+    fn a_glob_needle_is_part_of_every_name_the_glob_matches() {
+        for (glob, name) in [
+            ("*.[jp][pn]g", "photo.jpg"),
+            ("*[0-9]*", "report2.txt"),
+            ("[!.]*", "readme"),
+            ("[]x]ab*", "]abc"),
+            ("[!]]tail", "atail"),
+        ] {
+            let needle = glob_literal(glob);
+            assert!(
+                name.contains(&needle),
+                "{glob}: needle {needle:?} is not in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_glob_needle_is_the_longest_literal_outside_classes() {
+        for (glob, needle) in [
+            ("*.[jp][pn]g", "."),
+            ("*[0-9]*", ""),
+            ("holiday*[0-9].jp?", "holiday"),
+            ("a*[abcdefgh]*report", "report"),
+            ("[ab]", ""),
+            ("ab]cd*e", "ab]cd"),
+        ] {
+            assert_eq!(glob_literal(glob), needle, "{glob}");
+        }
+    }
+
+    fn marks(name: &str, text: &str, mode: MatchMode) -> Option<Vec<(u32, u32)>> {
+        NameMatcher::new(text, mode)
+            .unwrap()
+            .locate(name, &mut Scratch::default())
+            .map(|(_, ranges)| ranges)
+    }
+
+    #[test]
+    fn highlight_marks_every_place_the_literal_part_is_found() {
+        let sub = MatchMode::Substring;
+        let glob = MatchMode::Glob;
+        assert_eq!(marks("My Thesis_final.pdf", "thesis", sub), Some(vec![(3, 6)]));
+        assert_eq!(
+            marks("Thesis notes thesis", "THESIS", sub),
+            Some(vec![(0, 6), (13, 6)])
+        );
+        assert_eq!(marks("aaaa", "aa", sub), Some(vec![(0, 4)]));
+        assert_eq!(marks("thesis_final.pdf", "thesis*", glob), Some(vec![(0, 6)]));
+        assert_eq!(marks("IMG_2026.raw", "*.raw", glob), Some(vec![(8, 4)]));
+        assert_eq!(marks("a_long_name.txt", "a*long?*", glob), Some(vec![(2, 4)]));
+        assert_eq!(marks("abc", "", sub), Some(vec![]));
+        assert_eq!(marks("abc", "*", glob), Some(vec![]));
+        assert_eq!(marks("abc", "xyz", sub), None);
+        assert_eq!(marks("abc.txt", "*.pdf", glob), None);
+        assert_eq!(
+            marks("\u{1f600} Caf\u{e9}.txt", "cafe", sub),
+            Some(vec![(3, 4)]),
+            "ranges count UTF-16 units, as QML strings do"
+        );
+    }
+
+    fn rank(name: &str, text: &str, mode: MatchMode) -> Option<Relevance> {
+        NameMatcher::new(text, mode)
+            .unwrap()
+            .relevance(name.as_bytes(), &mut Scratch::default())
+    }
+
+    #[test]
+    fn the_better_match_ranks_first_and_among_equals_the_shorter_name() {
+        for mode in [MatchMode::Fuzzy, MatchMode::Substring] {
+            let best_first = [
+                "report",
+                "report.pdf",
+                "Report final.pdf",
+                "an annual report.pdf",
+                "annualReport.pdf",
+                "myreport.pdf",
+            ];
+            let ranks: Vec<Relevance> = best_first
+                .iter()
+                .map(|name| rank(name, "report", mode).unwrap())
+                .collect();
+            assert!(
+                ranks.windows(2).all(|pair| pair[0] < pair[1]),
+                "{mode:?}: {ranks:?}"
+            );
+            assert!(
+                rank("report with a much longer name.pdf", "report", mode) < rank("a report", "report", mode),
+                "the score counts before the length"
+            );
+            assert_eq!(rank("notes.txt", "report", mode), None);
+        }
+        assert_eq!(
+            rank("r\u{e9}port", "report", MatchMode::Fuzzy),
+            rank("report", "report", MatchMode::Fuzzy),
+            "length counts letters, not bytes"
+        );
+        assert!(
+            rank("r\u{e9}port", "report", MatchMode::Fuzzy) < rank("reports", "report", MatchMode::Fuzzy)
+        );
+    }
+
+    #[test]
+    fn without_text_and_with_a_pattern_all_matches_rank_alike() {
+        for (text, mode) in [
+            ("", MatchMode::Fuzzy),
+            ("", MatchMode::Substring),
+            ("*.pdf", MatchMode::Glob),
+        ] {
+            assert_eq!(
+                rank("a.pdf", text, mode),
+                rank("a much longer name.pdf", text, mode),
+                "{text:?}"
+            );
+            assert_eq!(rank("a.pdf", text, mode).map(|r| r.score.0), Some(0), "{text:?}");
+        }
+        assert_eq!(rank("a.pdf", "", MatchMode::Fuzzy), Some(Relevance::default()));
+        assert_eq!(
+            rank("A.PDF", "*.pdf", MatchMode::Glob),
+            Some(Relevance::default())
+        );
+        assert_eq!(rank("a.txt", "*.pdf", MatchMode::Glob), None);
+    }
+
+    #[test]
+    fn a_located_name_ranks_as_it_does_unlocated() {
+        let mut scratch = Scratch::default();
+        let mut ranked = 0;
+        for (text, mode) in [
+            ("report", MatchMode::Fuzzy),
+            ("an rep", MatchMode::Fuzzy),
+            ("'port' | ^an", MatchMode::Fuzzy),
+            ("report", MatchMode::Substring),
+            ("*rep*", MatchMode::Glob),
+            ("", MatchMode::Fuzzy),
+        ] {
+            let names = NameMatcher::new(text, mode).unwrap();
+            for name in [
+                "report",
+                "Annual R\u{e9}port.pdf",
+                "a port",
+                "\u{1f600} annual report",
+                "notes",
+            ] {
+                let plain = names.relevance(name.as_bytes(), &mut scratch);
+                let located = names.locate(name, &mut scratch).map(|(relevance, _)| relevance);
+                assert_eq!(plain, located, "{text:?} on {name:?}");
+                ranked += usize::from(plain.is_some());
+            }
+        }
+        assert!(ranked >= 15, "{ranked}");
+    }
+
+    #[test]
+    fn fuzzy_marks_come_from_the_matched_letters() {
+        assert_eq!(
+            marks("Annual - Report 2025.pdf", "anrep", MatchMode::Fuzzy),
+            Some(vec![(0, 2), (9, 3)])
+        );
+        assert_eq!(
+            marks("report report", "report", MatchMode::Fuzzy),
+            Some(vec![(0, 6)])
+        );
+        assert_eq!(marks("notes", "report", MatchMode::Fuzzy), None);
+    }
+
+    #[test]
+    fn the_part_asked_of_an_index_is_text_every_match_holds() {
+        let literal = |text: &str, mode| NameMatcher::new(text, mode).unwrap().literal().to_owned();
+        assert_eq!(literal("annual report", MatchMode::Substring), "annual report");
+        assert_eq!(literal("annual report", MatchMode::Fuzzy), "");
+        assert_eq!(literal("annual 'report", MatchMode::Fuzzy), "report");
+        assert_eq!(literal("holiday*.jp?", MatchMode::Glob), "holiday");
+    }
+
+    #[test]
+    fn a_server_is_asked_for_the_longest_word_of_a_fuzzy_search() {
+        let asked = |text: &str, mode| {
+            NameMatcher::new(text, mode)
+                .unwrap()
+                .asked_of_servers()
+                .to_owned()
+        };
+        assert_eq!(asked("annual report", MatchMode::Substring), "annual report");
+        assert_eq!(asked("rep annual 'an", MatchMode::Fuzzy), "annual");
+        assert_eq!(asked("!annual", MatchMode::Fuzzy), "");
+        assert_eq!(asked("holiday*.jp?", MatchMode::Glob), "holiday");
+    }
+
     use crate::provider::memory::MemoryProvider;
     use crate::provider::StaticResolver;
     use std::time::Duration;

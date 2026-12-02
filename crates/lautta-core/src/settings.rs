@@ -49,6 +49,8 @@ pub struct Settings {
     pub recents_enabled: bool,
     pub index_on_charger: bool,
     pub index_on_mobile: bool,
+    pub search_fuzzy: bool,
+    pub search_by_relevance: bool,
 
     pub share_folders: Vec<String>,
 }
@@ -79,6 +81,8 @@ impl Default for Settings {
             recents_enabled: true,
             index_on_charger: false,
             index_on_mobile: false,
+            search_fuzzy: true,
+            search_by_relevance: true,
             share_folders: Vec::new(),
         }
     }
@@ -336,6 +340,19 @@ mod tests {
         assert_eq!((s.large_op_items, s.large_op_bytes), (1_000, 1_000_000_000));
         assert!(s.recents_enabled);
         assert_eq!(s.clone().sanitised(), s, "defaults are already valid");
+    }
+
+    #[test]
+    fn search_is_fuzzy_and_best_first_unless_stored_off() {
+        let s = Settings::default();
+        assert!(s.search_fuzzy && s.search_by_relevance);
+        let older = Settings::from_json(r#"{"remorse_seconds":7}"#);
+        assert!(older.search_fuzzy && older.search_by_relevance);
+        let off = Settings::from_json(r#"{"search_fuzzy":false,"search_by_relevance":false}"#);
+        assert!(!off.search_fuzzy && !off.search_by_relevance);
+        assert_eq!(Settings::from_json(&off.to_json()), off);
+        let one = Settings::from_json(r#"{"search_by_relevance":false}"#);
+        assert!(one.search_fuzzy && !one.search_by_relevance);
     }
 
     #[test]

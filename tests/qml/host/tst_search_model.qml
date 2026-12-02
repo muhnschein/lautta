@@ -19,8 +19,7 @@ Item {
             property string rowName: name
             property string rowUri: uri
             property bool rowIsDir: isDir
-            property int rowStart: matchStart
-            property int rowLength: matchLength
+            property string rowRanges: matchRanges
             property string rowCategory: category
             property string rowGroup: group
             property string rowPlace: place
@@ -49,6 +48,21 @@ Item {
         return out.join(",")
     }
 
+    function ordered() {
+        var out = []
+        for (var i = 0; i < rows.count; ++i)
+            out.push(rows.itemAt(i).rowName)
+        return out.join(",")
+    }
+
+    function row(name) {
+        for (var i = 0; i < rows.count; ++i) {
+            if (rows.itemAt(i).rowName === name)
+                return rows.itemAt(i)
+        }
+        return null
+    }
+
     function run(query, mode, types, size, date, hidden) {
         model.query = query
         model.types = JSON.stringify(types)
@@ -69,6 +83,11 @@ Item {
         support.write("Documents/srch_t1/big_thesis.zip", new Array(2001).join("x"), 0)
         support.write("Documents/srch_t1/old_thesis.txt", "o", 1000000000)
         support.write("Documents/srch_t1/other.txt", "o", 0)
+
+        check(App.setting("search_fuzzy") === true && App.setting("search_by_relevance") === true,
+              "fuzzy search and relevance order are on unless turned off")
+        App.setSetting("search_fuzzy", "false")
+        App.setSetting("search_by_relevance", "false")
 
         check(model.rootName === "srch_t1", "root name: " + model.rootName)
         check(!model.canSearch(), "an empty request cannot search")
@@ -98,7 +117,7 @@ Item {
             var r = rows.itemAt(j)
             if (r.rowName === "thesis_draft.odt") {
                 found = true
-                check(r.rowStart === 0 && r.rowLength === 6, "highlight " + r.rowStart + "," + r.rowLength)
+                check(r.rowRanges === "[[0,6]]", "highlight " + r.rowRanges)
                 check(r.rowUri === "lautta://user-documents/srch_t1/Uni/thesis_draft.odt", "hit uri " + r.rowUri)
                 check(!r.rowIsDir, "file is no folder")
             }
@@ -209,6 +228,55 @@ Item {
         check(model.start() && model.running, "a stopped search is never narrowed")
         waitIdle()
         check(names() === "thesis_late.odt", "the new walk finds it: " + names())
+
+        check(!model.ranked, "with relevance order off the list is grouped by place")
+        App.setSetting("search_by_relevance", "true")
+        model.query = "thesis_l"
+        check(model.start() && model.running, "another order is a new search, not a narrowed one")
+        waitIdle()
+        check(model.ranked, "the list says it is in relevance order")
+
+        App.setSetting("search_fuzzy", "true")
+        support.write("Documents/srch_t1/Annual - Report 2025.pdf", "a", 0)
+        support.write("Documents/srch_t1/Uni/report annual old.txt", "o", 1000000000)
+        support.write("Documents/srch_t1/Uni/report annual new.txt", "n", 0)
+        support.write("Documents/srch_t1/Uni/Thesis/reannualport.txt", "x", 0)
+        support.write("Documents/srch_t1/annual.txt", "x", 0)
+        run("annual report", "fuzzy", [], "any", "any", false)
+        check(ordered() === "report annual new.txt,report annual old.txt,Annual - Report 2025.pdf,reannualport.txt",
+              "best score first, then the shorter name, then the newer file: " + ordered())
+        for (var k = 0; k < rows.count; ++k)
+            check(rows.itemAt(k).rowSection === "", "a relevance list has no sections: " + rows.itemAt(k).rowSection)
+        check(row("Annual - Report 2025.pdf").rowRanges === "[[0,6],[9,6]]",
+              "each word is marked where it matched: " + row("Annual - Report 2025.pdf").rowRanges)
+        check(row("Annual - Report 2025.pdf").rowPlace === "srch_t1" && row("report annual new.txt").rowPlace === "srch_t1 › Uni",
+              "each row names its place: " + row("report annual new.txt").rowPlace)
+        check(JSON.parse(model.groupsJson)[0].rows === 4, "the group still counts its rows: " + model.groupsJson)
+
+        model.query = "annual report 2025"
+        check(model.start() && !model.running, "one more word narrows the finished fuzzy result without a walk")
+        check(ordered() === "Annual - Report 2025.pdf", "narrowed fuzzy hits: " + ordered())
+        model.query = "annual"
+        check(model.start() && model.running, "one word less is a wider search and walks")
+        waitIdle()
+        check(ordered().indexOf("annual.txt,") === 0, "the name that is all match comes first: " + ordered())
+
+        run("anrep", "fuzzy", [], "any", "any", false)
+        check(ordered() === "Annual - Report 2025.pdf", "letters match across words: " + ordered())
+        check(row("Annual - Report 2025.pdf").rowRanges === "[[0,2],[9,3]]",
+              "scattered letters are marked one run each: " + row("Annual - Report 2025.pdf").rowRanges)
+        run("annual !report", "fuzzy", [], "any", "any", false)
+        check(ordered() === "annual.txt,reannualport.txt", "a word after ! leaves out names that hold it in one piece: " + ordered())
+        run("*annual*.txt", "glob", [], "any", "any", false)
+        check(names() === "annual.txt,reannualport.txt,report annual new.txt,report annual old.txt",
+              "patterns work with fuzzy search on: " + names())
+
+        model.scope = "device"
+        run("anrep", "fuzzy", [], "any", "any", false)
+        check(rows.count === 1 && rows.itemAt(0).rowPlace === "Documents › srch_t1",
+              "a device row names its folder from the top: " + (rows.count === 1 ? rows.itemAt(0).rowPlace : rows.count))
+        check(rows.itemAt(0).rowSection === "" && rows.itemAt(0).rowGroup === "@device", "no section, the group is kept")
+        model.scope = "folder"
 
         model.rootUri = "lautta://user-documents/nonexistent_dir"
         run("x", "substring", [], "any", "any", false)

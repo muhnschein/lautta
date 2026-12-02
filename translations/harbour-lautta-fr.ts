@@ -2579,5 +2579,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Tous les résultats ne sont pas affichés. Affinez la recherche pour voir les autres.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Recherche approximative</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Trouve les noms qui contiennent les lettres saisies dans cet ordre, même avec d&apos;autres lettres entre elles. Les mots peuvent être dans n&apos;importe quel ordre. Une majuscule ne correspond qu&apos;à une majuscule. Des signes changent la façon dont un mot correspond&#xa0;: &apos;mot doit figurer d&apos;un seul tenant dans le nom, ^mot au début, mot$ à la fin, et !mot ne doit pas figurer dans le nom.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Meilleures correspondances d&apos;abord</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Affiche les résultats en une seule liste, les meilleures correspondances en haut. Si cette option est désactivée, les résultats sont regroupés par emplacement et triés par nom.</translation>
+    </message>
 </context>
 </TS>

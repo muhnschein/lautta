@@ -2579,5 +2579,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Ikke alle resultater vises. Indsnævr søgningen for at se resten.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Uskarp søgning</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Finder navne, hvor de indtastede bogstaver står i samme rækkefølge, også med andre bogstaver imellem. Ordene kan stå i vilkårlig rækkefølge. Et stort bogstav matcher kun et stort bogstav. Tegn ændrer, hvordan et ord matcher: &apos;ord skal stå i navnet i ét stykke, ^ord i begyndelsen, ord$ i slutningen, og !ord må ikke stå i navnet.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Bedste match først</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Viser resultaterne som én liste med de bedste match øverst. Når dette er slået fra, grupperes resultaterne efter sted og sorteres efter navn.</translation>
+    </message>
 </context>
 </TS>

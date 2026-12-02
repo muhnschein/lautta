@@ -26,6 +26,7 @@ pub mod vpath;
 pub mod dircache;
 pub mod filter;
 pub mod foldercount;
+pub mod fuzzy;
 pub mod home_layout;
 pub mod listing;
 pub mod locations;

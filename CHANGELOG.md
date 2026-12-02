@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Search is fuzzy now: it finds names that have the typed letters in order, with the words in any order. "anrep" and "report annual" both find "Annual - Report 2025.pdf". `'word`, `^word`, `word$` and `!word` narrow a search further ([#418](https://github.com/muhnschein/lautta/issues/418)).
+- Search results are one list with the best matches first, and every result names its place ([#420](https://github.com/muhnschein/lautta/issues/420)).
+- Both can be turned off in *Settings › Search*.
+
 ## 1.1.1
 
 About 60 fixes, most of them found by jmacusik, who read through Lautta's code and filed 42 detailed bug reports. Thanks also to cedrix (Nextcloud uploads), spidernik84 (PDF panning) and JordyS (app icon outline).

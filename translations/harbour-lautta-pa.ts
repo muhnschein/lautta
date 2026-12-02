@@ -2579,5 +2579,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>ਸਾਰੇ ਨਤੀਜੇ ਨਹੀਂ ਦਿਖਾਏ ਗਏ। ਬਾਕੀ ਵੇਖਣ ਲਈ ਖੋਜ ਨੂੰ ਸੀਮਤ ਕਰੋ।</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>ਅੰਦਾਜ਼ਨ ਖੋਜ</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>ਅਜਿਹੇ ਨਾਂ ਲੱਭਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਵਿੱਚ ਲਿਖੇ ਅੱਖਰ ਇਸੇ ਤਰਤੀਬ ਵਿੱਚ ਹੋਣ, ਭਾਵੇਂ ਵਿਚਕਾਰ ਹੋਰ ਅੱਖਰ ਵੀ ਹੋਣ। ਸ਼ਬਦ ਕਿਸੇ ਵੀ ਤਰਤੀਬ ਵਿੱਚ ਹੋ ਸਕਦੇ ਹਨ। ਵੱਡਾ ਅੱਖਰ ਸਿਰਫ਼ ਵੱਡੇ ਅੱਖਰ ਨਾਲ ਮਿਲਦਾ ਹੈ। ਚਿੰਨ੍ਹ ਬਦਲਦੇ ਹਨ ਕਿ ਸ਼ਬਦ ਕਿਵੇਂ ਮਿਲਦਾ ਹੈ: &apos;ਸ਼ਬਦ ਨਾਂ ਵਿੱਚ ਇਕੱਠਾ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ, ^ਸ਼ਬਦ ਸ਼ੁਰੂ ਵਿੱਚ, ਸ਼ਬਦ$ ਅੰਤ ਵਿੱਚ, ਅਤੇ !ਸ਼ਬਦ ਨਾਂ ਵਿੱਚ ਨਹੀਂ ਹੋਣਾ ਚਾਹੀਦਾ।</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>ਸਭ ਤੋਂ ਵਧੀਆ ਮੇਲ ਪਹਿਲਾਂ</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>ਨਤੀਜੇ ਇੱਕ ਸੂਚੀ ਵਿੱਚ ਦਿਖਾਉਂਦਾ ਹੈ, ਸਭ ਤੋਂ ਨੇੜਲੇ ਮੇਲ ਸਭ ਤੋਂ ਉੱਪਰ। ਇਹ ਬੰਦ ਹੋਵੇ ਤਾਂ ਨਤੀਜੇ ਥਾਂ ਮੁਤਾਬਕ ਗਰੁੱਪਾਂ ਵਿੱਚ ਅਤੇ ਨਾਂ ਮੁਤਾਬਕ ਤਰਤੀਬ ਵਿੱਚ ਦਿਖਦੇ ਹਨ।</translation>
+    </message>
 </context>
 </TS>

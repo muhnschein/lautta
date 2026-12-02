@@ -2691,5 +2691,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Prikazani niso vsi zadetki. Za ostale zoži iskanje.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Približno iskanje</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Najde imena, v katerih so vtipkane črke v tem vrstnem redu, tudi z drugimi črkami vmes. Besede so lahko v poljubnem vrstnem redu. Velika črka se ujema samo z veliko črko. Znaki spremenijo, kako se beseda ujema: &apos;beseda mora biti v imenu v enem kosu, ^beseda na začetku, beseda$ na koncu, !beseda pa ne sme biti v imenu.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Najboljši zadetki najprej</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Prikaže zadetke kot en seznam z najboljšimi na vrhu. Ko je to izklopljeno, so zadetki združeni po lokaciji in razvrščeni po imenu.</translation>
+    </message>
 </context>
 </TS>

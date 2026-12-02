@@ -2635,5 +2635,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Показано не всі результати. Уточніть пошук, щоб побачити решту.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Нечіткий пошук</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Знаходить назви, у яких введені літери йдуть у цьому порядку, навіть якщо між ними є інші літери. Слова можуть бути в будь-якому порядку. Велика літера відповідає лише великій літері. Знаки змінюють те, як слово зіставляється: &apos;слово має бути в назві цілим, ^слово — на початку, слово$ — у кінці, а !слово не має бути в назві.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Спочатку найкращі збіги</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Показує результати одним списком, найкращі збіги вгорі. Якщо вимкнено, результати згруповано за місцем і відсортовано за назвою.</translation>
+    </message>
 </context>
 </TS>

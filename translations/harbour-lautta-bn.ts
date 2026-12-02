@@ -2579,5 +2579,21 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>সব ফলাফল দেখানো হয়নি। বাকিগুলো দেখতে অনুসন্ধান সংকীর্ণ করুন।</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>আনুমানিক অনুসন্ধান</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>এমন নাম খুঁজে পায় যেগুলোতে টাইপ করা অক্ষরগুলো এই ক্রমেই আছে, মাঝখানে অন্য অক্ষর থাকলেও। শব্দগুলো যেকোনো ক্রমে থাকতে পারে। বড় হাতের অক্ষর শুধু বড় হাতের অক্ষরের সাথে মেলে। চিহ্ন বদলে দেয় একটি শব্দ কীভাবে মেলে: &apos;শব্দ নামে একসাথে থাকতে হবে, ^শব্দ শুরুতে, শব্দ$ শেষে, আর !শব্দ নামে থাকা চলবে না।</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>সেরা মিল আগে</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>ফলাফলগুলো একটি তালিকায় দেখায়, সবচেয়ে কাছের মিল সবার উপরে। এটি বন্ধ থাকলে ফলাফল জায়গা অনুযায়ী দলে ভাগ হয় এবং নাম অনুযায়ী সাজানো হয়।</translation>
+    </message>
 </context>
 </TS>
