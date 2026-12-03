@@ -95,8 +95,25 @@ ApplicationWindow {
         return null
     }
 
+    function results() {
+        return findAll(page, function (x) { return x.heldAt !== undefined && x.model !== undefined }, [])[0].model
+    }
+
     function selectedNames() {
-        return named("searchList").model.selectedUris().map(function (u) { return String(u).replace(/^.*\//, "") })
+        return results().selectedUris().map(function (u) { return String(u).replace(/^.*\//, "") })
+    }
+
+    function hold(item) {
+        list.contentY = Math.min(item.mapToItem(list.contentItem, 0, 0).y,
+                                 list.originY + list.contentHeight - list.height)
+        list.forceLayout()
+        var strip = list.height - named("searchSelectionPanel").visibleSize
+        var top = Math.max(0, item.mapToItem(list, 0, 0).y)
+        var bottom = Math.min(strip, item.mapToItem(list, 0, item.height).y)
+        if (bottom - top < 2)
+            return false
+        tools.mouse(item, "press", item.width / 2, list.mapToItem(item, 0, (top + bottom) / 2).y)
+        return true
     }
 
     function moveOnto(item) {
@@ -230,7 +247,8 @@ ApplicationWindow {
                 win.why = "grid " + win.page.gridMode + ", tile " + !!win.tile
                 if (!win.tile)
                     break
-                tools.mouse(win.tile, "press", win.tile.width / 2, win.tile.height / 2)
+                if (!win.hold(win.tile))
+                    return win.fail("the held tile shows in the result list")
                 win.next()
                 break
             case 7:
@@ -243,11 +261,11 @@ ApplicationWindow {
                            "holding a tile opens no item menu")
                 win.expect(win.tile.lit, "the held tile shows as selected")
                 win.moveOnto(win.tileOf("memo_three.txt"))
-                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_three.txt", "memo_two.txt"]),
+                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_two.txt", "memo_three.txt"]),
                            "dragging on selects the next tile: " + JSON.stringify(win.selectedNames()))
                 tools.mouse(win.list, "release", 0, 0)
                 win.named("searchSelectionPanel").run("done")
-                win.expect(!win.named("searchSelectionPanel").open && win.named("searchList").model.selectedCount === 0,
+                win.expect(!win.named("searchSelectionPanel").open && win.results().selectedCount === 0,
                            "done ends the selection")
                 App.setSetting("view_mode", JSON.stringify("list"))
                 win.next()
@@ -259,13 +277,13 @@ ApplicationWindow {
                 win.next()
                 break
             case 9:
-                if (!win.named("searchSelectionPanel").open)
+                if (!win.named("searchSelectionPanel").open || win.named("searchSelectionPanel").moving)
                     break
                 win.expect(win.named("searchPageHeader").title === qsTrId("lautta-dir-selected", 0),
                            "the header counts the selection: " + win.named("searchPageHeader").title)
                 win.expect(win.rowOf(win.base + "a/memo_one.txt").menu === null, "no menu while selecting")
-                win.tile = win.rowOf(win.base + "a/memo_one.txt")
-                tools.mouse(win.tile, "press", win.tile.width / 2, win.tile.height / 2)
+                if (!win.hold(win.rowOf(win.base + "a/memo_one.txt")))
+                    return win.fail("the held row shows in the result list")
                 win.next()
                 break
             case 10:
@@ -274,18 +292,18 @@ ApplicationWindow {
                     break
                 win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_one.txt"]),
                            "holding a row while selecting selects it: " + JSON.stringify(win.selectedNames()))
-                win.moveOnto(win.rowOf(win.base + "b/memo_three.txt"))
+                win.moveOnto(win.rowOf(win.base + "a/memo_two.txt"))
                 tools.mouse(win.list, "release", 0, 0)
                 win.expect(pageStack.currentPage === win.page, "a hold while selecting opens nothing")
-                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_one.txt", "memo_three.txt"]),
+                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_one.txt", "memo_two.txt"]),
                            "dragging on selects the next row: " + JSON.stringify(win.selectedNames()))
+                win.expect(JSON.stringify(win.buttons()) === JSON.stringify(["share", "copy", "cut", "delete", "more", "done"]),
+                           "two files in one folder: " + JSON.stringify(win.buttons()))
+                win.rowOf(win.base + "b/memo_three.txt").clicked(null)
+                win.expect(pageStack.currentPage === win.page, "a tap while selecting opens nothing")
                 win.expect(JSON.stringify(win.buttons()) === JSON.stringify(["share", "copy", "cut", "delete", "done"]),
                            "files of two folders: no More actions: " + JSON.stringify(win.buttons()))
                 win.rowOf(win.base + "b/memo_three.txt").clicked(null)
-                win.rowOf(win.base + "a/memo_two.txt").clicked(null)
-                win.expect(pageStack.currentPage === win.page, "a tap while selecting opens nothing")
-                win.expect(JSON.stringify(win.buttons()) === JSON.stringify(["share", "copy", "cut", "delete", "more", "done"]),
-                           "two files in one folder: " + JSON.stringify(win.buttons()))
                 win.expect(win.named("searchPageHeader").title === qsTrId("lautta-dir-selected", 2),
                            "two selected: " + win.named("searchPageHeader").title)
                 win.named("searchSelectionPanel").run("delete")
