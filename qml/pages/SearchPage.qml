@@ -176,8 +176,9 @@ Page {
 
     function fitGrid() {
         var sections = []
-        for (var i = 0; gridMode && i < cells.items.count; ++i)
-            sections.push(cells.items.get(i).model.section)
+        var count = gridMode ? cells.items.count : 0
+        for (var i = 0; i < count; ++i)
+            sections.push(searchModel.ranked ? "" : cells.items.get(i).model.section)
         var rows = GridRows.sectionRows(sections, columns).map(function (r) {
             return { "section": r.section, "first": r.first, "count": r.count }
         })
@@ -218,7 +219,14 @@ Page {
 
     Connections {
         target: cells.items
-        onChanged: page.fitGrid()
+        onChanged: gridFit.restart()
+    }
+
+    Timer {
+        id: gridFit
+
+        interval: 0
+        onTriggered: page.fitGrid()
     }
 
     ListModel { id: gridRows }
@@ -728,7 +736,14 @@ Page {
 
             Connections {
                 target: rowCells.items
-                onChanged: row.regroup()
+                onChanged: rowFit.restart()
+            }
+
+            Timer {
+                id: rowFit
+
+                interval: 0
+                onTriggered: row.regroup()
             }
 
             Item {
