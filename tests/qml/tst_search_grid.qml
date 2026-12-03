@@ -52,6 +52,10 @@ ApplicationWindow {
         return "zq" + ("00" + n).slice(-3) + ".bin"
     }
 
+    function plain(text) {
+        return text.replace(/<[^>]*>/g, "").replace(/\n/g, "")
+    }
+
     function tilesInOrder() {
         var tiles = findAll(list.contentItem, function (x) { return x.objectName === "searchGridTile" }, [])
         if (tiles.length < page.columns)
@@ -65,8 +69,8 @@ ApplicationWindow {
             if (name !== numbered(index))
                 return "tile " + index + " shows " + name
             var label = findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0]
-            if (label.text.indexOf("zq") < 0)
-                return "tile " + index + " is labelled " + label.text
+            if (plain(label.text).indexOf("zq") !== 0)
+                return "tile " + index + " is labelled " + plain(label.text)
             seen++
         }
         return seen > 0 ? "" : "no tile checked"
