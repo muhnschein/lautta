@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>Affiche les résultats en une seule liste, les meilleures correspondances en haut. Si cette option est désactivée, les résultats sont regroupés par emplacement et triés par nom.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Documents</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Téléchargements</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Images</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Musique</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Vidéos</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Public</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Listes de lecture</translation>
+    </message>
 </context>
 </TS>

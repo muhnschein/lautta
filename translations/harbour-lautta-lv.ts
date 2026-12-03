@@ -2651,5 +2651,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>Rāda rezultātus vienā sarakstā ar labākajām atbilstībām augšā. Kad tas ir izslēgts, rezultāti ir grupēti pēc vietas un sakārtoti pēc nosaukuma.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Dokumenti</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Lejupielādes</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Attēli</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Mūzika</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Video</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Publiskie</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Atskaņošanas saraksti</translation>
+    </message>
 </context>
 </TS>

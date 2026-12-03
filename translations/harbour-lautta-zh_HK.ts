@@ -2539,5 +2539,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>將結果顯示為一個清單，最相符的項目排在最上方。關閉後，結果會按位置分組並按名稱排序。</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>文件</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>下載</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>圖片</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>音樂</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>影片</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>公共</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>播放清單</translation>
+    </message>
 </context>
 </TS>

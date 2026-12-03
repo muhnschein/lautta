@@ -2539,5 +2539,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>Hiển thị kết quả thành một danh sách, kết quả khớp nhất ở trên cùng. Khi tắt, kết quả được nhóm theo nơi và sắp xếp theo tên.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Tài liệu</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Tải xuống</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Hình ảnh</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Nhạc</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Video</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Công khai</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Danh sách phát</translation>
+    </message>
 </context>
 </TS>

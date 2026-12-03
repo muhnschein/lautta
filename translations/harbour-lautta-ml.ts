@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>ഫലങ്ങൾ ഒറ്റ പട്ടികയായി കാണിക്കുന്നു, ഏറ്റവും അടുത്ത പൊരുത്തങ്ങൾ മുകളിൽ. ഇത് ഓഫായിരിക്കുമ്പോൾ, ഫലങ്ങൾ ലൊക്കേഷൻ അനുസരിച്ച് ഗ്രൂപ്പുചെയ്ത് പേര് അനുസരിച്ച് അടുക്കുന്നു.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>രേഖകൾ</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>ഡൗൺലോഡുകൾ</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>ചിത്രങ്ങൾ</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>സംഗീതം</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>വീഡിയോകൾ</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>പബ്ലിക്</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>പ്ലേലിസ്റ്റുകൾ</translation>
+    </message>
 </context>
 </TS>

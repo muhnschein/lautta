@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>ফলাফলগুলো একটি তালিকায় দেখায়, সবচেয়ে কাছের মিল সবার উপরে। এটি বন্ধ থাকলে ফলাফল জায়গা অনুযায়ী দলে ভাগ হয় এবং নাম অনুযায়ী সাজানো হয়।</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>ডকুমেন্ট</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>ডাউনলোড</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>ছবি</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>সঙ্গীত</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>ভিডিও</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>সর্বজনীন</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>প্লেলিস্ট</translation>
+    </message>
 </context>
 </TS>

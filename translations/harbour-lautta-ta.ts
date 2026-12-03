@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>முடிவுகளை ஒரே பட்டியலாகக் காட்டும்; மிக நெருக்கமான பொருத்தங்கள் மேலே இருக்கும். இது அணைக்கப்பட்டிருந்தால், முடிவுகள் இடத்தின்படி குழுவாக்கப்பட்டு பெயரின்படி வரிசைப்படுத்தப்படும்.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>ஆவணங்கள்</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>பதிவிறக்கங்கள்</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>படங்கள்</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>இசை</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>வீடியோக்கள்</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>பொது</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>பிளேலிஸ்ட்கள்</translation>
+    </message>
 </context>
 </TS>

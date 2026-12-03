@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Nemo.Configuration 1.0
 import Lautta 1.0
 import "components"
+import "components/FolderNames.js" as FolderNames
 
 ApplicationWindow {
     id: window
@@ -31,6 +32,7 @@ ApplicationWindow {
         App.setVolumeNames(qsTrId("lautta-home-volume-card"),
                            //% "USB drive"
                            qsTrId("lautta-home-volume-usb"))
+        App.setFolderNames(JSON.stringify(FolderNames.standard()))
         App.loadSettings(settingsStore.value)
         App.setAppActive(Qt.application.state === Qt.ApplicationActive)
     }

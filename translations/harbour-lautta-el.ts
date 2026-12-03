@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>Εμφανίζει τα αποτελέσματα σε μία λίστα, με τα πιο κοντινά στην κορυφή. Όταν είναι απενεργοποιημένο, τα αποτελέσματα ομαδοποιούνται ανά τοποθεσία και ταξινομούνται κατά όνομα.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>Έγγραφα</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>Λήψεις</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>Εικόνες</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>Μουσική</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>Βίντεο</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>Δημόσια</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>Λίστες αναπαραγωγής</translation>
+    </message>
 </context>
 </TS>

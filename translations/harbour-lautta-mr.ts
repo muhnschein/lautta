@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>निकाल एकाच यादीत दाखवते, सर्वात जवळच्या जुळण्या सर्वात वर. हे बंद असताना निकाल स्थानानुसार गटांमध्ये आणि नावानुसार क्रमाने दिसतात.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>दस्तऐवज</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>डाउनलोड्स</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>चित्रे</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>संगीत</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>व्हिडिओ</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>सार्वजनिक</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>प्लेलिस्ट</translation>
+    </message>
 </context>
 </TS>

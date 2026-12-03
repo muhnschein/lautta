@@ -2595,5 +2595,33 @@
         <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
         <translation>ఫలితాలను ఒకే జాబితాగా చూపుతుంది, అత్యంత దగ్గరి సరిపోలికలు పైన ఉంటాయి. ఇది ఆఫ్‌లో ఉంటే, ఫలితాలు స్థానం వారీగా సమూహాలుగా, పేరు వారీగా క్రమంలో ఉంటాయి.</translation>
     </message>
+    <message id="lautta-folder-documents">
+        <source>Documents</source>
+        <translation>పత్రాలు</translation>
+    </message>
+    <message id="lautta-folder-downloads">
+        <source>Downloads</source>
+        <translation>డౌన్‌లోడ్‌లు</translation>
+    </message>
+    <message id="lautta-folder-pictures">
+        <source>Pictures</source>
+        <translation>చిత్రాలు</translation>
+    </message>
+    <message id="lautta-folder-music">
+        <source>Music</source>
+        <translation>సంగీతం</translation>
+    </message>
+    <message id="lautta-folder-videos">
+        <source>Videos</source>
+        <translation>వీడియోలు</translation>
+    </message>
+    <message id="lautta-folder-public">
+        <source>Public</source>
+        <translation>పబ్లిక్</translation>
+    </message>
+    <message id="lautta-folder-playlists">
+        <source>Playlists</source>
+        <translation>ప్లేలిస్ట్‌లు</translation>
+    </message>
 </context>
 </TS>

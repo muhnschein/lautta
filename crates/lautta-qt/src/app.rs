@@ -32,6 +32,7 @@ pub struct App {
     setting: qt_method!(fn(&self, key: QString) -> QVariant),
     setSetting: qt_method!(fn(&mut self, key: QString, value_json: QString) -> bool),
     setVolumeNames: qt_method!(fn(&self, card: QString, usb: QString)),
+    setFolderNames: qt_method!(fn(&self, names_json: QString)),
     setAppActive: qt_method!(fn(&self, active: bool)),
     setSearchOpen: qt_method!(fn(&self, open: bool)),
 
@@ -178,6 +179,12 @@ impl App {
                 card: card.to_string(),
                 usb: usb.to_string(),
             });
+        }
+    }
+
+    fn setFolderNames(&self, names_json: QString) {
+        if let (Some(core), Some(names)) = (core(), from_json(&names_json.to_string())) {
+            core.locations.set_folder_names(names);
         }
     }
 
