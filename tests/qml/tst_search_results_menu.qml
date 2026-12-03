@@ -206,6 +206,8 @@ ApplicationWindow {
         for (var i = 0; i < 30; ++i)
             support.write("Documents/srch_menu/a/filler_" + (i < 10 ? "0" : "") + i + ".txt", "f", 0)
         support.write("Documents/srch_menu/b/memo_three.txt", "3", 0)
+        support.write("Documents/srch_menu/b/other_1.txt", "o", 0)
+        support.write("Documents/srch_menu/b/other_2.txt", "o", 0)
         pageStack.push(pageComponent, {}, PageStackAction.Immediate)
     }
 
@@ -426,8 +428,15 @@ ApplicationWindow {
                 win.next()
                 break
             case 18:
-                if (!win.flashing(win.base + "b/note_three.txt"))
+                var gridView = pageStack.currentPage.view
+                win.why = "grid spotlight " + gridView.spotlight
+                if (!win.flashing(win.base + "b/note_three.txt") || gridView.spotlight < 1)
                     break
+                var tiles = win.itemOpacities(win.base + "b/note_three.txt")
+                win.expect(gridView.gridMode, "the folder shows as a grid")
+                win.expect(win.near(tiles.lit, 1), "the shown tile stays bright: " + JSON.stringify(tiles.lit))
+                win.expect(win.near(tiles.others, Theme.opacityLow),
+                           "the other tiles dim while it flashes: " + JSON.stringify(tiles.others))
                 win.reachedEnd = true
                 win.finish("")
                 break
