@@ -41,15 +41,6 @@ Page {
                 description: qsTrId("lautta-search-fuzzy-hint")
             }
 
-            SettingSwitch {
-                objectName: "searchByRelevance"
-                settingKey: "search_by_relevance"
-                //% "Best matches first"
-                text: qsTrId("lautta-search-relevance")
-                //% "Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name."
-                description: qsTrId("lautta-search-relevance-hint")
-            }
-
             Item {
                 width: 1
                 height: Theme.paddingLarge

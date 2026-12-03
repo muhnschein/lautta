@@ -2587,14 +2587,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>ടൈപ്പ് ചെയ്ത അക്ഷരങ്ങൾ അതേ ക്രമത്തിലുള്ള പേരുകൾ കണ്ടെത്തുന്നു, അവയ്ക്കിടയിൽ മറ്റ് അക്ഷരങ്ങൾ ഉണ്ടെങ്കിലും. വാക്കുകൾ ഏത് ക്രമത്തിലുമാകാം. വലിയ അക്ഷരം വലിയ അക്ഷരവുമായി മാത്രമേ പൊരുത്തപ്പെടൂ. ഒരു വാക്ക് എങ്ങനെ പൊരുത്തപ്പെടുന്നു എന്നത് ചിഹ്നങ്ങൾ മാറ്റുന്നു: &apos;വാക്ക് പേരിൽ ഒറ്റക്കഷണമായി ഉണ്ടായിരിക്കണം, ^വാക്ക് തുടക്കത്തിൽ, വാക്ക്$ അവസാനത്തിൽ, !വാക്ക് പേരിൽ ഉണ്ടാകരുത്.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>മികച്ച പൊരുത്തങ്ങൾ ആദ്യം</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>ഫലങ്ങൾ ഒറ്റ പട്ടികയായി കാണിക്കുന്നു, ഏറ്റവും അടുത്ത പൊരുത്തങ്ങൾ മുകളിൽ. ഇത് ഓഫായിരിക്കുമ്പോൾ, ഫലങ്ങൾ ലൊക്കേഷൻ അനുസരിച്ച് ഗ്രൂപ്പുചെയ്ത് പേര് അനുസരിച്ച് അടുക്കുന്നു.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>രേഖകൾ</translation>

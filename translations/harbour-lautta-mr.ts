@@ -2587,14 +2587,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>टाइप केलेली अक्षरे याच क्रमाने असलेली नावे शोधते, त्यांच्यामध्ये इतर अक्षरे असली तरीही. शब्द कोणत्याही क्रमाने असू शकतात. मोठे अक्षर फक्त मोठ्या अक्षराशी जुळते. चिन्हे शब्द कसा जुळतो ते बदलतात: &apos;शब्द नावात सलग असला पाहिजे, ^शब्द सुरुवातीला, शब्द$ शेवटी, आणि !शब्द नावात नसला पाहिजे.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>सर्वोत्तम जुळण्या आधी</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>निकाल एकाच यादीत दाखवते, सर्वात जवळच्या जुळण्या सर्वात वर. हे बंद असताना निकाल स्थानानुसार गटांमध्ये आणि नावानुसार क्रमाने दिसतात.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>दस्तऐवज</translation>
