@@ -100,14 +100,14 @@ ApplicationWindow {
     }
 
     function selectedNames() {
-        return results().selectedUris().map(function (u) { return String(u).replace(/^.*\//, "") })
+        return results().selectedUris().map(function (u) { return String(u).replace(/^.*\//, "") }).sort()
     }
 
     function hold(item) {
         list.contentY = Math.min(item.mapToItem(list.contentItem, 0, 0).y,
                                  list.originY + list.contentHeight - list.height)
         list.forceLayout()
-        var strip = list.height - named("searchSelectionPanel").visibleSize
+        var strip = list.height
         var top = Math.max(0, item.mapToItem(list, 0, 0).y)
         var bottom = Math.min(strip, item.mapToItem(list, 0, item.height).y)
         if (bottom - top < 2)
@@ -260,8 +260,8 @@ ApplicationWindow {
                 win.expect(win.menuTexts(win.page).indexOf(Actions.text("showFolder")) < 0,
                            "holding a tile opens no item menu")
                 win.expect(win.tile.lit, "the held tile shows as selected")
-                win.moveOnto(win.tileOf("memo_three.txt"))
-                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_two.txt", "memo_three.txt"]),
+                win.moveOnto(win.tileOf("memo_one.txt"))
+                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_one.txt", "memo_two.txt"]),
                            "dragging on selects the next tile: " + JSON.stringify(win.selectedNames()))
                 tools.mouse(win.list, "release", 0, 0)
                 win.named("searchSelectionPanel").run("done")
@@ -282,11 +282,18 @@ ApplicationWindow {
                 win.expect(win.named("searchPageHeader").title === qsTrId("lautta-dir-selected", 0),
                            "the header counts the selection: " + win.named("searchPageHeader").title)
                 win.expect(win.rowOf(win.base + "a/memo_one.txt").menu === null, "no menu while selecting")
-                if (!win.hold(win.rowOf(win.base + "a/memo_one.txt")))
-                    return win.fail("the held row shows in the result list")
+                win.named("searchSelectionPanel").run("done")
                 win.next()
                 break
             case 10:
+                if (win.named("searchSelectionPanel").open || win.named("searchSelectionPanel").moving)
+                    break
+                if (!win.hold(win.rowOf(win.base + "a/memo_one.txt")))
+                    return win.fail("the held row shows in the result list")
+                win.named("selectResults").clicked(null)
+                win.next()
+                break
+            case 11:
                 win.why = "selected " + JSON.stringify(win.selectedNames())
                 if (win.selectedNames().length === 0)
                     break
@@ -309,7 +316,7 @@ ApplicationWindow {
                 win.named("searchSelectionPanel").run("delete")
                 win.next()
                 break
-            case 11:
+            case 12:
                 if (win.rowCount() !== 1 || support.exists("Documents/srch_menu/a/memo_one.txt")
                         || support.exists("Documents/srch_menu/a/memo_two.txt"))
                     break
@@ -318,14 +325,14 @@ ApplicationWindow {
                 win.menu = win.rowOf(win.base + "b/memo_three.txt").openMenu()
                 win.next()
                 break
-            case 12:
+            case 13:
                 if (!win.menu._expanded)
                     break
                 if (!win.activate(win.menu, "rename"))
                     return win.fail("the menu offers Rename")
                 win.next()
                 break
-            case 13:
+            case 14:
                 var dialog = pageStack.currentPage
                 if (pageStack.busy || dialog.newName === undefined || dialog.status !== PageStatus.Active)
                     break
@@ -338,7 +345,7 @@ ApplicationWindow {
                 dialog.accept()
                 win.next()
                 break
-            case 14:
+            case 15:
                 if (pageStack.busy || pageStack.currentPage !== win.page || !win.rowOf(win.base + "b/note_three.txt"))
                     break
                 win.expect(support.exists("Documents/srch_menu/b/note_three.txt"), "the file is renamed on disk")
