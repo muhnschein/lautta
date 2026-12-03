@@ -267,6 +267,25 @@ fn insert_at(group_sizes: &[usize], group: usize) -> usize {
     group_sizes.iter().take(group + 1).sum()
 }
 
+fn place_order(place: &str, name: &str) -> (Vec<String>, String, String) {
+    (
+        place.split(" \u{203a} ").map(str::to_lowercase).collect(),
+        place.to_owned(),
+        name.to_lowercase(),
+    )
+}
+
+fn row_place_order(row: &Row) -> (Vec<String>, String, String) {
+    place_order(&row.place, &row.name)
+}
+
+fn merge_points<T, K: Ord>(existing: &[T], incoming: &[K], key: impl Fn(&T) -> K) -> Vec<usize> {
+    incoming
+        .iter()
+        .map(|k| existing.partition_point(|e| key(e) <= *k))
+        .collect()
+}
+
 impl SearchModel {
     fn set_root_uri(&mut self, uri: QString) {
         self.rootUri = uri;
@@ -659,15 +678,33 @@ impl SearchModel {
         self.publish_selection();
     }
 
-    fn add_rows(&mut self, group: usize, rows: Vec<Row>) {
+    fn add_rows(&mut self, group: usize, mut rows: Vec<Row>) {
         if rows.is_empty() || group >= self.group_sizes.len() {
             return;
         }
-        let at = insert_at(&self.group_sizes, group);
+        let end = insert_at(&self.group_sizes, group);
         let n = rows.len();
-        self.begin_insert_rows(at as i32, (at + n) as i32 - 1);
-        self.rows.splice(at..at, rows);
-        self.end_insert_rows();
+        if self.scope() == SearchScope::Folder {
+            rows.sort_by_cached_key(row_place_order);
+            let start = end - self.group_sizes[group];
+            let keys: Vec<_> = rows.iter().map(row_place_order).collect();
+            let points = merge_points(&self.rows[start..end], &keys, row_place_order);
+            let mut runs: Vec<(usize, Vec<Row>)> = Vec::new();
+            for (row, at) in rows.into_iter().zip(points) {
+                match runs.last_mut() {
+                    Some((last, run)) if *last == at => run.push(row),
+                    _ => runs.push((at, vec![row])),
+                }
+            }
+            let mut shift = start;
+            for (at, run) in runs {
+                let len = run.len();
+                self.insert_run(shift + at, run);
+                shift += len;
+            }
+        } else {
+            self.insert_run(end, rows);
+        }
         self.group_sizes[group] += n;
         if let Some(g) = self.groups.get_mut(group) {
             g.rows = self.group_sizes[group];
@@ -678,6 +715,13 @@ impl SearchModel {
 }
 
 impl SearchModel {
+    fn insert_run(&mut self, at: usize, run: Vec<Row>) {
+        let n = run.len();
+        self.begin_insert_rows(at as i32, (at + n) as i32 - 1);
+        self.rows.splice(at..at, run);
+        self.end_insert_rows();
+    }
+
     fn index_of(&self, uri: &str) -> Option<usize> {
         self.rows.iter().position(|r| r.uri == uri)
     }
@@ -819,7 +863,7 @@ impl Finished {
 
 #[cfg(test)]
 mod tests {
-    use super::{insert_at, Finished, GroupState};
+    use super::{insert_at, merge_points, place_order, Finished, GroupState};
     use lautta_core::app_search::{SearchRequest, SearchScope};
 
     fn finished(limited: bool) -> Finished {
@@ -866,5 +910,46 @@ mod tests {
         assert_eq!(insert_at(&sizes, 1), 2);
         assert_eq!(insert_at(&sizes, 2), 5);
         assert_eq!(insert_at(&[], 0), 0);
+    }
+
+    #[test]
+    fn folder_results_keep_each_folder_together_in_tree_order() {
+        let mut rows = vec![
+            ("Docs \u{203a} a", "memo_one"),
+            ("Docs \u{203a} b", "memo_three"),
+            ("Docs \u{203a} a", "memo_two"),
+            ("Docs", "memo_root"),
+            ("Docs \u{203a} a b", "memo_space"),
+            ("Docs \u{203a} a \u{203a} deep", "memo_deep"),
+            ("Docs \u{203a} A", "memo_upper"),
+        ];
+        rows.sort_by_key(|(place, name)| place_order(place, name));
+        let names: Vec<&str> = rows.iter().map(|(_, name)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "memo_root",
+                "memo_upper",
+                "memo_one",
+                "memo_two",
+                "memo_deep",
+                "memo_space",
+                "memo_three"
+            ]
+        );
+    }
+
+    #[test]
+    fn later_hits_land_inside_their_folder() {
+        let shown = [("a", "memo_one"), ("a", "memo_two"), ("b", "memo_three")];
+        let key = |r: &(&str, &str)| place_order(r.0, r.1);
+        let incoming = [
+            key(&("a", "memo_four")),
+            key(&("a", "memo_zed")),
+            key(&("c", "memo")),
+        ];
+        assert_eq!(merge_points(&shown, &incoming, key), [1, 2, 3]);
+        assert_eq!(merge_points(&shown, &[key(&("a", "memo_two"))], key), [2]);
+        assert_eq!(merge_points(&[], &[key(&("a", "x"))], key), [0]);
     }
 }

@@ -6,6 +6,7 @@
 - The cover has two actions: Home opens Lautta on Home, Search opens search across all places ([#144](https://github.com/muhnschein/lautta/issues/144)).
 - Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. The folders themselves keep their names ([#416](https://github.com/muhnschein/lautta/issues/416)).
 - Search results work like files in a folder: in the list a long press opens the item menu, now with *Show in folder*, which opens the folder and points out the file; in the grid a long press starts selection. *Select* in the pulley, or holding and dragging, picks several results to share, copy, cut or delete at once; with one picked, *More actions* offers *Show in folder* too ([#419](https://github.com/muhnschein/lautta/issues/419)).
+- Searching a folder lists each subfolder's results together under one heading. Before, results sorted by name could bring the same folder heading back further down the list.
 
 ## 1.1.1
 
