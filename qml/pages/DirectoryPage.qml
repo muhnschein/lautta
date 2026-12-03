@@ -10,6 +10,7 @@ Page {
 
     property string uri
     property string archiveSource
+    property string revealUri
     property int openId: -1
     property bool shown
     property bool abandoned
@@ -42,6 +43,17 @@ Page {
     function goHome() {
         var pages = pagesBelow()
         pageStack.pop(pages[pages.length - 1])
+    }
+
+    function reveal() {
+        var index = view && revealUri.length > 0 ? view.model.indexOf(revealUri) : -1
+        if (index < 0)
+            return
+        view.showIndex(index)
+        if (status !== PageStatus.Active)
+            return
+        view.flashed(revealUri)
+        revealUri = ""
     }
 
     function leave() {
@@ -85,6 +97,7 @@ Page {
         }
         if (shown && view)
             view.model.revisit()
+        reveal()
         shown = true
     }
 
@@ -122,6 +135,11 @@ Page {
             if (page.status === PageStatus.Active)
                 page.askPassword()
         }
+    }
+
+    Connections {
+        target: page.revealUri.length > 0 && page.view ? page.view.model : null
+        onStateChanged: page.reveal()
     }
 
     Connections {

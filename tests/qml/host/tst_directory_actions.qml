@@ -129,7 +129,24 @@ Item {
         check(Actions.details === undefined, "no Details pulley")
     }
 
+    function testSearchResult() {
+        var hit = { "isDir": false, "changeable": true, "readable": true, "writable": true, "inFolder": false }
+        same(ids(Actions.menu(hit)), ["showFolder", "share", "copy", "cut", "rename", "delete", "more"],
+             "a search result: Show in folder first, then the folder's menu")
+        same(ids(Actions.menu({ "isDir": true, "changeable": false, "readable": true, "inFolder": false })),
+             ["showFolder", "copy", "more"], "a read-only folder found by search")
+        same(ids(Actions.more(hit)), ["favourite", "compress", "checksums"],
+             "a search result has no Move to new folder")
+        same(ids(Actions.menu({ "isDir": false, "changeable": true, "readable": true, "inFolder": true })),
+             ["share", "copy", "cut", "rename", "delete", "more"], "an item in its folder: no Show in folder")
+        same(ids(Actions.more({ "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                "inFolder": true })),
+             ["favourite", "compress", "checksums", "moveToNewFolder"], "an item in its folder can move to a new one")
+        same(Actions.text("showFolder"), "lautta-xfr-menu-show-folder", "Show in folder")
+    }
+
     Component.onCompleted: {
+        testSearchResult()
         testMenu()
         testFavourite()
         testMore()

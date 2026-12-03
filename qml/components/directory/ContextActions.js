@@ -3,6 +3,9 @@
 
 function text(id, ctx) {
     switch (id) {
+    case "showFolder":
+        //% "Show in folder"
+        return qsTrId("lautta-xfr-menu-show-folder")
     case "share":
         //% "Share"
         return qsTrId("lautta-dir-act-share")
@@ -48,6 +51,7 @@ function text(id, ctx) {
 
 function icon(id) {
     switch (id) {
+    case "showFolder": return "file-folder"
     case "rename": return "image://theme/icon-m-edit"
     case "favourite": return "image://theme/icon-m-favorite"
     case "extract": return "file-folder"
@@ -62,6 +66,7 @@ function icon(id) {
 function applicable(id, ctx) {
     var readable = ctx.readable !== false
     switch (id) {
+    case "showFolder": return ctx.inFolder === false
     case "share": return !ctx.isDir && readable
     case "copy": return readable
     case "cut": return ctx.changeable === true
@@ -73,12 +78,12 @@ function applicable(id, ctx) {
     case "compress": return readable && ctx.writable === true
     case "checksums": return readable && ctx.isDir === false
     case "verify": return readable && ctx.checksumList === true
-    case "moveToNewFolder": return ctx.changeable === true
+    case "moveToNewFolder": return ctx.changeable === true && ctx.inFolder !== false
     }
     return false
 }
 
-var menuOrder = ["share", "copy", "cut", "rename", "delete", "more"]
+var menuOrder = ["showFolder", "share", "copy", "cut", "rename", "delete", "more"]
 var moreOrder = ["verify", "favourite", "extract", "compress", "checksums", "moveToNewFolder"]
 
 function pick(order, ctx) {
