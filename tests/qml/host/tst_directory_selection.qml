@@ -63,6 +63,26 @@ Item {
         same(ids(Selection.panelButtons(0, full)), ["done"], "waiting for the first item")
         same(Selection.context({ "changeable": false, "readable": true, "writable": true }),
              { "isDir": false, "changeable": false, "readable": true, "writable": true }, "the folder's level")
+        same(Selection.context({ "changeable": true, "readable": true, "writable": false, "inFolder": false }),
+             { "isDir": false, "changeable": true, "readable": true, "writable": false, "inFolder": false },
+             "search results say they are not in one folder")
+        same(ids(Selection.panelButtons(2, Selection.context({ "changeable": true, "readable": true, "writable": false,
+                                                                  "inFolder": false }))),
+             ["share", "copy", "cut", "delete", "done"], "results from several folders: nothing on More actions")
+        same(ids(Selection.moreRows(2, { "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                         "inFolder": false })),
+             ["compress"], "results from one folder: Compress, no Move to new folder")
+        same(ids(Selection.moreRows(1, { "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                         "inFolder": false })),
+             ["showFolder", "rename", "favourite", "compress", "checksums"], "one result: Show in folder first")
+        same(Selection.moreRows(1, { "isDir": false, "readable": true, "inFolder": false })[0].icon, "file-folder",
+             "Show in folder shows a folder glyph")
+        same(ids(Selection.panelButtons(1, Selection.context({ "changeable": false, "readable": true, "writable": false,
+                                                                  "inFolder": false }))),
+             ["share", "copy", "more", "done"], "one read-only result: More actions for Show in folder")
+        same(ids(Selection.moreRows(1, { "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                         "inFolder": true })),
+             ["rename", "favourite", "compress", "checksums", "moveToNewFolder"], "in a folder: no Show in folder")
         var buttons = Selection.panelButtons(1, full)
         same(buttons.map(function (b) { return b.icon }),
              ["image://theme/icon-m-share", "dir-copy", "dir-cut", "image://theme/icon-m-delete",

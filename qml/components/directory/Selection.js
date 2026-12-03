@@ -2,7 +2,7 @@
 .pragma library
 .import "ContextActions.js" as Actions
 
-var endingActions = ["copy", "cut", "share", "extract", "compress", "rename", "favourite", "moveToNewFolder", "checksums", "verify"]
+var endingActions = ["showFolder", "copy", "cut", "share", "extract", "compress", "rename", "favourite", "moveToNewFolder", "checksums", "verify"]
 
 function endsSelection(id) {
     return endingActions.indexOf(id) >= 0
@@ -35,7 +35,13 @@ function buttonIcon(id) {
 }
 
 function context(model) {
-    return { "isDir": false, "changeable": model.changeable, "readable": model.readable, "writable": model.writable }
+    return {
+        "isDir": false,
+        "changeable": model.changeable,
+        "readable": model.readable,
+        "writable": model.writable,
+        "inFolder": model.inFolder
+    }
 }
 
 function allowed(order, ctx) {
@@ -44,7 +50,7 @@ function allowed(order, ctx) {
 
 function moreRows(count, ctx) {
     if (count === 1)
-        return Actions.pick(["rename"], ctx).concat(Actions.more(ctx))
+        return Actions.pick(["showFolder", "rename"], ctx).concat(Actions.more(ctx))
     if (count > 1)
         return Actions.more(ctx).filter(function (row) { return manyOrder.indexOf(row.id) >= 0 })
     return []

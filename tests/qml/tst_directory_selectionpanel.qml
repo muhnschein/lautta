@@ -295,8 +295,8 @@ ApplicationWindow {
         expectOpaque(activityBar, "activity bar")
         pageStack.push(Qt.resolvedUrl("../../qml/pages/SearchPage.qml"), {}, PageStackAction.Immediate)
         var searchPanels = findAll(pageStack.currentPage, function (x) { return x.dock !== undefined })
-        if (expect(searchPanels.length === 1, "the search page has its progress panel"))
-            expectOpaque(searchPanels[0], "search progress")
+        if (expect(searchPanels.length === 2, "the search page has its progress and selection bars"))
+            searchPanels.forEach(function (bar) { expectOpaque(bar, "search bar " + bar.objectName) })
     }
 
     function checkArchiveIcons() {

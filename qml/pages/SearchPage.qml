@@ -168,6 +168,22 @@ Page {
         Open.open(pageStack, App, row.uri, row.isDir, "", row.folderUri, tileSize)
     }
 
+    function infoOf(row) {
+        return { "uri": row.uri, "isDir": row.isDir, "mimeType": row.mimeType, "folderUri": row.folderUri }
+    }
+
+    function pressed(row) {
+        if (!row.isDir && !actions.selecting)
+            prefetch.start(row.uri, row.mimeType)
+    }
+
+    function tapped(row, tileSize) {
+        if (actions.selecting)
+            searchModel.toggle(row.uri)
+        else
+            page.openHit(row, tileSize)
+    }
+
     function showMode() {
         list.model = null
         list.delegate = gridMode ? gridRow : listRow
@@ -240,8 +256,25 @@ Page {
         contentHeight: height + page.menuRoom
 
         PullDownMenu {
-            visible: page.recentSearches.length > 0
+            visible: page.recentSearches.length > 0 || (page.searched && list.count > 0)
 
+            MenuItem {
+                objectName: "selectAllResults"
+                visible: actions.selecting
+                text: qsTrId("lautta-dir-menu-select-all")
+                onClicked: searchModel.selectAll()
+            }
+            MenuItem {
+                visible: actions.selecting
+                text: qsTrId("lautta-dir-menu-clear-selection")
+                onClicked: actions.endSelection()
+            }
+            MenuItem {
+                objectName: "selectResults"
+                visible: !actions.selecting && page.searched && list.count > 0
+                text: qsTrId("lautta-dir-menu-select")
+                onClicked: actions.startSelection()
+            }
             MenuItem {
                 objectName: "clearRecentSearches"
                 visible: page.recentSearches.length > 0
@@ -270,8 +303,11 @@ Page {
             PageHeader {
                 id: pageHeader
 
-                //% "Search"
-                title: qsTrId("lautta-search-title")
+                objectName: "searchPageHeader"
+                title: actions.selecting
+                       ? qsTrId("lautta-dir-selected", searchModel.selectedCount)
+                       //% "Search"
+                       : qsTrId("lautta-search-title")
             }
 
             SearchField {
@@ -456,13 +492,22 @@ Page {
                 left: parent.left
                 right: parent.right
                 bottom: parent.bottom
-                bottomMargin: progressPanel.visibleSize
+                bottomMargin: Math.max(progressPanel.visibleSize, selectionPanel.visibleSize)
             }
             visible: !recentView.visible
             clip: true
             currentIndex: -1
             model: searchModel
             delegate: listRow
+
+            function itemIndexAt(x, y) {
+                var at = indexAt(x, y)
+                if (!page.gridMode || at < 0)
+                    return at
+                var row = gridRows.get(at)
+                var column = Math.floor(x / page.cellWidth)
+                return column < row.count ? row.first + column : -1
+            }
 
             section {
                 property: "section"
@@ -553,17 +598,59 @@ Page {
         id: remorsePopup
     }
 
+    ResultActions {
+        id: actions
+
+        results: searchModel
+    }
+
     Component {
         id: listRow
 
         ListItem {
             id: item
 
+            readonly property var info: page.infoOf(model)
+            property Component resultMenu: Component {
+                FileContextMenu {
+                    owner: actions
+                    listItem: item
+                    info: item.info
+                    access: actions.accessOf([item.info.uri])
+                }
+            }
+
+            objectName: "searchResult"
             contentHeight: Theme.itemSizeSmall
-            onPressed: if (!model.isDir) prefetch.start(model.uri, model.mimeType)
-            onClicked: page.openHit(model, 0)
-            onPressAndHold: prefetch.stop()
-            onCanceled: prefetch.stop()
+            menu: actions.selecting ? null : resultMenu
+            onPressed: page.pressed(model)
+            onClicked: page.tapped(model, 0)
+            onPressAndHold: {
+                prefetch.stop()
+                if (!actions.selecting)
+                    return
+                DelegateModel.inPersistedItems = true
+                dragSelect.begin(item, index, mouse.x, mouse.y)
+            }
+            onPositionChanged: if (dragSelect.holder === item) dragSelect.move(mouse.x, mouse.y)
+            onReleased: item.letGo()
+            onCanceled: {
+                prefetch.stop()
+                item.letGo()
+            }
+
+            function letGo() {
+                if (dragSelect.holder !== item)
+                    return
+                dragSelect.end()
+                DelegateModel.inPersistedItems = false
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                visible: model.selected
+                color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity / 2)
+            }
 
             FileIcon {
                 id: icon
@@ -574,7 +661,8 @@ Page {
                 category: model.category
                 thumbnailSource: model.thumbnailSource
                 mimeType: model.mimeType
-                highlighted: item.highlighted
+                selected: model.selected
+                highlighted: item.highlighted || model.selected
             }
 
             Column {
@@ -595,7 +683,7 @@ Page {
                     textFormat: marked.length > 0 ? Text.StyledText : Text.PlainText
                     text: marked.length > 0 ? marked : model.name
                     truncationMode: TruncationMode.Fade
-                    color: item.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    color: item.highlighted || model.selected ? Theme.highlightColor : Theme.primaryColor
                 }
                 Label {
                     width: parent.width
@@ -637,6 +725,7 @@ Page {
                 }
             }
 
+            objectName: "searchGridRow"
             width: list.width
             height: tiles.height
             onFirstChanged: regroup()
@@ -656,6 +745,7 @@ Page {
                 delegate: BackgroundItem {
                     id: cell
 
+                    readonly property bool lit: highlighted || model.selected
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "searchGridTile"
@@ -663,10 +753,23 @@ Page {
                     width: page.cellWidth
                     height: tiles.height
                     implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + place.height)
-                    onPressed: if (!model.isDir) prefetch.start(model.uri, model.mimeType)
-                    onClicked: page.openHit(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
-                    onPressAndHold: prefetch.stop()
-                    onCanceled: prefetch.stop()
+                    onPressed: page.pressed(model)
+                    onClicked: page.tapped(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
+                    onPressAndHold: {
+                        prefetch.stop()
+                        dragSelect.begin(cell, index, mouse.x, mouse.y)
+                    }
+                    onPositionChanged: if (dragSelect.holder === cell) dragSelect.move(mouse.x, mouse.y)
+                    onReleased: cell.letGo()
+                    onCanceled: {
+                        prefetch.stop()
+                        cell.letGo()
+                    }
+
+                    function letGo() {
+                        if (dragSelect.holder === cell)
+                            dragSelect.end()
+                    }
 
                     Item {
                         id: tile
@@ -698,7 +801,8 @@ Page {
                             previewText: lines.text
                             previewMono: model.textMono
                             typeIcon: model.typeIcon
-                            highlighted: cell.highlighted
+                            selected: model.selected
+                            highlighted: cell.lit
                         }
                     }
                     GridCaption {
@@ -713,8 +817,8 @@ Page {
                         metrics: gridMetrics
                         name: model.name
                         marks: Marks.ranges(model.matchRanges)
-                        emphasised: cell.highlighted
-                        pressed: cell.highlighted
+                        emphasised: cell.lit
+                        pressed: cell.lit
                     }
                     PlaceLabel {
                         id: place
@@ -729,7 +833,7 @@ Page {
                         remote: false
                         fontSize: Theme.fontSizeTiny
                         horizontalAlignment: Text.AlignHCenter
-                        color: cell.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+                        color: cell.lit ? Theme.secondaryHighlightColor : Theme.secondaryColor
                     }
                 }
             }
@@ -764,7 +868,7 @@ Page {
         width: parent.width
         height: Theme.itemSizeMedium
         dock: Dock.Bottom
-        open: searchModel.running
+        open: searchModel.running && !actions.selecting
         modal: false
         background: BarBackground { }
 
@@ -803,5 +907,19 @@ Page {
             icon.source: "image://theme/icon-m-stop"
             onClicked: searchModel.cancel()
         }
+    }
+
+    DragSelect {
+        id: dragSelect
+
+        view: list
+        model: searchModel
+    }
+
+    SelectionPanel {
+        id: selectionPanel
+
+        objectName: "searchSelectionPanel"
+        owner: actions
     }
 }

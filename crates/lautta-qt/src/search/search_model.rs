@@ -8,15 +8,15 @@ use lautta_core::app_search::{
 };
 use lautta_core::fuzzy::Scratch;
 use lautta_core::locations::LocationKind;
-use lautta_core::mime::category_of_name;
+use lautta_core::mime::{self, category_of_name};
 use lautta_core::search::{MatchMode, NameMatcher, Relevance, SearchHit, SearchSummary};
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QPointer, USER_ROLE};
+use qmetaobject::{queued_callback, QPointer, QVariantList, USER_ROLE};
 use serde::Serialize;
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -87,7 +87,7 @@ enum Event {
     Finished,
 }
 
-const ROLES: [&str; 18] = [
+const ROLES: [&str; 19] = [
     "section",
     "uri",
     "name",
@@ -106,6 +106,7 @@ const ROLES: [&str; 18] = [
     "textMono",
     "typeIcon",
     "groupIndex",
+    "selected",
 ];
 
 #[derive(QObject, Default)]
@@ -149,8 +150,22 @@ pub struct SearchModel {
     hasOtherPlaces: qt_method!(fn(&self) -> bool),
     scopeLocationsJson: qt_method!(fn(&self) -> QString),
 
+    selectedCount: qt_property!(i32; NOTIFY selectionChanged),
+    selectionChanged: qt_signal!(),
+    toggle: qt_method!(fn(&mut self, uri: QString)),
+    selectAll: qt_method!(fn(&mut self)),
+    clearSelection: qt_method!(fn(&mut self)),
+    selectedUris: qt_method!(fn(&self) -> QVariantList),
+    kindOf: qt_method!(fn(&self, uri: QString) -> QString),
+    uriAt: qt_method!(fn(&self, index: i32) -> QString),
+    shareType: qt_method!(fn(&self, uris_json: QString) -> QString),
+    forget: qt_method!(fn(&mut self, uris_json: QString)),
+    replaceUri: qt_method!(fn(&mut self, old_uri: QString, new_uri: QString)),
+
     rows: Vec<Row>,
     rest: std::vec::IntoIter<Row>,
+    selected: HashSet<String>,
+    edited: bool,
     group_sizes: Vec<usize>,
     groups: Vec<GroupState>,
     generation: u64,
@@ -204,6 +219,7 @@ impl QAbstractListModel for SearchModel {
             15 => QVariant::from(r.text_mono),
             16 => text(r.type_icon),
             17 => QVariant::from(r.group as i32),
+            18 => QVariant::from(self.selected.contains(&r.uri)),
             _ => QVariant::default(),
         }
     }
@@ -417,6 +433,8 @@ impl SearchModel {
         self.begin_reset_model();
         self.rows.clear();
         self.end_reset_model();
+        self.selected.clear();
+        self.publish_selection();
         self.group_sizes.clear();
         self.groups.clear();
         self.hitCount = 0;
@@ -476,6 +494,7 @@ impl SearchModel {
         self.clear();
         self.set_ranked(settings.search_by_relevance);
         self.collected.clear();
+        self.edited = false;
         self.running_search = Some((scope.clone(), root.clone(), request.clone(), groups.clone()));
         self.depthLimit = match (&scope, &root) {
             (SearchScope::Folder, Some(r)) => core.search_depth(r).map_or(-1, |d| d as i32),
@@ -585,7 +604,9 @@ impl SearchModel {
                 self.publish_groups();
             }
             Event::Finished => {
-                if let Some((scope, root, request, groups)) = self.running_search.take() {
+                if let Some((scope, root, request, groups)) =
+                    self.running_search.take().filter(|_| !self.edited)
+                {
                     self.finished = Some(Finished {
                         ranked: self.ranked,
                         scope,
@@ -651,8 +672,9 @@ impl SearchModel {
             i -= 1;
             if self.rows[i].group == group && gone.contains(self.rows[i].uri.as_str()) {
                 self.begin_remove_rows(i as i32, i as i32);
-                self.rows.remove(i);
+                let row = self.rows.remove(i);
                 self.end_remove_rows();
+                self.selected.remove(&row.uri);
                 if let Some(n) = self.group_sizes.get_mut(group) {
                     *n = n.saturating_sub(1);
                 }
@@ -663,6 +685,7 @@ impl SearchModel {
         }
         self.hitCount = self.rows.len() as i32;
         self.publish_groups();
+        self.publish_selection();
     }
 
     fn set_ranked(&mut self, ranked: bool) {
@@ -691,6 +714,136 @@ impl SearchModel {
         }
         self.hitCount = self.rows.len() as i32;
         self.publish_groups();
+    }
+}
+
+impl SearchModel {
+    fn index_of(&self, uri: &str) -> Option<usize> {
+        self.rows.iter().position(|r| r.uri == uri)
+    }
+
+    fn row_changed(&mut self, i: usize) {
+        let at = self.row_index(i as i32);
+        self.data_changed(at, at);
+    }
+
+    fn publish_selection(&mut self) {
+        let count = self.selected.len() as i32;
+        if count != self.selectedCount {
+            self.selectedCount = count;
+            self.selectionChanged();
+        }
+    }
+
+    fn toggle(&mut self, uri: QString) {
+        let uri = uri.to_string();
+        let Some(i) = self.index_of(&uri) else {
+            return;
+        };
+        if !self.selected.remove(&uri) {
+            self.selected.insert(uri);
+        }
+        self.row_changed(i);
+        self.publish_selection();
+    }
+
+    fn selectAll(&mut self) {
+        if self.rows.is_empty() {
+            return;
+        }
+        self.selected = self.rows.iter().map(|r| r.uri.clone()).collect();
+        let (first, last) = (self.row_index(0), self.row_index(self.rows.len() as i32 - 1));
+        self.data_changed(first, last);
+        self.publish_selection();
+    }
+
+    fn clearSelection(&mut self) {
+        let shown: Vec<usize> = (0..self.rows.len())
+            .filter(|&i| self.selected.contains(&self.rows[i].uri))
+            .collect();
+        self.selected.clear();
+        for i in shown {
+            self.row_changed(i);
+        }
+        self.publish_selection();
+    }
+
+    fn selectedUris(&self) -> QVariantList {
+        let mut out = QVariantList::default();
+        for r in self.rows.iter().filter(|r| self.selected.contains(&r.uri)) {
+            out.push(QVariant::from(QString::from(r.uri.as_str())));
+        }
+        out
+    }
+
+    fn kindOf(&self, uri: QString) -> QString {
+        let kind = match self.index_of(&uri.to_string()).map(|i| self.rows[i].is_dir) {
+            Some(true) => "folder",
+            Some(false) => "file",
+            None => "",
+        };
+        QString::from(kind)
+    }
+
+    fn uriAt(&self, index: i32) -> QString {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.rows.get(i))
+            .map_or_else(QString::default, |r| QString::from(r.uri.as_str()))
+    }
+
+    fn shareType(&self, uris_json: QString) -> QString {
+        let uris: Vec<String> = from_json(&uris_json.to_string()).unwrap_or_default();
+        let types = uris.iter().map(|u| {
+            let r = self.index_of(u).map(|i| &self.rows[i])?;
+            match (r.is_dir, r.mime_type.as_str()) {
+                (true, _) => Some("inode/directory"),
+                (false, "") => None,
+                (false, mime) => Some(mime),
+            }
+        });
+        QString::from(mime::share_type(types).as_str())
+    }
+
+    fn forget(&mut self, uris_json: QString) {
+        let uris: Vec<String> = from_json(&uris_json.to_string()).unwrap_or_default();
+        if uris.is_empty() {
+            return;
+        }
+        self.finished = None;
+        self.edited = true;
+        for group in 0..self.group_sizes.len() {
+            self.remove_rows(group, &uris);
+        }
+    }
+
+    fn replaceUri(&mut self, old_uri: QString, new_uri: QString) {
+        let (old, new) = (old_uri.to_string(), new_uri.to_string());
+        let (Some(i), Some(core), Ok(uri)) = (self.index_of(&old), core(), Uri::parse(&new)) else {
+            return;
+        };
+        self.finished = None;
+        self.edited = true;
+        let settings = core.settings();
+        let row = &mut self.rows[i];
+        let name = uri.name().unwrap_or_default();
+        let look = core.item_look(&uri, row.is_dir, &settings);
+        row.name = String::from_utf8_lossy(name).into_owned();
+        row.lossy = std::str::from_utf8(name).is_err();
+        if !row.is_dir {
+            row.category = category_of_name(name).icon_name();
+        }
+        row.ranges = to_json(&Vec::<(u32, u32)>::new());
+        row.mime_type = look.mime_type;
+        row.thumbnail_source = look.thumbnail_source;
+        row.text_thumb = look.text_thumb;
+        row.text_mono = look.text_mono;
+        row.type_icon = look.type_icon;
+        row.uri = new.clone();
+        if self.selected.remove(&old) {
+            self.selected.insert(new);
+        }
+        self.row_changed(i);
     }
 }
 

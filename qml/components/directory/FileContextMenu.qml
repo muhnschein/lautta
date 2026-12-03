@@ -9,12 +9,14 @@ ContextMenu {
     property var owner
     property Item listItem
     property var info: ({})
+    property var access: owner ? owner.model : ({})
 
     Repeater {
         model: Actions.menu({
             "isDir": self.info.isDir,
-            "changeable": self.owner ? self.owner.model.changeable : false,
-            "readable": self.owner ? self.owner.model.readable : false
+            "changeable": self.access.changeable === true,
+            "readable": self.access.readable === true,
+            "inFolder": self.access.inFolder
         })
 
         MenuItem {
