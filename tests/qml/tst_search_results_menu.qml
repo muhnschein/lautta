@@ -18,6 +18,8 @@ ApplicationWindow {
     property var list
     property var menu
     property var tile
+    property string held
+    property string dragged
     property string why
 
     SearchTestSupport { id: support }
@@ -243,10 +245,14 @@ ApplicationWindow {
                 win.next()
                 break
             case 6:
-                win.tile = win.page.gridMode ? win.tileOf("memo_two.txt") : null
-                win.why = "grid " + win.page.gridMode + ", tile " + !!win.tile
-                if (!win.tile)
+                var one = win.page.gridMode ? win.tileOf("memo_one.txt") : null
+                var two = win.page.gridMode ? win.tileOf("memo_two.txt") : null
+                win.why = "grid " + win.page.gridMode + ", tiles " + !!one + " " + !!two
+                if (!one || !two)
                     break
+                win.held = one.x < two.x ? "memo_one.txt" : "memo_two.txt"
+                win.dragged = one.x < two.x ? "memo_two.txt" : "memo_one.txt"
+                win.tile = win.tileOf(win.held)
                 if (!win.hold(win.tile))
                     return win.fail("the held tile shows in the result list")
                 win.next()
@@ -255,12 +261,12 @@ ApplicationWindow {
                 win.why = "selection bar " + win.named("searchSelectionPanel").open
                 if (!win.named("searchSelectionPanel").open)
                     break
-                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_two.txt"]),
+                win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify([win.held]),
                            "holding a tile selects it: " + JSON.stringify(win.selectedNames()))
                 win.expect(win.menuTexts(win.page).indexOf(Actions.text("showFolder")) < 0,
                            "holding a tile opens no item menu")
                 win.expect(win.tile.lit, "the held tile shows as selected")
-                win.moveOnto(win.tileOf("memo_one.txt"))
+                win.moveOnto(win.tileOf(win.dragged))
                 win.expect(JSON.stringify(win.selectedNames()) === JSON.stringify(["memo_one.txt", "memo_two.txt"]),
                            "dragging on selects the next tile: " + JSON.stringify(win.selectedNames()))
                 tools.mouse(win.list, "release", 0, 0)
