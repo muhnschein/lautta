@@ -24,7 +24,7 @@ Item {
             property string rowName: name
             property string rowUri: uri
             property bool rowSelected: selected
-            property int rowLength: matchLength
+            property string rowRanges: matchRanges
             property string rowMime: mimeType
         }
     }
@@ -63,6 +63,15 @@ Item {
         return out.sort().join(",")
     }
 
+    function selectedInRowOrder() {
+        var out = []
+        for (var i = 0; i < rows.count; ++i) {
+            if (rows.itemAt(i).rowSelected)
+                out.push(rows.itemAt(i).rowUri)
+        }
+        return out.join(",")
+    }
+
     function list(uris) {
         var out = []
         for (var i = 0; i < uris.length; ++i)
@@ -78,7 +87,7 @@ Item {
         check(model.selectedCount === 1 && selectionSignals === 1, "a tap selects one: " + model.selectedCount)
         check(selectedNames() === "plan_one.txt", "the row shows it: " + selectedNames())
         model.toggle(base + "b/plan_two.md")
-        check(list(model.selectedUris()) === base + "a/plan_one.txt," + base + "b/plan_two.md",
+        check(model.selectedCount === 2 && list(model.selectedUris()) === selectedInRowOrder(),
               "selected uris in list order: " + list(model.selectedUris()))
         model.toggle(base + "a/plan_one.txt")
         check(model.selectedCount === 1 && selectedNames() === "plan_two.md", "a second tap drops it: " + selectedNames())
@@ -133,7 +142,7 @@ Item {
         check(model.running, "after forgetting, a longer text walks again instead of narrowing the old hits")
         waitIdle()
         check(rowOf(base + "a/plan_one.txt") !== null, "the walk sees the files as they are")
-        model.query = "plan_t"
+        model.query = "'plan_t"
         check(model.start() && !model.running, "a fresh walk narrows again")
         check(rows.count === 2, "narrowed to plan_three and plan_two: " + rows.count)
     }
@@ -156,7 +165,7 @@ Item {
         var renamed = rowOf(base + "a/notes.md")
         check(renamed !== null && rowOf(base + "a/plan_three.txt") === null, "the row takes the new uri")
         check(renamed && renamed.rowName === "notes.md", "the row takes the new name")
-        check(renamed && renamed.rowLength === 0, "the new name has no match to mark")
+        check(renamed && renamed.rowRanges === "[]", "the new name has no match to mark")
         check(renamed && renamed.rowMime === "text/markdown", "the row takes the new look: " + (renamed && renamed.rowMime))
         check(renamed && renamed.rowSelected && model.selectedCount === 1, "a selected row stays selected")
         check(list(model.selectedUris()) === base + "a/notes.md", "the selection names the new uri")

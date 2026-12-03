@@ -59,6 +59,7 @@ Page {
     ]
     readonly property bool remote: App.isRemote(rootUri)
     readonly property bool wide: scope !== "folder"
+    readonly property bool placed: wide || searchModel.ranked
     readonly property var groups: JSON.parse(searchModel.groupsJson || "[]")
     readonly property var recentSearches: JSON.parse(searchModel.recentSearchesJson || "[]")
     readonly property bool gridMode: JSON.parse(App.settingsJson).view_mode === "grid"
@@ -191,8 +192,9 @@ Page {
 
     function fitGrid() {
         var sections = []
-        for (var i = 0; gridMode && i < cells.items.count; ++i)
-            sections.push(cells.items.get(i).model.section)
+        var count = gridMode ? cells.items.count : 0
+        for (var i = 0; i < count; ++i)
+            sections.push(searchModel.ranked ? "" : cells.items.get(i).model.section)
         var rows = GridRows.sectionRows(sections, columns).map(function (r) {
             return { "section": r.section, "first": r.first, "count": r.count }
         })
@@ -233,7 +235,14 @@ Page {
 
     Connections {
         target: cells.items
-        onChanged: page.fitGrid()
+        onChanged: gridFit.restart()
+    }
+
+    Timer {
+        id: gridFit
+
+        interval: 0
+        onTriggered: page.fitGrid()
     }
 
     ListModel { id: gridRows }
@@ -487,6 +496,7 @@ Page {
             }
             visible: !recentView.visible
             clip: true
+            currentIndex: -1
             model: searchModel
             delegate: listRow
 
@@ -535,7 +545,7 @@ Page {
                 width: list.width
 
                 Repeater {
-                    model: page.wide ? SearchGroups.withoutRows(page.groups) : []
+                    model: !page.wide ? [] : searchModel.ranked ? page.groups : SearchGroups.withoutRows(page.groups)
 
                     GroupHeader {
                         objectName: "searchGroupFooter"
@@ -665,7 +675,7 @@ Page {
                 }
 
                 Label {
-                    readonly property string marked: Marks.marked(model.name, Marks.needle(model.name, model.matchStart, model.matchLength),
+                    readonly property string marked: Marks.ranged(model.name, Marks.ranges(model.matchRanges),
                                                                   String(Theme.highlightColor))
 
                     objectName: "searchResultName"
@@ -677,7 +687,7 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: page.wide
+                    text: page.placed
                           ? [model.place, SearchText.sizeAndDate(model.size, model.modified, model.isDir)]
                             .filter(function (s) { return s.length > 0 }).join(" · ")
                           : SearchText.sizeAndDate(model.size, model.modified, model.isDir)
@@ -806,7 +816,7 @@ Page {
                         }
                         metrics: gridMetrics
                         name: model.name
-                        mark: Marks.needle(model.name, model.matchStart, model.matchLength)
+                        marks: Marks.ranges(model.matchRanges)
                         emphasised: cell.lit
                         pressed: cell.lit
                     }
@@ -818,8 +828,8 @@ Page {
                             left: tile.left
                             right: tile.right
                         }
-                        text: page.wide ? model.place
-                                        : SearchText.sizeAndDate(model.size, model.modified, model.isDir)
+                        text: page.placed ? model.place
+                                          : SearchText.sizeAndDate(model.size, model.modified, model.isDir)
                         remote: false
                         fontSize: Theme.fontSizeTiny
                         horizontalAlignment: Text.AlignHCenter
@@ -830,7 +840,14 @@ Page {
 
             Connections {
                 target: rowCells.items
-                onChanged: row.regroup()
+                onChanged: rowFit.restart()
+            }
+
+            Timer {
+                id: rowFit
+
+                interval: 0
+                onTriggered: row.regroup()
             }
 
             Item {

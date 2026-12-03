@@ -2635,6 +2635,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Nu sunt afișate toate rezultatele. Restrânge căutarea ca să vezi restul.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Căutare aproximativă</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Găsește nume care conțin literele tastate în această ordine, chiar și cu alte litere între ele. Cuvintele pot fi în orice ordine. O majusculă se potrivește doar cu o majusculă. Semnele schimbă felul în care se potrivește un cuvânt: &apos;cuvânt trebuie să fie în nume într-o singură bucată, ^cuvânt la început, cuvânt$ la sfârșit, iar !cuvânt nu trebuie să fie în nume.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Cele mai bune potriviri primele</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Afișează rezultatele într-o singură listă, cu cele mai bune potriviri sus. Când este dezactivat, rezultatele sunt grupate după loc și sortate după nume.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Documente</translation>

@@ -2579,6 +2579,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Kaikkia tuloksia ei näytetä. Rajaa hakua nähdäksesi loput.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Sumea haku</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Löytää nimet, joissa kirjoitetut kirjaimet ovat tässä järjestyksessä, vaikka niiden välissä olisi muita kirjaimia. Sanat voivat olla missä tahansa järjestyksessä. Iso kirjain vastaa vain isoa kirjainta. Merkit muuttavat sitä, miten sana täsmää: &apos;sana on oltava nimessä yhtenäisenä, ^sana nimen alussa, sana$ nimen lopussa, eikä !sana saa olla nimessä.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Parhaat osumat ensin</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Näyttää tulokset yhtenä luettelona, parhaat osumat ylimpänä. Kun tämä on pois päältä, tulokset ryhmitellään sijainnin mukaan ja järjestetään nimen mukaan.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Asiakirjat</translation>

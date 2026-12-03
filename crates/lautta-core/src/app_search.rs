@@ -3,6 +3,7 @@
 use crate::app::Core;
 use crate::entry::cap;
 use crate::error::{Error, ErrorKind, Result};
+use crate::fuzzy::{Pattern, Scratch};
 use crate::index::store::IndexedEntry;
 use crate::locations::{Location, LocationKind};
 use crate::search::{
@@ -75,6 +76,7 @@ impl SearchRequest {
             (MatchMode::Substring, MatchMode::Substring) => {
                 text.to_lowercase().contains(&prior_text.to_lowercase())
             }
+            (MatchMode::Fuzzy, MatchMode::Fuzzy) => Pattern::parse(text).narrows(&Pattern::parse(prior_text)),
             _ => self.mode == prior.mode && text == prior_text,
         };
         text_narrows
@@ -106,74 +108,6 @@ impl SearchRequest {
             include_hidden: self.include_hidden,
         }
     }
-}
-
-fn lower_chars(s: &str) -> Vec<char> {
-    s.chars()
-        .map(|c| {
-            crate::filter::fold_text(&c.to_string())
-                .chars()
-                .next()
-                .unwrap_or(c)
-        })
-        .collect()
-}
-
-pub fn literal_needle(text: &str, mode: MatchMode) -> String {
-    match mode {
-        MatchMode::Substring => text.to_owned(),
-        MatchMode::Glob => longest_glob_literal(text),
-    }
-}
-
-fn longest_glob_literal(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut best: &[char] = &[];
-    let mut start = 0;
-    let mut i = 0;
-    while i < chars.len() {
-        let next = match chars[i] {
-            '*' | '?' => i + 1,
-            '[' => glob_class_end(&chars, i + 1),
-            _ => {
-                i += 1;
-                continue;
-            }
-        };
-        if i - start > best.len() {
-            best = &chars[start..i];
-        }
-        i = next;
-        start = next;
-    }
-    if chars.len().saturating_sub(start) > best.len() {
-        best = &chars[start..];
-    }
-    best.iter().collect()
-}
-
-fn glob_class_end(chars: &[char], mut i: usize) -> usize {
-    if chars.get(i) == Some(&'!') {
-        i += 1;
-    }
-    if chars.get(i) == Some(&']') {
-        i += 1;
-    }
-    while i < chars.len() && chars[i] != ']' {
-        i += 1;
-    }
-    i + 1
-}
-
-pub fn highlight_span(name: &str, text: &str, mode: MatchMode) -> Option<(usize, usize)> {
-    let needle = lower_chars(&literal_needle(text.trim(), mode));
-    if needle.is_empty() {
-        return None;
-    }
-    let hay = lower_chars(name);
-    hay.windows(needle.len())
-        .position(|w| w == needle.as_slice())
-        .map(|start| (start, needle.len()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -536,9 +470,11 @@ impl Core {
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
         query: &search::SearchQuery,
+        cancel: &Arc<AtomicBool>,
     ) -> Result<(Vec<SearchHit>, bool)> {
         let (core, root, indexed, query) = (self.clone(), root.clone(), indexed.clone(), query.clone());
-        tokio::task::spawn_blocking(move || core.indexed_hits_now(&root, &indexed, &query))
+        let cancel = cancel.clone();
+        tokio::task::spawn_blocking(move || core.indexed_hits_now(&root, &indexed, &query, &cancel))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, format!("index query failed: {e}")))?
     }
@@ -548,20 +484,20 @@ impl Core {
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
         query: &search::SearchQuery,
+        cancel: &AtomicBool,
     ) -> Result<(Vec<SearchHit>, bool)> {
-        let needle = literal_needle(query.text.trim(), query.mode);
         let matcher = search::Matcher::new(query)?;
-        Ok(self.index_query(indexed, &needle, true, &|h| {
-            if !h.folder_uri.path.starts_with(&root.uri.path)
-                || h.uri == root.uri
-                || (!query.include_hidden
-                    && crate::app_index::hidden_below(&root.uri.path, &h.folder_uri.path))
-            {
-                return false;
-            }
-            self.restat_file(h);
-            matcher.matches(&h.entry, &classify_by_extension)
-        }))
+        Ok(self.index_query(
+            indexed,
+            &root.uri.path,
+            matcher.name(),
+            query.include_hidden,
+            cancel,
+            &|h| {
+                self.restat_file(h);
+                matcher.accepts(&h.entry, &classify_by_extension)
+            },
+        ))
     }
 
     fn restat_file(&self, hit: &mut SearchHit) {
@@ -585,7 +521,11 @@ impl Core {
         if self.locations.to_local_path(&root.uri).is_some() {
             return None;
         }
-        let needle = literal_needle(query.text.trim(), query.mode);
+        let matcher = match search::Matcher::new(query) {
+            Ok(matcher) => matcher,
+            Err(e) => return Some(Err(e)),
+        };
+        let needle = matcher.name().asked_of_servers();
         if needle.is_empty() {
             return None;
         }
@@ -594,18 +534,15 @@ impl Core {
             return None;
         }
         let found = match provider
-            .search_names(&root.uri.path, &needle, crate::provider::SEARCH_LIMIT)
+            .search_names(&root.uri.path, needle, crate::provider::SEARCH_LIMIT)
             .await
         {
             Ok(found) => found,
             Err(e) if e.kind == ErrorKind::Unsupported => return None,
             Err(e) => return Some(Err(e)),
         };
-        let matcher = match search::Matcher::new(query) {
-            Ok(matcher) => matcher,
-            Err(e) => return Some(Err(e)),
-        };
         let limited = found.len() >= crate::provider::SEARCH_LIMIT as usize;
+        let mut scratch = Scratch::default();
         let hits = found
             .into_iter()
             .filter_map(|(path, entry)| {
@@ -616,7 +553,11 @@ impl Core {
                 };
                 crate::app_index::index_hit(&root.uri.location, &root.uri.path, found, query.include_hidden)
             })
-            .filter(|h| matcher.matches(&h.entry, &classify_by_extension))
+            .filter(|h| {
+                matcher
+                    .relevance(&h.entry, &classify_by_extension, &mut scratch)
+                    .is_some()
+            })
             .collect();
         Some(Ok((hits, limited)))
     }
@@ -632,7 +573,7 @@ impl Core {
         cancel: &Arc<AtomicBool>,
         out: &mpsc::Sender<ScopeEvent>,
     ) -> Result<(u64, bool)> {
-        let (first, limited) = self.indexed_hits(root, indexed, query).await?;
+        let (first, limited) = self.indexed_hits(root, indexed, query, cancel).await?;
         let mut shown: std::collections::HashSet<Uri> = first.iter().map(|h| h.uri.clone()).collect();
         if !first.is_empty() {
             let _ = out
@@ -653,7 +594,7 @@ impl Core {
         if self.index_refresh_root(indexed, cancel).await.is_err() {
             return Ok((shown.len() as u64, limited));
         }
-        let (fresh, limited) = self.indexed_hits(root, indexed, query).await?;
+        let (fresh, limited) = self.indexed_hits(root, indexed, query, cancel).await?;
         let now: std::collections::HashSet<Uri> = fresh.iter().map(|h| h.uri.clone()).collect();
         let gone: Vec<Uri> = shown.iter().filter(|u| !now.contains(*u)).cloned().collect();
         let added: Vec<SearchHit> = fresh.into_iter().filter(|h| !shown.contains(&h.uri)).collect();
@@ -859,38 +800,6 @@ mod tests {
     use super::*;
     use crate::vpath::VPath;
 
-    #[test]
-    fn a_glob_needle_is_part_of_every_name_the_glob_matches() {
-        for (glob, name) in [
-            ("*.[jp][pn]g", "photo.jpg"),
-            ("*[0-9]*", "report2.txt"),
-            ("[!.]*", "readme"),
-            ("[]x]ab*", "]abc"),
-            ("[!]]tail", "atail"),
-        ] {
-            let needle = literal_needle(glob, MatchMode::Glob);
-            assert!(
-                name.contains(&needle),
-                "{glob}: needle {needle:?} is not in {name}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_glob_needle_is_the_longest_literal_outside_classes() {
-        for (glob, needle) in [
-            ("*.[jp][pn]g", "."),
-            ("*[0-9]*", ""),
-            ("holiday*[0-9].jp?", "holiday"),
-            ("a*[abcdefgh]*report", "report"),
-            ("x[ab", "x"),
-            ("[ab]", ""),
-            ("ab]cd*e", "ab]cd"),
-        ] {
-            assert_eq!(literal_needle(glob, MatchMode::Glob), needle, "{glob}");
-        }
-    }
-
     fn loc(id: &str, kind: LocationKind, name: &str) -> Location {
         Location::remote(id, kind, name, None)
     }
@@ -987,12 +896,28 @@ mod tests {
     fn req(text: &str, types: &[&str], date: &str, hidden: bool) -> SearchRequest {
         SearchRequest {
             text: text.into(),
-            mode: MatchMode::for_text(text),
+            mode: MatchMode::for_text(text, false),
             types: types.iter().map(|t| (*t).to_owned()).collect(),
             size_preset: "any".into(),
             date_preset: date.into(),
             include_hidden: hidden,
         }
+    }
+
+    #[test]
+    fn a_fuzzy_request_narrows_only_a_fuzzy_one_its_words_keep_to() {
+        let fuzzy = |text: &str| SearchRequest {
+            mode: MatchMode::Fuzzy,
+            ..req(text, &[], "any", false)
+        };
+        assert!(fuzzy("annual report").narrows(&fuzzy("annual rep")));
+        assert!(fuzzy(" report annual ").narrows(&fuzzy("annual")));
+        assert!(fuzzy("anrep").narrows(&fuzzy("ar")));
+        assert!(!fuzzy("annual").narrows(&fuzzy("annual report")));
+        assert!(!fuzzy("ar").narrows(&fuzzy("ra")));
+        assert!(!fuzzy("ra").narrows(&req("ra", &[], "any", false)));
+        assert!(!req("ra", &[], "any", false).narrows(&fuzzy("ra")));
+        assert!(!fuzzy("report").narrows(&req("*", &[], "any", false)));
     }
 
     #[test]
@@ -1241,19 +1166,6 @@ mod tests {
         req.size_preset.clear();
         req.date_preset = "week".to_owned();
         assert!(req.is_restricted());
-    }
-
-    #[test]
-    fn highlight_finds_the_literal_part() {
-        let sub = MatchMode::Substring;
-        let glob = MatchMode::Glob;
-        assert_eq!(highlight_span("My Thesis_final.pdf", "thesis", sub), Some((3, 6)));
-        assert_eq!(highlight_span("thesis_final.pdf", "thesis*", glob), Some((0, 6)));
-        assert_eq!(highlight_span("IMG_2026.raw", "*.raw", glob), Some((8, 4)));
-        assert_eq!(highlight_span("a_long_name.txt", "a*long?", glob), Some((2, 4)));
-        assert_eq!(highlight_span("abc", "", sub), None);
-        assert_eq!(highlight_span("abc", "*", glob), None);
-        assert_eq!(highlight_span("abc", "xyz", sub), None);
     }
 
     #[test]

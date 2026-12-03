@@ -2579,6 +2579,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>అన్ని ఫలితాలు చూపబడలేదు. మిగతావి చూడటానికి శోధనను కుదించండి.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>సుమారు శోధన</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>టైప్ చేసిన అక్షరాలు అదే క్రమంలో ఉన్న పేర్లను కనుగొంటుంది, వాటి మధ్య వేరే అక్షరాలు ఉన్నా సరే. పదాలు ఏ క్రమంలోనైనా ఉండవచ్చు. పెద్ద అక్షరం పెద్ద అక్షరంతో మాత్రమే సరిపోలుతుంది. ఒక పదం ఎలా సరిపోలుతుందో గుర్తులు మారుస్తాయి: &apos;పదం పేరులో ఒకే ముక్కగా ఉండాలి, ^పదం మొదట్లో, పదం$ చివర్లో, !పదం పేరులో ఉండకూడదు.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>ఉత్తమ సరిపోలికలు ముందు</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>ఫలితాలను ఒకే జాబితాగా చూపుతుంది, అత్యంత దగ్గరి సరిపోలికలు పైన ఉంటాయి. ఇది ఆఫ్‌లో ఉంటే, ఫలితాలు స్థానం వారీగా సమూహాలుగా, పేరు వారీగా క్రమంలో ఉంటాయి.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>పత్రాలు</translation>
