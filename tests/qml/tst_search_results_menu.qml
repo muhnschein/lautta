@@ -97,8 +97,12 @@ ApplicationWindow {
         return null
     }
 
+    function dragger() {
+        return findAll(page, function (x) { return x.heldAt !== undefined && x.model !== undefined }, [])[0]
+    }
+
     function results() {
-        return findAll(page, function (x) { return x.heldAt !== undefined && x.model !== undefined }, [])[0].model
+        return dragger().model
     }
 
     function selectedNames() {
@@ -288,6 +292,9 @@ ApplicationWindow {
                 win.expect(win.named("searchPageHeader").title === qsTrId("lautta-dir-selected", 0),
                            "the header counts the selection: " + win.named("searchPageHeader").title)
                 win.expect(win.rowOf(win.base + "a/memo_one.txt").menu === null, "no menu while selecting")
+                var edge = win.list.mapToItem(null, 0, win.list.height - win.dragger().bottomInset).y
+                var bar = win.named("searchSelectionPanel").mapToItem(null, 0, 0).y
+                win.expect(Math.abs(edge - bar) < 1, "a drag scrolls from the selection bar's top edge: " + edge + " vs " + bar)
                 win.named("searchSelectionPanel").run("done")
                 win.next()
                 break

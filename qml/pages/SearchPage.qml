@@ -897,7 +897,6 @@ Page {
 
         view: list
         model: searchModel
-        bottomInset: selectionPanel.visibleSize
     }
 
     SelectionPanel {
