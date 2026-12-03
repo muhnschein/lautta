@@ -85,6 +85,7 @@ Item {
         check(model.selectedCount === 0 && selectedNames() === "", "nothing selected after a search")
         model.toggle(base + "a/plan_one.txt")
         check(model.selectedCount === 1 && selectionSignals === 1, "a tap selects one: " + model.selectedCount)
+        check(model.selectedFolders === 0, "a file is not a folder")
         check(selectedNames() === "plan_one.txt", "the row shows it: " + selectedNames())
         model.toggle(base + "b/plan_two.md")
         check(model.selectedCount === 2 && list(model.selectedUris()) === selectedInRowOrder(),
@@ -96,6 +97,10 @@ Item {
         model.selectAll()
         check(model.selectedCount === 4 && selectedNames() === "plan_one.txt,plan_three.txt,plan_two.md,plans",
               "select all: " + selectedNames())
+        check(model.selectedFolders === 1, "select all counts the found folder: " + model.selectedFolders)
+        model.toggle(base + "plans")
+        check(model.selectedFolders === 0 && model.selectedCount === 3, "dropping it: " + model.selectedFolders)
+        model.toggle(base + "plans")
         model.clearSelection()
         check(model.selectedCount === 0 && selectedNames() === "", "clear selection: " + selectedNames())
         model.toggle(base + "a/plan_one.txt")

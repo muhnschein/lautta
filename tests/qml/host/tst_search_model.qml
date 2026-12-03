@@ -18,7 +18,6 @@ Item {
         id: rows
         model: model
         delegate: Item {
-            property string rowSection: section
             property string rowName: name
             property string rowUri: uri
             property bool rowIsDir: isDir
@@ -87,10 +86,9 @@ Item {
         support.write("Documents/srch_t1/old_thesis.txt", "o", 1000000000)
         support.write("Documents/srch_t1/other.txt", "o", 0)
 
-        check(App.setting("search_fuzzy") === true && App.setting("search_by_relevance") === true,
-              "fuzzy search and relevance order are on unless turned off")
+        check(App.setting("search_fuzzy") === true, "fuzzy search is on unless turned off")
+        check(App.setting("search_by_relevance") === undefined, "best matches first is no setting")
         App.setSetting("search_fuzzy", "false")
-        App.setSetting("search_by_relevance", "false")
 
         check(model.rootName === "srch_t1", "root name: " + model.rootName)
         check(!model.canSearch(), "an empty request cannot search")
@@ -104,16 +102,10 @@ Item {
         check(model.folderCount >= 3, "folders searched " + model.folderCount)
         check(model.depthLimit === -1, "local search is unlimited")
 
-        var sections = []
-        for (var i = 0; i < rows.count; ++i) {
-            var s = rows.itemAt(i).rowSection
-            if (sections.length === 0 || sections[sections.length - 1] !== s)
-                sections.push(s)
-        }
-        check(sections.length === 3, "one run per folder: " + sections.join("|"))
-        check(sections.indexOf("srch_t1") >= 0, "root section")
-        check(sections.indexOf("srch_t1 › Uni") >= 0, "nested section: " + sections.join("|"))
-        check(sections.indexOf("srch_t1 › Uni › Thesis") >= 0, "deep section")
+        check(row("old_thesis.txt").rowPlace === "srch_t1", "a row in the root names the root: " + row("old_thesis.txt").rowPlace)
+        check(row("Thesis").rowPlace === "srch_t1 › Uni", "a nested row names its folder: " + row("Thesis").rowPlace)
+        check(row("Thesis_notes.md").rowPlace === "srch_t1 › Uni › Thesis",
+              "a deep row names the whole path: " + row("Thesis_notes.md").rowPlace)
 
         var found = false
         for (var j = 0; j < rows.count; ++j) {
@@ -192,8 +184,7 @@ Item {
               "the group reports its outcome: " + model.groupsJson)
         check(rows.count === 1, "one hit on the whole device: " + names())
         var d = rows.itemAt(0)
-        check(d.rowSection === "@device" && d.rowGroup === "@device" && d.rowGroupIndex === 0,
-              "device rows are sectioned by group: " + d.rowSection)
+        check(d.rowGroup === "@device" && d.rowGroupIndex === 0, "device rows keep their group: " + d.rowGroup)
         check(d.rowPlace === "Documents › srch_t1 › Uni", "place names the device folder: " + d.rowPlace)
         check(d.rowMime.length > 0 && d.rowTypeIcon.length > 0, "rows carry their look: " + d.rowMime + " " + d.rowTypeIcon)
         check(JSON.parse(model.recentSearchesJson).length === 0, "nothing remembered before asked")
@@ -232,13 +223,6 @@ Item {
         waitIdle()
         check(names() === "thesis_late.odt", "the new walk finds it: " + names())
 
-        check(!model.ranked, "with relevance order off the list is grouped by place")
-        App.setSetting("search_by_relevance", "true")
-        model.query = "thesis_l"
-        check(model.start() && model.running, "another order is a new search, not a narrowed one")
-        waitIdle()
-        check(model.ranked, "the list says it is in relevance order")
-
         App.setSetting("search_fuzzy", "true")
         support.write("Documents/srch_t1/Annual - Report 2025.pdf", "a", 0)
         support.write("Documents/srch_t1/Uni/report annual old.txt", "o", 1000000000)
@@ -248,8 +232,6 @@ Item {
         run("annual report", "fuzzy", [], "any", "any", false)
         check(ordered() === "report annual new.txt,report annual old.txt,Annual - Report 2025.pdf,reannualport.txt",
               "best score first, then the shorter name, then the newer file: " + ordered())
-        for (var k = 0; k < rows.count; ++k)
-            check(rows.itemAt(k).rowSection === "", "a relevance list has no sections: " + rows.itemAt(k).rowSection)
         check(row("Annual - Report 2025.pdf").rowRanges === "[[0,6],[9,6]]",
               "each word is marked where it matched: " + row("Annual - Report 2025.pdf").rowRanges)
         check(row("Annual - Report 2025.pdf").rowPlace === "srch_t1" && row("report annual new.txt").rowPlace === "srch_t1 › Uni",
@@ -278,7 +260,7 @@ Item {
         run("anrep", "fuzzy", [], "any", "any", false)
         check(rows.count === 1 && rows.itemAt(0).rowPlace === "Documents › srch_t1",
               "a device row names its folder from the top: " + (rows.count === 1 ? rows.itemAt(0).rowPlace : rows.count))
-        check(rows.itemAt(0).rowSection === "" && rows.itemAt(0).rowGroup === "@device", "no section, the group is kept")
+        check(rows.itemAt(0).rowGroup === "@device", "the group is kept")
         model.scope = "folder"
 
         var alternating = []

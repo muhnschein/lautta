@@ -136,6 +136,7 @@ pub struct DirectoryModel {
     stateChanged: qt_signal!(),
 
     selectedCount: qt_property!(i32; NOTIFY selectionChanged),
+    selectedFolders: qt_property!(i32; NOTIFY selectionChanged),
     selectionChanged: qt_signal!(),
 
     sortKey: qt_property!(QString; NOTIFY prefsChanged),
@@ -637,8 +638,10 @@ impl DirectoryModel {
         self.capabilities = list;
         self.stateChanged();
         let selected = self.state.selection_len() as i32;
-        if selected != self.selectedCount {
+        let folders = self.state.selected_folders() as i32;
+        if selected != self.selectedCount || folders != self.selectedFolders {
             self.selectedCount = selected;
+            self.selectedFolders = folders;
             self.selectionChanged();
         }
     }

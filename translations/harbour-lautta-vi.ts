@@ -2531,14 +2531,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Tìm các tên có những chữ cái đã gõ theo đúng thứ tự, kể cả khi có chữ cái khác ở giữa. Các từ có thể theo thứ tự bất kỳ. Chữ hoa chỉ khớp với chữ hoa. Các dấu thay đổi cách một từ khớp: &apos;từ phải nằm liền trong tên, ^từ ở đầu tên, từ$ ở cuối tên, còn !từ thì không được có trong tên.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Kết quả khớp nhất trước</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Hiển thị kết quả thành một danh sách, kết quả khớp nhất ở trên cùng. Khi tắt, kết quả được nhóm theo nơi và sắp xếp theo tên.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Tài liệu</translation>

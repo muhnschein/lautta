@@ -80,6 +80,16 @@ Item {
         same(ids(Selection.panelButtons(1, Selection.context({ "changeable": false, "readable": true, "writable": false,
                                                                   "inFolder": false }))),
              ["share", "copy", "more", "done"], "one read-only result: More actions for Show in folder")
+        same(Selection.context({ "changeable": true, "readable": true, "writable": true, "selectedFolders": 1 }).isDir,
+             true, "a picked folder makes the selection count as folders")
+        same(Selection.context({ "changeable": true, "readable": true, "writable": true, "selectedFolders": 0 }).isDir,
+             false, "only files picked")
+        same(ids(Selection.panelButtons(1, Selection.context({ "changeable": true, "readable": true, "writable": true,
+                                                                  "selectedFolders": 1 }))),
+             ["copy", "cut", "delete", "more", "done"], "one folder: no Share")
+        same(ids(Selection.panelButtons(3, Selection.context({ "changeable": true, "readable": true, "writable": true,
+                                                                  "selectedFolders": 1 }))),
+             ["copy", "cut", "delete", "more", "done"], "files and a folder: no Share")
         same(ids(Selection.moreRows(1, { "isDir": false, "changeable": true, "readable": true, "writable": true,
                                          "inFolder": true })),
              ["rename", "favourite", "compress", "checksums", "moveToNewFolder"], "in a folder: no Show in folder")

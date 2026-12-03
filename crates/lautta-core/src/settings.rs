@@ -50,7 +50,6 @@ pub struct Settings {
     pub index_on_charger: bool,
     pub index_on_mobile: bool,
     pub search_fuzzy: bool,
-    pub search_by_relevance: bool,
 
     pub share_folders: Vec<String>,
 }
@@ -82,7 +81,6 @@ impl Default for Settings {
             index_on_charger: false,
             index_on_mobile: false,
             search_fuzzy: true,
-            search_by_relevance: true,
             share_folders: Vec::new(),
         }
     }
@@ -343,16 +341,21 @@ mod tests {
     }
 
     #[test]
-    fn search_is_fuzzy_and_best_first_unless_stored_off() {
-        let s = Settings::default();
-        assert!(s.search_fuzzy && s.search_by_relevance);
-        let older = Settings::from_json(r#"{"remorse_seconds":7}"#);
-        assert!(older.search_fuzzy && older.search_by_relevance);
-        let off = Settings::from_json(r#"{"search_fuzzy":false,"search_by_relevance":false}"#);
-        assert!(!off.search_fuzzy && !off.search_by_relevance);
+    fn search_is_fuzzy_unless_stored_off() {
+        assert!(Settings::default().search_fuzzy);
+        assert!(Settings::from_json(r#"{"remorse_seconds":7}"#).search_fuzzy);
+        let off = Settings::from_json(r#"{"search_fuzzy":false}"#);
+        assert!(!off.search_fuzzy);
         assert_eq!(Settings::from_json(&off.to_json()), off);
-        let one = Settings::from_json(r#"{"search_by_relevance":false}"#);
-        assert!(one.search_fuzzy && !one.search_by_relevance);
+    }
+
+    #[test]
+    fn a_stored_best_hits_switch_is_dropped_and_the_rest_kept() {
+        let stored =
+            Settings::from_json(r#"{"search_by_relevance":false,"search_fuzzy":false,"remorse_seconds":7}"#);
+        assert!(!stored.search_fuzzy);
+        assert_eq!(stored.remorse_seconds, 7);
+        assert!(!stored.to_json().contains("search_by_relevance"));
     }
 
     #[test]

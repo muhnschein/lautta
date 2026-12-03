@@ -2587,14 +2587,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Βρίσκει ονόματα που έχουν τα γράμματα που πληκτρολογήθηκαν με αυτή τη σειρά, ακόμη και με άλλα γράμματα ανάμεσά τους. Οι λέξεις μπορούν να είναι με οποιαδήποτε σειρά. Ένα κεφαλαίο γράμμα ταιριάζει μόνο με κεφαλαίο. Τα σύμβολα αλλάζουν τον τρόπο που ταιριάζει μια λέξη: &apos;λέξη πρέπει να βρίσκεται στο όνομα ολόκληρη, ^λέξη στην αρχή, λέξη$ στο τέλος, και !λέξη δεν πρέπει να βρίσκεται στο όνομα.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Πρώτα τα καλύτερα αποτελέσματα</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Εμφανίζει τα αποτελέσματα σε μία λίστα, με τα πιο κοντινά στην κορυφή. Όταν είναι απενεργοποιημένο, τα αποτελέσματα ομαδοποιούνται ανά τοποθεσία και ταξινομούνται κατά όνομα.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Έγγραφα</translation>

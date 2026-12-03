@@ -149,6 +149,7 @@ Item {
         var reads = root.nameReads.n
         dir.toggle(a)
         check(dir.selectedCount === 1 && row(rep, "alpha.txt").sel, "toggle selects")
+        check(dir.selectedFolders === 0, "a file is not a folder: " + dir.selectedFolders)
         same(dir.selectedUris(), [a], "selectedUris")
         dir.select(root.docs + "notes.md")
         check(dir.selectedCount === 2, "select adds")
@@ -159,8 +160,10 @@ Item {
         check(dir.selectedCount === 1 && !row(rep, "alpha.txt").sel, "toggle deselects")
         dir.selectAll()
         check(dir.selectedCount === 4 && dir.selectedUris().length === 4, "select all")
+        check(dir.selectedFolders === 1, "select all counts the one folder: " + dir.selectedFolders)
         dir.clearSelection()
         check(dir.selectedCount === 0 && dir.selectedUris().length === 0, "clear")
+        check(dir.selectedFolders === 0, "clear drops the folder count")
         check(root.nameReads.n === reads, "selecting leaves names unread: " + (root.nameReads.n - reads))
         dir.setTransferState(a, "copying")
         check(row(rep, "alpha.txt").transfer === "copying", "transfer state shown")

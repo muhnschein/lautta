@@ -185,26 +185,6 @@ pub struct SearchGroup {
     pub roots: Vec<SearchRoot>,
 }
 
-impl SearchGroup {
-    pub fn place(&self, root: &SearchRoot, folder: &Uri) -> String {
-        match self.kind {
-            GroupKind::Folder | GroupKind::Device => section_label(&root.uri, &root.name, folder),
-            GroupKind::Volume | GroupKind::Server => {
-                let rel = folder
-                    .path
-                    .strip_prefix(&root.uri.path)
-                    .map(|rel| rel.components().map(display_name).collect::<Vec<_>>())
-                    .unwrap_or_default();
-                if rel.is_empty() {
-                    self.name.clone()
-                } else {
-                    rel.join(" \u{203a} ")
-                }
-            }
-        }
-    }
-}
-
 #[derive(Debug)]
 pub enum ScopeEvent {
     Hits {
@@ -798,7 +778,6 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vpath::VPath;
 
     fn loc(id: &str, kind: LocationKind, name: &str) -> Location {
         Location::remote(id, kind, name, None)
@@ -1040,25 +1019,6 @@ mod tests {
                 "{id} is no location scope"
             );
         }
-    }
-
-    #[test]
-    fn places_name_the_root_on_the_device_and_only_the_path_on_servers() {
-        let groups = scope_groups(&SearchScope::Everywhere, None, &fleet());
-        let docs = Uri::parse("lautta://user-documents/Finance/2026").unwrap();
-        assert_eq!(
-            groups[0].place(&groups[0].roots[0], &docs),
-            "Documents \u{203a} Finance \u{203a} 2026"
-        );
-        let nas = &groups[2];
-        let deep = Uri::new("nv-nas", VPath::parse(b"/home/shared/Plans").unwrap());
-        assert_eq!(
-            nas.place(&nas.roots[0], &deep),
-            "home \u{203a} shared \u{203a} Plans"
-        );
-        assert_eq!(nas.place(&nas.roots[0], &Uri::root("nv-nas")), "NAS");
-        let sd = &groups[1];
-        assert_eq!(sd.place(&sd.roots[0], &Uri::root("vol-sd")), "SD card");
     }
 
     #[test]

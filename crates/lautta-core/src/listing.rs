@@ -285,6 +285,13 @@ impl ListingState {
         self.selection.len()
     }
 
+    pub fn selected_folders(&self) -> usize {
+        self.selection
+            .iter()
+            .filter(|n| self.entry_named(n).is_some_and(Entry::is_dir))
+            .count()
+    }
+
     pub fn select(&mut self, name: &[u8]) -> Vec<ListChange> {
         if !self.by_name.contains_key(name) || !self.selection.insert(name.to_vec()) {
             return Vec::new();
@@ -903,6 +910,26 @@ mod tests {
         );
         assert_eq!(s.selection_len(), 0);
         assert!(s.toggle(b"zzz").is_empty());
+    }
+
+    #[test]
+    fn selected_folders_count_only_folders() {
+        let mut s = ListingState::default();
+        s.apply_batch(vec![
+            file("a", 1),
+            Entry::new(b"docs", Kind::Dir),
+            Entry::new(b"pics", Kind::Dir),
+        ]);
+        s.select(b"a");
+        assert_eq!(s.selected_folders(), 0);
+        s.select(b"docs");
+        assert_eq!(s.selected_folders(), 1);
+        s.select(b"pics");
+        assert_eq!(s.selected_folders(), 2);
+        s.toggle(b"docs");
+        assert_eq!(s.selected_folders(), 1);
+        s.replace_with_fresh(vec![file("a", 1)]);
+        assert_eq!(s.selected_folders(), 0, "a vanished folder leaves the count");
     }
 
     #[test]
