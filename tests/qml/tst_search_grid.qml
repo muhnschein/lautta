@@ -52,10 +52,6 @@ ApplicationWindow {
         return "zq" + ("00" + n).slice(-3) + ".bin"
     }
 
-    function plain(text) {
-        return text.replace(/<[^>]*>/g, "").replace(/\n/g, "")
-    }
-
     function tilesInOrder() {
         var tiles = findAll(list.contentItem, function (x) { return x.objectName === "searchGridTile" }, [])
         if (tiles.length < page.columns)
@@ -65,7 +61,7 @@ ApplicationWindow {
             var tile = tiles[i]
             var at = tile.mapToItem(list.contentItem, 0, 0)
             var index = Math.round(at.y / tile.height) * page.columns + Math.round(at.x / page.cellWidth)
-            var name = plain(findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0].text)
+            var name = findAll(tile, function (x) { return x.nameLines !== undefined }, [])[0].name
             if (name !== numbered(index))
                 return "tile " + index + " shows " + name
             seen++
