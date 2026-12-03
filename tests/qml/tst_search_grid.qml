@@ -64,6 +64,9 @@ ApplicationWindow {
             var name = findAll(tile, function (x) { return x.nameLines !== undefined }, [])[0].name
             if (name !== numbered(index))
                 return "tile " + index + " shows " + name
+            var label = findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0]
+            if (label.text.indexOf("zq") < 0)
+                return "tile " + index + " is labelled " + label.text
             seen++
         }
         return seen > 0 ? "" : "no tile checked"
