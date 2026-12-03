@@ -2643,14 +2643,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Atrod nosaukumus, kuros ievadītie burti ir šādā secībā, arī ar citiem burtiem starp tiem. Vārdi var būt jebkurā secībā. Lielais burts atbilst tikai lielajam burtam. Zīmes maina to, kā vārds atbilst: &apos;vārds jābūt nosaukumā vienā gabalā, ^vārds sākumā, vārds$ beigās, bet !vārds nedrīkst būt nosaukumā.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Labākās atbilstības vispirms</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Rāda rezultātus vienā sarakstā ar labākajām atbilstībām augšā. Kad tas ir izslēgts, rezultāti ir grupēti pēc vietas un sakārtoti pēc nosaukuma.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Dokumenti</translation>

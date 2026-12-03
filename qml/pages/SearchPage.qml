@@ -57,9 +57,7 @@ Page {
         //% "This year"
         { "value": "year", "label": qsTrId("lautta-filters-date-year") }
     ]
-    readonly property bool remote: App.isRemote(rootUri)
     readonly property bool wide: scope !== "folder"
-    readonly property bool placed: wide || searchModel.ranked
     readonly property var groups: JSON.parse(searchModel.groupsJson || "[]")
     readonly property var recentSearches: JSON.parse(searchModel.recentSearchesJson || "[]")
     readonly property bool gridMode: JSON.parse(App.settingsJson).view_mode === "grid"
@@ -194,7 +192,7 @@ Page {
         var sections = []
         var count = gridMode ? cells.items.count : 0
         for (var i = 0; i < count; ++i)
-            sections.push(searchModel.ranked ? "" : cells.items.get(i).model.section)
+            sections.push("")
         var rows = GridRows.sectionRows(sections, columns).map(function (r) {
             return { "section": r.section, "first": r.first, "count": r.count }
         })
@@ -509,43 +507,11 @@ Page {
                 return column < row.count ? row.first + column : -1
             }
 
-            section {
-                property: "section"
-                criteria: ViewSection.FullString
-                delegate: Item {
-                    readonly property var group: page.wide ? SearchGroups.find(page.groups, section) : null
-
-                    width: list.width
-                    height: Theme.itemSizeSmall
-
-                    PlaceLabel {
-                        objectName: "searchSection"
-                        visible: !page.wide
-                        x: Theme.horizontalPageMargin
-                        width: parent.width - 2 * x
-                        anchors {
-                            verticalCenter: parent.verticalCenter
-                            verticalCenterOffset: Theme.paddingMedium / 2
-                        }
-                        text: page.wide ? "" : section
-                        remote: page.remote
-                        horizontalAlignment: Text.AlignRight
-                        color: Theme.highlightColor
-                        fontSize: Theme.fontSizeSmall
-                    }
-
-                    GroupHeader {
-                        visible: page.wide
-                        group: parent.group
-                    }
-                }
-            }
-
             footer: Column {
                 width: list.width
 
                 Repeater {
-                    model: !page.wide ? [] : searchModel.ranked ? page.groups : SearchGroups.withoutRows(page.groups)
+                    model: page.wide ? page.groups : []
 
                     GroupHeader {
                         objectName: "searchGroupFooter"
@@ -687,10 +653,8 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: page.placed
-                          ? [model.place, SearchText.sizeAndDate(model.size, model.modified, model.isDir)]
-                            .filter(function (s) { return s.length > 0 }).join(" · ")
-                          : SearchText.sizeAndDate(model.size, model.modified, model.isDir)
+                    text: [model.place, SearchText.sizeAndDate(model.size, model.modified, model.isDir)]
+                          .filter(function (s) { return s.length > 0 }).join(" · ")
                     truncationMode: TruncationMode.Fade
                     color: item.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                     font.pixelSize: Theme.fontSizeExtraSmall
@@ -828,8 +792,7 @@ Page {
                             left: tile.left
                             right: tile.right
                         }
-                        text: page.placed ? model.place
-                                          : SearchText.sizeAndDate(model.size, model.modified, model.isDir)
+                        text: model.place
                         remote: false
                         fontSize: Theme.fontSizeTiny
                         horizontalAlignment: Text.AlignHCenter

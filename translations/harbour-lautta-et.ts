@@ -2587,14 +2587,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Leiab nimed, milles sisestatud tähed on selles järjekorras, ka siis, kui nende vahel on teisi tähti. Sõnad võivad olla mis tahes järjekorras. Suurtäht vastab ainult suurtähele. Märgid muudavad seda, kuidas sõna vastab: &apos;sõna peab olema nimes ühes tükis, ^sõna alguses, sõna$ lõpus ja !sõna ei tohi nimes olla.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Parimad vasted ees</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Näitab tulemusi ühe loendina, parimad vasted üleval. Kui see on välja lülitatud, rühmitatakse tulemused asukoha järgi ja sorditakse nime järgi.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Dokumendid</translation>

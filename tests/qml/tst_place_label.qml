@@ -3,7 +3,6 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components"
-import "../../qml/pages"
 
 ApplicationWindow {
     id: win
@@ -86,15 +85,6 @@ ApplicationWindow {
         }
     }
 
-    SearchPage {
-        id: remoteSearch
-        rootUri: "lautta://nv-account:1/srv"
-    }
-    SearchPage {
-        id: localSearch
-        rootUri: "lautta://user-documents/"
-    }
-
     function expect(ok, what) {
         if (!ok)
             console.error("FAILED: " + what)
@@ -162,8 +152,6 @@ ApplicationWindow {
         var w = partsOf(wrapLine)
         expect(wrapLine.wraps && w.name.truncated && Math.abs(wrapLine.height - 2 * localLine.height) < 2,
                "a long name without a sentence wraps to two lines, then ends: " + wrapLine.height + " of " + localLine.height)
-
-        expect(remoteSearch.remote && !localSearch.remote, "the search page marks folder headers on a server only")
     }
 
     Timer {
