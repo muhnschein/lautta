@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import Lautta 1.0
+import "../../qml/pages"
+
+ApplicationWindow {
+    id: win
+
+    property bool scenarioRunning: true
+    property bool reachedEnd
+    property int step: 0
+    property int waited: 0
+    property var page
+    property var field
+    property var list
+    readonly property int files: 600
+
+    SearchTestSupport { id: support }
+
+    function fail(what) {
+        console.error("FAILED: " + what)
+        scenarioRunning = false
+    }
+
+    function expect(ok, what) {
+        if (!ok)
+            console.error("FAILED: " + what)
+    }
+
+    function next() {
+        step++
+        waited = 0
+    }
+
+    function findAll(item, pred, out) {
+        if (!item)
+            return out
+        if (pred(item))
+            out.push(item)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i)
+            findAll(kids[i], pred, out)
+        return out
+    }
+
+    function named(name) {
+        return findAll(page, function (x) { return x.objectName === name }, [])[0]
+    }
+
+    function numbered(n) {
+        return "zq" + ("00" + n).slice(-3) + ".bin"
+    }
+
+    function plain(text) {
+        return text.replace(/<[^>]*>/g, "").replace(/\n/g, "")
+    }
+
+    function tilesInOrder() {
+        var tiles = findAll(list.contentItem, function (x) { return x.objectName === "searchGridTile" }, [])
+        if (tiles.length < page.columns)
+            return "only " + tiles.length + " tiles"
+        var seen = 0
+        for (var i = 0; i < tiles.length; ++i) {
+            var tile = tiles[i]
+            var at = tile.mapToItem(list.contentItem, 0, 0)
+            var index = Math.round(at.y / tile.height) * page.columns + Math.round(at.x / page.cellWidth)
+            var name = plain(findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0].text)
+            if (name !== numbered(index))
+                return "tile " + index + " shows " + name
+            seen++
+        }
+        return seen > 0 ? "" : "no tile checked"
+    }
+
+    Component.onCompleted: {
+        support.prepare()
+        App.setSetting("view_mode", JSON.stringify("grid"))
+        for (var n = 0; n < files; ++n)
+            support.write("Documents/srch_grid/" + (n % 2 ? "odd" : "even") + "/" + numbered(n), "z", 1000000000)
+        pageStack.push(pageComponent, {}, PageStackAction.Immediate)
+    }
+
+    Component {
+        id: pageComponent
+        SearchPage { rootUri: "lautta://user-documents/srch_grid" }
+    }
+
+    Timer {
+        interval: 100
+        repeat: true
+        running: win.scenarioRunning
+        onTriggered: {
+            win.waited++
+            if (win.waited > 300)
+                return win.fail("step " + win.step + " timed out")
+            switch (win.step) {
+            case 0:
+                win.page = pageStack.currentPage
+                win.field = win.named("searchField")
+                win.list = win.named("searchList")
+                if (!win.field || !win.list)
+                    return win.fail("field and list are found")
+                win.expect(win.page.gridMode, "the page shows tiles")
+                win.field.forceActiveFocus()
+                win.field.text = "zq"
+                win.next()
+                break
+            case 1:
+                win.list.forceLayout()
+                if (win.list.count !== Math.ceil(win.files / win.page.columns))
+                    break
+                if (win.tilesInOrder() !== "")
+                    break
+                win.next()
+                break
+            case 2:
+                win.list.forceLayout()
+                win.expect(win.list.count === Math.ceil(win.files / win.page.columns),
+                           "every result has its place in a row of tiles: " + win.list.count)
+                win.expect(win.tilesInOrder() === "", "tiles stand in rank order, each in its place: " + win.tilesInOrder())
+                win.field.text = "'zq00"
+                win.next()
+                break
+            case 3:
+                win.list.forceLayout()
+                if (win.list.count !== Math.ceil(10 / win.page.columns) || win.tilesInOrder() !== "")
+                    break
+                win.reachedEnd = true
+                win.scenarioRunning = false
+                break
+            }
+        }
+    }
+}
