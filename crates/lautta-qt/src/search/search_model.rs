@@ -70,7 +70,6 @@ type Rank = (Relevance, Reverse<i64>, String);
 const EXACT_RUNS: usize = 256;
 
 struct Finished {
-    ranked: bool,
     scope: SearchScope,
     root: Option<Uri>,
     request: SearchRequest,
@@ -87,8 +86,7 @@ enum Event {
     Finished,
 }
 
-const ROLES: [&str; 19] = [
-    "section",
+const ROLES: [&str; 18] = [
     "uri",
     "name",
     "nameIsLossy",
@@ -134,8 +132,6 @@ pub struct SearchModel {
     errorMessage: qt_property!(QString; NOTIFY progressChanged),
     groupsJson: qt_property!(QString; NOTIFY progressChanged),
     progressChanged: qt_signal!(),
-    ranked: qt_property!(bool; NOTIFY rankedChanged),
-    rankedChanged: qt_signal!(),
     depthLimit: qt_property!(i32; NOTIFY progressChanged),
     recentSearchesJson: qt_property!(QString; NOTIFY recentChanged),
     recentChanged: qt_signal!(),
@@ -198,29 +194,24 @@ impl QAbstractListModel for SearchModel {
         };
         let text = |s: &str| QVariant::from(QString::from(s));
         match role - USER_ROLE {
-            0 => text(match self.scope() {
-                _ if self.ranked => "",
-                SearchScope::Folder => &r.place,
-                _ => &r.group_key,
-            }),
-            1 => text(&r.uri),
-            2 => text(&r.name),
-            3 => QVariant::from(r.lossy),
-            4 => text(&r.folder_uri),
-            5 => QVariant::from(r.is_dir),
-            6 => QVariant::from(r.size),
-            7 => QVariant::from(r.modified),
-            8 => text(r.category),
-            9 => text(&r.ranges),
-            10 => text(&r.group_key),
-            11 => text(&r.place),
-            12 => text(&r.mime_type),
-            13 => text(&r.thumbnail_source),
-            14 => QVariant::from(r.text_thumb),
-            15 => QVariant::from(r.text_mono),
-            16 => text(r.type_icon),
-            17 => QVariant::from(r.group as i32),
-            18 => QVariant::from(self.selected.contains(&r.uri)),
+            0 => text(&r.uri),
+            1 => text(&r.name),
+            2 => QVariant::from(r.lossy),
+            3 => text(&r.folder_uri),
+            4 => QVariant::from(r.is_dir),
+            5 => QVariant::from(r.size),
+            6 => QVariant::from(r.modified),
+            7 => text(r.category),
+            8 => text(&r.ranges),
+            9 => text(&r.group_key),
+            10 => text(&r.place),
+            11 => text(&r.mime_type),
+            12 => text(&r.thumbnail_source),
+            13 => QVariant::from(r.text_thumb),
+            14 => QVariant::from(r.text_mono),
+            15 => text(r.type_icon),
+            16 => QVariant::from(r.group as i32),
+            17 => QVariant::from(self.selected.contains(&r.uri)),
             _ => QVariant::default(),
         }
     }
@@ -238,7 +229,6 @@ struct RowMaker {
     groups: Vec<SearchGroup>,
     names: Option<NameMatcher>,
     scratch: Scratch,
-    ranked: bool,
     settings: Settings,
 }
 
@@ -248,7 +238,6 @@ impl RowMaker {
             groups,
             names: NameMatcher::new(request.text.trim(), request.mode).ok(),
             scratch: Scratch::default(),
-            ranked: settings.search_by_relevance,
             settings,
         }
     }
@@ -267,11 +256,7 @@ impl RowMaker {
         Some(Row {
             group,
             group_key: spec.key.clone(),
-            place: if self.ranked {
-                section_label(&root.uri, &root.name, &hit.folder_uri)
-            } else {
-                spec.place(root, &hit.folder_uri)
-            },
+            place: section_label(&root.uri, &root.name, &hit.folder_uri),
             uri: hit.uri.to_string(),
             folder_uri: hit.folder_uri.to_string(),
             lossy: e.name_is_lossy(),
@@ -297,10 +282,6 @@ impl RowMaker {
             name,
         })
     }
-}
-
-fn insert_at(group_sizes: &[usize], group: usize) -> usize {
-    group_sizes.iter().take(group + 1).sum()
 }
 
 impl SearchModel {
@@ -479,7 +460,7 @@ impl SearchModel {
         }
         let settings = core.settings();
         if let Some(prior) = self.finished.take() {
-            let narrows = prior.narrowed_by(&scope, root.as_ref(), &request, settings.search_by_relevance);
+            let narrows = prior.narrowed_by(&scope, root.as_ref(), &request);
             if narrows {
                 self.show_narrowed(&core, &prior, &request);
             }
@@ -493,7 +474,6 @@ impl SearchModel {
             return false;
         }
         self.clear();
-        self.set_ranked(settings.search_by_relevance);
         self.collected.clear();
         self.edited = false;
         self.running_search = Some((scope.clone(), root.clone(), request.clone(), groups.clone()));
@@ -609,7 +589,6 @@ impl SearchModel {
                     self.running_search.take().filter(|_| !self.edited)
                 {
                     self.finished = Some(Finished {
-                        ranked: self.ranked,
                         scope,
                         root,
                         request,
@@ -689,26 +668,12 @@ impl SearchModel {
         self.publish_selection();
     }
 
-    fn set_ranked(&mut self, ranked: bool) {
-        if self.ranked != ranked {
-            self.ranked = ranked;
-            self.rankedChanged();
-        }
-    }
-
     fn add_rows(&mut self, group: usize, rows: Vec<Row>) {
         if rows.is_empty() || group >= self.group_sizes.len() {
             return;
         }
         let n = rows.len();
-        if self.ranked {
-            merge_ranked(self, rows, EXACT_RUNS);
-        } else {
-            let at = insert_at(&self.group_sizes, group);
-            self.begin_insert_rows(at as i32, (at + n) as i32 - 1);
-            self.rows.splice(at..at, rows);
-            self.end_insert_rows();
-        }
+        merge_ranked(self, rows, EXACT_RUNS);
         self.group_sizes[group] += n;
         if let Some(g) = self.groups.get_mut(group) {
             g.rows = self.group_sizes[group];
@@ -961,15 +926,8 @@ fn merged(old: Vec<Row>, new: Vec<Row>) -> Vec<Row> {
 }
 
 impl Finished {
-    fn narrowed_by(
-        &self,
-        scope: &SearchScope,
-        root: Option<&Uri>,
-        request: &SearchRequest,
-        ranked: bool,
-    ) -> bool {
-        self.ranked == ranked
-            && self.scope == *scope
+    fn narrowed_by(&self, scope: &SearchScope, root: Option<&Uri>, request: &SearchRequest) -> bool {
+        self.scope == *scope
             && self.root.as_ref() == root
             && !self.states.iter().any(|g| g.limited)
             && request.narrows(&self.request)
@@ -978,9 +936,7 @@ impl Finished {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        insert_at, merge_ranked, merged, runs, shown, Finished, GroupState, Ranked, Row, SearchModel,
-    };
+    use super::{merge_ranked, merged, runs, shown, Finished, GroupState, Ranked, Row, SearchModel};
     use lautta_core::app_search::{SearchRequest, SearchScope};
     use lautta_core::fuzzy::Scratch;
     use lautta_core::search::{MatchMode, NameMatcher};
@@ -989,7 +945,6 @@ mod tests {
 
     fn finished(limited: bool) -> Finished {
         Finished {
-            ranked: true,
             scope: SearchScope::Device,
             root: None,
             request: SearchRequest {
@@ -1020,33 +975,9 @@ mod tests {
             ..Default::default()
         };
         assert!(longer.narrows(&finished(false).request));
-        assert!(finished(false).narrowed_by(&SearchScope::Device, None, &longer, true));
-        assert!(!finished(true).narrowed_by(&SearchScope::Device, None, &longer, true));
-        assert!(!finished(false).narrowed_by(&SearchScope::Everywhere, None, &longer, true));
-    }
-
-    #[test]
-    fn a_result_in_the_other_order_is_searched_again_instead_of_narrowed() {
-        let longer = SearchRequest {
-            text: "notes".into(),
-            ..Default::default()
-        };
-        assert!(!finished(false).narrowed_by(&SearchScope::Device, None, &longer, false));
-        let by_place = Finished {
-            ranked: false,
-            ..finished(false)
-        };
-        assert!(by_place.narrowed_by(&SearchScope::Device, None, &longer, false));
-        assert!(!by_place.narrowed_by(&SearchScope::Device, None, &longer, true));
-    }
-
-    #[test]
-    fn rows_of_a_group_go_after_its_own_and_before_later_groups() {
-        let sizes = [2, 0, 3];
-        assert_eq!(insert_at(&sizes, 0), 2);
-        assert_eq!(insert_at(&sizes, 1), 2);
-        assert_eq!(insert_at(&sizes, 2), 5);
-        assert_eq!(insert_at(&[], 0), 0);
+        assert!(finished(false).narrowed_by(&SearchScope::Device, None, &longer));
+        assert!(!finished(true).narrowed_by(&SearchScope::Device, None, &longer));
+        assert!(!finished(false).narrowed_by(&SearchScope::Everywhere, None, &longer));
     }
 
     fn row(name: &str, modified: i64, uri: &str) -> Row {

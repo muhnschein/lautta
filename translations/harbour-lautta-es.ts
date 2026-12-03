@@ -2587,14 +2587,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Encuentra nombres que tienen las letras escritas en ese orden, también con otras letras entre ellas. Las palabras pueden ir en cualquier orden. Una mayúscula solo coincide con una mayúscula. Los signos cambian cómo coincide una palabra: &apos;palabra debe estar en el nombre de una pieza, ^palabra al principio, palabra$ al final, y !palabra no debe estar en el nombre.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Mejores coincidencias primero</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Muestra los resultados en una sola lista, con las mejores coincidencias arriba. Si está desactivado, los resultados se agrupan por lugar y se ordenan por nombre.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Documentos</translation>

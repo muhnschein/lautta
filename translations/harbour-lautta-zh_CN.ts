@@ -2531,14 +2531,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>查找按顺序包含所输入字母的名称，字母之间可以有其他字母。各个词的顺序不限。大写字母只匹配大写字母。符号会改变词的匹配方式：&apos;词 必须完整地出现在名称中，^词 必须在开头，词$ 必须在结尾，!词 不能出现在名称中。</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>最佳匹配优先</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>将结果显示为一个列表，最接近的匹配排在最前。关闭后，结果按位置分组并按名称排序。</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>文档</translation>

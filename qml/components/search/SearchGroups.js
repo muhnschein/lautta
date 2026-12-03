@@ -6,18 +6,6 @@ var unreachable = ["TimedOut", "NetworkUnreachable", "ConnectionLost", "BridgeUn
 var attention = ["AuthFailed", "ServerIdentityUnknown", "ServerIdentityChanged", "PasswordRequired",
                  "SecurityPolicy"]
 
-function find(groups, key) {
-    for (var i = 0; i < groups.length; ++i) {
-        if (groups[i].key === key)
-            return groups[i]
-    }
-    return null
-}
-
-function withoutRows(groups) {
-    return groups.filter(function (g) { return !(g.rows > 0) })
-}
-
 function name(group) {
     if (!group)
         return ""

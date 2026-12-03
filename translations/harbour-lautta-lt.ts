@@ -2643,14 +2643,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Randa pavadinimus, kuriuose įvestos raidės yra šia tvarka, net jei tarp jų yra kitų raidžių. Žodžiai gali būti bet kokia tvarka. Didžioji raidė atitinka tik didžiąją raidę. Ženklai keičia, kaip žodis atitinka: &apos;žodis turi būti pavadinime ištisai, ^žodis pradžioje, žodis$ pabaigoje, o !žodis pavadinime būti negali.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Geriausi atitikmenys pirmiausia</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Rodo rezultatus vienu sąrašu, geriausi atitikmenys viršuje. Kai tai išjungta, rezultatai grupuojami pagal vietą ir rikiuojami pagal pavadinimą.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Dokumentai</translation>

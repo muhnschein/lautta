@@ -2587,14 +2587,6 @@
         <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
         <translation>Hittar namn där de skrivna bokstäverna finns i samma ordning, även med andra bokstäver emellan. Orden kan stå i vilken ordning som helst. En stor bokstav matchar bara en stor bokstav. Tecken ändrar hur ett ord matchar: &apos;ord måste finnas i namnet i ett stycke, ^ord i början, ord$ i slutet, och !ord får inte finnas i namnet.</translation>
     </message>
-    <message id="lautta-search-relevance">
-        <source>Best matches first</source>
-        <translation>Bästa träffar först</translation>
-    </message>
-    <message id="lautta-search-relevance-hint">
-        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
-        <translation>Visar träffarna som en lista med de bästa träffarna överst. När detta är av grupperas träffarna efter plats och sorteras efter namn.</translation>
-    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Dokument</translation>
