@@ -299,6 +299,24 @@ ApplicationWindow {
             searchPanels.forEach(function (bar) { expectOpaque(bar, "search bar " + bar.objectName) })
     }
 
+    function checkNoShareForFolders(sel) {
+        view.model.createFolder("sub")
+        if (!waitFor(function () { return view.model.indexOf(base + "sub") >= 0 }, "the subfolder"))
+            return
+        view.startSelection()
+        view.model.toggle(base + "sub")
+        waitFor(function () { return shown(sel) && sel.buttons.length > 1 }, "the buttons for a folder")
+        same(ids(sel.buttons), ["copy", "cut", "delete", "more", "done"], "a folder picked: no Share")
+        view.model.toggle(base + "a.md")
+        waitFor(function () { return view.model.selectedCount === 2 }, "a file picked too")
+        same(ids(sel.buttons), ["copy", "cut", "delete", "more", "done"], "a file and a folder: still no Share")
+        view.model.toggle(base + "sub")
+        waitFor(function () { return ids(sel.buttons)[0] === "share" }, "Share back with only files picked")
+        same(ids(sel.buttons), ["share", "copy", "cut", "delete", "more", "done"], "only files: Share")
+        view.endSelection()
+        waitFor(function () { return gone(sel) }, "the panel to leave")
+    }
+
     function checkArchiveIcons() {
         findAll(view, function (x) { return x.forceLayout !== undefined }).forEach(function (v) { v.forceLayout() })
         var rows = findAll(view, function (x) { return x.category === "archive" && x.thumbnailReady !== undefined })
@@ -331,6 +349,7 @@ ApplicationWindow {
             waitFor(function () { return !view.gridMode }, "the folder as a list")
             checkClipboardPanel()
             checkArchiveIcons()
+            checkNoShareForFolders(sel)
         }
         checkOtherBars()
         reachedEnd = true
