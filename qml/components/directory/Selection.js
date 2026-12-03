@@ -36,7 +36,7 @@ function buttonIcon(id) {
 
 function context(model) {
     return {
-        "isDir": false,
+        "isDir": model.selectedFolders > 0,
         "changeable": model.changeable,
         "readable": model.readable,
         "writable": model.writable,

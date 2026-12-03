@@ -168,6 +168,7 @@ Item {
         readonly property bool readable: true
         readonly property bool inFolder: false
         readonly property int selectedCount: actions.results ? actions.results.selectedCount : 0
+        readonly property int selectedFolders: actions.results ? actions.results.selectedFolders : 0
     }
 
     Connections {

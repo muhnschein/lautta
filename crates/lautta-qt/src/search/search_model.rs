@@ -142,6 +142,7 @@ pub struct SearchModel {
     scopeLocationsJson: qt_method!(fn(&self) -> QString),
 
     selectedCount: qt_property!(i32; NOTIFY selectionChanged),
+    selectedFolders: qt_property!(i32; NOTIFY selectionChanged),
     selectionChanged: qt_signal!(),
     toggle: qt_method!(fn(&mut self, uri: QString)),
     selectAll: qt_method!(fn(&mut self)),
@@ -689,8 +690,14 @@ impl SearchModel {
 
     fn publish_selection(&mut self) {
         let count = self.selected.len() as i32;
-        if count != self.selectedCount {
+        let folders = self
+            .rows
+            .iter()
+            .filter(|r| r.is_dir && self.selected.contains(&r.uri))
+            .count() as i32;
+        if count != self.selectedCount || folders != self.selectedFolders {
             self.selectedCount = count;
+            self.selectedFolders = folders;
             self.selectionChanged();
         }
     }
