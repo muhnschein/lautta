@@ -952,7 +952,7 @@ mod tests {
         let shown = [("a", "memo_one"), ("a", "memo_two"), ("b", "memo_three")];
         let key = |r: &(&str, &str)| place_order(r.0, r.1);
         let incoming = [
-            key(&("a", "memo_four")),
+            key(&("a", "memo_six")),
             key(&("a", "memo_zed")),
             key(&("c", "memo")),
         ];
