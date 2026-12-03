@@ -181,7 +181,6 @@ impl Crawl<'_> {
 mod tests {
     use super::*;
     use crate::entry::Capabilities;
-    use crate::index::store::QUERY_LIMIT;
     use crate::provider::memory::MemoryProvider;
     use std::sync::Mutex;
 
@@ -241,13 +240,7 @@ mod tests {
     }
 
     fn names(r: &Rig, text: &str) -> Vec<String> {
-        let mut out: Vec<String> = r
-            .store
-            .query(&[r.root.id], text, QUERY_LIMIT)
-            .unwrap()
-            .into_iter()
-            .map(|h| h.folder.join(&h.entry.name).unwrap().display())
-            .collect();
+        let mut out = crate::index::store::names_containing(&r.store, r.root.id, text);
         out.sort();
         out
     }

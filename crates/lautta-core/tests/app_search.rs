@@ -287,10 +287,20 @@ mod scope {
         folder: Option<&Uri>,
         text: &str,
     ) -> (Vec<lautta_core::app_search::SearchGroup>, Seen) {
+        run_as(h, scope, folder, text, MatchMode::for_text(text, false)).await
+    }
+
+    async fn run_as(
+        h: &Home,
+        scope: SearchScope,
+        folder: Option<&Uri>,
+        text: &str,
+        mode: MatchMode,
+    ) -> (Vec<lautta_core::app_search::SearchGroup>, Seen) {
         let groups = h.core.search_groups(&scope, folder);
         let req = SearchRequest {
             text: text.into(),
-            mode: MatchMode::for_text(text),
+            mode,
             ..Default::default()
         };
         let (tx, mut rx) = mpsc::channel(4);
@@ -459,6 +469,63 @@ mod scope {
             found,
             vec!["lautta://nv-cloud/Docs/deep/a/b/c/d/budget-old.txt"],
             "the pattern still decides"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fuzzy_search_asks_the_server_for_its_longest_word_and_matches_the_rest_itself() {
+        let h = home().await;
+        let nc = cloud(&h, "nv-cloud", "Cloud");
+        nc.add_file("Docs/Annual - Report 2025.pdf", b"x", 0);
+        nc.add_file("Docs/report annual.txt", b"x", 0);
+        nc.add_file("Docs/annual r-e-p.txt", b"x", 0);
+        nc.add_file("Docs/annual notes.txt", b"x", 0);
+        nc.add_file("Docs/a-n-n-u-a-l report.txt", b"x", 0);
+        nc.add_file("Docs/annual draft report.txt", b"x", 0);
+        let scope = SearchScope::Location("nv-cloud".into());
+        let found = |seen: &Seen| -> Vec<String> {
+            seen.hits
+                .get(&0)
+                .map(|hits| {
+                    hits.iter()
+                        .map(|(_, u)| u.rsplit('/').next().unwrap().to_owned())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let (_, seen) = run_as(&h, scope.clone(), None, "rep annual !draft", MatchMode::Fuzzy).await;
+        assert_eq!(
+            found(&seen),
+            [
+                "Annual%20-%20Report%202025.pdf",
+                "annual%20r-e-p.txt",
+                "report%20annual.txt"
+            ],
+            "the longest word in one piece, the other words loosely, the left-out word left out"
+        );
+        let calls = nc.calls();
+        assert_eq!(
+            calls.iter().filter(|c| c.starts_with("search")).count(),
+            1,
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|c| c.starts_with("list")),
+            "no folder is listed: {calls:?}"
+        );
+
+        let (_, seen) = run_as(&h, scope.clone(), None, "anrep", MatchMode::Fuzzy).await;
+        assert!(
+            found(&seen).is_empty(),
+            "letters with gaps are not asked of the server"
+        );
+        assert!(!nc.calls().iter().any(|c| c.starts_with("list")));
+
+        let (_, seen) = run_as(&h, scope, None, "!annual", MatchMode::Fuzzy).await;
+        assert_eq!(found(&seen), ["Docs", "a-n-n-u-a-l%20report.txt"]);
+        assert!(
+            nc.calls().iter().any(|c| c.starts_with("list")),
+            "with no word to ask for the folders are walked"
         );
     }
 

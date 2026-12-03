@@ -2635,6 +2635,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Показаны не все результаты. Уточните поиск, чтобы увидеть остальные.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Нечёткий поиск</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Находит имена, в которых введённые буквы идут в этом порядке, даже если между ними есть другие буквы. Слова могут идти в любом порядке. Заглавная буква соответствует только заглавной. Знаки меняют то, как слово сопоставляется: &apos;слово должно быть в имени целиком, ^слово — в начале, слово$ — в конце, а !слово не должно быть в имени.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Сначала лучшие совпадения</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Показывает результаты одним списком, лучшие совпадения вверху. Если выключено, результаты сгруппированы по расположению и отсортированы по имени.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Документы</translation>

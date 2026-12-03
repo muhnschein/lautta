@@ -32,6 +32,29 @@ Page {
                 title: qsTrId("lautta-settings-search")
             }
 
+            SettingSwitch {
+                objectName: "searchFuzzy"
+                settingKey: "search_fuzzy"
+                //% "Fuzzy search"
+                text: qsTrId("lautta-search-fuzzy")
+                //% "Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: 'word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name."
+                description: qsTrId("lautta-search-fuzzy-hint")
+            }
+
+            SettingSwitch {
+                objectName: "searchByRelevance"
+                settingKey: "search_by_relevance"
+                //% "Best matches first"
+                text: qsTrId("lautta-search-relevance")
+                //% "Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name."
+                description: qsTrId("lautta-search-relevance-hint")
+            }
+
+            Item {
+                width: 1
+                height: Theme.paddingLarge
+            }
+
             Label {
                 objectName: "indexIntro"
                 x: Theme.horizontalPageMargin

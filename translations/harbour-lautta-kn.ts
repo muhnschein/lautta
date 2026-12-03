@@ -2579,6 +2579,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>ಎಲ್ಲ ಫಲಿತಾಂಶಗಳನ್ನು ತೋರಿಸಿಲ್ಲ. ಉಳಿದವನ್ನು ನೋಡಲು ಹುಡುಕಾಟವನ್ನು ಕಿರಿದಾಗಿಸಿ.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>ಅಂದಾಜು ಹುಡುಕಾಟ</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>ಟೈಪ್ ಮಾಡಿದ ಅಕ್ಷರಗಳು ಅದೇ ಕ್ರಮದಲ್ಲಿರುವ ಹೆಸರುಗಳನ್ನು ಹುಡುಕುತ್ತದೆ, ಅವುಗಳ ನಡುವೆ ಬೇರೆ ಅಕ್ಷರಗಳಿದ್ದರೂ ಸಹ. ಪದಗಳು ಯಾವುದೇ ಕ್ರಮದಲ್ಲಿರಬಹುದು. ದೊಡ್ಡಕ್ಷರವು ದೊಡ್ಡಕ್ಷರಕ್ಕೆ ಮಾತ್ರ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ. ಪದ ಹೇಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ ಎಂಬುದನ್ನು ಚಿಹ್ನೆಗಳು ಬದಲಿಸುತ್ತವೆ: &apos;ಪದ ಹೆಸರಿನಲ್ಲಿ ಒಂದೇ ತುಂಡಾಗಿ ಇರಬೇಕು, ^ಪದ ಆರಂಭದಲ್ಲಿ, ಪದ$ ಕೊನೆಯಲ್ಲಿ, ಮತ್ತು !ಪದ ಹೆಸರಿನಲ್ಲಿ ಇರಬಾರದು.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>ಅತ್ಯುತ್ತಮ ಹೊಂದಿಕೆಗಳು ಮೊದಲು</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>ಫಲಿತಾಂಶಗಳನ್ನು ಒಂದೇ ಪಟ್ಟಿಯಾಗಿ ತೋರಿಸುತ್ತದೆ, ಅತಿ ಹತ್ತಿರದ ಹೊಂದಿಕೆಗಳು ಮೇಲ್ಭಾಗದಲ್ಲಿರುತ್ತವೆ. ಇದು ಆಫ್ ಆಗಿದ್ದಾಗ, ಫಲಿತಾಂಶಗಳನ್ನು ಸ್ಥಳದ ಪ್ರಕಾರ ಗುಂಪು ಮಾಡಿ ಹೆಸರಿನ ಪ್ರಕಾರ ವಿಂಗಡಿಸಲಾಗುತ್ತದೆ.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>ದಸ್ತಾವೇಜುಗಳು</translation>

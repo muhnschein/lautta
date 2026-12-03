@@ -2579,6 +2579,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>બધા પરિણામો બતાવ્યા નથી. બાકીના જોવા માટે શોધ સંકુચિત કરો.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>અંદાજિત શોધ</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>એવાં નામ શોધે છે જેમાં લખેલા અક્ષરો આ જ ક્રમમાં હોય, વચ્ચે બીજા અક્ષરો હોય તો પણ. શબ્દો કોઈ પણ ક્રમમાં હોઈ શકે. મોટો અક્ષર ફક્ત મોટા અક્ષર સાથે મેળ ખાય છે. ચિહ્નો બદલે છે કે શબ્દ કેવી રીતે મેળ ખાય: &apos;શબ્દ નામમાં સળંગ હોવો જોઈએ, ^શબ્દ શરૂઆતમાં, શબ્દ$ અંતમાં, અને !શબ્દ નામમાં ન હોવો જોઈએ.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>શ્રેષ્ઠ મેળ પહેલાં</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>પરિણામો એક યાદીમાં બતાવે છે, સૌથી નજીકના મેળ સૌથી ઉપર. આ બંધ હોય ત્યારે પરિણામો સ્થાન પ્રમાણે જૂથમાં અને નામ પ્રમાણે ક્રમમાં દેખાય છે.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>દસ્તાવેજો</translation>
