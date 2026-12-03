@@ -52,8 +52,7 @@ Page {
         view.showIndex(index)
         if (status !== PageStatus.Active)
             return
-        view.spotlightOn(revealUri)
-        view.flashed(revealUri)
+        view.pointOut([revealUri])
         revealUri = ""
     }
 

@@ -40,7 +40,7 @@ Item {
     property Item moreActionsPage
     property var toMove: []
     property var made: []
-    property string spotlitUri
+    property var spotlitUris: []
     property real spotlight
     readonly property real coveredHeight: panelSpace.height
     readonly property real backTapWidth: Theme.itemSizeSmall
@@ -187,16 +187,17 @@ Item {
             return
         renamed.revealed = true
         showIndex(index)
-        flashed(renamed.uri)
+        pointOut([renamed.uri])
     }
 
-    function spotlightOn(itemUri) {
-        spotlitUri = itemUri
+    function pointOut(uris) {
+        spotlitUris = uris
         spotlightFade.restart()
+        uris.forEach(function (u) { view.flashed(u) })
     }
 
     function dimFor(itemUri) {
-        return spotlitUri.length > 0 && itemUri !== spotlitUri ? 1 - spotlight * (1 - Theme.opacityLow) : 1
+        return spotlitUris.length > 0 && spotlitUris.indexOf(itemUri) < 0 ? 1 - spotlight * (1 - Theme.opacityLow) : 1
     }
 
     function showIndex(index) {
@@ -228,7 +229,7 @@ Item {
         var rows = found.map(function (u) { return dir.indexOf(u) })
         showIndex(Math.max.apply(null, rows))
         showIndex(Math.min.apply(null, rows))
-        found.forEach(function (u) { view.flashed(u) })
+        pointOut(found)
     }
 
     function fitGridRows() {
@@ -580,7 +581,7 @@ Item {
         NumberAnimation { target: view; property: "spotlight"; to: 1; duration: 200 }
         PauseAnimation { duration: 600 }
         NumberAnimation { target: view; property: "spotlight"; to: 0; duration: 800 }
-        ScriptAction { script: view.spotlitUri = "" }
+        ScriptAction { script: view.spotlitUris = [] }
     }
 
     Component {

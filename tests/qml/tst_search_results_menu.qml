@@ -263,7 +263,7 @@ ApplicationWindow {
                 break
             case 4:
                 var shownView = pageStack.currentPage.view
-                win.why = "spotlight " + shownView.spotlight + " on " + shownView.spotlitUri
+                win.why = "spotlight " + shownView.spotlight + " on " + shownView.spotlitUris
                 if (!win.dimSeen) {
                     if (!win.flashing(win.base + "a/memo_one.txt") || shownView.spotlight < 1)
                         break
@@ -274,7 +274,7 @@ ApplicationWindow {
                     win.dimSeen = true
                     break
                 }
-                if (shownView.spotlight > 0 || shownView.spotlitUri !== "")
+                if (shownView.spotlight > 0 || shownView.spotlitUris.length > 0)
                     break
                 var after = win.itemOpacities(win.base + "a/memo_one.txt")
                 win.expect(win.near(after.others, 1), "the other files brighten again: " + JSON.stringify(after.others))
