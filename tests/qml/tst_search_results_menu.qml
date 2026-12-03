@@ -363,6 +363,34 @@ ApplicationWindow {
                     break
                 win.expect(support.exists("Documents/srch_menu/b/note_three.txt"), "the file is renamed on disk")
                 win.expect(win.rowOf(win.base + "b/memo_three.txt") === null, "the old row is gone")
+                win.named("selectResults").clicked(null)
+                win.rowOf(win.base + "b/note_three.txt").clicked(null)
+                win.expect(win.buttons().indexOf("more") >= 0, "one result picked: More actions: " + JSON.stringify(win.buttons()))
+                win.named("searchSelectionPanel").run("more")
+                win.next()
+                break
+            case 16:
+                var more = pageStack.currentPage
+                if (pageStack.busy || more.choose === undefined || more.status !== PageStatus.Active)
+                    break
+                win.expect(more.actions.length > 0 && more.actions[0].id === "showFolder",
+                           "More actions of one result start with Show in folder: "
+                           + JSON.stringify(more.actions.map(function (a) { return a.id })))
+                more.choose("showFolder")
+                win.next()
+                break
+            case 17:
+                var folder = pageStack.currentPage
+                if (pageStack.busy || folder.revealUri === undefined || folder.status !== PageStatus.Active)
+                    break
+                win.expect(win.bare(folder.uri) === win.base + "b", "Show in folder from the selection opens the file's folder: " + folder.uri)
+                win.expect(pageStack.previousPage(folder) === win.page, "back from the folder leads to the results")
+                win.expect(win.results().selectedCount === 0, "Show in folder ends the selection")
+                win.next()
+                break
+            case 18:
+                if (!win.flashing(win.base + "b/note_three.txt"))
+                    break
                 win.reachedEnd = true
                 win.finish("")
                 break

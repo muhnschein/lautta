@@ -108,7 +108,7 @@ Item {
     }
 
     function showFolder(info) {
-        pageStack.push(Qt.resolvedUrl("../../pages/DirectoryPage.qml"), {
+        openDialog("../../pages/DirectoryPage.qml", {
             "uri": info.folderUri || App.parentUri(info.uri), "revealUri": info.uri
         })
     }

@@ -51,6 +51,7 @@ function text(id, ctx) {
 
 function icon(id) {
     switch (id) {
+    case "showFolder": return "file-folder"
     case "rename": return "image://theme/icon-m-edit"
     case "favourite": return "image://theme/icon-m-favorite"
     case "extract": return "file-folder"

@@ -72,6 +72,17 @@ Item {
         same(ids(Selection.moreRows(2, { "isDir": false, "changeable": true, "readable": true, "writable": true,
                                          "inFolder": false })),
              ["compress"], "results from one folder: Compress, no Move to new folder")
+        same(ids(Selection.moreRows(1, { "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                         "inFolder": false })),
+             ["showFolder", "rename", "favourite", "compress", "checksums"], "one result: Show in folder first")
+        same(Selection.moreRows(1, { "isDir": false, "readable": true, "inFolder": false })[0].icon, "file-folder",
+             "Show in folder shows a folder glyph")
+        same(ids(Selection.panelButtons(1, Selection.context({ "changeable": false, "readable": true, "writable": false,
+                                                                  "inFolder": false }))),
+             ["share", "copy", "more", "done"], "one read-only result: More actions for Show in folder")
+        same(ids(Selection.moreRows(1, { "isDir": false, "changeable": true, "readable": true, "writable": true,
+                                         "inFolder": true })),
+             ["rename", "favourite", "compress", "checksums", "moveToNewFolder"], "in a folder: no Show in folder")
         var buttons = Selection.panelButtons(1, full)
         same(buttons.map(function (b) { return b.icon }),
              ["image://theme/icon-m-share", "dir-copy", "dir-cut", "image://theme/icon-m-delete",
