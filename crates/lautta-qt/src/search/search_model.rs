@@ -922,7 +922,7 @@ mod tests {
 
     #[test]
     fn folder_results_keep_each_folder_together_in_tree_order() {
-        let mut rows = vec![
+        let mut rows = [
             ("Docs \u{203a} a", "memo_one"),
             ("Docs \u{203a} b", "memo_three"),
             ("Docs \u{203a} a", "memo_two"),
