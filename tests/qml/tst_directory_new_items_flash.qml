@@ -110,6 +110,34 @@ ApplicationWindow {
         }
         var others = findAll(view.flickable, function (x) { return x.running === true && x.owner === view && uris.indexOf(x.uri) < 0 }, [])
         expect(others.length === 0, what + ": no other row lights up: " + others.length)
+        checkDim(view, uris, what)
+    }
+
+    function shownOpacity(item) {
+        var o = 1
+        for (var x = item; x; x = x.parent)
+            o *= x.opacity
+        return o
+    }
+
+    function checkDim(view, uris, what) {
+        if (!waitFor(function () { return view.spotlight === 1 }, what + ": the others to dim"))
+            return
+        layOut(view.flickable)
+        var rows = findAll(view.flickable, function (x) {
+            return x.running !== undefined && x.owner === view && x.uri !== undefined && x.color !== undefined
+        }, [])
+        var others = rows.filter(function (x) { return uris.indexOf(x.uri) < 0 })
+        var dim = others.map(function (x) { return shownOpacity(x.parent) })
+        expect(JSON.stringify(view.spotlitUris.slice().sort()) === JSON.stringify(uris.slice().sort()),
+               what + ": the new items are the ones kept bright: " + JSON.stringify(view.spotlitUris))
+        expect(uris.every(function (u) { return view.dimFor(u) === 1 }), what + ": the new items stay bright")
+        expect(dim.length > 0 && dim.every(function (o) { return Math.abs(o - Theme.opacityLow) < 0.01 }),
+               what + ": the other items dim: " + JSON.stringify(dim))
+        if (!waitFor(function () { return view.spotlight === 0 && view.spotlitUris.length === 0 }, what + ": the others to come back"))
+            return
+        var after = others.map(function (x) { return shownOpacity(x.parent) })
+        expect(after.every(function (o) { return Math.abs(o - 1) < 0.01 }), what + ": the other items bright again: " + JSON.stringify(after))
     }
 
     function checkGridCaption(view, uri, name) {

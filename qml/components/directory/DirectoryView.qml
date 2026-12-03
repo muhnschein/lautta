@@ -40,6 +40,8 @@ Item {
     property Item moreActionsPage
     property var toMove: []
     property var made: []
+    property var spotlitUris: []
+    property real spotlight
     readonly property real coveredHeight: panelSpace.height
     readonly property real backTapWidth: Theme.itemSizeSmall
 
@@ -185,7 +187,17 @@ Item {
             return
         renamed.revealed = true
         showIndex(index)
-        flashed(renamed.uri)
+        pointOut([renamed.uri])
+    }
+
+    function pointOut(uris) {
+        spotlitUris = uris
+        spotlightFade.restart()
+        uris.forEach(function (u) { view.flashed(u) })
+    }
+
+    function dimFor(itemUri) {
+        return spotlitUris.length > 0 && spotlitUris.indexOf(itemUri) < 0 ? 1 - spotlight * (1 - Theme.opacityLow) : 1
     }
 
     function showIndex(index) {
@@ -217,7 +229,7 @@ Item {
         var rows = found.map(function (u) { return dir.indexOf(u) })
         showIndex(Math.max.apply(null, rows))
         showIndex(Math.min.apply(null, rows))
-        found.forEach(function (u) { view.flashed(u) })
+        pointOut(found)
     }
 
     function fitGridRows() {
@@ -563,6 +575,15 @@ Item {
 
     ViewerPrefetch { id: prefetch }
 
+    SequentialAnimation {
+        id: spotlightFade
+
+        NumberAnimation { target: view; property: "spotlight"; to: 1; duration: 200 }
+        PauseAnimation { duration: 600 }
+        NumberAnimation { target: view; property: "spotlight"; to: 0; duration: 800 }
+        ScriptAction { script: view.spotlitUris = [] }
+    }
+
     Component {
         id: scanMaker
 
@@ -595,7 +616,7 @@ Item {
             contentHeight: Theme.itemSizeMedium
             menu: view.selecting || view.picking || model.inaccessible ? null : contextMenu
             enabled: !model.inaccessible && view.offered(model.isDir)
-            opacity: enabled ? 1 : Theme.opacityLow
+            opacity: (enabled ? 1 : Theme.opacityLow) * view.dimFor(model.uri)
             onPressed: view.itemPressed(model.uri, model.isDir, model.mimeType)
             onClicked: {
                 if (view.selecting)
@@ -750,7 +771,7 @@ Item {
             width: grid.cellWidth
             height: parent ? parent.height - y : implicitHeight
             enabled: view.offered(model.isDir)
-            opacity: enabled ? 1 : Theme.opacityLow
+            opacity: (enabled ? 1 : Theme.opacityLow) * view.dimFor(model.uri)
             implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight)
             onCountKeyChanged: cell.countItems()
             onPreviewKeyChanged: cell.askPreview()

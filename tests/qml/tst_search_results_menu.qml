@@ -21,6 +21,7 @@ ApplicationWindow {
     property string held
     property string dragged
     property string why
+    property bool dimSeen
 
     SearchTestSupport { id: support }
     ViewerTools { id: tools }
@@ -174,6 +175,28 @@ ApplicationWindow {
         }, []).length > 0
     }
 
+    function shownOpacity(item) {
+        var o = 1
+        for (var x = item; x; x = x.parent)
+            o *= x.opacity
+        return o
+    }
+
+    function itemOpacities(uri) {
+        var flashes = findAll(pageStack.currentPage, function (x) {
+            return x.running !== undefined && x.uri !== undefined && x.owner !== undefined && x.color !== undefined
+        }, [])
+        var out = { "lit": [], "others": [] }
+        flashes.forEach(function (f) {
+            (f.uri === uri ? out.lit : out.others).push(shownOpacity(f.parent))
+        })
+        return out
+    }
+
+    function near(values, want) {
+        return values.length > 0 && values.every(function (v) { return Math.abs(v - want) < 0.01 })
+    }
+
     Component.onCompleted: {
         support.prepare()
         App.setSetting("view_mode", JSON.stringify("list"))
@@ -183,6 +206,8 @@ ApplicationWindow {
         for (var i = 0; i < 30; ++i)
             support.write("Documents/srch_menu/a/filler_" + (i < 10 ? "0" : "") + i + ".txt", "f", 0)
         support.write("Documents/srch_menu/b/memo_three.txt", "3", 0)
+        support.write("Documents/srch_menu/b/other_1.txt", "o", 0)
+        support.write("Documents/srch_menu/b/other_2.txt", "o", 0)
         pageStack.push(pageComponent, {}, PageStackAction.Immediate)
     }
 
@@ -237,8 +262,22 @@ ApplicationWindow {
                 win.next()
                 break
             case 4:
-                if (!win.flashing(win.base + "a/memo_one.txt"))
+                var shownView = pageStack.currentPage.view
+                win.why = "spotlight " + shownView.spotlight + " on " + shownView.spotlitUris
+                if (!win.dimSeen) {
+                    if (!win.flashing(win.base + "a/memo_one.txt") || shownView.spotlight < 1)
+                        break
+                    var dim = win.itemOpacities(win.base + "a/memo_one.txt")
+                    win.expect(win.near(dim.lit, 1), "the shown file stays bright: " + JSON.stringify(dim.lit))
+                    win.expect(win.near(dim.others, Theme.opacityLow),
+                               "the other files dim while it flashes: " + JSON.stringify(dim.others))
+                    win.dimSeen = true
                     break
+                }
+                if (shownView.spotlight > 0 || shownView.spotlitUris.length > 0)
+                    break
+                var after = win.itemOpacities(win.base + "a/memo_one.txt")
+                win.expect(win.near(after.others, 1), "the other files brighten again: " + JSON.stringify(after.others))
                 pageStack.pop()
                 win.next()
                 break
@@ -376,6 +415,7 @@ ApplicationWindow {
                 win.expect(more.actions.length > 0 && more.actions[0].id === "showFolder",
                            "More actions of one result start with Show in folder: "
                            + JSON.stringify(more.actions.map(function (a) { return a.id })))
+                App.setSetting("view_mode", JSON.stringify("grid"))
                 more.choose("showFolder")
                 win.next()
                 break
@@ -389,8 +429,15 @@ ApplicationWindow {
                 win.next()
                 break
             case 18:
-                if (!win.flashing(win.base + "b/note_three.txt"))
+                var gridView = pageStack.currentPage.view
+                win.why = "grid spotlight " + gridView.spotlight
+                if (!win.flashing(win.base + "b/note_three.txt") || gridView.spotlight < 1)
                     break
+                var tiles = win.itemOpacities(win.base + "b/note_three.txt")
+                win.expect(gridView.gridMode, "the folder shows as a grid")
+                win.expect(win.near(tiles.lit, 1), "the shown tile stays bright: " + JSON.stringify(tiles.lit))
+                win.expect(win.near(tiles.others, Theme.opacityLow),
+                           "the other tiles dim while it flashes: " + JSON.stringify(tiles.others))
                 win.reachedEnd = true
                 win.finish("")
                 break
