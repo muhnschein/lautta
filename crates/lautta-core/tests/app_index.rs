@@ -23,6 +23,24 @@ struct Home {
     core: Arc<Core>,
 }
 
+fn indexed(
+    h: &Home,
+    root: &lautta_core::index::store::RootInfo,
+    text: &str,
+) -> Vec<lautta_core::search::SearchHit> {
+    let names = lautta_core::search::NameMatcher::new(text, MatchMode::Substring).unwrap();
+    h.core
+        .index_query(
+            root,
+            &VPath::root(),
+            &names,
+            false,
+            &AtomicBool::new(false),
+            &|_| true,
+        )
+        .0
+}
+
 async fn home() -> Home {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
@@ -73,7 +91,7 @@ async fn search(
 ) -> Seen {
     let req = SearchRequest {
         text: text.into(),
-        mode: MatchMode::for_text(text),
+        mode: MatchMode::for_text(text, false),
         include_hidden: hidden,
         ..Default::default()
     };
@@ -284,10 +302,7 @@ async fn the_worker_builds_the_device_index_while_the_app_is_open_and_pauses_beh
         .await
         .expect("device index built");
     let docs = index.store.root("user-documents", &VPath::root()).unwrap();
-    assert_eq!(
-        h.core.index_query(&docs, "deep-note", false, &|_| true).0.len(),
-        1
-    );
+    assert_eq!(indexed(&h, &docs, "deep-note").len(), 1);
     h.core.index_set_conditions(|c| c.app_active = false);
     assert_eq!(index.running(), None, "no worker in the background");
     write(&h.root.join("Documents/charger-note.txt"));
@@ -298,12 +313,7 @@ async fn the_worker_builds_the_device_index_while_the_app_is_open_and_pauses_beh
         c.battery = Some(80);
     });
     let crawled = async {
-        while h
-            .core
-            .index_query(&docs, "charger-note", false, &|_| true)
-            .0
-            .is_empty()
-        {
+        while indexed(&h, &docs, "charger-note").is_empty() {
             changes.changed().await.unwrap();
         }
     };
@@ -386,12 +396,7 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
         "leaving the foreground stops the server crawl"
     );
     tokio::time::timeout(Duration::from_secs(20), async {
-        while h
-            .core
-            .index_query(&docs, "charger-note", false, &|_| true)
-            .0
-            .is_empty()
-        {
+        while indexed(&h, &docs, "charger-note").is_empty() {
             changes.changed().await.unwrap();
         }
     })
@@ -423,7 +428,7 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
     .await
     .expect("the server index finishes in the foreground");
     let root = index.store.root("nv-nas", &VPath::root()).unwrap();
-    assert_eq!(h.core.index_query(&root, "holiday", false, &|_| true).0.len(), 1);
+    assert_eq!(indexed(&h, &root, "holiday").len(), 1);
 }
 
 #[tokio::test]
@@ -505,7 +510,7 @@ async fn on_the_charger_servers_are_indexed_on_wifi_and_on_mobile_data_only_when
         .await
         .expect("the server index is built in the background");
     let root = index.store.root("nv-nas", &VPath::root()).unwrap();
-    assert_eq!(h.core.index_query(&root, "holiday", false, &|_| true).0.len(), 1);
+    assert_eq!(indexed(&h, &root, "holiday").len(), 1);
 
     let hold = nas.hold_next("stat", "/");
     h.core.index_restart();
@@ -623,7 +628,7 @@ async fn a_file_grown_in_place_matches_a_size_filter_once_indexed() {
     indexed_then_rewritten_in_place(&h, "log.txt", &vec![b'x'; 2 << 20]).await;
     let req = SearchRequest {
         text: "log".into(),
-        mode: MatchMode::for_text("log"),
+        mode: MatchMode::for_text("log", false),
         size_preset: "gt1m".into(),
         ..Default::default()
     };
@@ -642,7 +647,7 @@ async fn a_file_saved_in_place_today_matches_today_once_indexed() {
     indexed_then_rewritten_in_place(&h, "notes.txt", b"saved again").await;
     let req = SearchRequest {
         text: "notes".into(),
-        mode: MatchMode::for_text("notes"),
+        mode: MatchMode::for_text("notes", false),
         date_preset: "today".into(),
         ..Default::default()
     };
@@ -661,10 +666,208 @@ async fn a_file_shrunk_in_place_no_longer_matches_a_size_filter_once_indexed() {
     std::fs::write(&file, b"small").unwrap();
     let req = SearchRequest {
         text: "big".into(),
-        mode: MatchMode::for_text("big"),
+        mode: MatchMode::for_text("big", false),
         size_preset: "gt1m".into(),
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
     assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 0, "{seen:?}");
+}
+
+fn best_first(h: &Home, below: &str, text: &str, hidden: bool) -> (Vec<String>, bool) {
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    let names = lautta_core::search::NameMatcher::new(text, MatchMode::Fuzzy).unwrap();
+    let below = VPath::parse(below.as_bytes()).unwrap();
+    let (hits, limited) = h
+        .core
+        .index_query(&docs, &below, &names, hidden, &AtomicBool::new(false), &|_| true);
+    (hits.iter().map(|hit| hit.uri.path.display()).collect(), limited)
+}
+
+async fn walked(h: &Home, folder: &lautta_core::Uri, text: &str, hidden: bool) -> Vec<String> {
+    let req = SearchRequest {
+        text: text.into(),
+        mode: MatchMode::Fuzzy,
+        include_hidden: hidden,
+        ..Default::default()
+    };
+    let seen = search_with(h, SearchScope::Folder, Some(folder), req).await;
+    let mut found: Vec<String> = seen
+        .batches
+        .iter()
+        .flat_map(|(_, batch)| batch)
+        .map(|uri| lautta_core::Uri::parse(uri).unwrap().path.display())
+        .collect();
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn a_fuzzy_search_finds_the_same_names_walked_and_from_the_index() {
+    let h = home().await;
+    for name in [
+        "Uni/Annual - Report 2025.pdf",
+        "Uni/report annual.txt",
+        "Uni/draft report.txt",
+        "Uni/Deep/reannualport.md",
+        "Uni/Deep/R\u{e9}sum\u{e9} annual.txt",
+        "Uni/.hidden/annual report.txt",
+        "Uni/.annual report.txt",
+        "Uni-old/annual report.txt",
+        "Uni/notes.txt",
+    ] {
+        write(&h.root.join("Documents").join(name));
+    }
+    let uni = lautta_core::Uri::parse("lautta://user-documents/Uni").unwrap();
+    let queries = [
+        ("annual report", 3),
+        ("report annual", 3),
+        ("anrep", 1),
+        ("'port' | ^an", 1),
+        ("report !draft", 3),
+        ("'Report", 1),
+        ("^report txt$", 1),
+        ("'annual 'report", 2),
+        ("resume", 1),
+        ("zzz", 0),
+        ("", 7),
+    ];
+    let mut by_walk = Vec::new();
+    for (text, count) in queries {
+        let found = walked(&h, &uni, text, false).await;
+        assert_eq!(found.len(), count, "{text:?} walked: {found:?}");
+        by_walk.push(found);
+    }
+    let hidden_walk = walked(&h, &uni, "annual report", true).await;
+    assert_eq!(hidden_walk.len(), 5, "{hidden_walk:?}");
+    index_everything(&h).await;
+    for ((text, _), found) in queries.iter().zip(by_walk) {
+        let (mut indexed, limited) = best_first(&h, "/Uni", text, false);
+        indexed.sort();
+        assert_eq!(indexed, found, "{text:?}");
+        assert!(!limited);
+    }
+    let (mut hidden, _) = best_first(&h, "/Uni", "annual report", true);
+    hidden.sort();
+    assert_eq!(hidden, hidden_walk);
+    assert_eq!(
+        walked(&h, &uni, "anrep", false).await.len(),
+        1,
+        "the search itself asks the index alike"
+    );
+}
+
+#[tokio::test]
+async fn index_answers_come_best_match_first() {
+    let h = home().await;
+    for name in [
+        "a/myreport.pdf",
+        "b/annualReport.pdf",
+        "c/annual report.pdf",
+        "d/report.pdf",
+        "e/report",
+        "f/r e p o r t.pdf",
+    ] {
+        write(&h.root.join("Documents").join(name));
+    }
+    index_everything(&h).await;
+    assert_eq!(
+        best_first(&h, "/", "report", false).0,
+        [
+            "e/report",
+            "d/report.pdf",
+            "c/annual report.pdf",
+            "f/r e p o r t.pdf",
+            "b/annualReport.pdf",
+            "a/myreport.pdf",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_stopped_index_query_reads_no_further_and_answers_nothing() {
+    let h = home().await;
+    for i in 0..600 {
+        write(&h.root.join(format!("Documents/report-{i}.txt")));
+    }
+    index_everything(&h).await;
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    let names = lautta_core::search::NameMatcher::new("report", MatchMode::Fuzzy).unwrap();
+    let stopped = AtomicBool::new(true);
+    let asked = std::cell::Cell::new(0);
+    let (hits, limited) = h
+        .core
+        .index_query(&docs, &VPath::root(), &names, false, &stopped, &|_| {
+            asked.set(asked.get() + 1);
+            true
+        });
+    assert!(hits.is_empty() && !limited);
+    assert_eq!(asked.get(), 0, "no row is read once stopped");
+    let midway = AtomicBool::new(false);
+    let (hits, limited) = h
+        .core
+        .index_query(&docs, &VPath::root(), &names, false, &midway, &|_| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 300 {
+                midway.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            true
+        });
+    assert!(
+        hits.is_empty() && !limited,
+        "a stopped query gives no partial list"
+    );
+    assert_eq!(
+        asked.get(),
+        512,
+        "rows are read up to the end of the chunk it stopped in"
+    );
+    assert_eq!(best_first(&h, "/", "report", false).0.len(), 600);
+}
+
+#[tokio::test]
+async fn past_its_limit_the_index_keeps_the_best_matches_and_says_the_list_is_cut() {
+    use lautta_core::index::store::QUERY_LIMIT;
+    let h = home().await;
+    let weak = h.root.join("Documents/aaa");
+    std::fs::create_dir_all(&weak).unwrap();
+    for i in 0..QUERY_LIMIT - 2 {
+        std::fs::write(weak.join(format!("xrexpoxrtx-{i}.txt")), b"").unwrap();
+    }
+    write(&h.root.join("Documents/zzz/report.txt"));
+    write(&h.root.join("Documents/zzz/deeper/annual report.txt"));
+    index_everything(&h).await;
+    let (found, limited) = best_first(&h, "/", "report", false);
+    assert_eq!(found.len(), QUERY_LIMIT);
+    assert!(!limited, "exactly the limit is the whole list");
+    assert_eq!(found[..2], ["zzz/report.txt", "zzz/deeper/annual report.txt"]);
+    for i in 0..3 {
+        std::fs::write(weak.join(format!("xrexpoxrtx-more-{i}.txt")), b"").unwrap();
+    }
+    index_everything(&h).await;
+    let (found, limited) = best_first(&h, "/", "report", false);
+    assert_eq!(found.len(), QUERY_LIMIT);
+    assert!(limited, "one past the limit is cut");
+    assert_eq!(found[..2], ["zzz/report.txt", "zzz/deeper/annual report.txt"]);
+    assert!(
+        !found.iter().any(|name| name.contains("-more-")),
+        "among equal scores the longer names are the ones cut"
+    );
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    let names = lautta_core::search::NameMatcher::new("report", MatchMode::Fuzzy).unwrap();
+    let running = AtomicBool::new(false);
+    let (kept, limited) = h
+        .core
+        .index_query(&docs, &VPath::root(), &names, false, &running, &|hit| {
+            !hit.uri.path.display().contains("xrexpoxrtx-1")
+        });
+    assert!(!limited, "names the filter drops do not count toward the limit");
+    let dropped = (0..QUERY_LIMIT - 2)
+        .filter(|i| i.to_string().starts_with('1'))
+        .count();
+    assert!(dropped > 3);
+    assert_eq!(kept.len(), QUERY_LIMIT + 3 - dropped);
 }

@@ -8,7 +8,7 @@ Item {
 
     property Item metrics
     property string name
-    property string mark
+    property var marks: []
     property var captions: []
     property int minLines
     property bool emphasised
@@ -29,12 +29,8 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignTop
         wrapMode: Text.NoWrap
-        readonly property string marked: caption.mark.length > 0
-                                         ? caption.nameLines.map(function (line) {
-                                             return Marks.marked(line, caption.mark, String(Theme.highlightColor))
-                                                    || Marks.escaped(line)
-                                         }).join("<br>")
-                                         : ""
+        readonly property string marked: Marks.rangedLines(caption.name, caption.nameLines, caption.marks,
+                                                           String(Theme.highlightColor))
 
         textFormat: marked.length > 0 ? Text.StyledText : Text.PlainText
         text: marked.length > 0 ? marked : caption.nameLines.join("\n")

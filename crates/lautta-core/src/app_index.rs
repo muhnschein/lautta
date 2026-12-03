@@ -2,11 +2,12 @@
 
 use crate::app::Core;
 use crate::error::{ErrorKind, Result};
+use crate::fuzzy::Scratch;
 use crate::index::crawl::{Crawl, CrawlOutcome};
 use crate::index::sched::{lower_this_thread, Conditions, Mode};
-use crate::index::store::{IndexStore, IndexedEntry, RootInfo, RootState, QUERY_LIMIT};
+use crate::index::store::{wide_after, IndexStore, IndexedEntry, RootInfo, RootState, QUERY_LIMIT};
 use crate::locations::{Location, LocationKind};
-use crate::search::SearchHit;
+use crate::search::{NameMatcher, Relevance, SearchHit};
 use crate::uri::{LocationId, Uri};
 use crate::vpath::VPath;
 use std::collections::{HashMap, HashSet};
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use tokio::sync::watch;
 
 pub const SERVER_REFRESH_MS: i64 = 6 * 60 * 60 * 1000;
+const LOOKUP_CHUNK: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexTarget {
@@ -120,6 +122,10 @@ pub fn indexed_by_default(location: &Location) -> bool {
     )
 }
 
+fn hidden_path(below: &VPath, parent: &[u8]) -> bool {
+    VPath::parse(parent).is_ok_and(|folder| hidden_below(below, &folder))
+}
+
 pub(crate) fn hidden_below(root: &VPath, folder: &VPath) -> bool {
     folder
         .strip_prefix(root)
@@ -204,25 +210,62 @@ impl Core {
     pub fn index_query(
         &self,
         root: &RootInfo,
-        text: &str,
+        below: &VPath,
+        names: &NameMatcher,
         include_hidden: bool,
+        stop: &AtomicBool,
         keep: &dyn Fn(&mut SearchHit) -> bool,
     ) -> (Vec<SearchHit>, bool) {
         let Some(index) = &self.index else {
             return (Vec::new(), false);
         };
-        let mut hits = Vec::new();
-        let _ = index.store.query_each(&[root.id], text, |found| {
-            if let Some(mut hit) = index_hit(&root.location, &root.path, found, include_hidden) {
-                if keep(&mut hit) {
-                    hits.push(hit);
+        let mut scratch = Scratch::default();
+        let mut found: Vec<(Relevance, i64)> = Vec::new();
+        let mut folder: (Vec<u8>, bool) = (Vec::new(), true);
+        let _ = index.store.names_each(
+            root.id,
+            below,
+            names.literal(),
+            wide_after(root.names),
+            |id, parent, name| {
+                if stop.load(Ordering::Relaxed) {
+                    return false;
                 }
+                if !include_hidden {
+                    if folder.0 != parent {
+                        folder = (parent.to_vec(), !hidden_path(below, parent));
+                    }
+                    if !folder.1 || name.first() == Some(&b'.') {
+                        return true;
+                    }
+                }
+                if let Some(relevance) = names.relevance(name, &mut scratch) {
+                    found.push((relevance, id));
+                }
+                true
+            },
+        );
+        found.sort_unstable();
+        let mut hits = Vec::new();
+        for best in found.chunks(LOOKUP_CHUNK) {
+            if stop.load(Ordering::Relaxed) {
+                return (Vec::new(), false);
             }
-            hits.len() <= QUERY_LIMIT
-        });
-        let limited = hits.len() > QUERY_LIMIT;
-        hits.truncate(QUERY_LIMIT);
-        (hits, limited)
+            let ids: Vec<i64> = best.iter().map(|(_, id)| *id).collect();
+            let mut entries = index.store.entries(&ids).unwrap_or_default();
+            for id in ids {
+                let kept = entries
+                    .remove(&id)
+                    .and_then(|found| index_hit(&root.location, below, found, true))
+                    .and_then(|mut hit| keep(&mut hit).then_some(hit));
+                let Some(hit) = kept else { continue };
+                if hits.len() == QUERY_LIMIT {
+                    return (hits, true);
+                }
+                hits.push(hit);
+            }
+        }
+        (hits, false)
     }
 
     pub async fn index_refresh_root(&self, root: &RootInfo, stop: &AtomicBool) -> Result<CrawlOutcome> {

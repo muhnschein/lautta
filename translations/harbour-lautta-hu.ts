@@ -2523,6 +2523,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Nem látszik minden találat. A többihez szűkítsd a keresést.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Közelítő keresés</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Megtalálja azokat a neveket, amelyekben a beírt betűk ebben a sorrendben szerepelnek, akkor is, ha más betűk vannak közöttük. A szavak bármilyen sorrendben állhatnak. A nagybetű csak nagybetűvel egyezik. A jelek megváltoztatják, hogyan egyezik egy szó: a &apos;szó egyben kell szerepeljen a névben, a ^szó az elején, a szó$ a végén, a !szó pedig nem szerepelhet a névben.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Legjobb találatok elöl</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>A találatokat egyetlen listában mutatja, a legjobbak felül. Ha ki van kapcsolva, a találatok hely szerint csoportosítva és név szerint rendezve jelennek meg.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Dokumentumok</translation>

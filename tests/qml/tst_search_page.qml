@@ -67,7 +67,8 @@ ApplicationWindow {
     }
 
     function checkFieldKept(text, what) {
-        expect(list.currentIndex === 0, what + ": the list made its first row current")
+        expect(list.currentIndex === -1 && list.currentItem === null,
+               what + ": the list has no current row: " + list.currentIndex)
         expect(field.text === text, what + ": the field keeps its text: " + field.text)
         expect(field.focus, what + ": the field keeps the focus")
         expect(field.mapToItem(page, 0, 0).y === fieldY, what + ": the field stays put")
@@ -184,7 +185,7 @@ ApplicationWindow {
                 win.next()
                 break
             case 2:
-                if (win.rowCount() !== 3)
+                if (win.rowCount() !== 4)
                     break
                 win.checkFieldKept("thesis_1", "second search")
                 win.field.text = "thesis"

@@ -2579,6 +2579,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>Niet alle resultaten worden getoond. Verfijn de zoekopdracht om de rest te zien.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>Vaag zoeken</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>Vindt namen waarin de getypte letters in deze volgorde staan, ook met andere letters ertussen. Woorden mogen in elke volgorde staan. Een hoofdletter komt alleen overeen met een hoofdletter. Tekens veranderen hoe een woord overeenkomt: &apos;woord moet aaneengesloten in de naam staan, ^woord aan het begin, woord$ aan het einde, en !woord mag niet in de naam staan.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>Beste overeenkomsten eerst</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>Toont de resultaten als één lijst met de beste overeenkomsten bovenaan. Als dit uit staat, worden de resultaten per plek gegroepeerd en op naam gesorteerd.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>Documenten</translation>

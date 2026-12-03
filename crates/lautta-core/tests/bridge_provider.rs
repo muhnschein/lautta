@@ -7,7 +7,7 @@ use lautta_core::bridge::Network;
 use lautta_core::entry::{cap, EntryFlags, Kind};
 use lautta_core::error::ErrorKind;
 use lautta_core::index::crawl::{Crawl, CrawlOutcome};
-use lautta_core::index::store::{IndexStore, RootState, QUERY_LIMIT};
+use lautta_core::index::store::{IndexStore, RootState};
 use lautta_core::provider::{
     list_all, no_progress, read_all, AttributeChanges, CopyOptions, FolderCheck, KnownFolder, Lane, Provider,
     RenameMode,
@@ -16,6 +16,22 @@ use lautta_core::vpath::VPath;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::mpsc;
+
+fn indexed(store: &IndexStore, root: i64, text: &str) -> Vec<VPath> {
+    let mut ids = Vec::new();
+    store
+        .names_each(root, &VPath::root(), text, usize::MAX, |id, _, _| {
+            ids.push(id);
+            true
+        })
+        .unwrap();
+    store
+        .entries(&ids)
+        .unwrap()
+        .into_values()
+        .map(|found| found.folder)
+        .collect()
+}
 
 fn p(s: &str) -> VPath {
     VPath::parse(s.as_bytes()).unwrap()
@@ -742,7 +758,7 @@ async fn a_server_is_crawled_through_check_and_deep_etags_skip_what_did_not_chan
         events: None,
     };
     assert_eq!(crawl().run(&root).await.unwrap(), CrawlOutcome::Done);
-    assert_eq!(store.query(&[root.id], ".txt", QUERY_LIMIT).unwrap().len(), 5);
+    assert_eq!(indexed(&store, root.id, ".txt").len(), 5);
     let folders = |calls: usize| rig.fake.calls_of("Check").len() - calls;
     let first = rig.fake.calls_of("Check").len();
     assert!(first <= 5, "one call per level, not per folder: {first}");
@@ -762,9 +778,7 @@ async fn a_server_is_crawled_through_check_and_deep_etags_skip_what_did_not_chan
         4,
         "the top folder, then one call per level down to the change"
     );
-    let found = store.query(&[root.id], "new.txt", QUERY_LIMIT).unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].folder, p("a/y/deep"));
+    assert_eq!(indexed(&store, root.id, "new.txt"), vec![p("a/y/deep")]);
     assert!(rig.fake.calls_of("Stat").is_empty() && rig.fake.calls_of("List").is_empty());
 
     rig.fake.fail_next("Check", "ConnectionLost", "gone");
@@ -774,11 +788,7 @@ async fn a_server_is_crawled_through_check_and_deep_etags_skip_what_did_not_chan
         store.root_info(root.id).unwrap().unwrap().state,
         RootState::Failed
     );
-    assert_eq!(
-        store.query(&[root.id], ".txt", QUERY_LIMIT).unwrap().len(),
-        6,
-        "the index is kept"
-    );
+    assert_eq!(indexed(&store, root.id, ".txt").len(), 6, "the index is kept");
 }
 
 #[tokio::test]

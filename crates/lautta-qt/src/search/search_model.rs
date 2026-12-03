@@ -4,20 +4,23 @@ use crate::json::{from_json, to_json};
 use crate::runtime::{core, handle};
 use lautta_core::app::Core;
 use lautta_core::app_search::{
-    highlight_span, ScopeEvent, SearchGroup, SearchRequest, SearchScope, LOCATION_SCOPE_PREFIX,
+    section_label, ScopeEvent, SearchGroup, SearchRequest, SearchScope, LOCATION_SCOPE_PREFIX,
 };
+use lautta_core::fuzzy::Scratch;
 use lautta_core::locations::LocationKind;
 use lautta_core::mime::{self, category_of_name};
-use lautta_core::search::{MatchMode, SearchHit, SearchSummary};
+use lautta_core::search::{MatchMode, NameMatcher, Relevance, SearchHit, SearchSummary};
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer, QVariantList, USER_ROLE};
 use serde::Serialize;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+#[derive(Default)]
 struct Row {
     group: usize,
     group_key: String,
@@ -30,8 +33,8 @@ struct Row {
     size: i64,
     modified: i64,
     category: &'static str,
-    hl_start: i32,
-    hl_len: i32,
+    rank: Rank,
+    ranges: String,
     mime_type: String,
     thumbnail_source: String,
     text_thumb: bool,
@@ -62,7 +65,12 @@ struct GroupState {
     error_kind: String,
 }
 
+type Rank = (Relevance, Reverse<i64>, String);
+
+const EXACT_RUNS: usize = 256;
+
 struct Finished {
+    ranked: bool,
     scope: SearchScope,
     root: Option<Uri>,
     request: SearchRequest,
@@ -79,7 +87,7 @@ enum Event {
     Finished,
 }
 
-const ROLES: [&str; 20] = [
+const ROLES: [&str; 19] = [
     "section",
     "uri",
     "name",
@@ -89,8 +97,7 @@ const ROLES: [&str; 20] = [
     "size",
     "modified",
     "category",
-    "matchStart",
-    "matchLength",
+    "matchRanges",
     "group",
     "place",
     "mimeType",
@@ -127,6 +134,8 @@ pub struct SearchModel {
     errorMessage: qt_property!(QString; NOTIFY progressChanged),
     groupsJson: qt_property!(QString; NOTIFY progressChanged),
     progressChanged: qt_signal!(),
+    ranked: qt_property!(bool; NOTIFY rankedChanged),
+    rankedChanged: qt_signal!(),
     depthLimit: qt_property!(i32; NOTIFY progressChanged),
     recentSearchesJson: qt_property!(QString; NOTIFY recentChanged),
     recentChanged: qt_signal!(),
@@ -155,6 +164,7 @@ pub struct SearchModel {
     replaceUri: qt_method!(fn(&mut self, old_uri: QString, new_uri: QString)),
 
     rows: Vec<Row>,
+    rest: std::vec::IntoIter<Row>,
     selected: HashSet<String>,
     edited: bool,
     group_sizes: Vec<usize>,
@@ -176,19 +186,22 @@ impl Drop for SearchModel {
 
 impl QAbstractListModel for SearchModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        (self.rows.len() + self.rest.len()) as i32
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
-        let Some(r) = usize::try_from(index.row()).ok().and_then(|i| self.rows.get(i)) else {
+        let Some(r) = usize::try_from(index.row())
+            .ok()
+            .and_then(|i| shown(&self.rows, &self.rest, i))
+        else {
             return QVariant::default();
         };
         let text = |s: &str| QVariant::from(QString::from(s));
         match role - USER_ROLE {
-            0 => text(if self.scope() == SearchScope::Folder {
-                &r.place
-            } else {
-                &r.group_key
+            0 => text(match self.scope() {
+                _ if self.ranked => "",
+                SearchScope::Folder => &r.place,
+                _ => &r.group_key,
             }),
             1 => text(&r.uri),
             2 => text(&r.name),
@@ -198,17 +211,16 @@ impl QAbstractListModel for SearchModel {
             6 => QVariant::from(r.size),
             7 => QVariant::from(r.modified),
             8 => text(r.category),
-            9 => QVariant::from(r.hl_start),
-            10 => QVariant::from(r.hl_len),
-            11 => text(&r.group_key),
-            12 => text(&r.place),
-            13 => text(&r.mime_type),
-            14 => text(&r.thumbnail_source),
-            15 => QVariant::from(r.text_thumb),
-            16 => QVariant::from(r.text_mono),
-            17 => text(r.type_icon),
-            18 => QVariant::from(r.group as i32),
-            19 => QVariant::from(self.selected.contains(&r.uri)),
+            9 => text(&r.ranges),
+            10 => text(&r.group_key),
+            11 => text(&r.place),
+            12 => text(&r.mime_type),
+            13 => text(&r.thumbnail_source),
+            14 => QVariant::from(r.text_thumb),
+            15 => QVariant::from(r.text_mono),
+            16 => text(r.type_icon),
+            17 => QVariant::from(r.group as i32),
+            18 => QVariant::from(self.selected.contains(&r.uri)),
             _ => QVariant::default(),
         }
     }
@@ -224,23 +236,42 @@ impl QAbstractListModel for SearchModel {
 
 struct RowMaker {
     groups: Vec<SearchGroup>,
-    text: String,
-    mode: MatchMode,
+    names: Option<NameMatcher>,
+    scratch: Scratch,
+    ranked: bool,
     settings: Settings,
 }
 
 impl RowMaker {
-    fn row(&self, core: &Core, group: usize, root: usize, hit: &SearchHit) -> Option<Row> {
+    fn new(groups: Vec<SearchGroup>, request: &SearchRequest, settings: Settings) -> RowMaker {
+        RowMaker {
+            groups,
+            names: NameMatcher::new(request.text.trim(), request.mode).ok(),
+            scratch: Scratch::default(),
+            ranked: settings.search_by_relevance,
+            settings,
+        }
+    }
+
+    fn row(&mut self, core: &Core, group: usize, root: usize, hit: &SearchHit) -> Option<Row> {
         let spec = self.groups.get(group)?;
         let root = spec.roots.get(root)?;
         let e = &hit.entry;
         let name = e.display_name();
-        let span = highlight_span(&name, &self.text, self.mode);
+        let (relevance, ranges) = self
+            .names
+            .as_ref()
+            .and_then(|names| names.locate(&name, &mut self.scratch))
+            .unwrap_or_default();
         let look = core.item_look(&hit.uri, e.is_dir(), &self.settings);
         Some(Row {
             group,
             group_key: spec.key.clone(),
-            place: spec.place(root, &hit.folder_uri),
+            place: if self.ranked {
+                section_label(&root.uri, &root.name, &hit.folder_uri)
+            } else {
+                spec.place(root, &hit.folder_uri)
+            },
             uri: hit.uri.to_string(),
             folder_uri: hit.folder_uri.to_string(),
             lossy: e.name_is_lossy(),
@@ -252,8 +283,12 @@ impl RowMaker {
             } else {
                 category_of_name(&e.name).icon_name()
             },
-            hl_start: span.map_or(0, |s| s.0 as i32),
-            hl_len: span.map_or(0, |s| s.1 as i32),
+            rank: (
+                relevance,
+                Reverse(e.modified_ms().unwrap_or(i64::MIN)),
+                name.to_lowercase(),
+            ),
+            ranges: to_json(&ranges),
             mime_type: look.mime_type,
             thumbnail_source: look.thumbnail_source,
             text_thumb: look.text_thumb,
@@ -320,8 +355,9 @@ impl SearchModel {
             }
         };
         let text = self.query.to_string();
+        let fuzzy = core().is_none_or(|c| c.settings().search_fuzzy);
         SearchRequest {
-            mode: MatchMode::for_text(&text),
+            mode: MatchMode::for_text(&text, fuzzy),
             text,
             types: from_json::<Vec<String>>(&self.types.to_string())
                 .unwrap_or_default()
@@ -441,8 +477,9 @@ impl SearchModel {
         if !request.is_restricted() || (scope == SearchScope::Folder && root.is_none()) {
             return false;
         }
+        let settings = core.settings();
         if let Some(prior) = self.finished.take() {
-            let narrows = prior.narrowed_by(&scope, root.as_ref(), &request);
+            let narrows = prior.narrowed_by(&scope, root.as_ref(), &request, settings.search_by_relevance);
             if narrows {
                 self.show_narrowed(&core, &prior, &request);
             }
@@ -456,6 +493,7 @@ impl SearchModel {
             return false;
         }
         self.clear();
+        self.set_ranked(settings.search_by_relevance);
         self.collected.clear();
         self.edited = false;
         self.running_search = Some((scope.clone(), root.clone(), request.clone(), groups.clone()));
@@ -491,12 +529,7 @@ impl SearchModel {
                 model.borrow_mut().apply(generation, event);
             }
         });
-        let maker = RowMaker {
-            groups: groups.clone(),
-            text: request.text.clone(),
-            mode: request.mode,
-            settings: core.settings(),
-        };
+        let mut maker = RowMaker::new(groups.clone(), &request, settings);
         handle().spawn(async move {
             let (tx, mut rx) = tokio::sync::mpsc::channel(8);
             let search_core = core.clone();
@@ -576,6 +609,7 @@ impl SearchModel {
                     self.running_search.take().filter(|_| !self.edited)
                 {
                     self.finished = Some(Finished {
+                        ranked: self.ranked,
                         scope,
                         root,
                         request,
@@ -596,12 +630,7 @@ impl SearchModel {
             return;
         };
         self.clear();
-        let maker = RowMaker {
-            groups: prior.groups.clone(),
-            text: request.text.clone(),
-            mode: request.mode,
-            settings: core.settings(),
-        };
+        let mut maker = RowMaker::new(prior.groups.clone(), request, core.settings());
         self.group_sizes = vec![0; prior.groups.len()];
         self.groups = prior
             .states
@@ -660,15 +689,26 @@ impl SearchModel {
         self.publish_selection();
     }
 
+    fn set_ranked(&mut self, ranked: bool) {
+        if self.ranked != ranked {
+            self.ranked = ranked;
+            self.rankedChanged();
+        }
+    }
+
     fn add_rows(&mut self, group: usize, rows: Vec<Row>) {
         if rows.is_empty() || group >= self.group_sizes.len() {
             return;
         }
-        let at = insert_at(&self.group_sizes, group);
         let n = rows.len();
-        self.begin_insert_rows(at as i32, (at + n) as i32 - 1);
-        self.rows.splice(at..at, rows);
-        self.end_insert_rows();
+        if self.ranked {
+            merge_ranked(self, rows, EXACT_RUNS);
+        } else {
+            let at = insert_at(&self.group_sizes, group);
+            self.begin_insert_rows(at as i32, (at + n) as i32 - 1);
+            self.rows.splice(at..at, rows);
+            self.end_insert_rows();
+        }
         self.group_sizes[group] += n;
         if let Some(g) = self.groups.get_mut(group) {
             g.rows = self.group_sizes[group];
@@ -800,8 +840,7 @@ impl SearchModel {
         if !row.is_dir {
             row.category = category_of_name(name).icon_name();
         }
-        row.hl_start = 0;
-        row.hl_len = 0;
+        row.ranges = to_json(&Vec::<(u32, u32)>::new());
         row.mime_type = look.mime_type;
         row.thumbnail_source = look.thumbnail_source;
         row.text_thumb = look.text_thumb;
@@ -815,9 +854,122 @@ impl SearchModel {
     }
 }
 
+impl Ranked for SearchModel {
+    fn parts(&mut self) -> (&mut Vec<Row>, &mut std::vec::IntoIter<Row>) {
+        (&mut self.rows, &mut self.rest)
+    }
+
+    fn inserting(&mut self, at: usize, count: usize) {
+        self.begin_insert_rows(at as i32, (at + count) as i32 - 1);
+    }
+
+    fn inserted(&mut self) {
+        self.end_insert_rows();
+    }
+
+    fn removing(&mut self, at: usize, count: usize) {
+        self.begin_remove_rows(at as i32, (at + count) as i32 - 1);
+    }
+
+    fn removed(&mut self) {
+        self.end_remove_rows();
+    }
+}
+
+trait Ranked {
+    fn parts(&mut self) -> (&mut Vec<Row>, &mut std::vec::IntoIter<Row>);
+    fn inserting(&mut self, at: usize, count: usize);
+    fn inserted(&mut self);
+    fn removing(&mut self, at: usize, count: usize);
+    fn removed(&mut self);
+}
+
+fn shown<'a>(rows: &'a [Row], rest: &'a std::vec::IntoIter<Row>, at: usize) -> Option<&'a Row> {
+    match at.checked_sub(rows.len()) {
+        None => rows.get(at),
+        Some(behind) => rest.as_slice().get(behind),
+    }
+}
+
+fn merge_ranked(list: &mut impl Ranked, mut new: Vec<Row>, exact: usize) {
+    new.sort_by(|a, b| a.rank.cmp(&b.rank));
+    let (rows, rest) = list.parts();
+    let (runs, late) = runs(rows, new, exact);
+    *rest = std::mem::take(rows).into_iter();
+    let mut taken = 0;
+    for (before, run) in runs {
+        let (rows, rest) = list.parts();
+        rows.extend(rest.by_ref().take(before - taken));
+        taken = before;
+        let at = rows.len();
+        list.inserting(at, run.len());
+        list.parts().0.extend(run);
+        list.inserted();
+    }
+    if let Some(first) = late.first() {
+        let (rows, rest) = list.parts();
+        let kept = rest.as_slice().partition_point(|r| r.rank <= first.rank);
+        rows.extend(rest.by_ref().take(kept));
+        let (at, replaced) = (rows.len(), rest.len());
+        let mut tail = late;
+        if replaced > 0 {
+            list.removing(at, replaced);
+            let old: Vec<Row> = list.parts().1.by_ref().collect();
+            list.removed();
+            tail = merged(old, tail);
+        }
+        list.inserting(at, tail.len());
+        list.parts().0.extend(tail);
+        list.inserted();
+    }
+    let (rows, rest) = list.parts();
+    rows.extend(rest.by_ref());
+}
+
+fn runs(old: &[Row], new: Vec<Row>, exact: usize) -> (Vec<(usize, Vec<Row>)>, Vec<Row>) {
+    let mut out: Vec<(usize, Vec<Row>)> = Vec::new();
+    let mut late = Vec::new();
+    let mut from = 0;
+    let mut new = new.into_iter();
+    for row in new.by_ref() {
+        from += old[from..].partition_point(|r| r.rank <= row.rank);
+        let full = out.len() == exact;
+        match out.last_mut() {
+            Some((before, run)) if *before == from => run.push(row),
+            _ if full => {
+                late.push(row);
+                break;
+            }
+            _ => out.push((from, vec![row])),
+        }
+    }
+    late.extend(new);
+    (out, late)
+}
+
+fn merged(old: Vec<Row>, new: Vec<Row>) -> Vec<Row> {
+    let mut out = Vec::with_capacity(old.len() + new.len());
+    let mut new = new.into_iter().peekable();
+    for row in old {
+        while let Some(first) = new.next_if(|n| n.rank < row.rank) {
+            out.push(first);
+        }
+        out.push(row);
+    }
+    out.extend(new);
+    out
+}
+
 impl Finished {
-    fn narrowed_by(&self, scope: &SearchScope, root: Option<&Uri>, request: &SearchRequest) -> bool {
-        self.scope == *scope
+    fn narrowed_by(
+        &self,
+        scope: &SearchScope,
+        root: Option<&Uri>,
+        request: &SearchRequest,
+        ranked: bool,
+    ) -> bool {
+        self.ranked == ranked
+            && self.scope == *scope
             && self.root.as_ref() == root
             && !self.states.iter().any(|g| g.limited)
             && request.narrows(&self.request)
@@ -826,11 +978,18 @@ impl Finished {
 
 #[cfg(test)]
 mod tests {
-    use super::{insert_at, Finished, GroupState};
+    use super::{
+        insert_at, merge_ranked, merged, runs, shown, Finished, GroupState, Ranked, Row, SearchModel,
+    };
     use lautta_core::app_search::{SearchRequest, SearchScope};
+    use lautta_core::fuzzy::Scratch;
+    use lautta_core::search::{MatchMode, NameMatcher};
+    use qmetaobject::QAbstractListModel;
+    use std::cmp::Reverse;
 
     fn finished(limited: bool) -> Finished {
         Finished {
+            ranked: true,
             scope: SearchScope::Device,
             root: None,
             request: SearchRequest {
@@ -861,9 +1020,24 @@ mod tests {
             ..Default::default()
         };
         assert!(longer.narrows(&finished(false).request));
-        assert!(finished(false).narrowed_by(&SearchScope::Device, None, &longer));
-        assert!(!finished(true).narrowed_by(&SearchScope::Device, None, &longer));
-        assert!(!finished(false).narrowed_by(&SearchScope::Everywhere, None, &longer));
+        assert!(finished(false).narrowed_by(&SearchScope::Device, None, &longer, true));
+        assert!(!finished(true).narrowed_by(&SearchScope::Device, None, &longer, true));
+        assert!(!finished(false).narrowed_by(&SearchScope::Everywhere, None, &longer, true));
+    }
+
+    #[test]
+    fn a_result_in_the_other_order_is_searched_again_instead_of_narrowed() {
+        let longer = SearchRequest {
+            text: "notes".into(),
+            ..Default::default()
+        };
+        assert!(!finished(false).narrowed_by(&SearchScope::Device, None, &longer, false));
+        let by_place = Finished {
+            ranked: false,
+            ..finished(false)
+        };
+        assert!(by_place.narrowed_by(&SearchScope::Device, None, &longer, false));
+        assert!(!by_place.narrowed_by(&SearchScope::Device, None, &longer, true));
     }
 
     #[test]
@@ -873,5 +1047,310 @@ mod tests {
         assert_eq!(insert_at(&sizes, 1), 2);
         assert_eq!(insert_at(&sizes, 2), 5);
         assert_eq!(insert_at(&[], 0), 0);
+    }
+
+    fn row(name: &str, modified: i64, uri: &str) -> Row {
+        let relevance = NameMatcher::new("report", MatchMode::Fuzzy)
+            .unwrap()
+            .relevance(name.as_bytes(), &mut Scratch::default())
+            .unwrap();
+        Row {
+            name: name.to_owned(),
+            uri: uri.to_owned(),
+            rank: (relevance, Reverse(modified), name.to_lowercase()),
+            ..Row::default()
+        }
+    }
+
+    fn uris(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|r| r.uri.as_str()).collect()
+    }
+
+    #[test]
+    fn ranked_rows_order_by_match_then_length_then_newest_then_name() {
+        let mut rows = vec![
+            row("myreport.txt", 9, "weak"),
+            row("Report B.txt", 5, "b"),
+            row("report a.txt", 5, "a"),
+            row("report c.txt", 7, "newer"),
+            row("report.txt", 1, "short"),
+            row("a report.txt", 9, "word"),
+        ];
+        rows.sort_by(|a, b| a.rank.cmp(&b.rank));
+        assert_eq!(uris(&rows), ["short", "newer", "a", "b", "word", "weak"]);
+    }
+
+    fn placed(old: &[Row], new: Vec<Row>) -> Vec<(usize, Vec<String>)> {
+        let (exact, late) = runs(old, new, usize::MAX);
+        assert!(late.is_empty());
+        exact
+            .into_iter()
+            .map(|(before, run)| (before, run.into_iter().map(|r| r.uri).collect()))
+            .collect()
+    }
+
+    fn texts(runs: &[(usize, &[&str])]) -> Vec<(usize, Vec<String>)> {
+        runs.iter()
+            .map(|(before, run)| (*before, run.iter().map(|uri| (*uri).to_owned()).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn a_batch_goes_in_as_one_run_per_gap_behind_rows_that_rank_the_same() {
+        let old = vec![
+            row("report.txt", 1, "first"),
+            row("report.txt", 1, "second"),
+            row("myreport.txt", 1, "weak"),
+        ];
+        let new = vec![
+            row("report", 1, "top-a"),
+            row("report", 1, "top-b"),
+            row("report.txt", 1, "same"),
+            row("a report.txt", 1, "word"),
+            row("myreport.txt", 0, "older"),
+            row("myreports.txt", 0, "last"),
+        ];
+        assert_eq!(
+            placed(&old, new),
+            texts(&[
+                (0, &["top-a", "top-b"]),
+                (2, &["same", "word"]),
+                (3, &["older", "last"])
+            ])
+        );
+        assert_eq!(
+            placed(&old, vec![row("report.txt", 2, "newer")]),
+            texts(&[(0, &["newer"])])
+        );
+        assert_eq!(
+            placed(&old, vec![row("a report.txt", 1, "word")]),
+            texts(&[(2, &["word"])])
+        );
+        assert_eq!(
+            placed(&[], vec![row("report", 1, "a"), row("myreport", 1, "b")]),
+            texts(&[(0, &["a", "b"])])
+        );
+        assert!(placed(&old, Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn rows_past_the_exact_runs_are_left_for_the_tail() {
+        let old = vec![
+            row("report.txt", 1, "o1"),
+            row("a report.txt", 1, "o2"),
+            row("myreport.txt", 1, "o3"),
+        ];
+        let new = || {
+            vec![
+                row("report", 1, "n1"),
+                row("report.txt", 0, "n2"),
+                row("report.txt", 0, "n3"),
+                row("b report.txt", 1, "n4"),
+                row("myreports.txt", 1, "n5"),
+            ]
+        };
+        let (exact, late) = runs(&old, new(), 2);
+        assert_eq!(exact.len(), 2);
+        assert_eq!(exact[0].0, 0);
+        assert_eq!(uris(&exact[0].1), ["n1"]);
+        assert_eq!(exact[1].0, 1);
+        assert_eq!(uris(&exact[1].1), ["n2", "n3"]);
+        assert_eq!(uris(&late), ["n4", "n5"]);
+        let (exact, late) = runs(&old, new(), 0);
+        assert!(exact.is_empty());
+        assert_eq!(uris(&late), ["n1", "n2", "n3", "n4", "n5"]);
+        let (exact, late) = runs(&old, new(), 4);
+        assert_eq!(exact.len(), 4);
+        assert!(late.is_empty());
+    }
+
+    #[derive(Default)]
+    struct Watched {
+        rows: Vec<Row>,
+        rest: std::vec::IntoIter<Row>,
+        seen: Vec<String>,
+        change: Option<(usize, usize)>,
+        inserts: usize,
+        removes: usize,
+        dropped: Vec<(usize, usize)>,
+    }
+
+    impl Watched {
+        fn holding(rows: Vec<Row>) -> Watched {
+            Watched {
+                seen: rows.iter().map(|r| r.uri.clone()).collect(),
+                rows,
+                ..Watched::default()
+            }
+        }
+
+        fn listed(&self) -> Vec<String> {
+            let count = self.rows.len() + self.rest.len();
+            (0..count)
+                .map(|at| shown(&self.rows, &self.rest, at).unwrap().uri.clone())
+                .collect()
+        }
+
+        fn begin(&mut self, at: usize, count: usize) {
+            assert!(self.change.is_none());
+            assert!(count > 0);
+            assert_eq!(self.seen, self.listed());
+            self.change = Some((at, count));
+        }
+    }
+
+    impl Ranked for Watched {
+        fn parts(&mut self) -> (&mut Vec<Row>, &mut std::vec::IntoIter<Row>) {
+            (&mut self.rows, &mut self.rest)
+        }
+
+        fn inserting(&mut self, at: usize, count: usize) {
+            self.begin(at, count);
+        }
+
+        fn inserted(&mut self) {
+            let (at, count) = self.change.take().unwrap();
+            let listed = self.listed();
+            self.seen.splice(at..at, listed[at..at + count].iter().cloned());
+            assert_eq!(self.seen, listed);
+            self.inserts += 1;
+        }
+
+        fn removing(&mut self, at: usize, count: usize) {
+            self.begin(at, count);
+        }
+
+        fn removed(&mut self) {
+            let (at, count) = self.change.take().unwrap();
+            self.seen.drain(at..at + count);
+            assert_eq!(self.seen, self.listed());
+            self.removes += 1;
+            self.dropped.push((at, count));
+        }
+    }
+
+    fn old_rows() -> Vec<Row> {
+        vec![
+            row("report.txt", 1, "o1"),
+            row("a report.txt", 1, "o2"),
+            row("annualReport.txt", 1, "o3"),
+            row("myreport.txt", 1, "o4"),
+        ]
+    }
+
+    fn new_rows() -> Vec<Row> {
+        vec![
+            row("myreports.txt", 1, "n6"),
+            row("report", 1, "n1"),
+            row("annualReport.txt", 0, "n5"),
+            row("report.txt", 1, "n2"),
+            row("annualReport.txt", 5, "n4"),
+            row("b report.txt", 3, "n3"),
+        ]
+    }
+
+    const MERGED: [&str; 10] = ["n1", "o1", "n2", "n3", "o2", "n4", "o3", "n5", "o4", "n6"];
+
+    #[test]
+    fn a_batch_slides_into_the_ranked_rows_one_insert_per_gap() {
+        let mut list = Watched::holding(old_rows());
+        merge_ranked(&mut list, new_rows(), 8);
+        assert_eq!(uris(&list.rows), MERGED);
+        assert_eq!(list.seen, MERGED);
+        assert_eq!(list.rest.len(), 0);
+        assert_eq!((list.inserts, list.removes), (5, 0));
+    }
+
+    #[test]
+    fn past_the_exact_runs_the_rows_below_are_replaced_in_one_go() {
+        for exact in 0..4 {
+            let mut list = Watched::holding(old_rows());
+            merge_ranked(&mut list, new_rows(), exact);
+            assert_eq!(uris(&list.rows), MERGED, "exact {exact}");
+            assert_eq!(list.seen, MERGED, "exact {exact}");
+            assert_eq!(list.rest.len(), 0);
+            assert_eq!((list.inserts, list.removes), (exact + 1, 1), "exact {exact}");
+        }
+        let mut list = Watched::holding(old_rows());
+        merge_ranked(&mut list, new_rows(), 4);
+        assert_eq!(uris(&list.rows), MERGED);
+        assert_eq!((list.inserts, list.removes), (5, 0));
+    }
+
+    #[test]
+    fn a_first_batch_is_one_insert_and_an_empty_one_is_none() {
+        let mut list = Watched::default();
+        merge_ranked(&mut list, new_rows(), 8);
+        assert_eq!(uris(&list.rows), ["n1", "n2", "n3", "n4", "n5", "n6"]);
+        assert_eq!((list.inserts, list.removes), (1, 0));
+        merge_ranked(&mut list, Vec::new(), 8);
+        assert_eq!(list.seen, ["n1", "n2", "n3", "n4", "n5", "n6"]);
+        assert_eq!((list.inserts, list.removes), (1, 0));
+        let mut list = Watched::default();
+        merge_ranked(&mut list, new_rows(), 0);
+        assert_eq!(list.seen, ["n1", "n2", "n3", "n4", "n5", "n6"]);
+        assert_eq!((list.inserts, list.removes), (1, 0));
+    }
+
+    #[test]
+    fn old_rows_that_rank_like_the_first_late_row_stay_in_place() {
+        let mut list = Watched::holding(old_rows());
+        merge_ranked(&mut list, vec![row("a report.txt", 1, "like-o2")], 0);
+        assert_eq!(list.seen, ["o1", "o2", "like-o2", "o3", "o4"]);
+        assert_eq!(list.dropped, [(2, 2)]);
+    }
+
+    #[test]
+    fn late_rows_that_all_rank_last_go_in_without_a_removal() {
+        let mut list = Watched::holding(old_rows());
+        let new = vec![
+            row("report", 1, "top"),
+            row("myreports.txt", 1, "end-a"),
+            row("myreports2.txt", 1, "end-b"),
+        ];
+        merge_ranked(&mut list, new, 1);
+        assert_eq!(list.seen, ["top", "o1", "o2", "o3", "o4", "end-a", "end-b"]);
+        assert_eq!((list.inserts, list.removes), (2, 0));
+    }
+
+    #[test]
+    fn rows_a_merge_has_not_reached_yet_still_count_and_show() {
+        let mut model = SearchModel::default();
+        model.rows = vec![row("report", 1, "moved")];
+        model.rest = vec![row("report.txt", 1, "next"), row("myreport.txt", 1, "last")].into_iter();
+        assert_eq!(model.row_count(), 3);
+        let at = |i| shown(&model.rows, &model.rest, i).map(|r| r.uri.as_str());
+        assert_eq!(
+            [at(0), at(1), at(2), at(3)],
+            [Some("moved"), Some("next"), Some("last"), None]
+        );
+    }
+
+    #[test]
+    fn merged_rows_keep_old_rows_first_among_equals() {
+        let old = vec![
+            row("report.txt", 1, "old-best"),
+            row("a report.txt", 1, "old-word"),
+            row("myreport.txt", 1, "old-weak"),
+        ];
+        let new = vec![
+            row("report", 1, "new-top"),
+            row("report.txt", 1, "new-best"),
+            row("b report.txt", 1, "new-word"),
+            row("myreport.txt", 1, "new-weak"),
+            row("myreports.txt", 1, "new-last"),
+        ];
+        assert_eq!(
+            uris(&merged(old, new)),
+            ["new-top", "old-best", "new-best", "old-word", "new-word", "old-weak", "new-weak", "new-last"]
+        );
+        assert_eq!(
+            uris(&merged(Vec::new(), vec![row("report", 1, "only")])),
+            ["only"]
+        );
+        assert_eq!(
+            uris(&merged(vec![row("report", 1, "only")], Vec::new())),
+            ["only"]
+        );
     }
 }

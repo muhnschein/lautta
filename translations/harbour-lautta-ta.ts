@@ -2579,6 +2579,22 @@
         <source>Not all results are shown. Narrow the search to see the rest.</source>
         <translation>எல்லா முடிவுகளும் காட்டப்படவில்லை. மீதியைக் காண தேடலைக் குறுக்குங்கள்.</translation>
     </message>
+    <message id="lautta-search-fuzzy">
+        <source>Fuzzy search</source>
+        <translation>தோராயத் தேடல்</translation>
+    </message>
+    <message id="lautta-search-fuzzy-hint">
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
+        <translation>தட்டச்சு செய்த எழுத்துகள் அதே வரிசையில் உள்ள பெயர்களைக் கண்டறியும்; இடையில் வேறு எழுத்துகள் இருந்தாலும் பரவாயில்லை. சொற்கள் எந்த வரிசையிலும் இருக்கலாம். பெரிய எழுத்து பெரிய எழுத்துடன் மட்டுமே பொருந்தும். ஒரு சொல் எப்படிப் பொருந்துகிறது என்பதைக் குறிகள் மாற்றும்: &apos;சொல் பெயரில் தொடர்ச்சியாக இருக்க வேண்டும், ^சொல் தொடக்கத்தில், சொல்$ இறுதியில், !சொல் பெயரில் இருக்கக் கூடாது.</translation>
+    </message>
+    <message id="lautta-search-relevance">
+        <source>Best matches first</source>
+        <translation>சிறந்த பொருத்தங்கள் முதலில்</translation>
+    </message>
+    <message id="lautta-search-relevance-hint">
+        <source>Shows results as one list with the closest matches at the top. With this off, results are grouped by place and sorted by name.</source>
+        <translation>முடிவுகளை ஒரே பட்டியலாகக் காட்டும்; மிக நெருக்கமான பொருத்தங்கள் மேலே இருக்கும். இது அணைக்கப்பட்டிருந்தால், முடிவுகள் இடத்தின்படி குழுவாக்கப்பட்டு பெயரின்படி வரிசைப்படுத்தப்படும்.</translation>
+    </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
         <translation>ஆவணங்கள்</translation>
