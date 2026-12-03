@@ -148,6 +148,7 @@ pub struct SearchModel {
     clearSelection: qt_method!(fn(&mut self)),
     selectedUris: qt_method!(fn(&self) -> QVariantList),
     kindOf: qt_method!(fn(&self, uri: QString) -> QString),
+    uriAt: qt_method!(fn(&self, index: i32) -> QString),
     shareType: qt_method!(fn(&self, uris_json: QString) -> QString),
     forget: qt_method!(fn(&mut self, uris_json: QString)),
     replaceUri: qt_method!(fn(&mut self, old_uri: QString, new_uri: QString)),
@@ -742,6 +743,13 @@ impl SearchModel {
             None => "",
         };
         QString::from(kind)
+    }
+
+    fn uriAt(&self, index: i32) -> QString {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.rows.get(i))
+            .map_or_else(QString::default, |r| QString::from(r.uri.as_str()))
     }
 
     fn shareType(&self, uris_json: QString) -> QString {

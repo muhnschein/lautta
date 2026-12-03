@@ -490,6 +490,15 @@ Page {
             model: searchModel
             delegate: listRow
 
+            function itemIndexAt(x, y) {
+                var at = indexAt(x, y)
+                if (!page.gridMode || at < 0)
+                    return at
+                var row = gridRows.get(at)
+                var column = Math.floor(x / page.cellWidth)
+                return column < row.count ? row.first + column : -1
+            }
+
             section {
                 property: "section"
                 criteria: ViewSection.FullString
@@ -606,8 +615,26 @@ Page {
             menu: actions.selecting ? null : resultMenu
             onPressed: page.pressed(model)
             onClicked: page.tapped(model, 0)
-            onPressAndHold: prefetch.stop()
-            onCanceled: prefetch.stop()
+            onPressAndHold: {
+                prefetch.stop()
+                if (!actions.selecting)
+                    return
+                DelegateModel.inPersistedItems = true
+                dragSelect.begin(item, index, mouse.x, mouse.y)
+            }
+            onPositionChanged: if (dragSelect.holder === item) dragSelect.move(mouse.x, mouse.y)
+            onReleased: item.letGo()
+            onCanceled: {
+                prefetch.stop()
+                item.letGo()
+            }
+
+            function letGo() {
+                if (dragSelect.holder !== item)
+                    return
+                dragSelect.end()
+                DelegateModel.inPersistedItems = false
+            }
 
             Rectangle {
                 anchors.fill: parent
@@ -665,12 +692,11 @@ Page {
     Component {
         id: gridRow
 
-        ListItem {
+        Item {
             id: row
 
             readonly property int first: model.first
             readonly property int end: model.first + model.count
-            property var held: ({})
 
             function regroup() {
                 var all = rowCells.items
@@ -691,8 +717,7 @@ Page {
 
             objectName: "searchGridRow"
             width: list.width
-            contentHeight: tiles.height
-            menu: row.held.uri && !actions.selecting ? heldMenu : null
+            height: tiles.height
             onFirstChanged: regroup()
             onEndChanged: regroup()
             Component.onCompleted: regroup()
@@ -710,7 +735,7 @@ Page {
                 delegate: BackgroundItem {
                     id: cell
 
-                    readonly property bool lit: highlighted || model.selected || (row.menuOpen && row.held.uri === model.uri)
+                    readonly property bool lit: highlighted || model.selected
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "searchGridTile"
@@ -722,12 +747,19 @@ Page {
                     onClicked: page.tapped(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
                     onPressAndHold: {
                         prefetch.stop()
-                        if (actions.selecting)
-                            return
-                        row.held = page.infoOf(model)
-                        row.openMenu()
+                        dragSelect.begin(cell, index, mouse.x, mouse.y)
                     }
-                    onCanceled: prefetch.stop()
+                    onPositionChanged: if (dragSelect.holder === cell) dragSelect.move(mouse.x, mouse.y)
+                    onReleased: cell.letGo()
+                    onCanceled: {
+                        prefetch.stop()
+                        cell.letGo()
+                    }
+
+                    function letGo() {
+                        if (dragSelect.holder === cell)
+                            dragSelect.end()
+                    }
 
                     Item {
                         id: tile
@@ -796,16 +828,6 @@ Page {
                 }
             }
 
-            Component {
-                id: heldMenu
-
-                FileContextMenu {
-                    owner: actions
-                    info: row.held
-                    access: actions.accessOf([row.held.uri])
-                }
-            }
-
             Connections {
                 target: rowCells.items
                 onChanged: row.regroup()
@@ -868,6 +890,14 @@ Page {
             icon.source: "image://theme/icon-m-stop"
             onClicked: searchModel.cancel()
         }
+    }
+
+    DragSelect {
+        id: dragSelect
+
+        view: list
+        model: searchModel
+        bottomInset: selectionPanel.visibleSize
     }
 
     SelectionPanel {

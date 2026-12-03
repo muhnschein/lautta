@@ -99,6 +99,10 @@ Item {
         check(model.kindOf(base + "plans") === "folder", "a found folder: " + model.kindOf(base + "plans"))
         check(model.kindOf(base + "a/plan_one.txt") === "file", "a found file")
         check(model.kindOf(base + "nowhere.txt") === "", "not a result")
+        check(model.uriAt(0) === rows.itemAt(0).rowUri && model.uriAt(3) === rows.itemAt(3).rowUri,
+              "uri by row: " + model.uriAt(0) + ", " + model.uriAt(3))
+        check(model.uriAt(1) !== model.uriAt(0), "each row its own uri")
+        check(model.uriAt(4) === "" && model.uriAt(-1) === "", "no uri past the rows")
         check(model.shareType(JSON.stringify([base + "a/plan_one.txt", base + "a/plan_three.txt"])) === "text/plain",
               "two text files: " + model.shareType(JSON.stringify([base + "a/plan_one.txt", base + "a/plan_three.txt"])))
         check(model.shareType(JSON.stringify([base + "a/plan_one.txt", base + "b/plan_two.md"])) === "text/*",
