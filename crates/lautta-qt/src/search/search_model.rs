@@ -286,6 +286,24 @@ fn merge_points<T, K: Ord>(existing: &[T], incoming: &[K], key: impl Fn(&T) -> K
         .collect()
 }
 
+fn merge_runs<T>(start: usize, points: &[usize], items: Vec<T>) -> Vec<(usize, Vec<T>)> {
+    let mut runs: Vec<(usize, Vec<T>)> = Vec::new();
+    let mut last = None;
+    for (item, &at) in items.into_iter().zip(points) {
+        match runs.last_mut() {
+            Some((_, run)) if last == Some(at) => run.push(item),
+            _ => runs.push((at, vec![item])),
+        }
+        last = Some(at);
+    }
+    let mut shift = start;
+    for (at, run) in &mut runs {
+        *at += shift;
+        shift += run.len();
+    }
+    runs
+}
+
 impl SearchModel {
     fn set_root_uri(&mut self, uri: QString) {
         self.rootUri = uri;
@@ -689,18 +707,8 @@ impl SearchModel {
             let start = end - self.group_sizes[group];
             let keys: Vec<_> = rows.iter().map(row_place_order).collect();
             let points = merge_points(&self.rows[start..end], &keys, row_place_order);
-            let mut runs: Vec<(usize, Vec<Row>)> = Vec::new();
-            for (row, at) in rows.into_iter().zip(points) {
-                match runs.last_mut() {
-                    Some((last, run)) if *last == at => run.push(row),
-                    _ => runs.push((at, vec![row])),
-                }
-            }
-            let mut shift = start;
-            for (at, run) in runs {
-                let len = run.len();
-                self.insert_run(shift + at, run);
-                shift += len;
+            for (at, run) in merge_runs(start, &points, rows) {
+                self.insert_run(at, run);
             }
         } else {
             self.insert_run(end, rows);
@@ -863,7 +871,7 @@ impl Finished {
 
 #[cfg(test)]
 mod tests {
-    use super::{insert_at, merge_points, place_order, Finished, GroupState};
+    use super::{insert_at, merge_points, merge_runs, place_order, Finished, GroupState};
     use lautta_core::app_search::{SearchRequest, SearchScope};
 
     fn finished(limited: bool) -> Finished {
@@ -951,5 +959,15 @@ mod tests {
         assert_eq!(merge_points(&shown, &incoming, key), [1, 2, 3]);
         assert_eq!(merge_points(&shown, &[key(&("a", "memo_two"))], key), [2]);
         assert_eq!(merge_points(&[], &[key(&("a", "x"))], key), [0]);
+    }
+
+    #[test]
+    fn merged_runs_shift_by_the_rows_put_in_before_them() {
+        assert_eq!(
+            merge_runs(2, &[0, 0, 1, 3], vec!['a', 'b', 'c', 'd']),
+            [(2, vec!['a', 'b']), (5, vec!['c']), (8, vec!['d'])]
+        );
+        assert_eq!(merge_runs(0, &[1, 1], vec!['x', 'y']), [(1, vec!['x', 'y'])]);
+        assert!(merge_runs::<char>(4, &[], Vec::new()).is_empty());
     }
 }
