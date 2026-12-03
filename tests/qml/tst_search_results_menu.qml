@@ -21,6 +21,7 @@ ApplicationWindow {
     property string held
     property string dragged
     property string why
+    property bool dimSeen
 
     SearchTestSupport { id: support }
     ViewerTools { id: tools }
@@ -174,6 +175,28 @@ ApplicationWindow {
         }, []).length > 0
     }
 
+    function shownOpacity(item) {
+        var o = 1
+        for (var x = item; x; x = x.parent)
+            o *= x.opacity
+        return o
+    }
+
+    function itemOpacities(uri) {
+        var flashes = findAll(pageStack.currentPage, function (x) {
+            return x.running !== undefined && x.uri !== undefined && x.owner !== undefined && x.color !== undefined
+        }, [])
+        var out = { "lit": [], "others": [] }
+        flashes.forEach(function (f) {
+            (f.uri === uri ? out.lit : out.others).push(shownOpacity(f.parent))
+        })
+        return out
+    }
+
+    function near(values, want) {
+        return values.length > 0 && values.every(function (v) { return Math.abs(v - want) < 0.01 })
+    }
+
     Component.onCompleted: {
         support.prepare()
         App.setSetting("view_mode", JSON.stringify("list"))
@@ -237,8 +260,22 @@ ApplicationWindow {
                 win.next()
                 break
             case 4:
-                if (!win.flashing(win.base + "a/memo_one.txt"))
+                var shownView = pageStack.currentPage.view
+                win.why = "spotlight " + shownView.spotlight + " on " + shownView.spotlitUri
+                if (!win.dimSeen) {
+                    if (!win.flashing(win.base + "a/memo_one.txt") || shownView.spotlight < 1)
+                        break
+                    var dim = win.itemOpacities(win.base + "a/memo_one.txt")
+                    win.expect(win.near(dim.lit, 1), "the shown file stays bright: " + JSON.stringify(dim.lit))
+                    win.expect(win.near(dim.others, Theme.opacityLow),
+                               "the other files dim while it flashes: " + JSON.stringify(dim.others))
+                    win.dimSeen = true
                     break
+                }
+                if (shownView.spotlight > 0 || shownView.spotlitUri !== "")
+                    break
+                var after = win.itemOpacities(win.base + "a/memo_one.txt")
+                win.expect(win.near(after.others, 1), "the other files brighten again: " + JSON.stringify(after.others))
                 pageStack.pop()
                 win.next()
                 break

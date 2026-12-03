@@ -40,6 +40,8 @@ Item {
     property Item moreActionsPage
     property var toMove: []
     property var made: []
+    property string spotlitUri
+    property real spotlight
     readonly property real coveredHeight: panelSpace.height
     readonly property real backTapWidth: Theme.itemSizeSmall
 
@@ -186,6 +188,15 @@ Item {
         renamed.revealed = true
         showIndex(index)
         flashed(renamed.uri)
+    }
+
+    function spotlightOn(itemUri) {
+        spotlitUri = itemUri
+        spotlightFade.restart()
+    }
+
+    function dimFor(itemUri) {
+        return spotlitUri.length > 0 && itemUri !== spotlitUri ? 1 - spotlight * (1 - Theme.opacityLow) : 1
     }
 
     function showIndex(index) {
@@ -563,6 +574,15 @@ Item {
 
     ViewerPrefetch { id: prefetch }
 
+    SequentialAnimation {
+        id: spotlightFade
+
+        NumberAnimation { target: view; property: "spotlight"; to: 1; duration: 200 }
+        PauseAnimation { duration: 600 }
+        NumberAnimation { target: view; property: "spotlight"; to: 0; duration: 800 }
+        ScriptAction { script: view.spotlitUri = "" }
+    }
+
     Component {
         id: scanMaker
 
@@ -595,7 +615,7 @@ Item {
             contentHeight: Theme.itemSizeMedium
             menu: view.selecting || view.picking || model.inaccessible ? null : contextMenu
             enabled: !model.inaccessible && view.offered(model.isDir)
-            opacity: enabled ? 1 : Theme.opacityLow
+            opacity: (enabled ? 1 : Theme.opacityLow) * view.dimFor(model.uri)
             onPressed: view.itemPressed(model.uri, model.isDir, model.mimeType)
             onClicked: {
                 if (view.selecting)
@@ -750,7 +770,7 @@ Item {
             width: grid.cellWidth
             height: parent ? parent.height - y : implicitHeight
             enabled: view.offered(model.isDir)
-            opacity: enabled ? 1 : Theme.opacityLow
+            opacity: (enabled ? 1 : Theme.opacityLow) * view.dimFor(model.uri)
             implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight)
             onCountKeyChanged: cell.countItems()
             onPreviewKeyChanged: cell.askPreview()
