@@ -415,6 +415,7 @@ ApplicationWindow {
                 win.expect(more.actions.length > 0 && more.actions[0].id === "showFolder",
                            "More actions of one result start with Show in folder: "
                            + JSON.stringify(more.actions.map(function (a) { return a.id })))
+                App.setSetting("view_mode", JSON.stringify("grid"))
                 more.choose("showFolder")
                 win.next()
                 break
