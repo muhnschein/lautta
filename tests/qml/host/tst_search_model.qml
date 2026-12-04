@@ -192,6 +192,10 @@ Item {
         check(JSON.stringify(JSON.parse(model.recentSearchesJson)) === JSON.stringify(["thesis_draft"]),
               "device recents: " + model.recentSearchesJson)
         check(!model.hasOtherPlaces(), "no servers or cards here")
+        model.forget(JSON.stringify([d.rowUri]))
+        groups = JSON.parse(model.groupsJson)
+        check(rows.count === 0 && groups[0].rows === 0, "a forgotten result leaves the list: " + model.groupsJson)
+        check(groups[0].hits === 0, "a forgotten result leaves the place's count: " + model.groupsJson)
         model.scope = "folder"
         check(JSON.parse(model.recentSearchesJson).indexOf("thesis_draft") < 0, "folder recents stay apart")
 
