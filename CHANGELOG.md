@@ -11,6 +11,7 @@
 - Search results work like files in a folder: in the list a long press opens the item menu, now with *Show in folder*, which opens the folder and points out the file; in the grid a long press starts selection. *Select* in the pulley, or holding and dragging, picks several results to share, copy, cut or delete at once; with one picked, *More actions* offers *Show in folder* too ([#419](https://github.com/muhnschein/lautta/issues/419)).
 - When Lautta points out a file, the other items briefly dim so it stands out, even among look-alike files: after *Show in folder*, paste, extract, compress, a new folder, a saved scan and rename.
 - The selection bar offers *Share* only when every picked item is a file. No app takes a shared folder, so the button led nowhere ([#431](https://github.com/muhnschein/lautta/issues/431)).
+- Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 
 ## 1.1.1
 

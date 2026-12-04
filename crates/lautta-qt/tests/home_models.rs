@@ -113,6 +113,10 @@ impl FakeWorld {
         let core = lautta_qt::runtime::core().unwrap();
         let uri = Uri::parse(&uri.to_string()).unwrap();
         let kind = RecentKind::parse(&kind.to_string()).unwrap();
+        if let Some(path) = core.locations.to_local_path(&uri) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
         core.recents.record(&uri, &name.to_string(), kind).unwrap();
     }
 }
