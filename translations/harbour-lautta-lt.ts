@@ -2671,5 +2671,13 @@
         <source>Playlists</source>
         <translation>Grojaraščiai</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Nepavyksta atverti %1. Reikia daugiau atminties, nei leidžia Lautta.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Nepavyksta atverti šio failo. Reikia daugiau atminties, nei leidžia Lautta.</translation>
+    </message>
 </context>
 </TS>

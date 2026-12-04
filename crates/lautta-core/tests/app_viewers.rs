@@ -389,6 +389,20 @@ async fn full_images_carry_their_orientation() {
     assert_eq!(err.kind, ErrorKind::NotFound);
 }
 
+#[tokio::test]
+async fn an_image_too_large_to_show_says_it_needs_more_memory() {
+    let h = home().await;
+    let big = std::fs::File::create(h.root.join("Pictures/huge.jpg")).unwrap();
+    big.set_len(lautta_core::app_viewers::MAX_FULL_IMAGE_BYTES + 1)
+        .unwrap();
+    let err = h
+        .core
+        .full_image(&uri("lautta://user-pictures/huge.jpg"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{err:?}");
+}
+
 fn open_reads(nas: &MemoryProvider) -> usize {
     nas.calls().iter().filter(|c| c.starts_with("open_read")).count()
 }

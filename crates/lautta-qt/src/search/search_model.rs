@@ -647,6 +647,7 @@ impl SearchModel {
         let gone: std::collections::HashSet<&str> = uris.iter().map(String::as_str).collect();
         self.collected
             .retain(|(g, _, hit)| *g != group || !gone.contains(hit.uri.to_string().as_str()));
+        let mut removed = 0u64;
         let mut i = self.rows.len();
         while i > 0 {
             i -= 1;
@@ -655,6 +656,7 @@ impl SearchModel {
                 let row = self.rows.remove(i);
                 self.end_remove_rows();
                 self.selected.remove(&row.uri);
+                removed += 1;
                 if let Some(n) = self.group_sizes.get_mut(group) {
                     *n = n.saturating_sub(1);
                 }
@@ -662,6 +664,7 @@ impl SearchModel {
         }
         if let Some(g) = self.groups.get_mut(group) {
             g.rows = self.group_sizes.get(group).copied().unwrap_or(0);
+            g.hits = g.hits.saturating_sub(removed);
         }
         self.hitCount = self.rows.len() as i32;
         self.publish_groups();

@@ -90,7 +90,7 @@ fn check_memory(blocks: &[sevenz_rust2::Block]) -> Result<()> {
     let needs = |b: &sevenz_rust2::Block| b.coders.iter().map(coder_memory).max().unwrap_or(0);
     if blocks.iter().any(|b| needs(b) > DECODER_MEMORY) {
         return Err(Error::new(
-            ErrorKind::Unsupported,
+            ErrorKind::TooMuchMemory,
             "this archive needs more memory to unpack than Lautta allows",
         ));
     }

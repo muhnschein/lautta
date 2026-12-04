@@ -2615,5 +2615,13 @@
         <source>Playlists</source>
         <translation>Playlist</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Impossibile aprire %1. Richiede più memoria di quanta Lautta ne consenta.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Impossibile aprire questo file. Richiede più memoria di quanta Lautta ne consenta.</translation>
+    </message>
 </context>
 </TS>

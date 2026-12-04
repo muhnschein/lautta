@@ -975,3 +975,13 @@ fn names_with_placeholders_stay_as_they_are_in_english() {
         assert_eq!(check(dir.path(), &qml), 0);
     });
 }
+
+#[test]
+fn a_memory_error_names_the_file_not_its_path() {
+    in_own_process("a_memory_error_names_the_file_not_its_path", "C", || {
+        let dir = tempfile::tempdir().unwrap();
+        release(&catalogue(), dir.path(), "harbour-lautta");
+        let qml = root().join("tests/translations/tst_error_text_names.qml");
+        assert_eq!(check(dir.path(), &qml), 0);
+    });
+}

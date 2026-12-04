@@ -2559,5 +2559,13 @@
         <source>Playlists</source>
         <translation>Lejátszási listák</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>%1 nem nyitható meg. Több memória kell hozzá, mint amennyit a Lautta enged.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Ez a fájl nem nyitható meg. Több memória kell hozzá, mint amennyit a Lautta enged.</translation>
+    </message>
 </context>
 </TS>

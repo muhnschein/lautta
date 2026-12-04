@@ -1378,7 +1378,7 @@ async fn xz_that_needs_more_memory_than_allowed_is_refused() {
         let Err(err) = open_named(name, &data, tmp.path()).await else {
             panic!("{name}: opened although its dictionary is 1 GiB");
         };
-        assert_eq!(err.kind, ErrorKind::Unsupported, "{name}: {err:?}");
+        assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{name}: {err:?}");
     }
     let tmp = tempfile::tempdir().unwrap();
     let p = open_named("fine.txt.xz", &xz_needing_dictionary(&text, 26), tmp.path())
@@ -1408,7 +1408,7 @@ async fn sevenz_that_needs_more_memory_than_allowed_is_refused() {
     else {
         panic!("opened although its dictionary is 768 MiB");
     };
-    assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+    assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{err:?}");
     let p = open_named("fine.7z", &sevenz_with_dictionary(b"alpha", 32 << 20), tmp.path())
         .await
         .unwrap();

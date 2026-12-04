@@ -23,10 +23,16 @@ fn is_real_dir(e: &Entry) -> bool {
     e.kind == Kind::Dir
 }
 
-pub fn build_conflict(plan: &PlanItem, dst: &Entry, can_resume: bool, add_only: bool) -> Conflict {
+pub fn build_conflict(
+    plan: &PlanItem,
+    dst: &Entry,
+    same_file: bool,
+    can_resume: bool,
+    add_only: bool,
+) -> Conflict {
     let src_is_dir = plan.kind == Kind::Dir;
     let dst_is_dir = is_real_dir(dst);
-    let same_item = plan.src == plan.dst;
+    let same_item = same_file || plan.src == plan.dst;
     let resumable = !same_item
         && !src_is_dir
         && !dst_is_dir
@@ -74,6 +80,7 @@ pub fn build_conflict(plan: &PlanItem, dst: &Entry, can_resume: bool, add_only: 
 pub fn decide(
     plan: &PlanItem,
     dst: Option<&Entry>,
+    same_file: bool,
     default: Option<ConflictChoice>,
     can_resume: bool,
     add_only: bool,
@@ -81,11 +88,12 @@ pub fn decide(
     let Some(dst) = dst else {
         return Decision::Proceed(WriteMode::default());
     };
-    let conflict = build_conflict(plan, dst, can_resume, add_only);
+    let conflict = build_conflict(plan, dst, same_file, can_resume, add_only);
+    let same_item = same_file || plan.src == plan.dst;
     let choice = plan
         .resolution
         .or(default)
-        .filter(|c| plan.src != plan.dst || matches!(c, ConflictChoice::KeepBoth | ConflictChoice::Skip));
+        .filter(|c| !same_item || matches!(c, ConflictChoice::KeepBoth | ConflictChoice::Skip));
     let both_dirs = conflict.src_is_dir && conflict.dst_is_dir;
     let both_files = !conflict.src_is_dir && !conflict.dst_is_dir;
     let replace = Decision::Proceed(WriteMode {
@@ -185,7 +193,8 @@ mod tests {
                 Some(ConflictChoice::Merge),
                 None,
             ] {
-                let Decision::Ask(c) = decide(&same_item(kind), Some(&dst), answer, true, false) else {
+                let Decision::Ask(c) = decide(&same_item(kind), Some(&dst), false, answer, true, false)
+                else {
                     panic!("{kind:?} with {answer:?} asks");
                 };
                 assert_eq!(c.choices, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
@@ -195,6 +204,7 @@ mod tests {
                 decide(
                     &same_item(kind),
                     Some(&dst),
+                    false,
                     Some(ConflictChoice::KeepBoth),
                     true,
                     false
@@ -205,6 +215,7 @@ mod tests {
                 decide(
                     &resolved(same_item(kind), ConflictChoice::Skip),
                     Some(&dst),
+                    false,
                     Some(ConflictChoice::Replace),
                     true,
                     false
@@ -217,13 +228,16 @@ mod tests {
     #[test]
     fn nothing_there_proceeds_even_with_a_resolution() {
         let p = resolved(file(5), ConflictChoice::Skip);
-        assert_eq!(decide(&p, None, None, true, false), proceed(false, false, false));
+        assert_eq!(
+            decide(&p, None, false, None, true, false),
+            proceed(false, false, false)
+        );
     }
 
     #[test]
     fn unresolved_file_conflict_asks_and_never_defaults_to_replace() {
         let d = dst_entry(Kind::File, 3, 500);
-        let Decision::Ask(c) = decide(&file(10), Some(&d), None, true, false) else {
+        let Decision::Ask(c) = decide(&file(10), Some(&d), false, None, true, false) else {
             panic!("expected a question");
         };
         assert_eq!(c.choices[0], ConflictChoice::KeepBoth);
@@ -235,10 +249,55 @@ mod tests {
     }
 
     #[test]
+    fn one_item_under_two_paths_is_only_kept_both_or_skipped_whatever_was_answered_before() {
+        let d = dst_entry(Kind::File, 3, 500);
+        for answer in [
+            Some(ConflictChoice::Replace),
+            Some(ConflictChoice::ReplaceIfNewer),
+            Some(ConflictChoice::Resume),
+            None,
+        ] {
+            let Decision::Ask(c) = decide(&file(10), Some(&d), true, answer, true, false) else {
+                panic!("{answer:?} asks");
+            };
+            assert_eq!(c.choices, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
+            assert!(!c.resumable);
+            let Decision::Ask(c) = decide(
+                &resolved(file(10), ConflictChoice::Replace),
+                Some(&d),
+                true,
+                answer,
+                true,
+                false,
+            ) else {
+                panic!("{answer:?} after Replace asks");
+            };
+            assert_eq!(c.choices, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
+        }
+        let dir = dst_entry(Kind::Dir, 0, 500);
+        let Decision::Ask(c) = decide(
+            &plan_item("a/d", "b/d", Kind::Dir, 0),
+            Some(&dir),
+            true,
+            Some(ConflictChoice::Merge),
+            true,
+            false,
+        ) else {
+            panic!("a folder onto itself asks");
+        };
+        assert_eq!(c.choices, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
+        assert_eq!(
+            build_conflict(&file(10), &d, true, true, false).choices,
+            [ConflictChoice::KeepBoth, ConflictChoice::Skip]
+        );
+    }
+
+    #[test]
     fn resume_is_offered_only_for_a_shorter_nonempty_prefix_on_capable_dest() {
         let ask = |dst_size: u64, can: bool| match decide(
             &file(10),
             Some(&dst_entry(Kind::File, dst_size, 0)),
+            false,
             None,
             can,
             false,
@@ -257,7 +316,7 @@ mod tests {
     fn where_items_stay_a_replace_is_asked_again() {
         let d = dst_entry(Kind::File, 5, 500);
         let p = file(10);
-        let Decision::Ask(c) = decide(&p, Some(&d), None, true, true) else {
+        let Decision::Ask(c) = decide(&p, Some(&d), false, None, true, true) else {
             panic!("asked")
         };
         assert_eq!(c.choices, vec![ConflictChoice::KeepBoth, ConflictChoice::Skip]);
@@ -267,12 +326,13 @@ mod tests {
             ConflictChoice::ReplaceIfNewer,
             ConflictChoice::Resume,
         ] {
-            let go = decide(&resolved(file(10), choice), Some(&d), None, true, true);
+            let go = decide(&resolved(file(10), choice), Some(&d), false, None, true, true);
             assert!(matches!(go, Decision::Ask(_)), "{choice:?}");
         }
         let skip = decide(
             &resolved(file(10), ConflictChoice::Skip),
             Some(&d),
+            false,
             None,
             true,
             true,
@@ -281,6 +341,7 @@ mod tests {
         let dirs = decide(
             &resolved(plan_item("d", "d", Kind::Dir, 0), ConflictChoice::Replace),
             Some(&dst_entry(Kind::Dir, 0, 0)),
+            false,
             None,
             true,
             true,
@@ -291,7 +352,7 @@ mod tests {
     #[test]
     fn file_choices() {
         let d = dst_entry(Kind::File, 10, 500);
-        let go = |c| decide(&resolved(file(10), c), Some(&d), None, true, false);
+        let go = |c| decide(&resolved(file(10), c), Some(&d), false, None, true, false);
         assert_eq!(go(ConflictChoice::Replace), proceed(true, false, false));
         assert_eq!(go(ConflictChoice::Skip), Decision::Skip);
         assert_eq!(go(ConflictChoice::KeepBoth), Decision::KeepBoth);
@@ -305,6 +366,7 @@ mod tests {
             decide(
                 &resolved(file(1), ConflictChoice::ReplaceIfNewer),
                 Some(&dst_entry(Kind::File, 1, dst_mtime)),
+                false,
                 None,
                 false,
                 false,
@@ -316,7 +378,10 @@ mod tests {
         let mut unknown = dst_entry(Kind::File, 1, 0);
         unknown.modified = None;
         let p = resolved(file(1), ConflictChoice::ReplaceIfNewer);
-        assert_eq!(decide(&p, Some(&unknown), None, false, false), Decision::Skip);
+        assert_eq!(
+            decide(&p, Some(&unknown), false, None, false, false),
+            Decision::Skip
+        );
     }
 
     #[test]
@@ -324,11 +389,11 @@ mod tests {
         let p = resolved(file(10), ConflictChoice::Resume);
         let d = dst_entry(Kind::File, 4, 0);
         assert_eq!(
-            decide(&p, Some(&d), None, true, false),
+            decide(&p, Some(&d), false, None, true, false),
             proceed(false, true, false)
         );
         assert!(matches!(
-            decide(&p, Some(&d), None, false, false),
+            decide(&p, Some(&d), false, None, false, false),
             Decision::Ask(_)
         ));
     }
@@ -337,7 +402,7 @@ mod tests {
     fn folders_merge_and_offer_their_own_choices() {
         let dir = plan_item("d", "d", Kind::Dir, 0);
         let d = dst_entry(Kind::Dir, 0, 0);
-        let Decision::Ask(c) = decide(&dir, Some(&d), None, true, false) else {
+        let Decision::Ask(c) = decide(&dir, Some(&d), false, None, true, false) else {
             panic!()
         };
         assert_eq!(
@@ -354,7 +419,7 @@ mod tests {
             ConflictChoice::ReplaceIfNewer,
         ] {
             assert_eq!(
-                decide(&resolved(dir.clone(), choice), Some(&d), None, true, false),
+                decide(&resolved(dir.clone(), choice), Some(&d), false, None, true, false),
                 proceed(false, false, true)
             );
         }
@@ -363,7 +428,7 @@ mod tests {
     #[test]
     fn kind_mismatch_offers_only_keep_both_or_skip() {
         let d = dst_entry(Kind::Dir, 0, 0);
-        let Decision::Ask(c) = decide(&file(1), Some(&d), None, true, false) else {
+        let Decision::Ask(c) = decide(&file(1), Some(&d), false, None, true, false) else {
             panic!()
         };
         assert!(c.dst_is_dir && !c.src_is_dir);
@@ -372,6 +437,7 @@ mod tests {
             decide(
                 &resolved(file(1), ConflictChoice::Replace),
                 Some(&d),
+                false,
                 None,
                 true,
                 false
@@ -380,13 +446,13 @@ mod tests {
         ));
         for choice in [ConflictChoice::ReplaceIfNewer, ConflictChoice::Merge] {
             assert!(matches!(
-                decide(&resolved(file(1), choice), Some(&d), None, true, false),
+                decide(&resolved(file(1), choice), Some(&d), false, None, true, false),
                 Decision::Ask(_)
             ));
         }
         let dir = plan_item("d", "d", Kind::Dir, 0);
         let f = dst_entry(Kind::File, 1, 0);
-        let Decision::Ask(c) = decide(&dir, Some(&f), None, true, false) else {
+        let Decision::Ask(c) = decide(&dir, Some(&f), false, None, true, false) else {
             panic!()
         };
         assert!(c.src_is_dir && !c.dst_is_dir);
@@ -396,12 +462,19 @@ mod tests {
     fn default_answer_applies_and_item_resolution_wins() {
         let d = dst_entry(Kind::File, 1, 0);
         assert_eq!(
-            decide(&file(1), Some(&d), Some(ConflictChoice::Skip), false, false),
+            decide(
+                &file(1),
+                Some(&d),
+                false,
+                Some(ConflictChoice::Skip),
+                false,
+                false
+            ),
             Decision::Skip
         );
         let p = resolved(file(1), ConflictChoice::KeepBoth);
         assert_eq!(
-            decide(&p, Some(&d), Some(ConflictChoice::Skip), false, false),
+            decide(&p, Some(&d), false, Some(ConflictChoice::Skip), false, false),
             Decision::KeepBoth
         );
     }

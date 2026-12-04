@@ -2615,5 +2615,13 @@
         <source>Playlists</source>
         <translation>Soittolistat</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Kohdetta %1 ei voi avata. Se tarvitsee enemmän muistia kuin Lautta sallii.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Tätä tiedostoa ei voi avata. Se tarvitsee enemmän muistia kuin Lautta sallii.</translation>
+    </message>
 </context>
 </TS>

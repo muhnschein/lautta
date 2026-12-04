@@ -27,7 +27,7 @@ pub fn from_io(err: io::Error) -> Error {
     match inner {
         Some(e) => e,
         None if over_memory => Error::new(
-            ErrorKind::Unsupported,
+            ErrorKind::TooMuchMemory,
             "this archive needs more memory to unpack than Lautta allows",
         ),
         None if err.kind() == io::ErrorKind::InvalidData || err.kind() == io::ErrorKind::UnexpectedEof => {

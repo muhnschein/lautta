@@ -2559,5 +2559,13 @@
         <source>Playlists</source>
         <translation>播放列表</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>无法打开 %1。它需要的内存超过 Lautta 允许的上限。</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>无法打开此文件。它需要的内存超过 Lautta 允许的上限。</translation>
+    </message>
 </context>
 </TS>
