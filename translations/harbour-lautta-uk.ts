@@ -2075,7 +2075,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta пам&apos;ятає, де лежать ваші файли, тож пошук знаходить їх одразу, навіть коли сервер вимкнено. Вона пам&apos;ятає лише відомості про кожен файл, але &lt;b&gt;ніколи&lt;/b&gt; не те, що всередині.</translation>
+        <translation>Lautta пам&apos;ятає, де лежать ваші файли, тож пошук знаходить їх одразу, навіть коли сервер недоступний. Вона пам&apos;ятає лише основні відомості про кожен файл, але &lt;b&gt;ніколи&lt;/b&gt; його вміст.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2085,12 +2085,12 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>У фоні, якщо телефон заряджається і заряд батареї більше половини.</translation>
+        <translation>У фоні, коли телефон заряджається і заряду більше половини.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
         <oldsource>Use mobile data</oldsource>
-        <translation>Через мобільні дані</translation>
+        <translation>Через мобільний інтернет</translation>
     </message>
     <message id="lautta-index-mobile-hint">
         <source>When there is no Wi-Fi.</source>
@@ -2704,23 +2704,23 @@
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>Lautta пам&apos;ятає, де лежать ваші файли на серверах.</translation>
+        <translation>Lautta пам&apos;ятає, де на серверах лежать ваші файли.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>Усе залишається на телефоні</translation>
+        <translation>Усе лишається на телефоні</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta пам&apos;ятає лише відомості про файл, але &lt;b&gt;ніколи&lt;/b&gt; не те, що всередині.</translation>
+        <translation>Lautta пам&apos;ятає лише основні відомості про файл, але &lt;b&gt;ніколи&lt;/b&gt; його вміст.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Перша підготовка займе час</translation>
+        <translation>Підготовка займе трохи часу</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Перша підготовка йде у фоні, триває від кількох хвилин до години й у цей час витрачає більше заряду.</translation>
+        <translation>Вона йде у фоні, триває від кількох хвилин до години й тим часом витрачає більше заряду.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
@@ -2728,7 +2728,7 @@
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta шукає зміни не частіше чотирьох разів на день і лише поки відкрита й підключена до Wi-Fi.</translation>
+        <translation>Lautta перевіряє зміни не частіше чотирьох разів на день і лише коли відкрита й під&apos;єднана до Wi-Fi.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2736,11 +2736,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Налаштувати швидкий пошук на серверах?</translation>
+        <translation>Увімкнути швидкий пошук на серверах?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>Для файлів на телефоні чи SD-картці швидкий пошук увімкнено за замовчуванням.</translation>
+        <translation>Для файлів на телефоні та SD-картці швидкий пошук уже ввімкнено.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2748,7 +2748,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>Швидкий пошук на серверах, вибраних нижче.</translation>
+        <translation>Швидкий пошук на серверах, які ви виберете нижче.</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2764,7 +2764,7 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta шукає зміни не частіше чотирьох разів на день, поки відкрита й підключена до Wi-Fi. Якщо хочете, вона може оновлювати ще й так:</translation>
+        <translation>Lautta перевіряє зміни не частіше чотирьох разів на день, коли відкрита й під&apos;єднана до Wi-Fi. За бажання вона може перевіряти й частіше:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
@@ -2772,11 +2772,11 @@
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta пам&apos;ятає, де лежать файли на телефоні й SD-картці, тож пошук знаходить їх одразу. Вона пам&apos;ятає лише відомості про кожен файл, але &lt;b&gt;ніколи&lt;/b&gt; не те, що всередині.</translation>
+        <translation>Lautta пам&apos;ятає, де лежать файли на телефоні та SD-картці, тож пошук знаходить їх одразу. Вона пам&apos;ятає лише основні відомості про кожен файл, але &lt;b&gt;ніколи&lt;/b&gt; його вміст.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
-        <translation>Збіг</translation>
+        <translation>Збіги</translation>
     </message>
     <message id="lautta-index-header">
         <source>Fast search</source>

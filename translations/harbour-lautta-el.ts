@@ -2028,7 +2028,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Το Lautta θυμάται πού βρίσκονται τα αρχεία σας, ώστε η αναζήτηση να τα βρίσκει αμέσως, ακόμη και όταν ένας διακομιστής είναι απενεργοποιημένος. Θυμάται μόνο στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; τι περιέχει.</translation>
+        <translation>Το Lautta θυμάται πού είναι τα αρχεία σας, έτσι η αναζήτηση τα βρίσκει αμέσως, ακόμη κι όταν ένας διακομιστής δεν είναι διαθέσιμος. Κρατά μόνο βασικά στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; το περιεχόμενό του.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2038,7 +2038,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>Στο παρασκήνιο, αν το τηλέφωνο φορτίζει και η μπαταρία είναι πάνω από τη μέση.</translation>
+        <translation>Στο παρασκήνιο, όταν το τηλέφωνο φορτίζει και η μπαταρία είναι πάνω από τη μέση.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2644,11 +2644,11 @@
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>Βρείτε αρχεία αμέσως</translation>
+        <translation>Βρίσκετε αρχεία αμέσως</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>Το Lautta θυμάται πού βρίσκονται τα αρχεία σας στους διακομιστές σας.</translation>
+        <translation>Το Lautta θυμάται πού είναι τα αρχεία σας στους διακομιστές.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
@@ -2656,23 +2656,23 @@
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Το Lautta θυμάται μόνο στοιχεία για το αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; τι περιέχει.</translation>
+        <translation>Το Lautta κρατά μόνο βασικά στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; το περιεχόμενό του.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Η αρχική ρύθμιση θέλει λίγο χρόνο</translation>
+        <translation>Η προετοιμασία θέλει λίγο χρόνο</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Η αρχική ρύθμιση γίνεται στο παρασκήνιο, διαρκεί από λίγα λεπτά έως μία ώρα και χρησιμοποιεί περισσότερη μπαταρία σε αυτό το διάστημα.</translation>
+        <translation>Γίνεται στο παρασκήνιο, κρατά από λίγα λεπτά έως μία ώρα και στο μεταξύ καταναλώνει περισσότερη μπαταρία.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>Οι ενημερώσεις είναι γρήγορες και οικονομικές</translation>
+        <translation>Γρήγορες και οικονομικές ενημερώσεις</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Το Lautta ελέγχει για αλλαγές το πολύ τέσσερις φορές την ημέρα, και μόνο όσο είναι ανοιχτό και σε Wi-Fi.</translation>
+        <translation>Το Lautta ελέγχει για αλλαγές έως τέσσερις φορές την ημέρα, και μόνο όταν είναι ανοιχτό και σε Wi-Fi.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2680,11 +2680,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Ρύθμιση γρήγορης αναζήτησης στους διακομιστές;</translation>
+        <translation>Γρήγορη αναζήτηση και στους διακομιστές;</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>Για αρχεία στο τηλέφωνο ή στην κάρτα SD σας, η γρήγορη αναζήτηση είναι η προεπιλογή.</translation>
+        <translation>Για τα αρχεία του τηλεφώνου και της κάρτας SD, η γρήγορη αναζήτηση είναι ήδη ενεργή.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2692,7 +2692,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>Γρήγορη αναζήτηση στους διακομιστές που επιλέγετε παρακάτω.</translation>
+        <translation>Γρήγορη αναζήτηση στους διακομιστές που θα επιλέξετε παρακάτω.</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2700,7 +2700,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Κάθε αναζήτηση περνά από όλους τους φακέλους του διακομιστή, έναν έναν.</translation>
+        <translation>Κάθε αναζήτηση περνά έναν έναν όλους τους φακέλους του διακομιστή.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2708,15 +2708,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Το Lautta ελέγχει για αλλαγές το πολύ τέσσερις φορές την ημέρα, όσο είναι ανοιχτό και σε Wi-Fi. Αν θέλετε, μπορεί επίσης να ενημερώνει:</translation>
+        <translation>Το Lautta ελέγχει για αλλαγές έως τέσσερις φορές την ημέρα, όταν είναι ανοιχτό και σε Wi-Fi. Αν θέλετε, μπορεί να ελέγχει και πιο συχνά:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>Μπορείτε να τα αλλάξετε όλα αυτά αργότερα στις Ρυθμίσεις › Αναζήτηση.</translation>
+        <translation>Μπορείτε να τα αλλάξετε όλα αργότερα στις Ρυθμίσεις › Αναζήτηση.</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Το Lautta θυμάται πού βρίσκονται τα αρχεία στο τηλέφωνο και στην κάρτα SD σας, ώστε η αναζήτηση να τα βρίσκει αμέσως. Θυμάται μόνο στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; τι περιέχει.</translation>
+        <translation>Το Lautta θυμάται πού είναι τα αρχεία του τηλεφώνου και της κάρτας SD, έτσι η αναζήτηση τα βρίσκει αμέσως. Κρατά μόνο βασικά στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; το περιεχόμενό του.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2728,7 +2728,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>Οι διακομιστές που προσθέτετε στις Ρυθμίσεις › Λογαριασμοί εμφανίζονται εδώ.</translation>
+        <translation>Εδώ εμφανίζονται οι διακομιστές που προσθέτετε στις Ρυθμίσεις › Λογαριασμοί.</translation>
     </message>
 </context>
 </TS>

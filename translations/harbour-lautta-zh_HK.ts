@@ -1981,7 +1981,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta 會記住你的檔案位置，因此搜尋能即時找到它們，即使伺服器已關閉。它只記住每個檔案的相關資料，&lt;b&gt;從不&lt;/b&gt;記住檔案內容。</translation>
+        <translation>Lautta 會記住你的檔案位置，搜尋時即刻找到，就算伺服器連接不到都得。它只記錄每個檔案的基本資料，&lt;b&gt;從不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -1991,7 +1991,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>在背景進行，前提是手機正在充電而且電量超過一半。</translation>
+        <translation>在背景進行：手機正在充電而且電量過半時。</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2584,11 +2584,11 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta 也能更快地搜尋你的伺服器。</translation>
+        <translation>Lautta 亦能更快搜尋你的伺服器。</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>即時找到檔案</translation>
+        <translation>即刻找到檔案</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
@@ -2596,11 +2596,11 @@
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>一切都留在手機上</translation>
+        <translation>資料只留在手機上</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta 只記住檔案的相關資料，&lt;b&gt;從不&lt;/b&gt;記住檔案內容。</translation>
+        <translation>Lautta 只記錄檔案的基本資料，&lt;b&gt;從不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
@@ -2608,15 +2608,15 @@
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>首次準備在背景進行，需時數分鐘至一小時，期間會較耗電。</translation>
+        <translation>準備工作在背景進行，需時幾分鐘至一小時，期間會較耗電。</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>更新快速又慳電</translation>
+        <translation>更新快又慳電</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta 每天最多檢查四次變更，且只會在開啟並連接 Wi-Fi 時進行。</translation>
+        <translation>Lautta 每日最多檢查四次變更，而且只會在程式開啟並連接 Wi-Fi 時檢查。</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2624,11 +2624,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>要為伺服器設定快速搜尋嗎？</translation>
+        <translation>要為伺服器開啟快速搜尋嗎？</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>對於手機或 SD 卡上的檔案，快速搜尋是預設設定。</translation>
+        <translation>手機和 SD 卡上的檔案已預設開啟快速搜尋。</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2636,7 +2636,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>在你於下方選擇的伺服器上使用快速搜尋。</translation>
+        <translation>在下面揀選的伺服器上開啟快速搜尋。</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2644,7 +2644,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>每次搜尋都會逐一查看伺服器上的所有資料夾。</translation>
+        <translation>每次搜尋都會逐個翻查伺服器上所有資料夾。</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2652,15 +2652,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta 每天最多檢查四次變更，只會在開啟並連接 Wi-Fi 時進行。如你願意，它亦可在以下情況更新：</translation>
+        <translation>Lautta 每日最多檢查四次變更，只會在程式開啟並連接 Wi-Fi 時檢查。如有需要，亦可以更頻密地檢查：</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>你之後可以在「設定 › 搜尋」中更改以上所有設定。</translation>
+        <translation>你之後可以在「設定 › 搜尋」更改以上設定。</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta 會記住手機和 SD 卡上檔案的位置，因此搜尋能即時找到它們。它只記住每個檔案的相關資料，&lt;b&gt;從不&lt;/b&gt;記住檔案內容。</translation>
+        <translation>Lautta 會記住手機和 SD 卡上檔案的位置，搜尋時即刻找到。它只記錄每個檔案的基本資料，&lt;b&gt;從不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2672,7 +2672,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>你在「設定 › 帳戶」中新增的伺服器會在這裡顯示。</translation>
+        <translation>你在「設定 › 帳戶」新增的伺服器會在這裡顯示。</translation>
     </message>
 </context>
 </TS>

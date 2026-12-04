@@ -1981,7 +1981,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta файлларыгыз кайда икәнен истә тота, шуңа күрә эзләү аларны шунда ук таба, сервер сүндерелгән булса да. Ул һәр файл турында мәгълүматны гына истә тота, эчендәгесен &lt;b&gt;беркайчан да&lt;/b&gt; түгел.</translation>
+        <translation>Lautta файлларыгыз кайда ятканын истә тота, шуңа эзләү аларны шунда ук таба, серверга тоташып булмаса да. Ул һәр файл турында төп мәгълүматны гына саклый, эчтәлеген &lt;b&gt;беркайчан да&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -1991,12 +1991,12 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>Фонда, телефон корылса һәм батарея яртысыннан артык булса.</translation>
+        <translation>Фонда, телефон корылса һәм заряд яртыдан артык булса.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
         <oldsource>Use mobile data</oldsource>
-        <translation>Мобиль интернет аша</translation>
+        <translation>Мобиль интернетта</translation>
     </message>
     <message id="lautta-index-mobile-hint">
         <source>When there is no Wi-Fi.</source>
@@ -2588,35 +2588,35 @@
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>Файлларны шунда ук табыгыз</translation>
+        <translation>Файллар шунда ук табыла</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>Lautta серверларда файлларыгыз кайда икәнен истә тота.</translation>
+        <translation>Lautta серверларда файлларыгыз кайда ятканын истә тота.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>Барысы да телефоныгызда кала</translation>
+        <translation>Барысы да телефонда кала</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta файл турында мәгълүматны гына истә тота, эчендәгесен &lt;b&gt;беркайчан да&lt;/b&gt; түгел.</translation>
+        <translation>Lautta файл турында төп мәгълүматны гына саклый, эчтәлеген &lt;b&gt;беркайчан да&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Беренче әзерләү бераз вакыт ала</translation>
+        <translation>Әзерләү бераз вакыт ала</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Беренче әзерләү фонда бара, берничә минуттан бер сәгатькә кадәр дәвам итә һәм ул вакытта күбрәк батарея куллана.</translation>
+        <translation>Ул фонда бара, берничә минуттан бер сәгатькә кадәр дәвам итә һәм шул арада күбрәк заряд ашый.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>Яңартулар тиз һәм аз чыгымлы</translation>
+        <translation>Яңартулар тиз һәм аз көч ала</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta үзгәрешләрне көненә дүрт тапкырдан да артык эзләми, һәм ачык булганда һәм Wi-Fi&apos;да гына.</translation>
+        <translation>Lautta үзгәрешләрне көненә дүрт тапкырдан да ешрак тикшерми, һәм ачык булганда, Wi-Fi&apos;га тоташканда гына.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2624,11 +2624,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Серверларда тиз эзләүне көйләргәме?</translation>
+        <translation>Серверларда тиз эзләүне кабызыргамы?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>Телефоныгыздагы яки SD картагыздагы файллар өчен тиз эзләү килешү буенча кабызылган.</translation>
+        <translation>Телефондагы һәм SD картадагы файллар өчен тиз эзләү инде кабызылган.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2644,7 +2644,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Һәр эзләү сервердагы бар папкаларны берәм-берәм карап чыга.</translation>
+        <translation>Һәр эзләү сервердагы бөтен папкаларны берәм-берәм карап чыга.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2652,7 +2652,7 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta үзгәрешләрне көненә дүрт тапкырдан да артык эзләми, ачык булганда һәм Wi-Fi&apos;да. Теләсәгез, ул шулай ук яңарта ала:</translation>
+        <translation>Lautta үзгәрешләрне көненә дүрт тапкырдан да ешрак тикшерми, ачык булганда һәм Wi-Fi&apos;га тоташканда. Теләсәгез, ешрак та тикшерә ала:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
@@ -2660,7 +2660,7 @@
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta телефоныгыздагы һәм SD картагыздагы файллар кайда икәнен истә тота, шуңа күрә эзләү аларны шунда ук таба. Ул һәр файл турында мәгълүматны гына истә тота, эчендәгесен &lt;b&gt;беркайчан да&lt;/b&gt; түгел.</translation>
+        <translation>Lautta телефондагы һәм SD картадагы файллар кайда ятканын истә тота, шуңа эзләү аларны шунда ук таба. Ул һәр файл турында төп мәгълүматны гына саклый, эчтәлеген &lt;b&gt;беркайчан да&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>

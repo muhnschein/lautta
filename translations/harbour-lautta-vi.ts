@@ -1981,7 +1981,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta ghi nhớ vị trí các tệp của bạn, nên tìm kiếm thấy chúng ngay, kể cả khi máy chủ đang tắt. Nó chỉ ghi nhớ thông tin về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; ghi nhớ nội dung bên trong.</translation>
+        <translation>Lautta nhớ tệp của bạn nằm ở đâu, nên tìm kiếm thấy ngay, kể cả khi không kết nối được máy chủ. Ứng dụng chỉ nhớ vài thông tin cơ bản về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; nhớ nội dung.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -1991,7 +1991,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>Chạy nền, nếu điện thoại đang sạc và pin trên một nửa.</translation>
+        <translation>Chạy nền, khi điện thoại đang sạc và pin còn trên một nửa.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2588,11 +2588,11 @@
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>Tìm thấy tệp ngay</translation>
+        <translation>Thấy tệp ngay</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>Lautta ghi nhớ vị trí các tệp của bạn trên máy chủ.</translation>
+        <translation>Lautta nhớ tệp của bạn nằm ở đâu trên máy chủ.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
@@ -2600,23 +2600,23 @@
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta chỉ ghi nhớ thông tin về tệp, &lt;b&gt;không bao giờ&lt;/b&gt; ghi nhớ nội dung bên trong.</translation>
+        <translation>Lautta chỉ nhớ vài thông tin cơ bản về tệp, &lt;b&gt;không bao giờ&lt;/b&gt; nhớ nội dung.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Thiết lập ban đầu mất một lúc</translation>
+        <translation>Lần chuẩn bị đầu hơi lâu</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Thiết lập ban đầu chạy nền, mất từ vài phút đến một giờ và dùng nhiều pin hơn trong thời gian đó.</translation>
+        <translation>Việc này chạy nền, mất từ vài phút đến một giờ và tốn pin hơn trong lúc đó.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>Cập nhật nhanh và tiết kiệm</translation>
+        <translation>Cập nhật nhanh, ít tốn pin</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, và chỉ khi ứng dụng đang mở và dùng Wi-Fi.</translation>
+        <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, và chỉ khi đang mở và có Wi-Fi.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2624,11 +2624,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Thiết lập tìm kiếm nhanh trên máy chủ?</translation>
+        <translation>Bật tìm kiếm nhanh trên máy chủ?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>Với tệp trên điện thoại hoặc thẻ SD, tìm kiếm nhanh là mặc định.</translation>
+        <translation>Với tệp trên điện thoại và thẻ SD, tìm kiếm nhanh đã được bật sẵn.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2644,7 +2644,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Mỗi lần tìm sẽ duyệt lần lượt mọi thư mục trên máy chủ.</translation>
+        <translation>Mỗi lần tìm sẽ lần lượt xem hết mọi thư mục trên máy chủ.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2652,15 +2652,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, khi ứng dụng đang mở và dùng Wi-Fi. Nếu muốn, nó cũng có thể cập nhật:</translation>
+        <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, khi đang mở và có Wi-Fi. Nếu muốn, ứng dụng có thể kiểm tra thường xuyên hơn:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>Bạn có thể thay đổi tất cả những điều này sau trong Cài đặt › Tìm kiếm.</translation>
+        <translation>Bạn có thể đổi tất cả những điều này sau trong Cài đặt › Tìm kiếm.</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta ghi nhớ vị trí các tệp trên điện thoại và thẻ SD của bạn, nên tìm kiếm thấy chúng ngay. Nó chỉ ghi nhớ thông tin về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; ghi nhớ nội dung bên trong.</translation>
+        <translation>Lautta nhớ tệp trên điện thoại và thẻ SD nằm ở đâu, nên tìm kiếm thấy ngay. Ứng dụng chỉ nhớ vài thông tin cơ bản về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; nhớ nội dung.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>

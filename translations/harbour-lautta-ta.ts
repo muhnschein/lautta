@@ -2028,7 +2028,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>உங்கள் கோப்புகள் எங்கே உள்ளன என்பதை Lautta நினைவில் வைக்கிறது, அதனால் சேவையகம் அணைக்கப்பட்டிருந்தாலும் தேடல் அவற்றை உடனே கண்டறியும். இது ஒவ்வொரு கோப்பைப் பற்றிய விவரங்களை மட்டுமே நினைவில் வைக்கிறது, உள்ளே என்ன இருக்கிறது என்பதை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
+        <translation>உங்கள் கோப்புகள் எங்கே உள்ளன என்பதை Lautta நினைவில் வைக்கும், அதனால் சேவையகத்துடன் இணைப்பு இல்லாவிட்டாலும் தேடியவுடன் கிடைக்கும். ஒவ்வொரு கோப்பின் அடிப்படை விவரங்களை மட்டுமே வைத்திருக்கும், உள்ளடக்கத்தை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2038,12 +2038,12 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>பின்னணியில், ஃபோன் சார்ஜ் ஆகிக்கொண்டிருந்து பேட்டரி பாதிக்கு மேல் இருந்தால்.</translation>
+        <translation>பின்னணியில், தொலைபேசி சார்ஜ் ஆகிக்கொண்டிருந்து பேட்டரி பாதிக்கு மேல் இருக்கும்போது.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
         <oldsource>Use mobile data</oldsource>
-        <translation>மொபைல் தரவில்</translation>
+        <translation>மொபைல் டேட்டாவில்</translation>
     </message>
     <message id="lautta-index-mobile-hint">
         <source>When there is no Wi-Fi.</source>
@@ -2632,7 +2632,7 @@
     </message>
     <message id="lautta-index-device">
         <source>Phone</source>
-        <translation>ஃபோன்</translation>
+        <translation>தொலைபேசி</translation>
     </message>
     <message id="lautta-server-search-not-now">
         <source>Not now</source>
@@ -2640,39 +2640,39 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta உங்கள் சேவையகங்களிலும் விரைவாகத் தேட முடியும்.</translation>
+        <translation>Lautta உங்கள் சேவையகங்களிலும் வேகமாகத் தேடும்.</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>கோப்புகளை உடனே கண்டறியுங்கள்</translation>
+        <translation>கோப்புகள் உடனே கிடைக்கும்</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>உங்கள் சேவையகங்களில் உங்கள் கோப்புகள் எங்கே உள்ளன என்பதை Lautta நினைவில் வைக்கிறது.</translation>
+        <translation>உங்கள் எந்தக் கோப்பு எந்தச் சேவையகத்தில் எங்கே உள்ளது என்பதை Lautta நினைவில் வைக்கும்.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>எல்லாம் உங்கள் ஃபோனிலேயே இருக்கும்</translation>
+        <translation>எல்லாம் உங்கள் தொலைபேசியிலேயே</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta கோப்பைப் பற்றிய விவரங்களை மட்டுமே நினைவில் வைக்கிறது, உள்ளே என்ன இருக்கிறது என்பதை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
+        <translation>Lautta ஒவ்வொரு கோப்பின் அடிப்படை விவரங்களை மட்டுமே வைத்திருக்கும், உள்ளடக்கத்தை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>முதல் தயாரிப்புக்குச் சிறிது நேரம் ஆகும்</translation>
+        <translation>தயாராகச் சிறிது நேரம் ஆகும்</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>முதல் தயாரிப்பு பின்னணியில் நடக்கிறது, சில நிமிடங்கள் முதல் ஒரு மணி நேரம் வரை ஆகும், அந்த நேரத்தில் அதிக பேட்டரியைப் பயன்படுத்தும்.</translation>
+        <translation>இது பின்னணியில் நடக்கும், சில நிமிடங்கள் முதல் ஒரு மணி நேரம் வரை ஆகும், அப்போது பேட்டரி சற்றுக் கூடுதலாகச் செலவாகும்.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>புதுப்பிப்புகள் விரைவானவை, சிக்கனமானவை</translation>
+        <translation>புதுப்பிப்பு வேகம், பேட்டரி சிக்கனம்</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta ஒரு நாளில் அதிகபட்சம் நான்கு முறை மாற்றங்களைச் சரிபார்க்கிறது, அது திறந்திருக்கும்போதும் Wi-Fi இல் இருக்கும்போதும் மட்டும்.</translation>
+        <translation>Lautta நாளுக்கு அதிகபட்சம் நான்கு முறை மாற்றங்களைப் பார்க்கும், அதுவும் ஆப் திறந்திருந்து Wi-Fi இல் இருக்கும்போது மட்டும்.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2680,11 +2680,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>சேவையகங்களில் விரைவுத் தேடலை அமைக்கவா?</translation>
+        <translation>சேவையகங்களிலும் விரைவுத் தேடலை இயக்கவா?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>உங்கள் ஃபோன் அல்லது SD கார்டில் உள்ள கோப்புகளுக்கு விரைவுத் தேடல் இயல்புநிலை.</translation>
+        <translation>தொலைபேசி, SD கார்டு கோப்புகளுக்கு விரைவுத் தேடல் ஏற்கெனவே இயக்கத்தில் உள்ளது.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2692,7 +2692,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>கீழே நீங்கள் தேர்ந்தெடுக்கும் சேவையகங்களில் விரைவுத் தேடல்.</translation>
+        <translation>கீழே தேர்ந்தெடுத்த சேவையகங்களில் விரைவுத் தேடல்.</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2700,7 +2700,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>ஒவ்வொரு தேடலும் சேவையகத்தின் ஒவ்வொரு கோப்புறையையும் ஒவ்வொன்றாகப் பார்க்கும்.</translation>
+        <translation>ஒவ்வொரு தேடலிலும் சேவையகத்தின் எல்லாக் கோப்புறைகளும் ஒவ்வொன்றாகப் பார்க்கப்படும்.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2708,7 +2708,7 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta ஒரு நாளில் அதிகபட்சம் நான்கு முறை மாற்றங்களைச் சரிபார்க்கிறது, அது திறந்திருக்கும்போதும் Wi-Fi இல் இருக்கும்போதும். நீங்கள் விரும்பினால், இது இப்போதும் புதுப்பிக்கலாம்:</translation>
+        <translation>ஆப் திறந்திருந்து Wi-Fi இல் இருக்கும்போது Lautta நாளுக்கு அதிகபட்சம் நான்கு முறை மாற்றங்களைப் பார்க்கும். நீங்கள் விரும்பினால் இன்னும் அடிக்கடி பார்க்கலாம்:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
@@ -2716,7 +2716,7 @@
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>உங்கள் ஃபோன் மற்றும் SD கார்டில் உள்ள கோப்புகள் எங்கே உள்ளன என்பதை Lautta நினைவில் வைக்கிறது, அதனால் தேடல் அவற்றை உடனே கண்டறியும். இது ஒவ்வொரு கோப்பைப் பற்றிய விவரங்களை மட்டுமே நினைவில் வைக்கிறது, உள்ளே என்ன இருக்கிறது என்பதை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
+        <translation>தொலைபேசி, SD கார்டு கோப்புகள் எங்கே உள்ளன என்பதை Lautta நினைவில் வைக்கும், அதனால் தேடியவுடன் கிடைக்கும். ஒவ்வொரு கோப்பின் அடிப்படை விவரங்களை மட்டுமே வைத்திருக்கும், உள்ளடக்கத்தை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2728,7 +2728,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>அமைப்புகள் › கணக்குகள் இல் நீங்கள் சேர்க்கும் சேவையகங்கள் இங்கே தோன்றும்.</translation>
+        <translation>அமைப்புகள் › கணக்குகள் இல் சேர்க்கும் சேவையகங்கள் இங்கே தெரியும்.</translation>
     </message>
 </context>
 </TS>

@@ -2028,12 +2028,12 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta onthoudt waar je bestanden staan, zodat zoeken ze meteen vindt, ook als een server uit staat. Het onthoudt alleen gegevens over elk bestand, &lt;b&gt;nooit&lt;/b&gt; wat erin staat.</translation>
+        <translation>Lautta onthoudt waar je bestanden staan, zodat zoeken ze meteen vindt, ook als een server niet bereikbaar is. Het onthoudt alleen de basisgegevens van elk bestand, &lt;b&gt;nooit&lt;/b&gt; wat erin staat.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
         <oldsource>Update while charging</oldsource>
-        <translation>Tijdens opladen</translation>
+        <translation>Tijdens het opladen</translation>
     </message>
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
@@ -2640,7 +2640,7 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta kan ook je servers sneller doorzoeken.</translation>
+        <translation>Lautta kan ook sneller zoeken op je servers.</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
@@ -2656,15 +2656,15 @@
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta onthoudt alleen gegevens over het bestand, &lt;b&gt;nooit&lt;/b&gt; wat erin staat.</translation>
+        <translation>Lautta onthoudt alleen de basisgegevens van een bestand, &lt;b&gt;nooit&lt;/b&gt; wat erin staat.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>De eerste keer duurt even</translation>
+        <translation>Het instellen duurt even</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>De eerste keer loopt op de achtergrond, duurt een paar minuten tot een uur en gebruikt in die tijd meer batterij.</translation>
+        <translation>Dat gebeurt op de achtergrond, duurt een paar minuten tot een uur en kost in die tijd meer batterij.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
@@ -2672,7 +2672,7 @@
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta zoekt hooguit vier keer per dag naar wijzigingen, en alleen terwijl het open is en op wifi.</translation>
+        <translation>Lautta kijkt hooguit vier keer per dag of er iets is veranderd, en alleen als de app open is en op wifi.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2684,7 +2684,7 @@
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>Voor bestanden op je telefoon of SD-kaart is snel zoeken standaard aan.</translation>
+        <translation>Voor bestanden op je telefoon en sd-kaart staat snel zoeken al aan.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2700,7 +2700,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Elke zoekopdracht doorloopt alle mappen op de server, een voor een.</translation>
+        <translation>Elke zoekopdracht loopt alle mappen op de server een voor een door.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2708,15 +2708,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta zoekt hooguit vier keer per dag naar wijzigingen, terwijl het open is en op wifi. Als je wilt, kan het ook bijwerken:</translation>
+        <translation>Lautta kijkt hooguit vier keer per dag of er iets is veranderd, als de app open is en op wifi. Als je wilt, kan het ook vaker kijken:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>Je kunt dit later allemaal wijzigen in Instellingen › Zoeken.</translation>
+        <translation>Je kunt dit later allemaal aanpassen in Instellingen › Zoeken.</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta onthoudt waar de bestanden op je telefoon en SD-kaart staan, zodat zoeken ze meteen vindt. Het onthoudt alleen gegevens over elk bestand, &lt;b&gt;nooit&lt;/b&gt; wat erin staat.</translation>
+        <translation>Lautta onthoudt waar de bestanden op je telefoon en sd-kaart staan, zodat zoeken ze meteen vindt. Het onthoudt alleen de basisgegevens van elk bestand, &lt;b&gt;nooit&lt;/b&gt; wat erin staat.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>

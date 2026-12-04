@@ -2028,17 +2028,17 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta помни къде са файловете ви, така че търсенето ги намира веднага, дори когато сървърът е изключен. Помни само данни за всеки файл, &lt;b&gt;никога&lt;/b&gt; какво има в него.</translation>
+        <translation>Lautta помни къде са файловете ви, затова търсенето ги намира веднага, дори когато сървърът е недостъпен. Помни само основни данни за всеки файл, &lt;b&gt;никога&lt;/b&gt; съдържанието му.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
         <oldsource>Update while charging</oldsource>
-        <translation>По време на зареждане</translation>
+        <translation>При зареждане</translation>
     </message>
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>Във фонов режим, ако телефонът се зарежда и батерията е над половината.</translation>
+        <translation>Във фонов режим, когато телефонът се зарежда и батерията е над половината.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2640,11 +2640,11 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta може да търси по-бързо и във вашите сървъри.</translation>
+        <translation>Lautta може да търси по-бързо и на вашите сървъри.</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>Намирайте файлове веднага</translation>
+        <translation>Файловете веднага</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
@@ -2652,27 +2652,27 @@
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>Всичко остава на телефона ви</translation>
+        <translation>Всичко остава на телефона</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta помни само данни за файла, &lt;b&gt;никога&lt;/b&gt; какво има в него.</translation>
+        <translation>Lautta помни само основни данни за файла, &lt;b&gt;никога&lt;/b&gt; съдържанието му.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Първоначалната настройка отнема малко време</translation>
+        <translation>Подготовката отнема малко време</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Първоначалната настройка работи във фонов режим, отнема от няколко минути до час и през това време използва повече батерия.</translation>
+        <translation>Тя става във фонов режим, трае от няколко минути до час и междувременно харчи повече батерия.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>Обновяванията са бързи и пестеливи</translation>
+        <translation>Обновяването е бързо и пести батерия</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta проверява за промени най-много четири пъти на ден и само докато е отворено и е на Wi-Fi.</translation>
+        <translation>Lautta проверява за промени най-много четири пъти на ден и само докато е отворено и на Wi-Fi.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2680,11 +2680,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Да се настрои ли бързо търсене в сървърите?</translation>
+        <translation>Бързо търсене и на сървърите?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>За файловете на телефона или SD картата ви бързото търсене е по подразбиране.</translation>
+        <translation>За файловете на телефона и SD картата бързото търсене вече е включено.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2692,7 +2692,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>Бързо търсене в сървърите, които изберете по-долу.</translation>
+        <translation>Бързо търсене на сървърите, които изберете по-долу.</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2700,23 +2700,23 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Всяко търсене преглежда всички папки на сървъра една по една.</translation>
+        <translation>Всяко търсене обхожда една по една всички папки на сървъра.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
-        <translation>Обновявания</translation>
+        <translation>Обновяване</translation>
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta проверява за промени най-много четири пъти на ден, докато е отворено и е на Wi-Fi. Ако искате, може да обновява и:</translation>
+        <translation>Lautta проверява за промени най-много четири пъти на ден, докато е отворено и на Wi-Fi. Ако искате, може да проверява и по-често:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>Можете да промените всичко това по-късно в Настройки › Търсене.</translation>
+        <translation>Всичко това може да промените по-късно в Настройки › Търсене.</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta помни къде са файловете на телефона и SD картата ви, така че търсенето ги намира веднага. Помни само данни за всеки файл, &lt;b&gt;никога&lt;/b&gt; какво има в него.</translation>
+        <translation>Lautta помни къде са файловете на телефона и SD картата ви, затова търсенето ги намира веднага. Помни само основни данни за всеки файл, &lt;b&gt;никога&lt;/b&gt; съдържанието му.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2728,7 +2728,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>Сървърите, които добавите в Настройки › Акаунти, се показват тук.</translation>
+        <translation>Тук се показват сървърите, които добавите в Настройки › Акаунти.</translation>
     </message>
 </context>
 </TS>

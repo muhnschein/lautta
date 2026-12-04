@@ -2028,7 +2028,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>ನಿಮ್ಮ ಫೈಲ್‌ಗಳು ಎಲ್ಲಿವೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಆದ್ದರಿಂದ ಸರ್ವರ್ ಆಫ್ ಆಗಿದ್ದರೂ ಹುಡುಕಾಟ ಅವುಗಳನ್ನು ತಕ್ಷಣ ಕಂಡುಹಿಡಿಯುತ್ತದೆ. ಇದು ಪ್ರತಿ ಫೈಲ್ ಕುರಿತ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಒಳಗೆ ಏನಿದೆ ಎಂಬುದನ್ನು &lt;b&gt;ಎಂದಿಗೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
+        <translation>ನಿಮ್ಮ ಫೈಲ್‌ಗಳು ಎಲ್ಲಿವೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಹಾಗಾಗಿ ಸರ್ವರ್ ಸಂಪರ್ಕಕ್ಕೆ ಸಿಗದಿದ್ದರೂ ಹುಡುಕಿದ ತಕ್ಷಣ ಸಿಗುತ್ತವೆ. ಪ್ರತಿ ಫೈಲ್‌ನ ಮೂಲ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ಇಡುತ್ತದೆ, ಒಳಗಿನ ವಿಷಯವನ್ನು &lt;b&gt;ಎಂದೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2038,7 +2038,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>ಹಿನ್ನೆಲೆಯಲ್ಲಿ, ಫೋನ್ ಚಾರ್ಜ್ ಆಗುತ್ತಿದ್ದರೆ ಮತ್ತು ಬ್ಯಾಟರಿ ಅರ್ಧಕ್ಕಿಂತ ಹೆಚ್ಚಿದ್ದರೆ.</translation>
+        <translation>ಹಿನ್ನೆಲೆಯಲ್ಲಿ, ಫೋನ್ ಚಾರ್ಜ್ ಆಗುತ್ತಿದ್ದು ಬ್ಯಾಟರಿ ಅರ್ಧಕ್ಕಿಂತ ಹೆಚ್ಚಿದ್ದಾಗ.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2640,39 +2640,39 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta ನಿಮ್ಮ ಸರ್ವರ್‌ಗಳಲ್ಲೂ ಹೆಚ್ಚು ವೇಗವಾಗಿ ಹುಡುಕಬಲ್ಲದು.</translation>
+        <translation>Lautta ನಿಮ್ಮ ಸರ್ವರ್‌ಗಳಲ್ಲೂ ವೇಗವಾಗಿ ಹುಡುಕಬಲ್ಲದು.</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>ಫೈಲ್‌ಗಳನ್ನು ತಕ್ಷಣ ಹುಡುಕಿ</translation>
+        <translation>ಫೈಲ್‌ಗಳು ತಕ್ಷಣ ಸಿಗುತ್ತವೆ</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>ನಿಮ್ಮ ಸರ್ವರ್‌ಗಳಲ್ಲಿ ನಿಮ್ಮ ಫೈಲ್‌ಗಳು ಎಲ್ಲಿವೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ.</translation>
+        <translation>ನಿಮ್ಮ ಯಾವ ಫೈಲ್ ಯಾವ ಸರ್ವರ್‌ನಲ್ಲಿ ಎಲ್ಲಿದೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>ಎಲ್ಲವೂ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಉಳಿಯುತ್ತದೆ</translation>
+        <translation>ಎಲ್ಲವೂ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta ಫೈಲ್ ಕುರಿತ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಒಳಗೆ ಏನಿದೆ ಎಂಬುದನ್ನು &lt;b&gt;ಎಂದಿಗೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
+        <translation>Lautta ಪ್ರತಿ ಫೈಲ್‌ನ ಮೂಲ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ಇಡುತ್ತದೆ, ಒಳಗಿನ ವಿಷಯವನ್ನು &lt;b&gt;ಎಂದೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>ಮೊದಲ ಸಿದ್ಧತೆಗೆ ಸ್ವಲ್ಪ ಸಮಯ ಬೇಕು</translation>
+        <translation>ಸಿದ್ಧತೆಗೆ ಸ್ವಲ್ಪ ಸಮಯ ಬೇಕು</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>ಮೊದಲ ಸಿದ್ಧತೆ ಹಿನ್ನೆಲೆಯಲ್ಲಿ ನಡೆಯುತ್ತದೆ, ಕೆಲವು ನಿಮಿಷಗಳಿಂದ ಒಂದು ಗಂಟೆ ತೆಗೆದುಕೊಳ್ಳುತ್ತದೆ ಮತ್ತು ಆ ಸಮಯದಲ್ಲಿ ಹೆಚ್ಚು ಬ್ಯಾಟರಿ ಬಳಸುತ್ತದೆ.</translation>
+        <translation>ಇದು ಹಿನ್ನೆಲೆಯಲ್ಲಿ ನಡೆಯುತ್ತದೆ, ಕೆಲವು ನಿಮಿಷಗಳಿಂದ ಒಂದು ಗಂಟೆ ಹಿಡಿಯುತ್ತದೆ, ಆ ಸಮಯದಲ್ಲಿ ಬ್ಯಾಟರಿ ಸ್ವಲ್ಪ ಹೆಚ್ಚು ಖರ್ಚಾಗುತ್ತದೆ.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>ಅಪ್‌ಡೇಟ್‌ಗಳು ವೇಗ ಮತ್ತು ಮಿತವ್ಯಯಿ</translation>
+        <translation>ಅಪ್‌ಡೇಟ್ ವೇಗ, ಬ್ಯಾಟರಿ ಉಳಿತಾಯ</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta ದಿನಕ್ಕೆ ಗರಿಷ್ಠ ನಾಲ್ಕು ಬಾರಿ ಬದಲಾವಣೆಗಳನ್ನು ಪರಿಶೀಲಿಸುತ್ತದೆ, ಅದು ತೆರೆದಿರುವಾಗ ಮತ್ತು Wi-Fi ನಲ್ಲಿರುವಾಗ ಮಾತ್ರ.</translation>
+        <translation>Lautta ದಿನಕ್ಕೆ ಹೆಚ್ಚೆಂದರೆ ನಾಲ್ಕು ಬಾರಿ ಬದಲಾವಣೆ ನೋಡುತ್ತದೆ, ಅದೂ ಆ್ಯಪ್ ತೆರೆದಿದ್ದು Wi-Fi ನಲ್ಲಿದ್ದಾಗ ಮಾತ್ರ.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2680,11 +2680,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>ಸರ್ವರ್‌ಗಳಲ್ಲಿ ವೇಗದ ಹುಡುಕಾಟ ಹೊಂದಿಸಬೇಕೇ?</translation>
+        <translation>ಸರ್ವರ್‌ಗಳಲ್ಲೂ ವೇಗದ ಹುಡುಕಾಟ ಆನ್ ಮಾಡಬೇಕೇ?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>ನಿಮ್ಮ ಫೋನ್ ಅಥವಾ SD ಕಾರ್ಡ್‌ನಲ್ಲಿರುವ ಫೈಲ್‌ಗಳಿಗೆ ವೇಗದ ಹುಡುಕಾಟ ಡೀಫಾಲ್ಟ್ ಆಗಿದೆ.</translation>
+        <translation>ಫೋನ್ ಮತ್ತು SD ಕಾರ್ಡ್‌ನ ಫೈಲ್‌ಗಳಿಗೆ ವೇಗದ ಹುಡುಕಾಟ ಈಗಾಗಲೇ ಆನ್ ಆಗಿದೆ.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2692,7 +2692,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>ಕೆಳಗೆ ನೀವು ಆರಿಸುವ ಸರ್ವರ್‌ಗಳಲ್ಲಿ ವೇಗದ ಹುಡುಕಾಟ.</translation>
+        <translation>ಕೆಳಗೆ ಆರಿಸಿದ ಸರ್ವರ್‌ಗಳಲ್ಲಿ ವೇಗದ ಹುಡುಕಾಟ.</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2700,7 +2700,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>ಪ್ರತಿ ಹುಡುಕಾಟವು ಸರ್ವರ್‌ನ ಪ್ರತಿಯೊಂದು ಫೋಲ್ಡರ್ ಅನ್ನು ಒಂದೊಂದಾಗಿ ನೋಡುತ್ತದೆ.</translation>
+        <translation>ಪ್ರತಿ ಹುಡುಕಾಟದಲ್ಲೂ ಸರ್ವರ್‌ನ ಎಲ್ಲಾ ಫೋಲ್ಡರ್‌ಗಳನ್ನು ಒಂದೊಂದಾಗಿ ನೋಡಲಾಗುತ್ತದೆ.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2708,15 +2708,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta ದಿನಕ್ಕೆ ಗರಿಷ್ಠ ನಾಲ್ಕು ಬಾರಿ ಬದಲಾವಣೆಗಳನ್ನು ಪರಿಶೀಲಿಸುತ್ತದೆ, ಅದು ತೆರೆದಿರುವಾಗ ಮತ್ತು Wi-Fi ನಲ್ಲಿರುವಾಗ. ನೀವು ಬಯಸಿದರೆ, ಇದು ಇನ್ನೂ ಅಪ್‌ಡೇಟ್ ಮಾಡಬಹುದು:</translation>
+        <translation>ಆ್ಯಪ್ ತೆರೆದಿದ್ದು Wi-Fi ನಲ್ಲಿದ್ದಾಗ Lautta ದಿನಕ್ಕೆ ಹೆಚ್ಚೆಂದರೆ ನಾಲ್ಕು ಬಾರಿ ಬದಲಾವಣೆ ನೋಡುತ್ತದೆ. ನೀವು ಬಯಸಿದರೆ, ಇನ್ನೂ ಹೆಚ್ಚು ಬಾರಿ ನೋಡಬಹುದು:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>ಇವೆಲ್ಲವನ್ನೂ ನೀವು ನಂತರ ಸೆಟ್ಟಿಂಗ್‌ಗಳು › ಹುಡುಕಾಟ ಎಂಬಲ್ಲಿ ಬದಲಾಯಿಸಬಹುದು.</translation>
+        <translation>ಇವೆಲ್ಲವನ್ನೂ ನಂತರ ಸೆಟ್ಟಿಂಗ್‌ಗಳು › ಹುಡುಕಾಟ ಎಂಬಲ್ಲಿ ಬದಲಾಯಿಸಬಹುದು.</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>ನಿಮ್ಮ ಫೋನ್ ಮತ್ತು SD ಕಾರ್ಡ್‌ನಲ್ಲಿ ಫೈಲ್‌ಗಳು ಎಲ್ಲಿವೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಆದ್ದರಿಂದ ಹುಡುಕಾಟ ಅವುಗಳನ್ನು ತಕ್ಷಣ ಕಂಡುಹಿಡಿಯುತ್ತದೆ. ಇದು ಪ್ರತಿ ಫೈಲ್ ಕುರಿತ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಒಳಗೆ ಏನಿದೆ ಎಂಬುದನ್ನು &lt;b&gt;ಎಂದಿಗೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
+        <translation>ಫೋನ್ ಮತ್ತು SD ಕಾರ್ಡ್‌ನ ಫೈಲ್‌ಗಳು ಎಲ್ಲಿವೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಹಾಗಾಗಿ ಹುಡುಕಿದ ತಕ್ಷಣ ಸಿಗುತ್ತವೆ. ಪ್ರತಿ ಫೈಲ್‌ನ ಮೂಲ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ಇಡುತ್ತದೆ, ಒಳಗಿನ ವಿಷಯವನ್ನು &lt;b&gt;ಎಂದೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2728,7 +2728,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>ಸೆಟ್ಟಿಂಗ್‌ಗಳು › ಖಾತೆಗಳು ಎಂಬಲ್ಲಿ ನೀವು ಸೇರಿಸುವ ಸರ್ವರ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.</translation>
+        <translation>ಸೆಟ್ಟಿಂಗ್‌ಗಳು › ಖಾತೆಗಳು ಎಂಬಲ್ಲಿ ಸೇರಿಸಿದ ಸರ್ವರ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.</translation>
     </message>
 </context>
 </TS>

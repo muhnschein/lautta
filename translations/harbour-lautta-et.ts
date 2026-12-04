@@ -2028,7 +2028,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta jätab meelde, kus sinu failid asuvad, nii et otsing leiab need kohe, isegi kui server on välja lülitatud. See jätab meelde ainult andmed iga faili kohta, &lt;b&gt;mitte kunagi&lt;/b&gt; seda, mis selle sees on.</translation>
+        <translation>Lautta mäletab, kus su failid asuvad, nii et otsing leiab need kohe, isegi kui server pole kättesaadav. See jätab meelde ainult iga faili põhiandmed, &lt;b&gt;mitte kunagi&lt;/b&gt; sisu.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2038,7 +2038,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>Taustal, kui telefon laeb ja aku on üle poole täis.</translation>
+        <translation>Taustal, kui telefon laeb ja akut on üle poole.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2640,31 +2640,31 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta oskab ka sinu serverites kiiremini otsida.</translation>
+        <translation>Lautta oskab kiiremini otsida ka sinu serveritest.</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>Leia failid kohe</translation>
+        <translation>Failid kohe käes</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>Lautta jätab meelde, kus sinu failid serverites asuvad.</translation>
+        <translation>Lautta mäletab, kus su failid serverites asuvad.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>Kõik jääb sinu telefoni</translation>
+        <translation>Kõik jääb telefoni</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta jätab meelde ainult andmed faili kohta, &lt;b&gt;mitte kunagi&lt;/b&gt; seda, mis selle sees on.</translation>
+        <translation>Lautta jätab meelde ainult faili põhiandmed, &lt;b&gt;mitte kunagi&lt;/b&gt; sisu.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Esmane seadistus võtab veidi aega</translation>
+        <translation>Ettevalmistus võtab veidi aega</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Esmane seadistus käib taustal, kestab mõnest minutist tunnini ja kasutab selle aja jooksul rohkem akut.</translation>
+        <translation>See käib taustal, kestab mõnest minutist tunnini ja kulutab sel ajal rohkem akut.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
@@ -2672,7 +2672,7 @@
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta otsib muudatusi kõige rohkem neli korda päevas ja ainult siis, kui see on avatud ja Wi-Fi-s.</translation>
+        <translation>Lautta kontrollib muudatusi kõige rohkem neli korda päevas ja ainult siis, kui see on avatud ja Wi-Fi-s.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2680,11 +2680,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Kas seadistada serverites kiirotsing?</translation>
+        <translation>Kas lülitada kiirotsing serverites sisse?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>Sinu telefonis või SD-kaardil olevate failide jaoks on kiirotsing vaikimisi sees.</translation>
+        <translation>Telefoni ja SD-kaardi failide jaoks on kiirotsing juba sees.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2700,7 +2700,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Iga otsing käib läbi kõik serveri kaustad ükshaaval.</translation>
+        <translation>Iga otsing käib serveri kõik kaustad ükshaaval läbi.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2708,7 +2708,7 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta otsib muudatusi kõige rohkem neli korda päevas, kui see on avatud ja Wi-Fi-s. Soovi korral saab see uuendada ka:</translation>
+        <translation>Lautta kontrollib muudatusi kõige rohkem neli korda päevas, kui see on avatud ja Wi-Fi-s. Soovi korral võib see kontrollida ka sagedamini:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
@@ -2716,11 +2716,11 @@
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta jätab meelde, kus failid sinu telefonis ja SD-kaardil asuvad, nii et otsing leiab need kohe. See jätab meelde ainult andmed iga faili kohta, &lt;b&gt;mitte kunagi&lt;/b&gt; seda, mis selle sees on.</translation>
+        <translation>Lautta mäletab, kus su telefoni ja SD-kaardi failid asuvad, nii et otsing leiab need kohe. See jätab meelde ainult iga faili põhiandmed, &lt;b&gt;mitte kunagi&lt;/b&gt; sisu.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
-        <translation>Sobitamine</translation>
+        <translation>Sobivus</translation>
     </message>
     <message id="lautta-index-header">
         <source>Fast search</source>
@@ -2728,7 +2728,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>Siin näed servereid, mille lisad menüüs Seaded › Kontod.</translation>
+        <translation>Siin on serverid, mille lisad menüüs Seaded › Kontod.</translation>
     </message>
 </context>
 </TS>

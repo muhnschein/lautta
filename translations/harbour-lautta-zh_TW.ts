@@ -1981,7 +1981,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta 會記住你的檔案位置，因此搜尋能立即找到它們，即使伺服器已關閉。它只記住每個檔案的相關資訊，&lt;b&gt;絕不&lt;/b&gt;記住檔案內容。</translation>
+        <translation>Lautta 會記住你的檔案位置，搜尋時馬上就能找到，即使連不上伺服器也一樣。它只記錄每個檔案的基本資訊，&lt;b&gt;絕不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -1991,7 +1991,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>在背景進行，前提是手機正在充電且電量超過一半。</translation>
+        <translation>在背景進行：手機正在充電且電量過半時。</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2584,11 +2584,11 @@
     </message>
     <message id="lautta-server-search-title">
         <source>Lautta can search your servers faster, too.</source>
-        <translation>Lautta 也能更快地搜尋你的伺服器。</translation>
+        <translation>Lautta 也能更快搜尋你的伺服器。</translation>
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>立即找到檔案</translation>
+        <translation>馬上找到檔案</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
@@ -2596,11 +2596,11 @@
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>一切都留在手機上</translation>
+        <translation>資料只留在手機上</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta 只記住檔案的相關資訊，&lt;b&gt;絕不&lt;/b&gt;記住檔案內容。</translation>
+        <translation>Lautta 只記錄檔案的基本資訊，&lt;b&gt;絕不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
@@ -2608,7 +2608,7 @@
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>首次準備在背景進行，需要幾分鐘到一小時，期間會較耗電。</translation>
+        <translation>準備工作在背景進行，需要幾分鐘到一小時，期間會比較耗電。</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
@@ -2616,7 +2616,7 @@
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta 每天最多檢查四次變更，且只在開啟並連上 Wi-Fi 時進行。</translation>
+        <translation>Lautta 每天最多檢查四次變更，而且只在 App 開啟並連上 Wi-Fi 時檢查。</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2624,11 +2624,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>要為伺服器設定快速搜尋嗎？</translation>
+        <translation>要為伺服器開啟快速搜尋嗎？</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>對於手機或 SD 卡上的檔案，快速搜尋是預設值。</translation>
+        <translation>手機和 SD 卡上的檔案已預設開啟快速搜尋。</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2636,7 +2636,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>在你於下方選擇的伺服器上使用快速搜尋。</translation>
+        <translation>在下方選取的伺服器上開啟快速搜尋。</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2644,7 +2644,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>每次搜尋都會逐一查看伺服器上的所有資料夾。</translation>
+        <translation>每次搜尋都會逐一翻查伺服器上的所有資料夾。</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2652,15 +2652,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta 每天最多檢查四次變更，只在開啟並連上 Wi-Fi 時進行。如果你願意，它也可以在以下情況更新：</translation>
+        <translation>Lautta 每天最多檢查四次變更，只在 App 開啟並連上 Wi-Fi 時檢查。如有需要，也可以更頻繁地檢查：</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>你之後可以在「設定 › 搜尋」中變更以上所有設定。</translation>
+        <translation>之後可在「設定 › 搜尋」中變更這些選項。</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta 會記住手機和 SD 卡上檔案的位置，因此搜尋能立即找到它們。它只記住每個檔案的相關資訊，&lt;b&gt;絕不&lt;/b&gt;記住檔案內容。</translation>
+        <translation>Lautta 會記住手機和 SD 卡上檔案的位置，搜尋時馬上就能找到。它只記錄每個檔案的基本資訊，&lt;b&gt;絕不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>

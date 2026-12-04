@@ -1981,7 +1981,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta 会记住你的文件位置，因此搜索能立即找到它们，即使服务器已关闭。它只记住每个文件的相关信息，&lt;b&gt;从不&lt;/b&gt;记住文件内容。</translation>
+        <translation>Lautta 会记住你的文件位置，搜索时马上就能找到，即使服务器连不上也没关系。它只记录每个文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -1991,7 +1991,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>在后台进行，前提是手机正在充电且电量超过一半。</translation>
+        <translation>在后台进行：手机正在充电且电量过半时。</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2588,7 +2588,7 @@
     </message>
     <message id="lautta-server-search-fast-title">
         <source>Find files right away</source>
-        <translation>立即找到文件</translation>
+        <translation>文件秒找到</translation>
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
@@ -2596,19 +2596,19 @@
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
-        <translation>一切都留在手机上</translation>
+        <translation>数据只留在手机上</translation>
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta 只记住文件的相关信息，&lt;b&gt;从不&lt;/b&gt;记住文件内容。</translation>
+        <translation>Lautta 只记录文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>首次准备需要一点时间</translation>
+        <translation>首次准备需要一些时间</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>首次准备在后台进行，需要几分钟到一小时，期间会更耗电。</translation>
+        <translation>准备工作在后台进行，耗时几分钟到一小时，期间耗电会多一些。</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
@@ -2616,7 +2616,7 @@
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>Lautta 每天最多检查四次更改，且仅在打开并连接 Wi-Fi 时进行。</translation>
+        <translation>Lautta 每天最多检查四次变化，而且只在应用打开并连着 Wi-Fi 时检查。</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2624,11 +2624,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>为服务器设置快速搜索？</translation>
+        <translation>为服务器开启快速搜索？</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>对于手机或 SD 卡上的文件，快速搜索是默认设置。</translation>
+        <translation>手机和 SD 卡上的文件已默认开启快速搜索。</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2636,7 +2636,7 @@
     </message>
     <message id="lautta-server-search-yes-hint">
         <source>Fast search on the servers you pick below.</source>
-        <translation>在你下方选择的服务器上使用快速搜索。</translation>
+        <translation>在下方选中的服务器上开启快速搜索。</translation>
     </message>
     <message id="lautta-server-search-no">
         <source>No</source>
@@ -2644,7 +2644,7 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>每次搜索都会逐个查看服务器上的所有文件夹。</translation>
+        <translation>每次搜索都会逐个翻查服务器上的所有文件夹。</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
@@ -2652,15 +2652,15 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>Lautta 每天最多检查四次更改，仅在打开并连接 Wi-Fi 时进行。如果你愿意，它还可以在以下情况更新：</translation>
+        <translation>Lautta 每天最多检查四次变化，仅在应用打开并连着 Wi-Fi 时检查。如果需要，也可以更频繁地检查：</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>以后可以在“设置 › 搜索”中更改所有这些。</translation>
+        <translation>以后可在“设置 › 搜索”中更改这些选项。</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta 会记住手机和 SD 卡上文件的位置，因此搜索能立即找到它们。它只记住每个文件的相关信息，&lt;b&gt;从不&lt;/b&gt;记住文件内容。</translation>
+        <translation>Lautta 会记住手机和 SD 卡上文件的位置，搜索时马上就能找到。它只记录每个文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2672,7 +2672,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>你在“设置 › 账户”中添加的服务器会显示在这里。</translation>
+        <translation>在“设置 › 账户”中添加的服务器会显示在这里。</translation>
     </message>
 </context>
 </TS>

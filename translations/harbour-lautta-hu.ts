@@ -1981,7 +1981,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>A Lautta megjegyzi, hol vannak a fájljaid, így a keresés azonnal megtalálja őket, akkor is, ha egy kiszolgáló ki van kapcsolva. Csak a fájlok adatait jegyzi meg, azt &lt;b&gt;soha&lt;/b&gt;, hogy mi van bennük.</translation>
+        <translation>A Lautta megjegyzi, hol vannak a fájljaid, így a keresés azonnal megtalálja őket, akkor is, ha egy kiszolgáló nem érhető el. Minden fájlnak csak az alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -1991,7 +1991,7 @@
     <message id="lautta-index-charger-hint">
         <source>In the background, if the phone is charging and the battery is above half.</source>
         <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
-        <translation>A háttérben, ha a telefon töltődik, és az akkumulátor félnél jobban fel van töltve.</translation>
+        <translation>A háttérben, ha a telefon töltődik, és az akkumulátor több mint félig fel van töltve.</translation>
     </message>
     <message id="lautta-index-mobile">
         <source>On mobile data</source>
@@ -2592,7 +2592,7 @@
     </message>
     <message id="lautta-server-search-fast">
         <source>Lautta remembers where your files are on your servers.</source>
-        <translation>A Lautta megjegyzi, hol vannak a fájljaid a kiszolgálóidon.</translation>
+        <translation>A Lautta megjegyzi, hol vannak a fájljaid a kiszolgálókon.</translation>
     </message>
     <message id="lautta-server-search-private-title">
         <source>Everything stays on your phone</source>
@@ -2600,23 +2600,23 @@
     </message>
     <message id="lautta-server-search-private">
         <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>A Lautta csak a fájl adatait jegyzi meg, azt &lt;b&gt;soha&lt;/b&gt;, hogy mi van benne.</translation>
+        <translation>A Lautta csak a fájl alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-server-search-setup-title">
         <source>Initial setup takes a moment</source>
-        <translation>Az első beállítás eltart egy ideig</translation>
+        <translation>Az előkészítés eltart egy darabig</translation>
     </message>
     <message id="lautta-server-search-setup">
         <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
-        <translation>Az első beállítás a háttérben fut, néhány perctől egy óráig tart, és közben több akkumulátort használ.</translation>
+        <translation>A háttérben fut, néhány perctől egy óráig tart, és közben jobban fogy az akkumulátor.</translation>
     </message>
     <message id="lautta-server-search-updates-title">
         <source>Updates are quick and efficient</source>
-        <translation>A frissítések gyorsak és takarékosak</translation>
+        <translation>A frissítés gyors és takarékos</translation>
     </message>
     <message id="lautta-server-search-updates">
         <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
-        <translation>A Lautta legfeljebb naponta négyszer keres változásokat, és csak amíg nyitva van és Wi-Fi-n van.</translation>
+        <translation>A Lautta legfeljebb naponta négyszer néz rá a változásokra, és csak akkor, ha nyitva van és Wi-Fi-n van.</translation>
     </message>
     <message id="lautta-server-search-back">
         <source>Back</source>
@@ -2624,11 +2624,11 @@
     </message>
     <message id="lautta-server-search-setup-question">
         <source>Set up fast server search?</source>
-        <translation>Beállítod a gyors keresést a kiszolgálókon?</translation>
+        <translation>Bekapcsolod a gyors keresést a kiszolgálókon?</translation>
     </message>
     <message id="lautta-server-search-device-default">
         <source>For files on your phone or your SD card, fast search is the default.</source>
-        <translation>A telefonodon vagy SD-kártyádon lévő fájloknál a gyors keresés az alapértelmezett.</translation>
+        <translation>A telefonon és az SD-kártyán lévő fájloknál a gyors keresés már be van kapcsolva.</translation>
     </message>
     <message id="lautta-server-search-yes">
         <source>Yes</source>
@@ -2644,23 +2644,23 @@
     </message>
     <message id="lautta-server-search-no-hint">
         <source>Each search looks through every folder on the server, one by one.</source>
-        <translation>Minden keresés egyenként végignézi a kiszolgáló összes mappáját.</translation>
+        <translation>Minden keresés egyenként végigjárja a kiszolgáló összes mappáját.</translation>
     </message>
     <message id="lautta-index-updates-header">
         <source>Updates</source>
-        <translation>Frissítések</translation>
+        <translation>Frissítés</translation>
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
-        <translation>A Lautta legfeljebb naponta négyszer keres változásokat, amíg nyitva van és Wi-Fi-n van. Ha szeretnéd, frissíthet még:</translation>
+        <translation>A Lautta legfeljebb naponta négyszer néz rá a változásokra, amikor nyitva van és Wi-Fi-n van. Ha szeretnéd, gyakrabban is ránézhet:</translation>
     </message>
     <message id="lautta-server-search-later">
         <source>You can change all of this later in Settings › Search.</source>
-        <translation>Mindezt később módosíthatod a Beállítások › Keresés oldalon.</translation>
+        <translation>Mindezt később a Beállítások › Keresés oldalon módosíthatod.</translation>
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>A Lautta megjegyzi, hol vannak a fájlok a telefonodon és az SD-kártyádon, így a keresés azonnal megtalálja őket. Csak a fájlok adatait jegyzi meg, azt &lt;b&gt;soha&lt;/b&gt;, hogy mi van bennük.</translation>
+        <translation>A Lautta megjegyzi, hol vannak a fájlok a telefonodon és az SD-kártyádon, így a keresés azonnal megtalálja őket. Minden fájlnak csak az alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2672,7 +2672,7 @@
     </message>
     <message id="lautta-index-servers-hint">
         <source>Servers you add in Settings › Accounts show up here.</source>
-        <translation>A Beállítások › Fiókok oldalon hozzáadott kiszolgálók itt jelennek meg.</translation>
+        <translation>Itt jelennek meg a Beállítások › Fiókok oldalon hozzáadott kiszolgálók.</translation>
     </message>
 </context>
 </TS>
