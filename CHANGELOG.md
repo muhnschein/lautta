@@ -11,6 +11,7 @@
 - Search results work like files in a folder: in the list a long press opens the item menu, now with *Show in folder*, which opens the folder and points out the file; in the grid a long press starts selection. *Select* in the pulley, or holding and dragging, picks several results to share, copy, cut or delete at once; with one picked, *More actions* offers *Show in folder* too ([#419](https://github.com/muhnschein/lautta/issues/419)).
 - When Lautta points out a file, the other items briefly dim so it stands out, even among look-alike files: after *Show in folder*, paste, extract, compress, a new folder, a saved scan and rename.
 - The selection bar offers *Share* only when every picked item is a file. No app takes a shared folder, so the button led nowhere ([#431](https://github.com/muhnschein/lautta/issues/431)).
+- Moving or copying an item into a linked folder that leads back to where it already is no longer offers *Replace*. Only *Keep both* and *Skip* are offered, as for any copy into its own folder ([#410](https://github.com/muhnschein/lautta/issues/410)).
 
 ## 1.1.1
 

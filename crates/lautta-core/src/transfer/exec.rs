@@ -188,16 +188,15 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Err(None) => return keep_both(env, plan).await,
         Err(Some(e)) => return Err(e),
     };
+    let same = existing.is_some() && same_file(env, plan).await;
     let mode = match decide(
         plan,
         existing.as_ref(),
+        same,
         env.options.resolve_all,
         can_resume,
         add_only,
     ) {
-        Decision::Proceed(_) if existing.is_some() && same_file(env, plan).await => {
-            return Ok(Outcome::Skipped)
-        }
         Decision::Proceed(m) => m,
         Decision::Skip => return Ok(Outcome::Skipped),
         Decision::KeepBoth => return keep_both(env, plan).await,
@@ -206,7 +205,9 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     match place_file(env, job, mode).await {
         Err(e) if e.kind == ErrorKind::AlreadyExists && !mode.replace => {
             match stat_dst(env, &plan.dst.path).await {
-                Ok(Some(d)) => Ok(Outcome::Ask(build_conflict(plan, &d, can_resume, add_only))),
+                Ok(Some(d)) => Ok(Outcome::Ask(build_conflict(
+                    plan, &d, false, can_resume, add_only,
+                ))),
                 Ok(None) => Err(e),
                 Err(None) => keep_both(env, plan).await,
                 Err(Some(s)) => Err(s),
@@ -597,9 +598,11 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Err(None) => return keep_both(env, plan).await,
         Err(Some(e)) => return Err(e),
     };
+    let same = existing.is_some() && same_file(env, plan).await;
     let mode = match decide(
         plan,
         existing.as_ref(),
+        same,
         env.options.resolve_all,
         can_resume,
         add_only,
@@ -630,7 +633,9 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     match env.dst.make_dir(&plan.dst.path, !mode.merge).await {
         Ok(()) => Ok(Outcome::Done),
         Err(e) if e.kind == ErrorKind::AlreadyExists => match stat_dst(env, &plan.dst.path).await {
-            Ok(Some(d)) => Ok(Outcome::Ask(build_conflict(plan, &d, can_resume, add_only))),
+            Ok(Some(d)) => Ok(Outcome::Ask(build_conflict(
+                plan, &d, false, can_resume, add_only,
+            ))),
             Ok(None) => Err(e),
             Err(None) => keep_both(env, plan).await,
             Err(Some(s)) => Err(s),
@@ -646,9 +651,11 @@ async fn is_empty_dir(env: &ItemEnv, plan: &PlanItem) -> Result<bool> {
 async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     let existing = stat_opt(&*env.dst, &plan.dst.path).await?;
+    let same = existing.is_some() && same_file(env, plan).await;
     let mode = match decide(
         plan,
         existing.as_ref(),
+        same,
         env.options.resolve_all,
         false,
         add_only(env),

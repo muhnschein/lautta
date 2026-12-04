@@ -1494,6 +1494,7 @@ mod tests {
                     &crate::entry::Entry::new(b"f", Kind::File),
                     false,
                     false,
+                    false,
                 );
                 inner.ask(pick, conflict);
             })
