@@ -1123,14 +1123,14 @@ impl Core {
         let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
         let size = handle.size();
         if size.is_some_and(too_large_to_show) {
-            return Err(Error::new(ErrorKind::Unsupported, "image too large to show"));
+            return Err(Error::new(ErrorKind::TooMuchMemory, "image too large to show"));
         }
         if let Some(hit) = self.shown_images.get(uri, size) {
             return Ok(hit);
         }
         let bytes = crate::provider::read_all(handle.as_ref(), MAX_FULL_IMAGE_BYTES + 1).await?;
         if too_large_to_show(bytes.len() as u64) {
-            return Err(Error::new(ErrorKind::Unsupported, "image too large to show"));
+            return Err(Error::new(ErrorKind::TooMuchMemory, "image too large to show"));
         }
         let orientation = exif::orientation(&bytes);
         let image = FullImage {

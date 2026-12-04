@@ -116,8 +116,9 @@ impl Core {
         let source = self.provider(&uri.location)?;
         let cache = self.paths.cache_dir().join("archives");
         tokio::fs::create_dir_all(&cache).await?;
-        let provider =
-            ArchiveProvider::open(source, uri.path.clone(), cache, Room::default(), password).await?;
+        let provider = ArchiveProvider::open(source, uri.path.clone(), cache, Room::default(), password)
+            .await
+            .map_err(|e| e.about(uri))?;
         let name = uri
             .path
             .name()
