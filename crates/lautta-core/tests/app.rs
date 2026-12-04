@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use lautta_core::app::{Core, Started};
+use lautta_core::app_home::ROW_TILES;
 use lautta_core::locations::LocationRegistry;
 use lautta_core::ops::{ConflictChoice, OperationKind};
+use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::{TransferState, WaitReason};
@@ -727,4 +729,109 @@ async fn resume_chosen_for_a_phone_folder_finishes_the_copy() {
         .unwrap();
     assert_eq!(done.state, TransferState::Completed);
     assert_eq!(std::fs::read(h.root.join("Documents/big.bin")).unwrap(), data);
+}
+
+fn recent_names(core: &Core) -> Vec<(String, String)> {
+    core.recent_rows(&RecentsFilter::default())
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.name, r.uri))
+        .collect()
+}
+
+fn recent(name: &str, uri: &str) -> (String, String) {
+    (name.to_owned(), uri.to_owned())
+}
+
+#[tokio::test]
+async fn device_recents_hide_once_gone_and_come_back_from_the_trash() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"a");
+    write(&h.root.join("Documents/b.txt"), b"b");
+    write(&h.root.join("Documents/c.txt"), b"c");
+    for (name, at) in [("a.txt", 3), ("b.txt", 2), ("c.txt", 1)] {
+        let item = uri(&format!("lautta://user-documents/{name}"));
+        h.core
+            .recents
+            .record_at(&item, name, RecentKind::Opened, at)
+            .unwrap();
+    }
+    let all = vec![
+        recent("a.txt", "lautta://user-documents/a.txt"),
+        recent("b.txt", "lautta://user-documents/b.txt"),
+        recent("c.txt", "lautta://user-documents/c.txt"),
+    ];
+    assert_eq!(recent_names(&h.core), all);
+
+    h.core
+        .delete(&[uri("lautta://user-documents/a.txt")])
+        .await
+        .unwrap();
+    std::fs::remove_file(h.root.join("Documents/c.txt")).unwrap();
+    assert_eq!(recent_names(&h.core), all[1..2], "trashed and removed elsewhere");
+    let tiles: Vec<String> = h
+        .core
+        .recent_tiles(ROW_TILES, &h.core.settings())
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(tiles, ["b.txt"], "Browse's row hides them too");
+
+    let trashed = h.core.trash.list().unwrap();
+    h.core.restore(trashed[0].id).await.unwrap();
+    write(&h.root.join("Documents/c.txt"), b"c");
+    assert_eq!(recent_names(&h.core), all, "back once they are back");
+}
+
+#[tokio::test]
+async fn recents_follow_renames() {
+    let h = home().await;
+    write(&h.root.join("Documents/x/a.txt"), b"a");
+    let folder = uri("lautta://user-documents/x");
+    let file = uri("lautta://user-documents/x/a.txt");
+    h.core
+        .recents
+        .record_at(&folder, "x", RecentKind::Opened, 2)
+        .unwrap();
+    h.core
+        .recents
+        .record_at(&file, "a.txt", RecentKind::Opened, 1)
+        .unwrap();
+    h.core.rename(&folder, b"y").await.unwrap();
+    assert_eq!(
+        recent_names(&h.core),
+        [
+            recent("y", "lautta://user-documents/y"),
+            recent("a.txt", "lautta://user-documents/y/a.txt")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn recents_follow_moves() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"a");
+    std::fs::create_dir_all(h.root.join("Documents/sub")).unwrap();
+    let a = uri("lautta://user-documents/a.txt");
+    h.core.recents.record(&a, "a.txt", RecentKind::Opened).unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![a], uri("lautta://user-documents/sub/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert_eq!(
+        recent_names(&h.core),
+        [recent("a.txt", "lautta://user-documents/sub/a.txt")]
+    );
 }

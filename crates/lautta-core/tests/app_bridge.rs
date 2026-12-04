@@ -9,6 +9,7 @@ use lautta_core::bridge::Level;
 use lautta_core::error::ErrorKind;
 use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus};
 use lautta_core::ops::OperationKind;
+use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::Uri;
@@ -262,4 +263,99 @@ async fn items_move_into_a_folder_made_on_a_server() {
         Some(&b"jpeg bytes"[..])
     );
     assert!(!fake.exists("account:1", b"photos/a.jpg"));
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+fn recent_names(core: &Core) -> Vec<String> {
+    core.recent_rows(&RecentsFilter::default())
+        .unwrap()
+        .into_iter()
+        .map(|r| r.name)
+        .collect()
+}
+
+fn photo(name: &str) -> Uri {
+    Uri::parse(&format!("lautta://nv-account:1/photos/{name}")).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_recents_hide_once_lautta_deletes_them() {
+    let fake = fake_with_files().await;
+    fake.put_file("account:1", b"photos/b.jpg", b"more bytes");
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    core.recents
+        .record_at(&photo("a.jpg"), "a.jpg", RecentKind::Opened, 2)
+        .unwrap();
+    core.recents
+        .record_at(&photo("b.jpg"), "b.jpg", RecentKind::Opened, 1)
+        .unwrap();
+    let id = core
+        .delete(&[photo("a.jpg")])
+        .await
+        .unwrap()
+        .expect("a delete transfer");
+    let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert_eq!(recent_names(&core), ["b.jpg"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_recents_hide_once_lautta_moves_them_off_the_server() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    core.recents
+        .record(&photo("a.jpg"), "a.jpg", RecentKind::Opened)
+        .unwrap();
+    let started = core
+        .copy_or_move(
+            OperationKind::Move,
+            vec![photo("a.jpg")],
+            Uri::parse("lautta://user-documents/").unwrap(),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert!(recent_names(&core).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_recents_hide_when_lautta_last_listed_their_folder_without_them() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let now = now_ms();
+    for (name, at_ms) in [
+        ("later.jpg", now + 60_000),
+        ("a.jpg", now),
+        ("gone.jpg", now - 60_000),
+    ] {
+        core.recents
+            .record_at(&photo(name), name, RecentKind::Opened, at_ms)
+            .unwrap();
+    }
+    assert_eq!(
+        recent_names(&core),
+        ["later.jpg", "a.jpg", "gone.jpg"],
+        "nothing listed yet"
+    );
+    core.list(&Uri::parse("lautta://nv-account:1/photos").unwrap(), |_| {})
+        .await
+        .unwrap();
+    assert_eq!(
+        recent_names(&core),
+        ["later.jpg", "a.jpg"],
+        "opened after that listing: kept"
+    );
 }
