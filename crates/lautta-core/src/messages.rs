@@ -290,6 +290,11 @@ mod tests {
         let m = message_for(ErrorKind::Sandbox, &MessageContext::default());
         assert_eq!(m.text, "Lautta isn't allowed to read this file.");
         assert!(m.actions.is_empty());
+        let m = message_for(ErrorKind::TooMuchMemory, &MessageContext::item("big.xz"));
+        assert_eq!(
+            m.text,
+            "Can't open big.xz. It needs more memory than Lautta allows."
+        );
     }
 
     #[test]
