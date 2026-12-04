@@ -640,8 +640,9 @@
         <translation>Đang chờ Wi-Fi</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Chưa lập chỉ mục</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Tắt</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -1978,24 +1979,29 @@
         <translation>Tìm kiếm</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta giữ một danh sách tên tệp, nên tìm kiếm có kết quả ngay khi bạn gõ và tìm được tệp trên máy chủ đang ngoại tuyến. Lautta không bao giờ đọc nội dung tệp.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Lautta ghi nhớ vị trí các tệp của bạn, nên tìm kiếm thấy chúng ngay, kể cả khi máy chủ đang tắt. Nó chỉ ghi nhớ thông tin về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; ghi nhớ nội dung bên trong.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Cập nhật khi sạc</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>Khi đang sạc</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Khi đang cắm sạc và pin trên một nửa, Lautta cũng cập nhật chỉ mục khi chạy nền.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>Chạy nền, nếu điện thoại đang sạc và pin trên một nửa.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Dùng dữ liệu di động</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Khi dùng dữ liệu di động</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta chỉ cập nhật danh sách của máy chủ khi có Wi-Fi. Khi bật, Lautta cũng dùng dữ liệu di động.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Khi không có Wi-Fi.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2528,8 +2534,9 @@
         <translation>Tìm kiếm mờ</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Tìm các tên có những chữ cái đã gõ theo đúng thứ tự, kể cả khi có chữ cái khác ở giữa. Các từ có thể theo thứ tự bất kỳ. Chữ hoa chỉ khớp với chữ hoa. Các dấu thay đổi cách một từ khớp: &apos;từ phải nằm liền trong tên, ^từ ở đầu tên, từ$ ở cuối tên, còn !từ thì không được có trong tên.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Tìm các tên có những chữ đã gõ theo đúng thứ tự, kể cả khi có chữ khác xen giữa. Các từ có thể theo thứ tự bất kỳ.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2566,6 +2573,106 @@
     <message id="lautta-err-too-much-memory-unnamed">
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Không thể mở tệp này. Tệp cần nhiều bộ nhớ hơn mức Lautta cho phép.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Điện thoại</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Để sau</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta cũng có thể tìm nhanh hơn trên máy chủ của bạn.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Tìm thấy tệp ngay</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Lautta ghi nhớ vị trí các tệp của bạn trên máy chủ.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Mọi thứ ở lại trên điện thoại</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta chỉ ghi nhớ thông tin về tệp, &lt;b&gt;không bao giờ&lt;/b&gt; ghi nhớ nội dung bên trong.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Thiết lập ban đầu mất một lúc</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>Thiết lập ban đầu chạy nền, mất từ vài phút đến một giờ và dùng nhiều pin hơn trong thời gian đó.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>Cập nhật nhanh và tiết kiệm</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, và chỉ khi ứng dụng đang mở và dùng Wi-Fi.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Quay lại</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Thiết lập tìm kiếm nhanh trên máy chủ?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>Với tệp trên điện thoại hoặc thẻ SD, tìm kiếm nhanh là mặc định.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Có</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Tìm kiếm nhanh trên các máy chủ bạn chọn bên dưới.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Không</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Mỗi lần tìm sẽ duyệt lần lượt mọi thư mục trên máy chủ.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Cập nhật</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, khi ứng dụng đang mở và dùng Wi-Fi. Nếu muốn, nó cũng có thể cập nhật:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Bạn có thể thay đổi tất cả những điều này sau trong Cài đặt › Tìm kiếm.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta ghi nhớ vị trí các tệp trên điện thoại và thẻ SD của bạn, nên tìm kiếm thấy chúng ngay. Nó chỉ ghi nhớ thông tin về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; ghi nhớ nội dung bên trong.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Khớp</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Tìm kiếm nhanh</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Máy chủ bạn thêm trong Cài đặt › Tài khoản sẽ hiện ở đây.</translation>
     </message>
 </context>
 </TS>

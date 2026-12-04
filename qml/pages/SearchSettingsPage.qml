@@ -9,6 +9,13 @@ Page {
     id: page
 
     readonly property var indexRows: IndexText.rows(JSON.parse(indexInfo.statusJson || "[]"))
+    readonly property bool hasServers: IndexText.servers(indexRows).length > 0
+    readonly property string bridgeStatus: typeof Bridge !== "undefined" ? String(Bridge.status) : "absent"
+    readonly property bool hasBridge: bridgeStatus !== "absent" && bridgeStatus !== "undefined"
+    //% "Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, <b>never</b> what's inside."
+    readonly property string serversIntro: qsTrId("lautta-index-explain")
+    //% "Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, <b>never</b> what's inside."
+    readonly property string deviceIntro: qsTrId("lautta-index-explain-device")
 
     objectName: "searchSettingsPage"
     allowedOrientations: Orientation.All
@@ -32,34 +39,35 @@ Page {
                 title: qsTrId("lautta-settings-search")
             }
 
+            SectionHeader {
+                //% "Matching"
+                text: qsTrId("lautta-search-settings-matching-header")
+            }
+
             SettingSwitch {
                 objectName: "searchFuzzy"
                 settingKey: "search_fuzzy"
                 //% "Fuzzy search"
                 text: qsTrId("lautta-search-fuzzy")
-                //% "Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: 'word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name."
+                //% "Finds names that have the typed letters in order, also with other letters between them. Words can be in any order."
                 description: qsTrId("lautta-search-fuzzy-hint")
             }
 
-            Item {
-                width: 1
-                height: Theme.paddingLarge
+            SectionHeader {
+                //% "Fast search"
+                text: qsTrId("lautta-index-header")
             }
 
             Label {
                 objectName: "indexIntro"
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
+                bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
+                textFormat: Text.StyledText
                 color: Theme.secondaryHighlightColor
                 font.pixelSize: Theme.fontSizeSmall
-                //% "Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain."
-                text: qsTrId("lautta-index-explain")
-            }
-
-            Item {
-                width: 1
-                height: Theme.paddingLarge
+                text: page.hasServers ? page.serversIntro : page.deviceIntro
             }
 
             Repeater {
@@ -107,21 +115,52 @@ Page {
                 }
             }
 
+            Label {
+                objectName: "indexServersHint"
+                visible: !page.hasServers && page.hasBridge
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
+                //% "Servers you add in Settings › Accounts show up here."
+                text: qsTrId("lautta-index-servers-hint")
+            }
+
+            SectionHeader {
+                //% "Updates"
+                text: qsTrId("lautta-index-updates-header")
+            }
+
+            Label {
+                objectName: "indexUpdatesIntro"
+                visible: page.hasServers
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                bottomPadding: Theme.paddingMedium
+                wrapMode: Text.Wrap
+                color: Theme.secondaryHighlightColor
+                font.pixelSize: Theme.fontSizeSmall
+                //% "Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:"
+                text: qsTrId("lautta-index-updates-explain")
+            }
+
             SettingSwitch {
                 objectName: "indexOnCharger"
                 settingKey: "index_on_charger"
-                //% "Update while charging"
+                //% "While charging"
                 text: qsTrId("lautta-index-charger")
-                //% "With the charger in and the battery above half, Lautta also updates the index while it runs in the background."
+                //% "In the background, if the phone is charging and the battery is above half."
                 description: qsTrId("lautta-index-charger-hint")
             }
 
             SettingSwitch {
                 objectName: "indexOnMobile"
+                visible: page.hasServers
                 settingKey: "index_on_mobile"
-                //% "Use mobile data"
+                //% "On mobile data"
                 text: qsTrId("lautta-index-mobile")
-                //% "Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too."
+                //% "When there is no Wi-Fi."
                 description: qsTrId("lautta-index-mobile-hint")
             }
         }

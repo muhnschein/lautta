@@ -28,8 +28,21 @@ function rows(lines) {
 }
 
 function name(row) {
-    //% "This device"
-    return row.kind === "device" ? qsTrId("lautta-search-group-device") : row.name
+    //% "Phone"
+    return row.kind === "device" ? qsTrId("lautta-index-device") : row.name
+}
+
+function servers(rows) {
+    return rows.filter(function (r) { return r.kind === "server" })
+}
+
+function offer(rows, asked) {
+    var list = servers(rows)
+    if (asked)
+        return "done"
+    if (list.length === 0)
+        return "wait"
+    return list.some(function (r) { return r.wanted }) ? "done" : "show"
 }
 
 function status(row) {
@@ -50,7 +63,7 @@ function status(row) {
         //% "Waiting for Wi-Fi"
         return qsTrId("lautta-index-state-wifi")
     case "off":
-        //% "Not indexed"
+        //% "Off"
         return qsTrId("lautta-index-state-off")
     default:
         //% "Waiting"

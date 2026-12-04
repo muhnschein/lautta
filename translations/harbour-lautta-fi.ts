@@ -648,8 +648,9 @@
         <translation>Odotetaan Wi-Fi-yhteyttä</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Ei indeksoitu</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Pois</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -2025,24 +2026,29 @@
         <translation>Haku</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta pitää luetteloa tiedostonimistä, joten haku vastaa jo kirjoittaessasi ja löytää tiedostoja myös palvelimilta, joihin ei ole yhteyttä. Se ei koskaan lue tiedostojen sisältöä.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Lautta muistaa, missä tiedostosi ovat, joten haku löytää ne heti, vaikka palvelin olisi sammutettu. Se muistaa vain tietoja kustakin tiedostosta, &lt;b&gt;ei koskaan&lt;/b&gt; sen sisältöä.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Päivitä latauksen aikana</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>Latauksen aikana</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Kun laturi on kytketty ja akun varaus on yli puolet, Lautta päivittää hakuindeksiä myös taustalla.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>Taustalla, jos puhelin latautuu ja akkua on yli puolet.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Käytä mobiilidataa</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Mobiilidatalla</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta päivittää palvelinten luettelot vain Wi-Fi-yhteydellä. Kun tämä on päällä, se käyttää myös mobiilidataa.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Kun Wi-Fi-yhteyttä ei ole.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2584,8 +2590,9 @@
         <translation>Sumea haku</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Löytää nimet, joissa kirjoitetut kirjaimet ovat tässä järjestyksessä, vaikka niiden välissä olisi muita kirjaimia. Sanat voivat olla missä tahansa järjestyksessä. Iso kirjain vastaa vain isoa kirjainta. Merkit muuttavat sitä, miten sana täsmää: &apos;sana on oltava nimessä yhtenäisenä, ^sana nimen alussa, sana$ nimen lopussa, eikä !sana saa olla nimessä.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Löytää nimet, joissa kirjoitetut kirjaimet ovat tässä järjestyksessä, myös muiden kirjainten välissä. Sanat voivat olla missä järjestyksessä tahansa.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2622,6 +2629,106 @@
     <message id="lautta-err-too-much-memory-unnamed">
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Tätä tiedostoa ei voi avata. Se tarvitsee enemmän muistia kuin Lautta sallii.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Puhelin</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Ei nyt</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta voi hakea nopeammin myös palvelimiltasi.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Löydä tiedostot heti</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Lautta muistaa, missä tiedostosi ovat palvelimillasi.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Kaikki pysyy puhelimessasi</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta muistaa vain tietoja tiedostosta, &lt;b&gt;ei koskaan&lt;/b&gt; sen sisältöä.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Ensimmäinen valmistelu vie hetken</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>Ensimmäinen valmistelu toimii taustalla, kestää muutamasta minuutista tuntiin ja kuluttaa sillä aikaa enemmän akkua.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>Päivitykset ovat nopeita ja säästeliäitä</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta etsii muutoksia enintään neljä kertaa päivässä, ja vain kun se on auki ja Wi-Fi-yhteydessä.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Takaisin</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Otetaanko nopea haku käyttöön palvelimilla?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>Puhelimesi ja SD-korttisi tiedostoille nopea haku on oletuksena.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Kyllä</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Nopea haku alta valitsemillasi palvelimilla.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Ei</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Jokainen haku käy läpi palvelimen kaikki kansiot yksi kerrallaan.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Päivitykset</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <translation>Lautta etsii muutoksia enintään neljä kertaa päivässä, kun se on auki ja Wi-Fi-yhteydessä. Halutessasi se voi päivittää myös:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Voit muuttaa näitä myöhemmin kohdassa Asetukset › Haku.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta muistaa, missä puhelimesi ja SD-korttisi tiedostot ovat, joten haku löytää ne heti. Se muistaa vain tietoja kustakin tiedostosta, &lt;b&gt;ei koskaan&lt;/b&gt; sen sisältöä.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Vastaavuus</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Nopea haku</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Kohdassa Asetukset › Tilit lisäämäsi palvelimet näkyvät tässä.</translation>
     </message>
 </context>
 </TS>

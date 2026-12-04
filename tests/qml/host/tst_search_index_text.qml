@@ -31,7 +31,17 @@ QtObject {
              "failed", "a full index marks the device as failing too")
         same(IndexText.rows([line("user-a", "device", "ready", 1, 9, true), line("user-b", "device", "nospace", 1, 9, true)])[0].state,
              "nospace", "a full index marks the device")
-        same(IndexText.name(rows[0]), "lautta-search-group-device", "the device row has its own name")
+        same(IndexText.name(rows[0]), "lautta-index-device", "the device row has its own name")
+        same(IndexText.servers(rows).map(function (r) { return r.location }), ["nv-nas"], "servers are the server rows")
+        var device = [line("user-a", "device", "ready", 1, 9, true), line("vol-sd", "volume", "ready", 1, 9, true)]
+        var off = line("nv-nas", "server", "off", 0, -1, false)
+        var on = line("nv-dav", "server", "ready", 5, 9, true)
+        same(IndexText.offer(IndexText.rows(device.concat([off])), false), "show",
+             "servers none of which is searched fast get the offer")
+        same(IndexText.offer(IndexText.rows(device.concat([off])), true), "done", "once asked, never again")
+        same(IndexText.offer(IndexText.rows(device), false), "wait", "without servers the offer waits for one")
+        same(IndexText.offer(IndexText.rows(device.concat([off, on])), false), "done",
+             "a server already searched fast means the choice was made")
         same(["ready", "crawling", "failed", "off", "pending", "wifi", "nospace"].map(function (s) {
             return IndexText.status({ "state": s, "names": 3 })
         }), ["lautta-index-state-ready", "lautta-index-state-updating", "lautta-index-state-unreachable",
