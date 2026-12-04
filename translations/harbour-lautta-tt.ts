@@ -2559,5 +2559,13 @@
         <source>Playlists</source>
         <translation>Плейлистлар</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>%1: ачып булмый. Аңа Lautta рөхсәт иткәннән күбрәк хәтер кирәк.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Бу файлны ачып булмый. Аңа Lautta рөхсәт иткәннән күбрәк хәтер кирәк.</translation>
+    </message>
 </context>
 </TS>

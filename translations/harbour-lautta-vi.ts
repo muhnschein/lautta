@@ -2559,5 +2559,13 @@
         <source>Playlists</source>
         <translation>Danh sách phát</translation>
     </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Không thể mở %1. Tệp cần nhiều bộ nhớ hơn mức Lautta cho phép.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Không thể mở tệp này. Tệp cần nhiều bộ nhớ hơn mức Lautta cho phép.</translation>
+    </message>
 </context>
 </TS>

@@ -19,7 +19,11 @@ Item {
     function context(subject) {
         if (!subject)
             return {}
-        return { "item": Operations.displayPath(subject), "location": App.locationName(subject) }
+        return {
+            "item": Operations.displayPath(subject),
+            "name": App.nameOf(subject),
+            "location": App.locationName(subject)
+        }
     }
 
     function receiveShare(resources) {
