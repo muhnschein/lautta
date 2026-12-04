@@ -223,6 +223,11 @@ mod tests {
             ("home.svg", 48, 2.0),
             ("lautta.svg", 72, 3.0),
             ("lautta.svg", 168, 3.5),
+            ("search-servers.svg", 192, 3.0),
+            ("gauge.svg", 96, 3.0),
+            ("shield.svg", 96, 3.0),
+            ("bricks.svg", 96, 3.0),
+            ("leaf.svg", 96, 3.0),
         ] {
             let alpha = drawn(name, side, stroke);
             assert!(!alpha.is_empty(), "{name} at {side} px not drawn");

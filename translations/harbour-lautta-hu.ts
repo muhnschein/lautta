@@ -640,8 +640,9 @@
         <translation>Várakozás Wi-Fi-re</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Nincs indexelve</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Ki</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -1978,24 +1979,29 @@
         <translation>Keresés</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>A Lautta listát vezet a fájlnevekről, így a keresés gépelés közben válaszol, és az offline kiszolgálókon lévő fájlokat is megtalálja. A fájlok tartalmát soha nem olvassa.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>A Lautta megjegyzi, hol vannak a fájljaid, így a keresés azonnal megtalálja őket, akkor is, ha egy kiszolgáló nem érhető el. Minden fájlnak csak az alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Frissítés töltés közben</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>Töltés közben</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Ha a töltő csatlakoztatva van, és az akkumulátor félnél jobban fel van töltve, a Lautta a háttérben futva is frissíti az indexet.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>A háttérben, ha a telefon töltődik, és az akkumulátor több mint félig fel van töltve.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Mobiladat használata</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Mobiladattal</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>A Lautta csak Wi-Fi-n frissíti a kiszolgálók listáit. Bekapcsolva mobiladatot is használ.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Ha nincs Wi-Fi.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2528,8 +2534,9 @@
         <translation>Közelítő keresés</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Megtalálja azokat a neveket, amelyekben a beírt betűk ebben a sorrendben szerepelnek, akkor is, ha más betűk vannak közöttük. A szavak bármilyen sorrendben állhatnak. A nagybetű csak nagybetűvel egyezik. A jelek megváltoztatják, hogyan egyezik egy szó: a &apos;szó egyben kell szerepeljen a névben, a ^szó az elején, a szó$ a végén, a !szó pedig nem szerepelhet a névben.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Olyan neveket talál, amelyekben a beírt betűk ebben a sorrendben szerepelnek, akár más betűkkel közöttük. A szavak bármilyen sorrendben lehetnek.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2574,6 +2581,106 @@
     <message id="lautta-dir-err-unreachable-hint-unnamed">
         <source>Opens by itself once the server is back.</source>
         <translation>Magától megnyílik, amint a kiszolgáló újra elérhető.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Telefon</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Most nem</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>A Lautta a kiszolgálóidon is gyorsabban tud keresni.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Fájlok azonnal</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>A Lautta megjegyzi, hol vannak a fájljaid a kiszolgálókon.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Minden a telefonodon marad</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>A Lautta csak a fájl alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Az előkészítés eltart egy darabig</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>A háttérben fut, néhány perctől egy óráig tart, és közben jobban fogy az akkumulátor.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>A frissítés gyors és takarékos</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>A Lautta legfeljebb naponta négyszer néz rá a változásokra, és csak akkor, ha nyitva van és Wi-Fi-n van.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Vissza</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Bekapcsolod a gyors keresést a kiszolgálókon?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>A telefonon és az SD-kártyán lévő fájloknál a gyors keresés már be van kapcsolva.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Igen</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Gyors keresés a lent kiválasztott kiszolgálókon.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Nem</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Minden keresés egyenként végigjárja a kiszolgáló összes mappáját.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Frissítés</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>A Lautta legfeljebb naponta négyszer néz rá a változásokra, amikor nyitva van és Wi-Fi-n van. Ha szeretnéd, gyakrabban is ránézhet:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Mindezt később a Beállítások › Keresés oldalon módosíthatod.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>A Lautta megjegyzi, hol vannak a fájlok a telefonodon és az SD-kártyádon, így a keresés azonnal megtalálja őket. Minden fájlnak csak az alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Egyezés</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Gyors keresés</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Itt jelennek meg a Beállítások › Fiókok oldalon hozzáadott kiszolgálók.</translation>
     </message>
 </context>
 </TS>

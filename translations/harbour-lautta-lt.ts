@@ -656,8 +656,9 @@
         <translation>Laukiama Wi-Fi</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Neindeksuota</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Išjungta</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -2072,24 +2073,29 @@
         <translation>Paieška</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta saugo failų pavadinimų sąrašą, todėl paieška atsako jau rašant ir randa failus net neprisijungusiuose serveriuose. Lautta niekada neskaito failų turinio.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Lautta įsimena, kur yra tavo failai, todėl paieška juos randa iškart, net kai serveris nepasiekiamas. Ji įsimena tik pagrindinius kiekvieno failo duomenis, &lt;b&gt;niekada&lt;/b&gt; jo turinio.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Atnaujinti kraunant</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>Kraunant</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Kai įkroviklis prijungtas, o akumuliatorius įkrautas daugiau nei per pusę, Lautta atnaujina rodyklę ir veikdama fone.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>Fone, kai telefonas kraunamas ir baterija įkrauta daugiau nei per pusę.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Naudoti mobiliuosius duomenis</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Mobiliaisiais duomenimis</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta atnaujina serverių sąrašus tik per Wi-Fi. Įjungus šią parinktį, naudojami ir mobilieji duomenys.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Kai nėra Wi-Fi.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2640,8 +2646,9 @@
         <translation>Apytikslė paieška</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Randa pavadinimus, kuriuose įvestos raidės yra šia tvarka, net jei tarp jų yra kitų raidžių. Žodžiai gali būti bet kokia tvarka. Didžioji raidė atitinka tik didžiąją raidę. Ženklai keičia, kaip žodis atitinka: &apos;žodis turi būti pavadinime ištisai, ^žodis pradžioje, žodis$ pabaigoje, o !žodis pavadinime būti negali.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Randa pavadinimus, kuriuose įvestos raidės yra ta pačia tvarka, net jei tarp jų yra kitų raidžių. Žodžiai gali būti bet kokia tvarka.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2686,6 +2693,106 @@
     <message id="lautta-dir-err-unreachable-hint-unnamed">
         <source>Opens by itself once the server is back.</source>
         <translation>Atsidarys savaime, kai serveris vėl bus pasiekiamas.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Telefonas</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Ne dabar</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta gali greičiau ieškoti ir tavo serveriuose.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Failai iškart</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Lautta įsimena, kur tavo serveriuose yra failai.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Viskas lieka telefone</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta įsimena tik pagrindinius failo duomenis, &lt;b&gt;niekada&lt;/b&gt; jo turinio.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Paruošimas šiek tiek užtrunka</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>Jis vyksta fone, trunka nuo kelių minučių iki valandos ir tuo metu greičiau eikvoja bateriją.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>Atnaujinimai greiti ir taupūs</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta tikrina pakeitimus ne dažniau kaip keturis kartus per dieną ir tik tada, kai yra atidaryta ir prijungta prie Wi-Fi.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Atgal</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Įjungti greitą paiešką serveriuose?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>Telefono ir SD kortelės failams greita paieška jau įjungta.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Taip</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Greita paieška žemiau pasirinktuose serveriuose.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Ne</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Kiekviena paieška po vieną pereina visus serverio aplankus.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Atnaujinimai</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>Lautta tikrina pakeitimus ne dažniau kaip keturis kartus per dieną, kai yra atidaryta ir prijungta prie Wi-Fi. Jei nori, ji gali tikrinti ir dažniau:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Visa tai vėliau gali pakeisti skiltyje Nustatymai › Paieška.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta įsimena, kur yra tavo telefono ir SD kortelės failai, todėl paieška juos randa iškart. Ji įsimena tik pagrindinius kiekvieno failo duomenis, &lt;b&gt;niekada&lt;/b&gt; jo turinio.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Atitikimas</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Greita paieška</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Čia rodomi serveriai, kuriuos pridedi skiltyje Nustatymai › Paskyros.</translation>
     </message>
 </context>
 </TS>

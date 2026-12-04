@@ -5,6 +5,7 @@
 - Search is fuzzy now: it finds names that have the typed letters in order, with the words in any order. "anrep" and "report annual" both find "Annual - Report 2025.pdf". `'word`, `^word`, `word$` and `!word` narrow a search further ([#418](https://github.com/muhnschein/lautta/issues/418)).
 - Search results are one list with the best matches first, and every result names its place ([#420](https://github.com/muhnschein/lautta/issues/420)).
 - Fuzzy search can be turned off in *Settings › Search*.
+- The first time you search while servers are set up, Lautta offers fast search on your servers too, explains what it means, and lets you pick the servers. *Settings › Search* now has three parts, *Matching*, *Fast search* and *Updates*, in plainer words.
 - In the PDF viewer's *Pages*, a document of landscape pages gets landscape tiles, so the pages fill them. Before, every tile was shaped for a portrait page, which left a wide empty band above each landscape page.
 - The cover has two actions: Home opens Lautta on Home, Search opens search across all places ([#144](https://github.com/muhnschein/lautta/issues/144)).
 - Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. The folders themselves keep their names ([#416](https://github.com/muhnschein/lautta/issues/416)).

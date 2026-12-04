@@ -648,8 +648,9 @@
         <translation>Wi-Fi ਦੀ ਉਡੀਕ</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>ਇੰਡੈਕਸ ਨਹੀਂ ਕੀਤਾ</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>ਬੰਦ</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -2025,24 +2026,29 @@
         <translation>ਖੋਜ</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta ਫ਼ਾਈਲਾਂ ਦੇ ਨਾਂਵਾਂ ਦੀ ਸੂਚੀ ਰੱਖਦਾ ਹੈ, ਤਾਂ ਕਿ ਖੋਜ ਲਿਖਦੇ-ਲਿਖਦੇ ਨਤੀਜੇ ਦੇਵੇ ਅਤੇ ਆਫ਼ਲਾਈਨ ਸਰਵਰਾਂ ਉੱਤੇ ਵੀ ਫ਼ਾਈਲਾਂ ਲੱਭੇ। ਇਹ ਕਦੇ ਨਹੀਂ ਪੜ੍ਹਦਾ ਕਿ ਫ਼ਾਈਲਾਂ ਵਿੱਚ ਕੀ ਹੈ।</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>ਤੁਹਾਡੀਆਂ ਫ਼ਾਈਲਾਂ ਕਿੱਥੇ ਹਨ, Lautta ਇਹ ਯਾਦ ਰੱਖਦਾ ਹੈ, ਇਸ ਲਈ ਸਰਵਰ ਨਾਲ ਕਨੈਕਸ਼ਨ ਨਾ ਹੋਵੇ ਤਾਂ ਵੀ ਖੋਜਦੇ ਹੀ ਝੱਟ ਮਿਲ ਜਾਂਦੀਆਂ ਹਨ। ਇਹ ਹਰ ਫ਼ਾਈਲ ਦੀ ਸਿਰਫ਼ ਮੁੱਢਲੀ ਜਾਣਕਾਰੀ ਰੱਖਦਾ ਹੈ, ਅੰਦਰਲੀ ਸਮੱਗਰੀ &lt;b&gt;ਕਦੇ&lt;/b&gt; ਨਹੀਂ।</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>ਚਾਰਜ ਹੋਣ ਵੇਲੇ ਅੱਪਡੇਟ ਕਰੋ</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>ਚਾਰਜ ਹੋਣ ਵੇਲੇ</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>ਚਾਰਜਰ ਲੱਗਾ ਹੋਣ ਅਤੇ ਬੈਟਰੀ ਅੱਧੀ ਤੋਂ ਵੱਧ ਹੋਣ ਉੱਤੇ, Lautta ਪਿਛੋਕੜ ਵਿੱਚ ਚੱਲਦੇ ਸਮੇਂ ਵੀ ਇੰਡੈਕਸ ਅੱਪਡੇਟ ਕਰਦਾ ਹੈ।</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>ਪਿੱਛੇ ਚੱਲਦਾ ਹੈ, ਜਦੋਂ ਫ਼ੋਨ ਚਾਰਜ ਹੋ ਰਿਹਾ ਹੋਵੇ ਅਤੇ ਬੈਟਰੀ ਅੱਧੀ ਤੋਂ ਵੱਧ ਹੋਵੇ।</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>ਮੋਬਾਈਲ ਡਾਟਾ ਵਰਤੋ</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>ਮੋਬਾਈਲ ਡਾਟਾ ਉੱਤੇ</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta ਸਰਵਰਾਂ ਦੀਆਂ ਸੂਚੀਆਂ ਸਿਰਫ਼ Wi-Fi ਉੱਤੇ ਅੱਪਡੇਟ ਕਰਦਾ ਹੈ। ਇਸ ਦੇ ਚਾਲੂ ਹੋਣ ਉੱਤੇ, ਇਹ ਮੋਬਾਈਲ ਡਾਟਾ ਵੀ ਵਰਤਦਾ ਹੈ।</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>ਜਦੋਂ Wi-Fi ਨਾ ਹੋਵੇ।</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2584,8 +2590,9 @@
         <translation>ਅੰਦਾਜ਼ਨ ਖੋਜ</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>ਅਜਿਹੇ ਨਾਂ ਲੱਭਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਵਿੱਚ ਲਿਖੇ ਅੱਖਰ ਇਸੇ ਤਰਤੀਬ ਵਿੱਚ ਹੋਣ, ਭਾਵੇਂ ਵਿਚਕਾਰ ਹੋਰ ਅੱਖਰ ਵੀ ਹੋਣ। ਸ਼ਬਦ ਕਿਸੇ ਵੀ ਤਰਤੀਬ ਵਿੱਚ ਹੋ ਸਕਦੇ ਹਨ। ਵੱਡਾ ਅੱਖਰ ਸਿਰਫ਼ ਵੱਡੇ ਅੱਖਰ ਨਾਲ ਮਿਲਦਾ ਹੈ। ਚਿੰਨ੍ਹ ਬਦਲਦੇ ਹਨ ਕਿ ਸ਼ਬਦ ਕਿਵੇਂ ਮਿਲਦਾ ਹੈ: &apos;ਸ਼ਬਦ ਨਾਂ ਵਿੱਚ ਇਕੱਠਾ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ, ^ਸ਼ਬਦ ਸ਼ੁਰੂ ਵਿੱਚ, ਸ਼ਬਦ$ ਅੰਤ ਵਿੱਚ, ਅਤੇ !ਸ਼ਬਦ ਨਾਂ ਵਿੱਚ ਨਹੀਂ ਹੋਣਾ ਚਾਹੀਦਾ।</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>ਅਜਿਹੇ ਨਾਂ ਲੱਭਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਵਿੱਚ ਟਾਈਪ ਕੀਤੇ ਅੱਖਰ ਇਸੇ ਕ੍ਰਮ ਵਿੱਚ ਹੋਣ, ਭਾਵੇਂ ਵਿਚਕਾਰ ਹੋਰ ਅੱਖਰ ਹੋਣ। ਸ਼ਬਦ ਕਿਸੇ ਵੀ ਕ੍ਰਮ ਵਿੱਚ ਹੋ ਸਕਦੇ ਹਨ।</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2630,6 +2637,106 @@
     <message id="lautta-dir-err-unreachable-hint-unnamed">
         <source>Opens by itself once the server is back.</source>
         <translation>ਸਰਵਰ ਦੁਬਾਰਾ ਉਪਲਬਧ ਹੁੰਦੇ ਹੀ ਆਪਣੇ ਆਪ ਖੁੱਲ੍ਹ ਜਾਵੇਗਾ।</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>ਫ਼ੋਨ</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>ਹੁਣੇ ਨਹੀਂ</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta ਤੁਹਾਡੇ ਸਰਵਰਾਂ ਉੱਤੇ ਵੀ ਤੇਜ਼ੀ ਨਾਲ ਖੋਜ ਸਕਦਾ ਹੈ।</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>ਫ਼ਾਈਲਾਂ ਝੱਟ ਮਿਲਣ</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>ਤੁਹਾਡੀ ਕਿਹੜੀ ਫ਼ਾਈਲ ਕਿਹੜੇ ਸਰਵਰ ਉੱਤੇ ਕਿੱਥੇ ਹੈ, Lautta ਇਹ ਯਾਦ ਰੱਖਦਾ ਹੈ।</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>ਸਭ ਕੁਝ ਤੁਹਾਡੇ ਫ਼ੋਨ ਉੱਤੇ ਹੀ</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta ਹਰ ਫ਼ਾਈਲ ਦੀ ਸਿਰਫ਼ ਮੁੱਢਲੀ ਜਾਣਕਾਰੀ ਰੱਖਦਾ ਹੈ, ਅੰਦਰਲੀ ਸਮੱਗਰੀ &lt;b&gt;ਕਦੇ&lt;/b&gt; ਨਹੀਂ।</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>ਤਿਆਰੀ ਵਿੱਚ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗਦਾ ਹੈ</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>ਇਹ ਪਿੱਛੇ ਚੱਲਦੀ ਹੈ, ਕੁਝ ਮਿੰਟਾਂ ਤੋਂ ਇੱਕ ਘੰਟਾ ਲੱਗਦਾ ਹੈ, ਅਤੇ ਉਦੋਂ ਬੈਟਰੀ ਥੋੜ੍ਹੀ ਵੱਧ ਖ਼ਰਚ ਹੁੰਦੀ ਹੈ।</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>ਅੱਪਡੇਟ ਤੇਜ਼, ਬੈਟਰੀ ਦੀ ਬੱਚਤ</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta ਦਿਨ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ ਚਾਰ ਵਾਰ ਬਦਲਾਅ ਵੇਖਦਾ ਹੈ, ਉਹ ਵੀ ਤਾਂ ਹੀ ਜਦੋਂ ਐਪ ਖੁੱਲ੍ਹੀ ਹੋਵੇ ਅਤੇ Wi-Fi ਉੱਤੇ ਹੋਵੇ।</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>ਪਿੱਛੇ</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>ਸਰਵਰਾਂ ਉੱਤੇ ਵੀ ਤੇਜ਼ ਖੋਜ ਚਾਲੂ ਕਰੀਏ?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>ਫ਼ੋਨ ਅਤੇ SD ਕਾਰਡ ਦੀਆਂ ਫ਼ਾਈਲਾਂ ਲਈ ਤੇਜ਼ ਖੋਜ ਪਹਿਲਾਂ ਹੀ ਚਾਲੂ ਹੈ।</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>ਹਾਂ</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>ਹੇਠਾਂ ਚੁਣੇ ਸਰਵਰਾਂ ਉੱਤੇ ਤੇਜ਼ ਖੋਜ।</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>ਨਹੀਂ</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>ਹਰ ਖੋਜ ਵਿੱਚ ਸਰਵਰ ਦੇ ਸਾਰੇ ਫ਼ੋਲਡਰ ਇੱਕ-ਇੱਕ ਕਰਕੇ ਵੇਖੇ ਜਾਂਦੇ ਹਨ।</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>ਅੱਪਡੇਟ</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>ਐਪ ਖੁੱਲ੍ਹੀ ਹੋਵੇ ਅਤੇ Wi-Fi ਉੱਤੇ ਹੋਵੇ, ਤਾਂ Lautta ਦਿਨ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ ਚਾਰ ਵਾਰ ਬਦਲਾਅ ਵੇਖਦਾ ਹੈ। ਤੁਸੀਂ ਚਾਹੋ ਤਾਂ ਇਹ ਹੋਰ ਵਾਰ ਵੀ ਵੇਖ ਸਕਦਾ ਹੈ:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>ਇਹ ਸਭ ਤੁਸੀਂ ਬਾਅਦ ਵਿੱਚ ਸੈਟਿੰਗਾਂ › ਖੋਜ ਵਿੱਚ ਬਦਲ ਸਕਦੇ ਹੋ।</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>ਫ਼ੋਨ ਅਤੇ SD ਕਾਰਡ ਦੀਆਂ ਫ਼ਾਈਲਾਂ ਕਿੱਥੇ ਹਨ, Lautta ਇਹ ਯਾਦ ਰੱਖਦਾ ਹੈ, ਇਸ ਲਈ ਖੋਜਦੇ ਹੀ ਝੱਟ ਮਿਲ ਜਾਂਦੀਆਂ ਹਨ। ਇਹ ਹਰ ਫ਼ਾਈਲ ਦੀ ਸਿਰਫ਼ ਮੁੱਢਲੀ ਜਾਣਕਾਰੀ ਰੱਖਦਾ ਹੈ, ਅੰਦਰਲੀ ਸਮੱਗਰੀ &lt;b&gt;ਕਦੇ&lt;/b&gt; ਨਹੀਂ।</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>ਮੇਲ</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>ਤੇਜ਼ ਖੋਜ</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>ਸੈਟਿੰਗਾਂ › ਖਾਤੇ ਵਿੱਚ ਜੋੜੇ ਸਰਵਰ ਇੱਥੇ ਦਿਸਣਗੇ।</translation>
     </message>
 </context>
 </TS>

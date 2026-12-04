@@ -13,6 +13,7 @@ import "../components/ErrorText.js" as ErrorText
 import "../components/search/SearchText.js" as SearchText
 import "../components/search/SearchGroups.js" as SearchGroups
 import "../components/search/Marks.js" as Marks
+import "../components/search/IndexText.js" as IndexText
 
 Page {
     id: page
@@ -73,10 +74,25 @@ Page {
     allowedOrientations: Orientation.All
     onStatusChanged: {
         App.setSearchOpen(status === PageStatus.Active)
+        if (status === PageStatus.Active && page.offerServerSearch())
+            return
         if (status === PageStatus.Active && !searched)
             searchField.forceActiveFocus()
         else if (status === PageStatus.Deactivating)
             page.remember()
+    }
+
+    function offerServerSearch() {
+        if (App.setting("search_servers_asked") === true || (rootUri.length > 0 && !App.isRemote(rootUri)))
+            return false
+        offerInfo.refresh()
+        var state = IndexText.offer(IndexText.rows(JSON.parse(offerInfo.statusJson || "[]")), false)
+        if (state === "done")
+            App.setSetting("search_servers_asked", "true")
+        if (state !== "show")
+            return false
+        offerLater.restart()
+        return true
     }
 
     function remember() {
@@ -221,6 +237,20 @@ Page {
     }
 
     ViewerPrefetch { id: prefetch }
+
+    IndexInfo { id: offerInfo }
+
+    PageQueue { id: offerQueue }
+
+    Timer {
+        id: offerLater
+
+        interval: 0
+        onTriggered: {
+            if (page.status === PageStatus.Active)
+                offerQueue.push(Qt.resolvedUrl("../dialogs/ServerSearchIntroDialog.qml"), { "returnTo": page })
+        }
+    }
 
     GridMetrics { id: gridMetrics }
 

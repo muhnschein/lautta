@@ -640,8 +640,9 @@
         <translation>正在等待 Wi-Fi</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>未建立索引</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>关</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -1978,24 +1979,29 @@
         <translation>搜索</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta 会保存一份文件名列表，因此搜索能在你输入时即时给出结果，也能找到离线服务器上的文件。它从不读取文件内容。</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Lautta 会记住你的文件位置，搜索时马上就能找到，即使服务器连不上也没关系。它只记录每个文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>充电时更新</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>充电时</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>插着充电器且电量超过一半时，Lautta 在后台运行时也会更新索引。</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>在后台进行：手机正在充电且电量过半时。</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>使用移动数据</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>使用移动数据时</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta 只在 Wi-Fi 下更新服务器的文件列表。开启后，也会使用移动数据。</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>没有 Wi-Fi 时。</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2528,8 +2534,9 @@
         <translation>模糊搜索</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>查找按顺序包含所输入字母的名称，字母之间可以有其他字母。各个词的顺序不限。大写字母只匹配大写字母。符号会改变词的匹配方式：&apos;词 必须完整地出现在名称中，^词 必须在开头，词$ 必须在结尾，!词 不能出现在名称中。</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>查找按顺序包含所输入字母的名称，字母之间可以有其他字母。词语可以是任意顺序。</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2574,6 +2581,106 @@
     <message id="lautta-dir-err-unreachable-hint-unnamed">
         <source>Opens by itself once the server is back.</source>
         <translation>服务器恢复后会自动打开。</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>手机</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>以后再说</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta 也能更快地搜索你的服务器。</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>文件秒找到</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Lautta 会记住你的文件在服务器上的位置。</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>数据只留在手机上</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta 只记录文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>首次准备需要一些时间</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>准备工作在后台进行，耗时几分钟到一小时，期间耗电会多一些。</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>更新快速又省电</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta 每天最多检查四次变化，而且只在应用打开并连着 Wi-Fi 时检查。</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>返回</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>为服务器开启快速搜索？</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>手机和 SD 卡上的文件已默认开启快速搜索。</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>是</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>在下方选中的服务器上开启快速搜索。</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>否</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>每次搜索都会逐个翻查服务器上的所有文件夹。</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>更新</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>Lautta 每天最多检查四次变化，仅在应用打开并连着 Wi-Fi 时检查。如果需要，也可以更频繁地检查：</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>以后可在“设置 › 搜索”中更改这些选项。</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta 会记住手机和 SD 卡上文件的位置，搜索时马上就能找到。它只记录每个文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>匹配</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>快速搜索</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>在“设置 › 账户”中添加的服务器会显示在这里。</translation>
     </message>
 </context>
 </TS>
