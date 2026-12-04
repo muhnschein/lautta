@@ -19,6 +19,7 @@
 - A server folder that couldn't be reached lists again by itself once the phone changes network or the server shows as connected again; no need to tap *Retry* ([#409](https://github.com/muhnschein/lautta/issues/409)).
 - When a server folder can't be reached, the line under "Can't reach this place" now says the folder opens by itself once the server is back, instead of repeating the title.
 - Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
+- The speed shown for a running transfer, in Activity and on the cover, no longer jumps to numbers far above the real speed, such as 700 MB/s for an upload running at about 100 ([#446](https://github.com/muhnschein/lautta/issues/446)).
 
 ## 1.1.1
 

@@ -2,6 +2,8 @@
 
 pub const DEFAULT_ALPHA: f64 = 0.3;
 
+const MIN_SAMPLE_SPAN_MS: i64 = 250;
+
 const MIN_RATE_FOR_ETA: f64 = 1.0;
 
 #[derive(Debug, Clone)]
@@ -31,7 +33,7 @@ impl RateEstimator {
             self.last = Some((now_ms, bytes_done));
             return;
         };
-        if now_ms <= t0 {
+        if now_ms - t0 < MIN_SAMPLE_SPAN_MS {
             return;
         }
         self.last = Some((now_ms, bytes_done));
@@ -119,6 +121,29 @@ mod tests {
         assert_eq!(r.rate(), 1000);
         r.sample(3000, 0);
         assert_eq!(r.rate(), 500);
+    }
+
+    #[test]
+    fn bursty_progress_gives_its_average_rate() {
+        let mut r = RateEstimator::default();
+        r.sample(0, 0);
+        for k in 1..=40 {
+            let t = k * 100;
+            r.sample(t, (2 * k as u64 - 1) * 500_000);
+            r.sample(t + 1, 2 * k as u64 * 500_000);
+        }
+        let rate = r.rate();
+        assert!((9_000_000..=11_000_000).contains(&rate), "{rate}");
+    }
+
+    #[test]
+    fn samples_closer_than_the_minimum_span_wait_for_it() {
+        let mut r = RateEstimator::new(1.0);
+        r.sample(0, 0);
+        r.sample(249, 1_000_000);
+        assert_eq!(r.rate(), 0);
+        r.sample(250, 1_000_000);
+        assert_eq!(r.rate(), 4_000_000);
     }
 
     #[test]
