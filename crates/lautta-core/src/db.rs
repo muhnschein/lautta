@@ -156,6 +156,9 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE location_prefs ADD COLUMN index_names INTEGER NOT NULL DEFAULT 0;
     "#,
+    r#"
+    ALTER TABLE transfers ADD COLUMN cancel_pending INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -457,6 +460,35 @@ mod tests {
             )
             .unwrap();
         assert_eq!(old, 0, "no table under the old name");
+    }
+
+    #[test]
+    fn transfers_from_before_pending_cancels_have_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.db");
+        let before = MIGRATIONS.len() - 1;
+        {
+            let c = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..before] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.pragma_update(None, "user_version", before as u32).unwrap();
+            c.execute(
+                "INSERT INTO transfers(kind,title,state,dest_location,dest_uri,position,created_ms) \
+                 VALUES ('copy','t','running','l','lautta://l/',1,1)",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.version().unwrap(), SCHEMA_VERSION);
+        let (title, pending): (String, i64) = db
+            .lock()
+            .query_row("SELECT title, cancel_pending FROM transfers", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((title.as_str(), pending), ("t", 0));
     }
 
     #[test]
