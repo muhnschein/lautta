@@ -2679,5 +2679,13 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Не удаётся открыть этот файл. Для этого нужно больше памяти, чем разрешает Lautta.</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Откроется само, как только %1 снова будет доступно.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Откроется само, как только сервер снова будет доступен.</translation>
+    </message>
 </context>
 </TS>

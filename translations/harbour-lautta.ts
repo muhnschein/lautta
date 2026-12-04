@@ -2668,5 +2668,13 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

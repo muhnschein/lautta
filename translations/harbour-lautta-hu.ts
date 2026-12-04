@@ -2567,5 +2567,13 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Ez a fájl nem nyitható meg. Több memória kell hozzá, mint amennyit a Lautta enged.</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Magától megnyílik, amint ez újra elérhető: %1.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Magától megnyílik, amint a kiszolgáló újra elérhető.</translation>
+    </message>
 </context>
 </TS>

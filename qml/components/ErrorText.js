@@ -70,6 +70,12 @@ function message(kind, context) {
                      qsTrId("lautta-err-connection-lost-unnamed"))
     case "NetworkUnreachable":
     case "TimedOut":
+        if (c.relists)
+            return _pick(loc,
+                         //% "Opens by itself once %1 is back."
+                         qsTrId("lautta-dir-err-unreachable-hint"),
+                         //% "Opens by itself once the server is back."
+                         qsTrId("lautta-dir-err-unreachable-hint-unnamed"))
         return _pick(loc,
                      //% "Can't reach %1."
                      qsTrId("lautta-err-unreachable"),

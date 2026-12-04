@@ -15,6 +15,21 @@ Item {
         check(named === "lautta-err-too-much-memory", "names the file and says why: " + named)
         var unnamed = ErrorText.message("TooMuchMemory", {})
         check(unnamed === "lautta-err-too-much-memory-unnamed", "says why without a name: " + unnamed)
+        var server = { "location": "NAS", "open": true, "relists": true }
+        var back = ErrorText.message("TimedOut", server)
+        check(back === "lautta-dir-err-unreachable-hint", "server folder that timed out says it opens by itself: " + back)
+        back = ErrorText.message("NetworkUnreachable", server)
+        check(back === "lautta-dir-err-unreachable-hint", "server folder without network says it opens by itself: " + back)
+        back = ErrorText.message("ConnectionLost", server)
+        check(back === "lautta-dir-err-unreachable-hint", "server folder whose connection dropped says it opens by itself: " + back)
+        back = ErrorText.message("TimedOut", { "open": true, "relists": true })
+        check(back === "lautta-dir-err-unreachable-hint-unnamed", "unnamed server says it opens by itself: " + back)
+        var plain = ErrorText.message("TimedOut", { "location": "NAS", "open": true })
+        check(plain === "lautta-err-unreachable", "elsewhere it only says the place is out of reach: " + plain)
+        var gone = ErrorText.message("LocationGone", server)
+        check(gone === "lautta-err-location-gone", "a removed server never promises to come back: " + gone)
+        var bridge = ErrorText.message("BridgeUnavailable", server)
+        check(bridge === "lautta-err-bridge-gone", "stopped network service never promises to come back: " + bridge)
         reachedEnd = true
     }
 }

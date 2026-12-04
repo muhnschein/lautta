@@ -2567,5 +2567,13 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>无法打开此文件。它需要的内存超过 Lautta 允许的上限。</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>%1 恢复后会自动打开。</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>服务器恢复后会自动打开。</translation>
+    </message>
 </context>
 </TS>

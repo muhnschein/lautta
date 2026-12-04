@@ -2567,5 +2567,13 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Không thể mở tệp này. Tệp cần nhiều bộ nhớ hơn mức Lautta cho phép.</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Sẽ tự mở khi %1 kết nối lại được.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Sẽ tự mở khi máy chủ kết nối lại được.</translation>
+    </message>
 </context>
 </TS>
