@@ -140,12 +140,35 @@ jobs:
           tool: zizmor@1.30.1
       - run: zizmor --offline .github/workflows/
 
-  reproducible:
-    name: RPM rebuilds byte for byte
-    needs: rpm
+  rebuild:
+    name: RPM rebuild from a fresh clone
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Cross-build tools (i386 C library for the SDK compiler)
+        run: ./tools/ci/apt-install.sh --no-install-recommends libc6-i386
+      - name: Rebuild
+        env:
+          TZ: Pacific/Chatham
+        run: |
+          umask 0002
+          CARGO_HOME="$RUNNER_TEMP/cargo" LAUTTA_REPO="$GITHUB_WORKSPACE" \
+            ./tools/rebuild-rpm.sh --ref "$GITHUB_SHA" "$RUNNER_TEMP/rebuilt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harbour-lautta-rebuilt
+          path: ${{ runner.temp }}/rebuilt/*.rpm
+          if-no-files-found: error
+
+  reproducible:
+    name: RPM rebuilds byte for byte
+    needs: [rpm, rebuild]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -153,16 +176,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - name: Cross-build tools (i386 C library for the SDK compiler)
-        run: ./tools/ci/apt-install.sh --no-install-recommends libc6-i386
-      - name: Fetch the RPM job's package
+      - name: Fetch both builds' packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n harbour-lautta-aarch64 --dir "$RUNNER_TEMP/rpms"
-      - name: Rebuild and compare
-        env:
-          TZ: Pacific/Chatham
         run: |
-          umask 0002
-          CARGO_HOME="$RUNNER_TEMP/cargo" LAUTTA_REPO="$GITHUB_WORKSPACE" \
-            ./tools/verify-rpm.sh --ref "$GITHUB_SHA" "$RUNNER_TEMP"/rpms/*.rpm
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n harbour-lautta-aarch64 --dir "$RUNNER_TEMP/rpms"
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n harbour-lautta-rebuilt --dir "$RUNNER_TEMP/rebuilt"
+      - name: Compare
+        run: ./tools/verify-rpm.sh --ref "$GITHUB_SHA" --rebuilt "$RUNNER_TEMP/rebuilt" "$RUNNER_TEMP"/rpms/*.rpm
