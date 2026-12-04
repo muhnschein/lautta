@@ -118,7 +118,7 @@ function message(kind, context) {
                      //% "Wrong password."
                      qsTrId("lautta-err-wrong-password-unnamed"))
     case "TooMuchMemory":
-        return _pick(item,
+        return _pick(c.name || item,
                      //% "Can't open %1. It needs more memory than Lautta allows."
                      qsTrId("lautta-err-too-much-memory"),
                      //% "Can't open this file. It needs more memory than Lautta allows."
