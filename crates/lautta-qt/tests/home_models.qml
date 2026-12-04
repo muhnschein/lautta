@@ -574,6 +574,34 @@ Item {
                  return nas !== null && nas.rconnection === "disconnected" && nas.rconnectionError === ""
                         && nas.marked
              })
+        step("a folder on a server that does not answer shows why",
+             function() {
+                 FakeWorld.serverDown("TimedOut")
+                 remoteDir.revisit()
+             },
+             function() {
+                 var nas = row("account", "NAS")
+                 return !remoteDir.loading && remoteDir.errorKind === "TimedOut"
+                        && nas !== null && nas.rconnection === "disconnected"
+             })
+        step("and lists again once its server shows as connected",
+             function() {
+                 FakeWorld.serverUp()
+                 FakeWorld.setState("account:1", "connected", "")
+             },
+             function() { return !remoteDir.loading && remoteDir.errorKind === "" && remoteDir.count === 5 })
+        step("a folder on a server out of reach shows why",
+             function() {
+                 FakeWorld.serverDown("NetworkUnreachable")
+                 remoteDir.revisit()
+             },
+             function() { return !remoteDir.loading && remoteDir.errorKind === "NetworkUnreachable" })
+        step("and lists again once the phone changes network",
+             function() {
+                 FakeWorld.serverUp()
+                 FakeWorld.setNetwork("mobile")
+             },
+             function() { return !remoteDir.loading && remoteDir.errorKind === "" && remoteDir.count === 5 })
         step("a local folder lists",
              function() { localDir.uri = docs },
              function() { return !localDir.loading && localDir.count === 1 && localDir.writable })
