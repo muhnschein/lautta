@@ -936,7 +936,14 @@ Item {
 
             Connections {
                 target: rowCells.items
-                onChanged: gridRow.regroup()
+                onChanged: rowFit.restart()
+            }
+
+            Timer {
+                id: rowFit
+
+                interval: 0
+                onTriggered: gridRow.regroup()
             }
 
             Repeater {
