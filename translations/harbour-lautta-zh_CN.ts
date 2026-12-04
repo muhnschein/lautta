@@ -1979,8 +1979,8 @@
         <translation>搜索</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>Lautta 会记住你的文件位置，搜索时马上就能找到，即使服务器连不上也没关系。它只记录每个文件的基本信息，&lt;b&gt;从不&lt;/b&gt;记录文件内容。</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2651,7 +2651,8 @@
         <translation>更新</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>Lautta 每天最多检查四次变化，仅在应用打开并连着 Wi-Fi 时检查。如果需要，也可以更频繁地检查：</translation>
     </message>
     <message id="lautta-server-search-later">

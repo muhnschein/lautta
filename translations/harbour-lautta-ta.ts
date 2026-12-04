@@ -2026,8 +2026,8 @@
         <translation>தேடல்</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>உங்கள் கோப்புகள் எங்கே உள்ளன என்பதை Lautta நினைவில் வைக்கும், அதனால் சேவையகத்துடன் இணைப்பு இல்லாவிட்டாலும் தேடியவுடன் கிடைக்கும். ஒவ்வொரு கோப்பின் அடிப்படை விவரங்களை மட்டுமே வைத்திருக்கும், உள்ளடக்கத்தை &lt;b&gt;ஒருபோதும்&lt;/b&gt; இல்லை.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2707,7 +2707,8 @@
         <translation>புதுப்பிப்புகள்</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>ஆப் திறந்திருந்து Wi-Fi இல் இருக்கும்போது Lautta நாளுக்கு அதிகபட்சம் நான்கு முறை மாற்றங்களைப் பார்க்கும். நீங்கள் விரும்பினால் இன்னும் அடிக்கடி பார்க்கலாம்:</translation>
     </message>
     <message id="lautta-server-search-later">

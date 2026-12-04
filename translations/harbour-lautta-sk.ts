@@ -2073,8 +2073,8 @@
         <translation>Vyhľadávanie</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>Lautta si pamätá, kde máš súbory, takže ich hľadanie nájde hneď, aj keď server nie je dostupný. Pamätá si len základné údaje o každom súbore, &lt;b&gt;nikdy&lt;/b&gt; jeho obsah.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2763,7 +2763,8 @@
         <translation>Aktualizácie</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>Lautta hľadá zmeny najviac štyrikrát denne, keď je otvorená a na Wi-Fi. Ak chceš, môže kontrolovať aj častejšie:</translation>
     </message>
     <message id="lautta-server-search-later">

@@ -1979,8 +1979,8 @@
         <translation>Keresés</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>A Lautta megjegyzi, hol vannak a fájljaid, így a keresés azonnal megtalálja őket, akkor is, ha egy kiszolgáló nem érhető el. Minden fájlnak csak az alapadatait jegyzi meg, a tartalmát &lt;b&gt;soha&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2651,7 +2651,8 @@
         <translation>Frissítés</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>A Lautta legfeljebb naponta négyszer néz rá a változásokra, amikor nyitva van és Wi-Fi-n van. Ha szeretnéd, gyakrabban is ránézhet:</translation>
     </message>
     <message id="lautta-server-search-later">

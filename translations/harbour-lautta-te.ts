@@ -2026,8 +2026,8 @@
         <translation>శోధన</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>మీ ఫైల్‌లు ఎక్కడ ఉన్నాయో Lautta గుర్తుంచుకుంటుంది, కాబట్టి సర్వర్‌కు కనెక్షన్ లేకపోయినా వెతకగానే దొరుకుతాయి. ప్రతి ఫైల్ ప్రాథమిక వివరాలు మాత్రమే ఉంచుతుంది, లోపలి విషయం &lt;b&gt;ఎప్పుడూ&lt;/b&gt; కాదు.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2707,7 +2707,8 @@
         <translation>అప్‌డేట్‌లు</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>యాప్ తెరిచి ఉండి Wi-Fi లో ఉన్నప్పుడు Lautta రోజుకు గరిష్ఠంగా నాలుగు సార్లు మార్పులు చూస్తుంది. మీరు కావాలంటే ఇంకా తరచుగా కూడా చూడగలదు:</translation>
     </message>
     <message id="lautta-server-search-later">

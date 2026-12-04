@@ -12,7 +12,7 @@ Page {
     readonly property bool hasServers: IndexText.servers(indexRows).length > 0
     readonly property string bridgeStatus: typeof Bridge !== "undefined" ? String(Bridge.status) : "absent"
     readonly property bool hasBridge: bridgeStatus !== "absent" && bridgeStatus !== "undefined"
-    //% "Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, <b>never</b> what's inside."
+    //% "Lautta remembers where your files are, so search finds them right away, even when a server can't be reached. It only remembers facts about each file, <b>never</b> what's inside."
     readonly property string serversIntro: qsTrId("lautta-index-explain")
     //% "Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, <b>never</b> what's inside."
     readonly property string deviceIntro: qsTrId("lautta-index-explain-device")
@@ -141,7 +141,7 @@ Page {
                 wrapMode: Text.Wrap
                 color: Theme.secondaryHighlightColor
                 font.pixelSize: Theme.fontSizeSmall
-                //% "Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:"
+                //% "Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:"
                 text: qsTrId("lautta-index-updates-explain")
             }
 

@@ -2026,8 +2026,8 @@
         <translation>Pesquisa</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>O Lautta lembra onde ficam seus arquivos, então a pesquisa encontra tudo na hora, mesmo quando um servidor está fora do ar. Ele só guarda informações básicas de cada arquivo, &lt;b&gt;nunca&lt;/b&gt; o conteúdo.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2707,7 +2707,8 @@
         <translation>Atualizações</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>O Lautta procura mudanças no máximo quatro vezes por dia, quando está aberto e no Wi-Fi. Se quiser, ele também pode verificar com mais frequência:</translation>
     </message>
     <message id="lautta-server-search-later">

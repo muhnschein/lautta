@@ -2026,8 +2026,8 @@
         <translation>ಹುಡುಕಾಟ</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
         <translation>ನಿಮ್ಮ ಫೈಲ್‌ಗಳು ಎಲ್ಲಿವೆ ಎಂಬುದನ್ನು Lautta ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ, ಹಾಗಾಗಿ ಸರ್ವರ್ ಸಂಪರ್ಕಕ್ಕೆ ಸಿಗದಿದ್ದರೂ ಹುಡುಕಿದ ತಕ್ಷಣ ಸಿಗುತ್ತವೆ. ಪ್ರತಿ ಫೈಲ್‌ನ ಮೂಲ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ಇಡುತ್ತದೆ, ಒಳಗಿನ ವಿಷಯವನ್ನು &lt;b&gt;ಎಂದೂ&lt;/b&gt; ಇಲ್ಲ.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2707,7 +2707,8 @@
         <translation>ಅಪ್‌ಡೇಟ್‌ಗಳು</translation>
     </message>
     <message id="lautta-index-updates-explain">
-        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</source>
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>ಆ್ಯಪ್ ತೆರೆದಿದ್ದು Wi-Fi ನಲ್ಲಿದ್ದಾಗ Lautta ದಿನಕ್ಕೆ ಹೆಚ್ಚೆಂದರೆ ನಾಲ್ಕು ಬಾರಿ ಬದಲಾವಣೆ ನೋಡುತ್ತದೆ. ನೀವು ಬಯಸಿದರೆ, ಇನ್ನೂ ಹೆಚ್ಚು ಬಾರಿ ನೋಡಬಹುದು:</translation>
     </message>
     <message id="lautta-server-search-later">
