@@ -14,6 +14,7 @@
 - After deleting a search result, its place's line counts one result less. Before, the count stayed as it was ([#435](https://github.com/muhnschein/lautta/issues/435)).
 - Moving or copying an item into a linked folder that leads back to where it already is no longer offers *Replace*. Only *Keep both* and *Skip* are offered, as for any copy into its own folder ([#410](https://github.com/muhnschein/lautta/issues/410)).
 - A compressed file Lautta refuses because unpacking it would need too much memory now says so: "Can't open big.xz. It needs more memory than Lautta allows." Before, it said "This location can't do this." Very large images and archives with more entries than Lautta can list say the same ([#412](https://github.com/muhnschein/lautta/issues/412)).
+- Cancelling a transfer counts from the tap. If Lautta closes while *Cancelling* still counts down, the transfer no longer starts again at the next launch; it is cancelled and its partial file removed ([#411](https://github.com/muhnschein/lautta/issues/411)).
 
 ## 1.1.1
 
