@@ -360,13 +360,28 @@ ApplicationWindow {
                     if (joined.implicitWidth !== 0 || Math.abs(joined.width - win.shownWidth) >= 1)
                         return win.fail("letter.pdf's page, shown again, keeps the size seen: "
                                         + joined.implicitWidth + " " + joined.width)
+                    rows.insert(1, { "itemId": 10, "uri": "lautta://user-documents/c.txt", "name": "c.txt", "kind": "opened",
+                                    "place": "Documents", "at": 10, "dateGroup": "today", "category": "text",
+                                    "mimeType": "text/plain", "thumbnailSource": "", "textThumb": false,
+                                    "textMono": false, "typeIcon": "types/text" })
+                    rows.insert(6, { "itemId": 11, "uri": "lautta://user-documents/d.txt", "name": "d.txt", "kind": "opened",
+                                    "place": "Documents", "at": 11, "dateGroup": "yesterday", "category": "text",
+                                    "mimeType": "text/plain", "thumbnailSource": "", "textThumb": false,
+                                    "textMono": false, "typeIcon": "types/text" })
+                    win.step++
+                    win.waited = 0
+                }
+                break
+            case 4:
+                if (win.findAll(win.page, function(x) { return x.objectName === "recentGridTile" }).length === rows.count
+                        && win.checkGrid() === true) {
                     App.setSetting("view_mode", JSON.stringify("list"))
                     App.setSetting("recents_enabled", JSON.stringify(false))
                     win.step++
                     win.waited = 0
                 }
                 break
-            case 4:
+            case 5:
                 var h = win.hint()
                 if (h === "lautta-recents-off-settings-hint" || h === "Turn them on in Settings") {
                     App.setSetting("recents_enabled", JSON.stringify(true))
