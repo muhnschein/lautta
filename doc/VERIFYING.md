@@ -12,7 +12,8 @@ $ tools/verify-rpm.sh --ref <commit> harbour-lautta-<version>-1.aarch64.rpm
 `harbour-lautta-aarch64` of a push to `main`: that push's commit. Of a pull
 request: `refs/pull/<number>/merge` while the pull request is unchanged (CI
 builds it merged into `main`). Several RPMs: one run, a line each, exit is
-the worst.
+the worst. Build once, check later: `tools/rebuild-rpm.sh --ref <commit>
+<dir>`, then `tools/verify-rpm.sh --ref <commit> --rebuilt <dir> <rpm>...`.
 
 Needs Linux on x86_64, git, Docker, the i386 C library (Ubuntu: `libc6-i386`;
 the SDK's compiler is an i486 program) and rustup. First run: SDK image pull
@@ -46,11 +47,13 @@ clone under `~/.cache/lautta-verify`, never in your tree: ~4 GB, checks for
 - Inputs pinned: `Cargo.lock` (crates by checksum), `third_party/qttypes` and
   `third_party/cpp_common` in the tree.
 
-CI checks it for releases: job "RPM rebuilds byte for byte" runs
-`tools/verify-rpm.sh` on the RPM job's package, on another runner, from a
-fresh clone at another path, with another cargo home, time zone, umask and
-time. It runs only in a CI run started by hand (Actions → CI → Run workflow;
-release steps require one on the release commit), not on pull requests or pushes to `main`.
+CI checks it for releases: job "RPM rebuild from a fresh clone" runs
+`tools/rebuild-rpm.sh` beside the RPM job, on another runner, from a fresh
+clone at another path, with another cargo home, time zone, umask and time.
+Once both are done, job "RPM rebuilds byte for byte" runs
+`tools/verify-rpm.sh --rebuilt` on the two packages. Both run only in a CI run
+started by hand (Actions → CI → Run workflow; release steps require one on the
+release commit), not on pull requests or pushes to `main`.
 
 ## What it doesn't cover
 
