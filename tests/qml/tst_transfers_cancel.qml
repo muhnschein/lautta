@@ -70,6 +70,15 @@ ApplicationWindow {
         return out
     }
 
+    function activeRemorse(item) {
+        var kids = item.data
+        for (var i = 0; i < kids.length; ++i) {
+            if (kids[i]._countdown !== undefined && kids[i].state === "active")
+                return kids[i]
+        }
+        return null
+    }
+
     function next() {
         step++
         waited = 0
@@ -137,12 +146,10 @@ ApplicationWindow {
                     win.next()
                     break
                 }
-                var remorses = win.findAll(win.page, function(x) {
-                    return x._countdown !== undefined && x.execute !== undefined && x.cancel !== undefined
-                })
-                if (remorses.length !== 1)
+                var remorse = win.activeRemorse(win.row)
+                if (!remorse)
                     break
-                remorses[0].cancel()
+                remorse.cancel()
                 win.undone = true
                 if (Transfers.cancelPending(win.transferId))
                     return win.fail("undo leaves the cancel saved")
