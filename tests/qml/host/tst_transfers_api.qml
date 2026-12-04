@@ -48,6 +48,9 @@ Item {
         check(failedCount === before + 1 && lastKind === "NotFound", "pause reports NotFound, got " + lastKind)
         check(!Transfers.resume(987654), "resuming an unknown transfer fails")
         check(!Transfers.cancel(987654), "canceling an unknown transfer fails")
+        before = failedCount
+        check(!Transfers.setCancelPending(987654, true), "marking a cancel on an unknown transfer fails")
+        check(failedCount === before + 1 && lastKind === "NotFound", "pending cancel reports NotFound, got " + lastKind)
         check(!Transfers.retryFailed(987654), "retrying an unknown transfer fails")
         check(!Transfers.moveUp(987654) && !Transfers.moveDown(987654) && !Transfers.moveToTop(987654), "reordering an unknown transfer is refused")
 

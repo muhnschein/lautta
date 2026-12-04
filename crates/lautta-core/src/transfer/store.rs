@@ -9,7 +9,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::ops::PlanItem;
 use crate::uri::Uri;
 use rusqlite::{params, Connection, Row};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const PROGRESS_WRITE_INTERVAL_MS: i64 = 2000;
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
@@ -157,6 +157,24 @@ impl Store {
             }
         }
         Ok(transfers)
+    }
+
+    pub fn set_cancel_pending(&self, id: TransferId, pending: bool) -> Result<()> {
+        let n = self.db.lock().execute(
+            "UPDATE transfers SET cancel_pending=? WHERE id=?",
+            params![pending, id],
+        )?;
+        if n == 0 {
+            return Err(Error::new(ErrorKind::NotFound, format!("transfer {id}")));
+        }
+        Ok(())
+    }
+
+    pub fn pending_cancels(&self) -> Result<HashSet<TransferId>> {
+        let conn = self.db.lock();
+        let mut stmt = conn.prepare("SELECT id FROM transfers WHERE cancel_pending=1")?;
+        let ids = stmt.query_map([], |r| r.get(0))?;
+        Ok(ids.collect::<std::result::Result<HashSet<_>, _>>()?)
     }
 
     pub fn purge_history(&self, now_ms: i64, retention_days: u32) -> Result<usize> {
@@ -464,6 +482,24 @@ mod tests {
         assert_eq!(loaded[0].items[1].state, ItemState::Done);
         store.delete(t.id).unwrap();
         assert!(store.load_all().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pending_cancels_are_set_and_cleared_per_transfer() {
+        let db = Db::open_in_memory().unwrap();
+        let store = Store::new(db.clone());
+        let a = sample(&db, "a").id;
+        let b = sample(&db, "b").id;
+        assert!(store.pending_cancels().unwrap().is_empty());
+        store.set_cancel_pending(b, true).unwrap();
+        assert_eq!(store.pending_cancels().unwrap(), HashSet::from([b]));
+        store.set_cancel_pending(a, true).unwrap();
+        store.set_cancel_pending(b, false).unwrap();
+        assert_eq!(store.pending_cancels().unwrap(), HashSet::from([a]));
+        assert_eq!(
+            store.set_cancel_pending(b + a + 1, true).unwrap_err().kind,
+            ErrorKind::NotFound
+        );
     }
 
     #[test]
