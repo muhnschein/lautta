@@ -35,12 +35,13 @@ pub enum ErrorKind {
     CrossesDevice,
     PasswordRequired,
     WrongPassword,
+    TooMuchMemory,
     Io,
     Internal,
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 32] = [
+    pub const ALL: [ErrorKind; 33] = [
         ErrorKind::NotFound,
         ErrorKind::AlreadyExists,
         ErrorKind::PermissionDenied,
@@ -71,6 +72,7 @@ impl ErrorKind {
         ErrorKind::CrossesDevice,
         ErrorKind::PasswordRequired,
         ErrorKind::WrongPassword,
+        ErrorKind::TooMuchMemory,
         ErrorKind::Io,
         ErrorKind::Internal,
     ];
@@ -107,6 +109,7 @@ impl ErrorKind {
             ErrorKind::CrossesDevice => "CrossesDevice",
             ErrorKind::PasswordRequired => "PasswordRequired",
             ErrorKind::WrongPassword => "WrongPassword",
+            ErrorKind::TooMuchMemory => "TooMuchMemory",
             ErrorKind::Io => "Io",
             ErrorKind::Internal => "Internal",
         }

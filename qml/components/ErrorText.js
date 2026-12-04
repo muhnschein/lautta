@@ -70,6 +70,12 @@ function message(kind, context) {
                      qsTrId("lautta-err-connection-lost-unnamed"))
     case "NetworkUnreachable":
     case "TimedOut":
+        if (c.relists)
+            return _pick(loc,
+                         //% "Opens by itself once %1 is back."
+                         qsTrId("lautta-dir-err-unreachable-hint"),
+                         //% "Opens by itself once the server is back."
+                         qsTrId("lautta-dir-err-unreachable-hint-unnamed"))
         return _pick(loc,
                      //% "Can't reach %1."
                      qsTrId("lautta-err-unreachable"),
@@ -117,6 +123,12 @@ function message(kind, context) {
                      qsTrId("lautta-err-wrong-password"),
                      //% "Wrong password."
                      qsTrId("lautta-err-wrong-password-unnamed"))
+    case "TooMuchMemory":
+        return _pick(c.name || item,
+                     //% "Can't open %1. It needs more memory than Lautta allows."
+                     qsTrId("lautta-err-too-much-memory"),
+                     //% "Can't open this file. It needs more memory than Lautta allows."
+                     qsTrId("lautta-err-too-much-memory-unnamed"))
     case "Sandbox":
         //% "Lautta isn't allowed to read this file."
         return qsTrId("lautta-err-sandbox")

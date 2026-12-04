@@ -5,12 +5,19 @@
 - Search is fuzzy now: it finds names that have the typed letters in order, with the words in any order. "anrep" and "report annual" both find "Annual - Report 2025.pdf". `'word`, `^word`, `word$` and `!word` narrow a search further ([#418](https://github.com/muhnschein/lautta/issues/418)).
 - Search results are one list with the best matches first, and every result names its place ([#420](https://github.com/muhnschein/lautta/issues/420)).
 - Fuzzy search can be turned off in *Settings › Search*.
+- The first time you search while servers are set up, Lautta offers fast search on your servers too, explains what it means, and lets you pick the servers. *Settings › Search* now has three parts, *Matching*, *Fast search* and *Updates*, in plainer words.
 - In the PDF viewer's *Pages*, a document of landscape pages gets landscape tiles, so the pages fill them. Before, every tile was shaped for a portrait page, which left a wide empty band above each landscape page.
 - The cover has two actions: Home opens Lautta on Home, Search opens search across all places ([#144](https://github.com/muhnschein/lautta/issues/144)).
 - Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. The folders themselves keep their names ([#416](https://github.com/muhnschein/lautta/issues/416)).
 - Search results work like files in a folder: in the list a long press opens the item menu, now with *Show in folder*, which opens the folder and points out the file; in the grid a long press starts selection. *Select* in the pulley, or holding and dragging, picks several results to share, copy, cut or delete at once; with one picked, *More actions* offers *Show in folder* too ([#419](https://github.com/muhnschein/lautta/issues/419)).
 - When Lautta points out a file, the other items briefly dim so it stands out, even among look-alike files: after *Show in folder*, paste, extract, compress, a new folder, a saved scan and rename.
 - The selection bar offers *Share* only when every picked item is a file. No app takes a shared folder, so the button led nowhere ([#431](https://github.com/muhnschein/lautta/issues/431)).
+- After deleting a search result, its place's line counts one result less. Before, the count stayed as it was ([#435](https://github.com/muhnschein/lautta/issues/435)).
+- Moving or copying an item into a linked folder that leads back to where it already is no longer offers *Replace*. Only *Keep both* and *Skip* are offered, as for any copy into its own folder ([#410](https://github.com/muhnschein/lautta/issues/410)).
+- A compressed file Lautta refuses because unpacking it would need too much memory now says so: "Can't open big.xz. It needs more memory than Lautta allows." Before, it said "This location can't do this." Very large images and archives with more entries than Lautta can list say the same ([#412](https://github.com/muhnschein/lautta/issues/412)).
+- Cancelling a transfer counts from the tap. If Lautta closes while *Cancelling* still counts down, the transfer no longer starts again at the next launch; it is cancelled and its partial file removed ([#411](https://github.com/muhnschein/lautta/issues/411)).
+- A server folder that couldn't be reached lists again by itself once the phone changes network or the server shows as connected again; no need to tap *Retry* ([#409](https://github.com/muhnschein/lautta/issues/409)).
+- When a server folder can't be reached, the line under "Can't reach this place" now says the folder opens by itself once the server is back, instead of repeating the title.
 - Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 
 ## 1.1.1

@@ -50,6 +50,7 @@ pub struct Settings {
     pub index_on_charger: bool,
     pub index_on_mobile: bool,
     pub search_fuzzy: bool,
+    pub search_servers_asked: bool,
 
     pub share_folders: Vec<String>,
 }
@@ -81,6 +82,7 @@ impl Default for Settings {
             index_on_charger: false,
             index_on_mobile: false,
             search_fuzzy: true,
+            search_servers_asked: false,
             share_folders: Vec::new(),
         }
     }
@@ -347,6 +349,15 @@ mod tests {
         let off = Settings::from_json(r#"{"search_fuzzy":false}"#);
         assert!(!off.search_fuzzy);
         assert_eq!(Settings::from_json(&off.to_json()), off);
+    }
+
+    #[test]
+    fn the_server_search_offer_is_unasked_until_stored() {
+        assert!(!Settings::default().search_servers_asked);
+        assert!(!Settings::from_json(r#"{"search_fuzzy":false}"#).search_servers_asked);
+        let asked = Settings::from_json(r#"{"search_servers_asked":true}"#);
+        assert!(asked.search_servers_asked);
+        assert_eq!(Settings::from_json(&asked.to_json()), asked);
     }
 
     #[test]

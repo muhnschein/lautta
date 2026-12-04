@@ -648,8 +648,9 @@
         <translation>Αναμονή για Wi-Fi</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Χωρίς ευρετήριο</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Ανενεργό</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -2025,24 +2026,29 @@
         <translation>Αναζήτηση</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Το Lautta διατηρεί μια λίστα με ονόματα αρχείων, ώστε η αναζήτηση να απαντά καθώς πληκτρολογείτε και να βρίσκει αρχεία σε διακομιστές που είναι εκτός σύνδεσης. Δεν διαβάζει ποτέ το περιεχόμενο των αρχείων.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Το Lautta θυμάται πού είναι τα αρχεία σας, έτσι η αναζήτηση τα βρίσκει αμέσως, ακόμη κι όταν ένας διακομιστής δεν είναι διαθέσιμος. Κρατά μόνο βασικά στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; το περιεχόμενό του.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Ενημέρωση κατά τη φόρτιση</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>Κατά τη φόρτιση</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Με τον φορτιστή συνδεδεμένο και την μπαταρία πάνω από τη μέση, το Lautta ενημερώνει το ευρετήριο και όταν εκτελείται στο παρασκήνιο.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>Στο παρασκήνιο, όταν το τηλέφωνο φορτίζει και η μπαταρία είναι πάνω από τη μέση.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Χρήση δεδομένων κινητής</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Με δεδομένα κινητής</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Το Lautta ενημερώνει τις λίστες των διακομιστών μόνο μέσω Wi-Fi. Με αυτή τη ρύθμιση ενεργή, χρησιμοποιεί και δεδομένα κινητής.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Όταν δεν υπάρχει Wi-Fi.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2584,8 +2590,9 @@
         <translation>Ασαφής αναζήτηση</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Βρίσκει ονόματα που έχουν τα γράμματα που πληκτρολογήθηκαν με αυτή τη σειρά, ακόμη και με άλλα γράμματα ανάμεσά τους. Οι λέξεις μπορούν να είναι με οποιαδήποτε σειρά. Ένα κεφαλαίο γράμμα ταιριάζει μόνο με κεφαλαίο. Τα σύμβολα αλλάζουν τον τρόπο που ταιριάζει μια λέξη: &apos;λέξη πρέπει να βρίσκεται στο όνομα ολόκληρη, ^λέξη στην αρχή, λέξη$ στο τέλος, και !λέξη δεν πρέπει να βρίσκεται στο όνομα.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Βρίσκει ονόματα που έχουν τα γράμματα που πληκτρολογήθηκαν με αυτή τη σειρά, ακόμη και με άλλα γράμματα ανάμεσά τους. Οι λέξεις μπορούν να είναι με οποιαδήποτε σειρά.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2614,6 +2621,122 @@
     <message id="lautta-folder-playlists">
         <source>Playlists</source>
         <translation>Λίστες αναπαραγωγής</translation>
+    </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Δεν είναι δυνατό το άνοιγμα του «%1». Χρειάζεται περισσότερη μνήμη από όση επιτρέπει το Lautta.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Δεν είναι δυνατό το άνοιγμα αυτού του αρχείου. Χρειάζεται περισσότερη μνήμη από όση επιτρέπει το Lautta.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Ανοίγει μόνο του μόλις το «%1» είναι ξανά διαθέσιμο.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Ανοίγει μόνο του μόλις ο διακομιστής είναι ξανά διαθέσιμος.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Τηλέφωνο</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Όχι τώρα</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Το Lautta μπορεί να ψάχνει πιο γρήγορα και στους διακομιστές σας.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Βρίσκετε αρχεία αμέσως</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Το Lautta θυμάται πού είναι τα αρχεία σας στους διακομιστές.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Όλα μένουν στο τηλέφωνό σας</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Το Lautta κρατά μόνο βασικά στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; το περιεχόμενό του.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Η προετοιμασία θέλει λίγο χρόνο</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>Γίνεται στο παρασκήνιο, κρατά από λίγα λεπτά έως μία ώρα και στο μεταξύ καταναλώνει περισσότερη μπαταρία.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>Γρήγορες και οικονομικές ενημερώσεις</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Το Lautta ελέγχει για αλλαγές έως τέσσερις φορές την ημέρα, και μόνο όταν είναι ανοιχτό και σε Wi-Fi.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Πίσω</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Γρήγορη αναζήτηση και στους διακομιστές;</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>Για τα αρχεία του τηλεφώνου και της κάρτας SD, η γρήγορη αναζήτηση είναι ήδη ενεργή.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Ναι</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Γρήγορη αναζήτηση στους διακομιστές που θα επιλέξετε παρακάτω.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Όχι</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Κάθε αναζήτηση περνά έναν έναν όλους τους φακέλους του διακομιστή.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Ενημερώσεις</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>Το Lautta ελέγχει για αλλαγές έως τέσσερις φορές την ημέρα, όταν είναι ανοιχτό και σε Wi-Fi. Αν θέλετε, μπορεί να ελέγχει και πιο συχνά:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Μπορείτε να τα αλλάξετε όλα αργότερα στις Ρυθμίσεις › Αναζήτηση.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Το Lautta θυμάται πού είναι τα αρχεία του τηλεφώνου και της κάρτας SD, έτσι η αναζήτηση τα βρίσκει αμέσως. Κρατά μόνο βασικά στοιχεία για κάθε αρχείο, &lt;b&gt;ποτέ&lt;/b&gt; το περιεχόμενό του.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Αντιστοίχιση</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Γρήγορη αναζήτηση</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Εδώ εμφανίζονται οι διακομιστές που προσθέτετε στις Ρυθμίσεις › Λογαριασμοί.</translation>
     </message>
 </context>
 </TS>

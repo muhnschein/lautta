@@ -648,8 +648,9 @@
         <translation>Venter på Wi-Fi</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Ikke indekseret</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Fra</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -2025,24 +2026,29 @@
         <translation>Søgning</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta gemmer en liste over filnavne, så søgningen svarer, mens du skriver, og finder filer på servere, der er offline. Den læser aldrig, hvad filer indeholder.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Lautta husker, hvor dine filer ligger, så søgningen finder dem med det samme, også når en server ikke kan nås. Den gemmer kun de grundlæggende oplysninger om hver fil, &lt;b&gt;aldrig&lt;/b&gt; hvad den indeholder.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Opdatér under opladning</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>Under opladning</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Når opladeren er tilsluttet og batteriet er over halvt, opdaterer Lautta også indekset, mens den kører i baggrunden.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>I baggrunden, når telefonen lader, og batteriet er over halvt.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Brug mobildata</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Via mobildata</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta opdaterer kun servernes lister via Wi-Fi. Når dette er slået til, bruger den også mobildata.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Når der ikke er Wi-Fi.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2584,8 +2590,9 @@
         <translation>Uskarp søgning</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Finder navne, hvor de indtastede bogstaver står i samme rækkefølge, også med andre bogstaver imellem. Ordene kan stå i vilkårlig rækkefølge. Et stort bogstav matcher kun et stort bogstav. Tegn ændrer, hvordan et ord matcher: &apos;ord skal stå i navnet i ét stykke, ^ord i begyndelsen, ord$ i slutningen, og !ord må ikke stå i navnet.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Finder navne, hvor de indtastede bogstaver står i samme rækkefølge, også med andre bogstaver imellem. Ordene kan stå i vilkårlig rækkefølge.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2614,6 +2621,122 @@
     <message id="lautta-folder-playlists">
         <source>Playlists</source>
         <translation>Afspilningslister</translation>
+    </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Kan ikke åbne %1. Den kræver mere hukommelse, end Lautta tillader.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Kan ikke åbne denne fil. Den kræver mere hukommelse, end Lautta tillader.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Åbner af sig selv, når %1 er tilbage.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Åbner af sig selv, når serveren er tilbage.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Telefon</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Ikke nu</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta kan også søge hurtigere på dine servere.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Find filer med det samme</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Lautta husker, hvor dine filer ligger på dine servere.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Alt bliver på din telefon</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta gemmer kun de grundlæggende oplysninger om filen, &lt;b&gt;aldrig&lt;/b&gt; hvad den indeholder.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Første gang tager lidt tid</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>Det sker i baggrunden, tager fra et par minutter op til en time og bruger mere strøm imens.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>Opdateringer går hurtigt og sparer strøm</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta kigger efter ændringer højst fire gange om dagen, og kun når appen er åben og på Wi-Fi.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Tilbage</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Opsæt hurtig søgning på servere?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>For filer på din telefon og dit SD-kort er hurtig søgning allerede slået til.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Ja</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Hurtig søgning på de servere, du vælger nedenfor.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Nej</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Hver søgning går alle mapper på serveren igennem, én ad gangen.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Opdateringer</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>Lautta kigger efter ændringer højst fire gange om dagen, når appen er åben og på Wi-Fi. Hvis du vil, kan den også kigge oftere:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Du kan ændre alt dette senere under Indstillinger › Søgning.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta husker, hvor filerne på din telefon og dit SD-kort ligger, så søgningen finder dem med det samme. Den gemmer kun de grundlæggende oplysninger om hver fil, &lt;b&gt;aldrig&lt;/b&gt; hvad den indeholder.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Match</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Hurtig søgning</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Servere, du tilføjer under Indstillinger › Konti, vises her.</translation>
     </message>
 </context>
 </TS>

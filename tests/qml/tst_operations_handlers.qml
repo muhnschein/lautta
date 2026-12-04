@@ -84,6 +84,12 @@ ApplicationWindow {
                "share target once: depth " + pageStack.depth)
     }
 
+    function checkFailureNamesTheFile() {
+        var c = handlers.context("lautta://user-documents/t412/big.xz")
+        expect(c.name === "big.xz", "a failure carries the file's own name: " + c.name)
+        expect(c.item !== c.name, "and its path apart from it: " + c.item)
+    }
+
     function checkLockedWhileDialogCloses() {
         var depth = pageStack.depth
         var dialog = pageStack.push(plainDialog)
@@ -126,6 +132,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        checkFailureNamesTheFile()
         checkLockedWhileDialogCloses()
         checkSummaryWhileDialogCloses()
         checkSummaryWhenIdle()

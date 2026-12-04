@@ -7,7 +7,7 @@ use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::settings::Settings;
-use lautta_core::transfer::TransferState;
+use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::{ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
@@ -571,7 +571,20 @@ async fn moving_a_file_onto_itself_through_a_linked_folder_offers_no_replace_and
         })
         .await
         .unwrap();
-    assert_eq!(done.state, TransferState::Completed);
+    assert_eq!(done.state, TransferState::Waiting(WaitReason::Question));
+    let asked: Vec<_> = h
+        .core
+        .engine
+        .questions(id)
+        .unwrap()
+        .into_iter()
+        .flat_map(|(_, c)| c.choices)
+        .collect();
+    assert_eq!(
+        asked,
+        [ConflictChoice::KeepBoth, ConflictChoice::Skip],
+        "a Replace answer is asked again"
+    );
     assert_eq!(
         std::fs::read(h.root.join("Downloads/f.pdf")).ok().as_deref(),
         Some(&b"only copy"[..]),
@@ -609,6 +622,71 @@ async fn a_copy_into_its_own_folder_never_offers_to_replace_itself() {
         .flat_map(|(_, c)| c.choices)
         .collect();
     assert_eq!(offered, [ConflictChoice::KeepBoth, ConflictChoice::Skip]);
+}
+
+async fn offered_through_a_linked_folder(
+    kind: OperationKind,
+    name: &str,
+    make: impl Fn(&std::path::Path),
+) -> Vec<ConflictChoice> {
+    let h = home().await;
+    make(&h.root.join("Downloads"));
+    std::os::unix::fs::symlink(h.root.join("Downloads"), h.root.join("Documents/dl")).unwrap();
+    let started = h
+        .core
+        .copy_or_move(
+            kind,
+            vec![uri(&format!("lautta://user-downloads/{name}"))],
+            uri("lautta://user-documents/dl/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| {
+            s.state.is_finished() || matches!(s.state, TransferState::Waiting(_))
+        })
+        .await
+        .unwrap();
+    h.core
+        .engine
+        .questions(id)
+        .unwrap()
+        .into_iter()
+        .flat_map(|(_, c)| c.choices)
+        .collect()
+}
+
+#[tokio::test]
+async fn an_item_moved_or_copied_onto_itself_through_a_linked_folder_is_never_offered_replace() {
+    for kind in [OperationKind::Move, OperationKind::Copy] {
+        let file =
+            offered_through_a_linked_folder(kind, "f.pdf", |d| write(&d.join("f.pdf"), b"only copy")).await;
+        assert_eq!(
+            file,
+            [ConflictChoice::KeepBoth, ConflictChoice::Skip],
+            "{kind:?} file"
+        );
+        let folder = offered_through_a_linked_folder(kind, "d", |d| write(&d.join("d/x.txt"), b"x")).await;
+        assert_eq!(
+            folder,
+            [ConflictChoice::KeepBoth, ConflictChoice::Skip],
+            "{kind:?} folder"
+        );
+        let link = offered_through_a_linked_folder(kind, "l", |d| {
+            write(&d.join("t.txt"), b"t");
+            std::os::unix::fs::symlink("t.txt", d.join("l")).unwrap();
+        })
+        .await;
+        assert_eq!(
+            link,
+            [ConflictChoice::KeepBoth, ConflictChoice::Skip],
+            "{kind:?} link"
+        );
+    }
 }
 
 #[tokio::test]

@@ -1742,3 +1742,109 @@ async fn loading_stored_tasks_leaves_a_running_transfer_to_its_one_run() {
     assert_eq!(engine.list().len(), 1);
     assert_eq!(std::fs::read(d.path().join("out/big")).unwrap().len(), 9 << 20);
 }
+
+async fn stuck_in_backoff_with_a_partial(r: &Rig, name: &str) -> (TransferId, String) {
+    r.local.add_file(name, b"hello", 1);
+    let temp = String::from_utf8(temp_name_for(name.as_bytes(), 1, 0)).unwrap();
+    r.remote.add_file(&temp, b"he", 1);
+    r.local.fail_next("stat", name, Error::kind(ErrorKind::TimedOut));
+    let id = r
+        .engine
+        .add(copy_one(name), "", TransferOptions::default())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while r.engine.items(id).unwrap()[0].attempts == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    (id, temp)
+}
+
+fn rig_in_long_backoff(db: Db, local: MemoryProvider, remote: MemoryProvider) -> Rig {
+    let cfg = EngineConfig {
+        backoff_base: Duration::from_secs(3600),
+        ..EngineConfig::default()
+    };
+    rig_with(db, local, remote, cfg, None)
+}
+
+#[tokio::test]
+async fn a_cancel_still_counting_down_when_the_app_stops_is_done_at_the_next_start() {
+    let db = Db::open_in_memory().unwrap();
+    let r = rig_in_long_backoff(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+    let (id, temp) = stuck_in_backoff_with_a_partial(&r, "f").await;
+    assert!(!r.engine.cancel_pending(id).unwrap());
+    r.engine.set_cancel_pending(id, true).unwrap();
+    assert!(r.engine.cancel_pending(id).unwrap());
+    assert_ne!(r.engine.get(id).unwrap().state, TransferState::Canceled);
+    r.engine.flush().await;
+
+    let r2 = rig_on(db, r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(true).await.unwrap(), 0);
+    let s = r2.engine.get(id).unwrap();
+    assert_eq!(s.state, TransferState::Canceled);
+    assert!(s.finished_ms.is_some());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while r2.remote.exists(&temp) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("partial file removed");
+    assert!(!r2.remote.exists("f"));
+    assert!(!r2.engine.is_busy());
+    assert_eq!(r2.engine.pending_summary(), 0);
+}
+
+#[tokio::test]
+async fn a_pending_cancel_is_done_at_start_even_without_auto_resume() {
+    let db = Db::open_in_memory().unwrap();
+    let r = rig_in_long_backoff(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+    let (id, _) = stuck_in_backoff_with_a_partial(&r, "f").await;
+    r.engine.set_cancel_pending(id, true).unwrap();
+    r.engine.flush().await;
+
+    let r2 = rig_on(db, r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(false).await.unwrap(), 0);
+    assert_eq!(r2.engine.get(id).unwrap().state, TransferState::Canceled);
+}
+
+#[tokio::test]
+async fn an_undone_cancel_lets_the_next_start_resume_the_transfer() {
+    let db = Db::open_in_memory().unwrap();
+    let r = rig_in_long_backoff(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+    let (id, _) = stuck_in_backoff_with_a_partial(&r, "f").await;
+    r.engine.set_cancel_pending(id, true).unwrap();
+    r.engine.set_cancel_pending(id, false).unwrap();
+    assert!(!r.engine.cancel_pending(id).unwrap());
+    r.engine.flush().await;
+
+    let r2 = rig_on(db, r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(true).await.unwrap(), 1);
+    assert_eq!(settled(&r2.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r2.remote.read_file("f").unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn a_pending_cancel_needs_an_unfinished_transfer() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let id = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    settled(&r.engine, id).await;
+    assert_eq!(
+        r.engine.set_cancel_pending(id, true).unwrap_err().kind,
+        ErrorKind::InvalidArgument
+    );
+    r.engine.set_cancel_pending(id, false).unwrap();
+    assert_eq!(
+        r.engine.set_cancel_pending(987_654, true).unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+}

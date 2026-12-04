@@ -656,8 +656,9 @@
         <translation>Se așteaptă Wi-Fi</translation>
     </message>
     <message id="lautta-index-state-off">
-        <source>Not indexed</source>
-        <translation>Neindexat</translation>
+        <source>Off</source>
+        <oldsource>Not indexed</oldsource>
+        <translation>Dezactivat</translation>
     </message>
     <message id="lautta-index-state-waiting">
         <source>Waiting</source>
@@ -2072,24 +2073,29 @@
         <translation>Căutare</translation>
     </message>
     <message id="lautta-index-explain">
-        <source>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</source>
-        <translation>Lautta păstrează o listă cu numele fișierelor, astfel încât căutarea răspunde în timp ce scrii și găsește fișiere pe servere offline. Nu citește niciodată conținutul fișierelor.</translation>
+        <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
+        <translation>Lautta ține minte unde sunt fișierele tale, așa că le găsește imediat la căutare, chiar și când un server nu e accesibil. Reține doar datele de bază ale fiecărui fișier, &lt;b&gt;niciodată&lt;/b&gt; conținutul.</translation>
     </message>
     <message id="lautta-index-charger">
-        <source>Update while charging</source>
-        <translation>Actualizează în timpul încărcării</translation>
+        <source>While charging</source>
+        <oldsource>Update while charging</oldsource>
+        <translation>În timpul încărcării</translation>
     </message>
     <message id="lautta-index-charger-hint">
-        <source>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</source>
-        <translation>Cu încărcătorul conectat și bateria peste jumătate, Lautta actualizează indexul și când rulează în fundal.</translation>
+        <source>In the background, if the phone is charging and the battery is above half.</source>
+        <oldsource>With the charger in and the battery above half, Lautta also updates the index while it runs in the background.</oldsource>
+        <translation>În fundal, când telefonul se încarcă și bateria e peste jumătate.</translation>
     </message>
     <message id="lautta-index-mobile">
-        <source>Use mobile data</source>
-        <translation>Folosește datele mobile</translation>
+        <source>On mobile data</source>
+        <oldsource>Use mobile data</oldsource>
+        <translation>Pe date mobile</translation>
     </message>
     <message id="lautta-index-mobile-hint">
-        <source>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</source>
-        <translation>Lautta actualizează listele serverelor doar prin Wi-Fi. Cu această opțiune activată, folosește și datele mobile.</translation>
+        <source>When there is no Wi-Fi.</source>
+        <oldsource>Lautta updates the lists of servers on Wi-Fi only. With this on, it uses mobile data too.</oldsource>
+        <translation>Când nu există Wi-Fi.</translation>
     </message>
     <message id="lautta-settings-title">
         <source>Settings</source>
@@ -2640,8 +2646,9 @@
         <translation>Căutare aproximativă</translation>
     </message>
     <message id="lautta-search-fuzzy-hint">
-        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</source>
-        <translation>Găsește nume care conțin literele tastate în această ordine, chiar și cu alte litere între ele. Cuvintele pot fi în orice ordine. O majusculă se potrivește doar cu o majusculă. Semnele schimbă felul în care se potrivește un cuvânt: &apos;cuvânt trebuie să fie în nume într-o singură bucată, ^cuvânt la început, cuvânt$ la sfârșit, iar !cuvânt nu trebuie să fie în nume.</translation>
+        <source>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order.</source>
+        <oldsource>Finds names that have the typed letters in order, also with other letters between them. Words can be in any order. A capital letter matches only a capital letter. Signs change how a word matches: &apos;word must be in the name in one piece, ^word at the start, word$ at the end, and !word must not be in the name.</oldsource>
+        <translation>Găsește nume care conțin literele tastate în această ordine, chiar și cu alte litere între ele. Cuvintele pot fi în orice ordine.</translation>
     </message>
     <message id="lautta-folder-documents">
         <source>Documents</source>
@@ -2670,6 +2677,122 @@
     <message id="lautta-folder-playlists">
         <source>Playlists</source>
         <translation>Liste de redare</translation>
+    </message>
+    <message id="lautta-err-too-much-memory">
+        <source>Can&apos;t open %1. It needs more memory than Lautta allows.</source>
+        <translation>Nu se poate deschide %1. Are nevoie de mai multă memorie decât permite Lautta.</translation>
+    </message>
+    <message id="lautta-err-too-much-memory-unnamed">
+        <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
+        <translation>Nu se poate deschide acest fișier. Are nevoie de mai multă memorie decât permite Lautta.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Se deschide singur imediat ce %1 este din nou accesibil.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Se deschide singur imediat ce serverul este din nou accesibil.</translation>
+    </message>
+    <message id="lautta-index-device">
+        <source>Phone</source>
+        <translation>Telefon</translation>
+    </message>
+    <message id="lautta-server-search-not-now">
+        <source>Not now</source>
+        <translation>Nu acum</translation>
+    </message>
+    <message id="lautta-server-search-title">
+        <source>Lautta can search your servers faster, too.</source>
+        <translation>Lautta poate căuta mai repede și pe serverele tale.</translation>
+    </message>
+    <message id="lautta-server-search-fast-title">
+        <source>Find files right away</source>
+        <translation>Găsești fișierele imediat</translation>
+    </message>
+    <message id="lautta-server-search-fast">
+        <source>Lautta remembers where your files are on your servers.</source>
+        <translation>Lautta ține minte unde sunt fișierele tale pe servere.</translation>
+    </message>
+    <message id="lautta-server-search-private-title">
+        <source>Everything stays on your phone</source>
+        <translation>Totul rămâne pe telefon</translation>
+    </message>
+    <message id="lautta-server-search-private">
+        <source>Lautta only remembers facts about the file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta reține doar datele de bază ale fișierului, &lt;b&gt;niciodată&lt;/b&gt; conținutul.</translation>
+    </message>
+    <message id="lautta-server-search-setup-title">
+        <source>Initial setup takes a moment</source>
+        <translation>Pregătirea durează puțin</translation>
+    </message>
+    <message id="lautta-server-search-setup">
+        <source>Initial setup runs in the background, takes a few minutes to an hour, and uses more battery during that time.</source>
+        <translation>Se face în fundal, durează de la câteva minute la o oră și între timp consumă mai multă baterie.</translation>
+    </message>
+    <message id="lautta-server-search-updates-title">
+        <source>Updates are quick and efficient</source>
+        <translation>Actualizări rapide și economice</translation>
+    </message>
+    <message id="lautta-server-search-updates">
+        <source>Lautta checks for changes at most four times a day, and only while it is open and on Wi-Fi.</source>
+        <translation>Lautta verifică schimbările de cel mult patru ori pe zi și doar când e deschisă și pe Wi-Fi.</translation>
+    </message>
+    <message id="lautta-server-search-back">
+        <source>Back</source>
+        <translation>Înapoi</translation>
+    </message>
+    <message id="lautta-server-search-setup-question">
+        <source>Set up fast server search?</source>
+        <translation>Activezi căutarea rapidă pe servere?</translation>
+    </message>
+    <message id="lautta-server-search-device-default">
+        <source>For files on your phone or your SD card, fast search is the default.</source>
+        <translation>Pentru fișierele de pe telefon și de pe cardul SD, căutarea rapidă e deja activă.</translation>
+    </message>
+    <message id="lautta-server-search-yes">
+        <source>Yes</source>
+        <translation>Da</translation>
+    </message>
+    <message id="lautta-server-search-yes-hint">
+        <source>Fast search on the servers you pick below.</source>
+        <translation>Căutare rapidă pe serverele pe care le alegi mai jos.</translation>
+    </message>
+    <message id="lautta-server-search-no">
+        <source>No</source>
+        <translation>Nu</translation>
+    </message>
+    <message id="lautta-server-search-no-hint">
+        <source>Each search looks through every folder on the server, one by one.</source>
+        <translation>Fiecare căutare trece pe rând prin toate dosarele de pe server.</translation>
+    </message>
+    <message id="lautta-index-updates-header">
+        <source>Updates</source>
+        <translation>Actualizări</translation>
+    </message>
+    <message id="lautta-index-updates-explain">
+        <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
+        <translation>Lautta verifică schimbările de cel mult patru ori pe zi, când e deschisă și pe Wi-Fi. Dacă vrei, poate verifica și mai des:</translation>
+    </message>
+    <message id="lautta-server-search-later">
+        <source>You can change all of this later in Settings › Search.</source>
+        <translation>Poți schimba toate acestea mai târziu în Setări › Căutare.</translation>
+    </message>
+    <message id="lautta-index-explain-device">
+        <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
+        <translation>Lautta ține minte unde sunt fișierele de pe telefon și de pe cardul SD, așa că le găsește imediat la căutare. Reține doar datele de bază ale fiecărui fișier, &lt;b&gt;niciodată&lt;/b&gt; conținutul.</translation>
+    </message>
+    <message id="lautta-search-settings-matching-header">
+        <source>Matching</source>
+        <translation>Potrivire</translation>
+    </message>
+    <message id="lautta-index-header">
+        <source>Fast search</source>
+        <translation>Căutare rapidă</translation>
+    </message>
+    <message id="lautta-index-servers-hint">
+        <source>Servers you add in Settings › Accounts show up here.</source>
+        <translation>Aici apar serverele pe care le adaugi în Setări › Conturi.</translation>
     </message>
 </context>
 </TS>

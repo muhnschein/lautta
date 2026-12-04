@@ -3,7 +3,7 @@
 #![allow(non_snake_case)]
 
 use lautta_bridge_proto::access::Level;
-use lautta_bridge_proto::fake::{Consent, FakeBridge, FakeDrive};
+use lautta_bridge_proto::fake::{Consent, Failure, FakeBridge, FakeDrive};
 use lautta_bridge_proto::feature;
 use lautta_core::org::RecentKind;
 use lautta_core::paths::AppPaths;
@@ -41,6 +41,9 @@ struct FakeWorld {
     record: qt_method!(fn(&self, uri: QString, name: QString, kind: QString)),
     putFile: qt_method!(fn(&self, location: QString, path: QString)),
     superuser: qt_method!(fn(&self) -> bool),
+    serverDown: qt_method!(fn(&self, name: QString)),
+    serverUp: qt_method!(fn(&self)),
+    setNetwork: qt_method!(fn(&self, kind: QString)),
 }
 
 impl FakeWorld {
@@ -128,6 +131,20 @@ impl FakeWorld {
 
     fn superuser(&self) -> bool {
         lautta_core::sys::effective_ids().0 == 0
+    }
+
+    fn serverDown(&self, name: QString) {
+        for method in ["Capabilities", "List"] {
+            fake().fail(Failure::new(method, &name.to_string(), "no answer"));
+        }
+    }
+
+    fn serverUp(&self) {
+        fake().clear_failures();
+    }
+
+    fn setNetwork(&self, kind: QString) {
+        run(fake().set_network(&kind.to_string()));
     }
 }
 

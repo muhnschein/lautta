@@ -6,13 +6,13 @@ use crate::runtime::{self, core, spawn_then};
 use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::app_directory::{file_url, forward_coalesced, ListEvent};
-use lautta_core::bridge::Level;
+use lautta_core::bridge::{Level, Network};
 use lautta_core::entry::{system_time_to_ms, Capabilities, Entry, EntryFlags};
 use lautta_core::error::ErrorKind;
 use lautta_core::filter::FilterOptions;
 use lautta_core::foldercount::FolderCount;
 use lautta_core::listing::{ListChange, ListingState};
-use lautta_core::locations::{LocationKind, LocationStatus};
+use lautta_core::locations::{ConnectionState, LocationKind, LocationStatus};
 use lautta_core::mime;
 use lautta_core::sort::SortKey;
 use lautta_core::thumbs::{app_thumbnail_url, thumbnail_source, ThumbSettings, ThumbSource};
@@ -75,12 +75,31 @@ fn is_connectivity(kind: ErrorKind) -> bool {
     )
 }
 
+#[derive(Clone, Copy)]
+enum BridgeChange {
+    Ready,
+    Locations,
+    Online,
+}
+
+fn online(network: Network) -> bool {
+    !matches!(network, Network::Offline | Network::Unknown)
+}
+
 fn lost_bridge(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::ConnectionLost | ErrorKind::BridgeUnavailable)
 }
 
 fn level_of(core: &Core, location: &str) -> Option<Level> {
     core.bridge.as_ref()?.access(location)
+}
+
+fn connection_of(core: &Core, location: &str) -> ConnectionState {
+    core.bridge
+        .as_ref()
+        .and_then(|b| b.location(location))
+        .map(|r| r.connection)
+        .unwrap_or_default()
 }
 
 fn qs(s: &str) -> QString {
@@ -195,6 +214,8 @@ pub struct DirectoryModel {
     dirty: bool,
     archive: bool,
     location_offline: bool,
+    connection: ConnectionState,
+    unreachable: bool,
     watcher: Option<DirWatch>,
     settings_watch: Option<Guard>,
     level: Option<Level>,
@@ -249,6 +270,7 @@ impl DirectoryModel {
         self.location_offline = location
             .as_ref()
             .is_some_and(|l| l.status == LocationStatus::Offline);
+        self.connection = connection_of(&core, &dir.location);
         let location_name = location.map(|l| l.name).unwrap_or_default();
         self.title = qs(&match dir.name() {
             Some(n) => String::from_utf8_lossy(n).into_owned(),
@@ -351,16 +373,18 @@ impl DirectoryModel {
         };
         let mut locations = bridge.watch_locations();
         let mut status = bridge.watch_status();
+        let mut network = bridge.watch_network();
+        network.borrow_and_update();
         let guard = Guard::default();
         let mut stop = guard.subscribe();
         let me = QPointer::from(&*self);
-        let cb = queued_callback(move |ready: bool| {
+        let cb = queued_callback(move |change: BridgeChange| {
             if let Some(m) = me.as_pinned() {
                 let mut m = m.borrow_mut();
-                if ready {
-                    m.on_bridge_ready();
-                } else {
-                    m.follow_level();
+                match change {
+                    BridgeChange::Ready => m.on_bridge_ready(),
+                    BridgeChange::Locations => m.follow_location(),
+                    BridgeChange::Online => m.list_again_if_unreachable(),
                 }
             }
         });
@@ -370,12 +394,18 @@ impl DirectoryModel {
                     r = locations.changed() => {
                         if r.is_err() { return }
                         locations.borrow_and_update();
-                        cb(false);
+                        cb(BridgeChange::Locations);
                     }
                     r = status.changed() => {
                         if r.is_err() { return }
                         if status.borrow_and_update().is_ready() {
-                            cb(true);
+                            cb(BridgeChange::Ready);
+                        }
+                    }
+                    r = network.changed() => {
+                        if r.is_err() { return }
+                        if online(*network.borrow_and_update()) {
+                            cb(BridgeChange::Online);
                         }
                     }
                     _ = stop.changed() => return,
@@ -400,18 +430,33 @@ impl DirectoryModel {
         }
     }
 
-    fn follow_level(&mut self) {
-        let (Some(core), Some(dir)) = (core(), self.dir.as_ref()) else {
+    fn follow_location(&mut self) {
+        let (Some(core), Some(dir)) = (core(), self.dir.clone()) else {
             return;
         };
         let level = level_of(&core, &dir.location);
-        if level == self.level {
-            return;
+        if level != self.level {
+            self.level = level;
+            self.flags = core.capability_flags(&dir.location);
+            self.adds = core.may_add_to(&dir);
+            self.refresh();
         }
-        self.level = level;
-        self.flags = core.capability_flags(&dir.location);
-        self.adds = core.may_add_to(dir);
-        self.refresh();
+        self.follow_connection(connection_of(&core, &dir.location));
+    }
+
+    fn follow_connection(&mut self, connection: ConnectionState) {
+        let now_connected =
+            connection == ConnectionState::Connected && self.connection != ConnectionState::Connected;
+        self.connection = connection;
+        if now_connected {
+            self.list_again_if_unreachable();
+        }
+    }
+
+    fn list_again_if_unreachable(&mut self) {
+        if self.unreachable && !self.loading {
+            self.refresh();
+        }
     }
 
     fn watch_settings(&mut self, core: &Core) {
@@ -524,6 +569,7 @@ impl DirectoryModel {
         self.cachedAt = system_time_to_ms(std::time::SystemTime::now()) as f64;
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
+        self.unreachable = false;
         self.maybe_suggest_grid();
         if std::mem::take(&mut self.dirty) {
             self.refresh();
@@ -551,6 +597,7 @@ impl DirectoryModel {
         }
         self.errorKind = qs(e.kind.name());
         self.errorMessage = qs(&e.message);
+        self.unreachable = is_connectivity(e.kind);
         self.publish();
     }
 
@@ -1293,6 +1340,81 @@ mod tests {
         m.on_event(m.generation, again, ListEvent::Done(Ok(())));
         m.on_bridge_ready();
         assert!(!m.loading);
+    }
+
+    #[test]
+    fn only_a_known_network_counts_as_online() {
+        assert!(online(Network::Wifi) && online(Network::Mobile) && online(Network::Ethernet));
+        assert!(online(Network::Other));
+        assert!(!online(Network::Offline) && !online(Network::Unknown));
+    }
+
+    fn timed_out() -> ListEvent {
+        ListEvent::Done(Err(Error::new(ErrorKind::TimedOut, "no answer")))
+    }
+
+    #[test]
+    fn a_folder_that_could_not_reach_its_server_lists_again_once_the_network_is_back() {
+        let mut m = on_server();
+        let first = relist(&mut m);
+        m.on_event(m.generation, first, timed_out());
+        assert!(!m.loading, "timed out: listing ends");
+        m.list_again_if_unreachable();
+        assert!(m.loading, "network back: lists again");
+        let again = relist(&mut m);
+        m.on_event(m.generation, again, ListEvent::Done(Ok(())));
+        m.list_again_if_unreachable();
+        assert!(!m.loading, "listed since: network news changes nothing");
+    }
+
+    #[test]
+    fn a_folder_that_could_not_reach_its_server_lists_again_once_its_server_turns_connected() {
+        let mut m = on_server();
+        m.connection = ConnectionState::Connected;
+        let first = relist(&mut m);
+        m.on_event(m.generation, first, timed_out());
+        m.follow_connection(ConnectionState::Connected);
+        assert!(!m.loading, "still connected: no news, no listing");
+        m.follow_connection(ConnectionState::Failed("Timeout".into()));
+        assert!(!m.loading, "failed: nothing to list yet");
+        m.follow_connection(ConnectionState::Connecting);
+        assert!(!m.loading);
+        m.follow_connection(ConnectionState::Connected);
+        assert!(m.loading, "connected again: lists again");
+    }
+
+    #[test]
+    fn a_folder_that_failed_for_another_reason_is_not_listed_again_when_its_server_connects() {
+        let mut m = on_server();
+        let first = relist(&mut m);
+        m.on_event(
+            m.generation,
+            first,
+            ListEvent::Done(Err(Error::new(ErrorKind::PermissionDenied, "no"))),
+        );
+        m.follow_connection(ConnectionState::Connected);
+        assert!(!m.loading, "connected");
+        m.list_again_if_unreachable();
+        assert!(!m.loading, "network back");
+    }
+
+    #[test]
+    fn a_folder_still_listing_is_not_listed_twice_when_its_server_connects() {
+        let mut m = on_server();
+        let first = relist(&mut m);
+        m.on_event(m.generation, first, timed_out());
+        let again = relist(&mut m);
+        m.on_event(
+            m.generation,
+            again,
+            ListEvent::Batch(vec![Entry::new(b"a.jpg", Kind::File)]),
+        );
+        m.follow_connection(ConnectionState::Connected);
+        assert_eq!(
+            m.pending.as_ref().map(Vec::len),
+            Some(1),
+            "the running listing goes on with the rows it has"
+        );
     }
 
     fn relist(m: &mut DirectoryModel) -> u64 {

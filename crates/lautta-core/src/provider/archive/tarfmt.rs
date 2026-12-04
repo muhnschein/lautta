@@ -71,7 +71,7 @@ fn push_entry(out: &mut Vec<RawEntry>, found: Option<RawEntry>, limit: usize) ->
     };
     if out.len() >= limit {
         return Err(Error::new(
-            ErrorKind::Unsupported,
+            ErrorKind::TooMuchMemory,
             "this archive has more entries than Lautta can list",
         ));
     }
@@ -312,7 +312,7 @@ mod tests {
         let Err(err) = index_stream(tar_bytes().as_slice(), 1) else {
             panic!("listed past the limit");
         };
-        assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+        assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{err:?}");
     }
 
     struct StopAfter {

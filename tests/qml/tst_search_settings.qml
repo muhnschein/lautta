@@ -186,7 +186,7 @@ ApplicationWindow {
         checkLargeOps(settings)
         checkViewOptions(settings)
         var all = Object.keys(JSON.parse(App.settingsJson))
-        var remembered = ["share_folders"]
+        var remembered = ["share_folders", "search_servers_asked"]
         var lost = all.filter(function (k) { return reached.indexOf(k) < 0 && remembered.indexOf(k) < 0 })
         expect(lost.length === 0, "every setting has its control: none for " + lost)
         expect(remembered.every(function (k) { return all.indexOf(k) >= 0 && reached.indexOf(k) < 0 }),
