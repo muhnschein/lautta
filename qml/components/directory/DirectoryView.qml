@@ -471,7 +471,7 @@ Item {
         }
         var text = ServerWarning.level(errorKind)
                    ? ServerWarning.hint(errorKind, dir.locationName)
-                   : ErrorText.message(errorKind, { "location": dir.locationName, "item": dir.title, "open": true })
+                   : ErrorText.message(errorKind, { "location": dir.locationName, "item": dir.title, "open": true, "relists": App.isRemote(uri) })
         return detailsShown ? text + "\n\n" + dir.errorMessage : text
     }
 
