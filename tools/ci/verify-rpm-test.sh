@@ -13,10 +13,11 @@ run() {
     code=$?
 }
 verdict() {
-    if [ "$1" = ok ]; then
-        echo "ok   $2"
+    outcome=$1 name=$2
+    if [ "$outcome" = ok ]; then
+        echo "ok   $name"
     else
-        echo "FAIL $2: exit $code, printed:" >&2
+        echo "FAIL $name: exit $code, printed:" >&2
         printf '%s\n' "$got" >&2
         status=1
     fi
