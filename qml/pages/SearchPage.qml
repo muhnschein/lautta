@@ -91,7 +91,7 @@ Page {
             App.setSetting("search_servers_asked", "true")
         if (state !== "show")
             return false
-        offerQueue.push(Qt.resolvedUrl("../dialogs/ServerSearchIntroDialog.qml"), { "returnTo": page })
+        offerLater.restart()
         return true
     }
 
@@ -241,6 +241,16 @@ Page {
     IndexInfo { id: offerInfo }
 
     PageQueue { id: offerQueue }
+
+    Timer {
+        id: offerLater
+
+        interval: 0
+        onTriggered: {
+            if (page.status === PageStatus.Active)
+                offerQueue.push(Qt.resolvedUrl("../dialogs/ServerSearchIntroDialog.qml"), { "returnTo": page })
+        }
+    }
 
     GridMetrics { id: gridMetrics }
 

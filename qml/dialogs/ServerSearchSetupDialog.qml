@@ -80,6 +80,7 @@ Dialog {
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
+                topPadding: Theme.paddingSmall
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.secondaryHighlightColor
