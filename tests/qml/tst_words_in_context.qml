@@ -39,6 +39,15 @@ ApplicationWindow {
              qsTrId("lautta-err-connection-lost-unnamed"), "unnamed folder that retries says so")
     }
 
+    function checkTooMuchMemory() {
+        same(ErrorText.message("TooMuchMemory", { "item": "Documents \u203a t412 \u203a big.xz", "name": "big.xz" }),
+             qsTrId("lautta-err-too-much-memory").arg("big.xz"), "says the file's name, not its path")
+        same(ErrorText.message("TooMuchMemory", { "item": "big.xz" }),
+             qsTrId("lautta-err-too-much-memory").arg("big.xz"), "a viewer's file name")
+        same(ErrorText.message("TooMuchMemory", {}),
+             qsTrId("lautta-err-too-much-memory-unnamed"), "unnamed")
+    }
+
     function checkPasswords() {
         same(ErrorText.message("PasswordRequired", { "item": "a.zip" }),
              qsTrId("lautta-err-password-required").arg("a.zip"), "locked names the file")
@@ -191,6 +200,7 @@ ApplicationWindow {
             Component.onCompleted: {
                 test.checkPermission()
                 test.checkConnectionLost()
+                test.checkTooMuchMemory()
                 test.checkPasswords()
                 test.checkNoSound()
                 test.checkItemStates()
