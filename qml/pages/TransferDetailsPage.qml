@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../components"
 import "../components/ErrorText.js" as ErrorText
 import "../components/transfers/TransferText.js" as TransferText
+import "../components/transfers/CancelUndo.js" as CancelUndo
 
 Page {
     id: page
@@ -181,11 +182,17 @@ Page {
             MenuItem {
                 text: qsTrId("lautta-xfr-menu-cancel")
                 visible: page.s !== null && !page.finished
-                onClicked: Remorse.popupAction(
-                    page,
-                    qsTrId("lautta-xfr-remorse-cancel"),
-                    function() { Transfers.cancel(page.transferId) },
-                    App.setting("remorse_seconds") * 1000)
+                onClicked: {
+                    var id = page.transferId
+                    if (!Transfers.setCancelPending(id, true))
+                        return
+                    var remorse = Remorse.popupAction(
+                        page,
+                        qsTrId("lautta-xfr-remorse-cancel"),
+                        function() { Transfers.cancel(id) },
+                        App.setting("remorse_seconds") * 1000)
+                    CancelUndo.clearOnUndo(remorse, id, Transfers)
+                }
             }
             MenuItem {
                 //% "Move up in the queue"

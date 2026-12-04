@@ -278,22 +278,32 @@ impl Engine {
     pub async fn load(&self, auto_resume: bool) -> Result<usize> {
         let store = self.inner.store.clone();
         let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
-        let all = blocking(move || {
+        let (all, cancel_pending) = blocking(move || {
             store.purge_history(now, days)?;
-            store.load_all()
+            Ok((store.load_all()?, store.pending_cancels()?))
         })
         .await?;
         let mut st = self.inner.lock();
         let mut resumable = Vec::new();
+        let mut to_cancel = Vec::new();
         for t in all {
             let id = t.id;
             if st.live.contains_key(&id) {
                 continue;
             }
             if !t.state.is_finished() {
-                resumable.push(id);
+                if cancel_pending.contains(&id) {
+                    to_cancel.push(id);
+                } else {
+                    resumable.push(id);
+                }
             }
             self.inner.adopt(&mut st, t);
+        }
+        for id in to_cancel {
+            if let Err(e) = self.inner.cancel_locked(&mut st, id) {
+                log::warn!("cancel at start failed: {e}");
+            }
         }
         if auto_resume {
             for id in &resumable {
@@ -446,6 +456,21 @@ impl Engine {
     pub fn cancel(&self, id: TransferId) -> Result<()> {
         let mut st = self.inner.lock();
         self.inner.cancel_locked(&mut st, id)
+    }
+
+    pub fn set_cancel_pending(&self, id: TransferId, pending: bool) -> Result<()> {
+        {
+            let st = self.inner.lock();
+            let live = st.live.get(&id).ok_or_else(|| not_found(id))?;
+            if pending && live.t.state.is_finished() {
+                return Err(bad_state("cancel", live.t.state));
+            }
+        }
+        self.inner.store.set_cancel_pending(id, pending)
+    }
+
+    pub fn cancel_pending(&self, id: TransferId) -> Result<bool> {
+        Ok(self.inner.store.pending_cancels()?.contains(&id))
     }
 
     pub fn retry_failed(&self, id: TransferId) -> Result<()> {

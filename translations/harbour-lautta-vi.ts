@@ -1980,7 +1980,7 @@
     </message>
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
         <translation>Lautta nhớ tệp của bạn nằm ở đâu, nên tìm kiếm thấy ngay, kể cả khi không kết nối được máy chủ. Ứng dụng chỉ nhớ vài thông tin cơ bản về mỗi tệp, &lt;b&gt;không bao giờ&lt;/b&gt; nhớ nội dung.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2574,6 +2574,14 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Không thể mở tệp này. Tệp cần nhiều bộ nhớ hơn mức Lautta cho phép.</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>Sẽ tự mở khi %1 kết nối lại được.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Sẽ tự mở khi máy chủ kết nối lại được.</translation>
+    </message>
     <message id="lautta-index-device">
         <source>Phone</source>
         <translation>Điện thoại</translation>
@@ -2652,7 +2660,6 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
-        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>Lautta kiểm tra thay đổi tối đa bốn lần mỗi ngày, khi đang mở và có Wi-Fi. Nếu muốn, ứng dụng có thể kiểm tra thường xuyên hơn:</translation>
     </message>
     <message id="lautta-server-search-later">

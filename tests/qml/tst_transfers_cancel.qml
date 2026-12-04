@@ -18,6 +18,7 @@ ApplicationWindow {
     property var row
     property var menu
     property var remorseBefore
+    property bool undone
 
     ViewerTools { id: tools }
 
@@ -69,6 +70,15 @@ ApplicationWindow {
         return out
     }
 
+    function activeRemorse(item) {
+        var kids = item.data
+        for (var i = 0; i < kids.length; ++i) {
+            if (kids[i]._countdown !== undefined && kids[i].state === "active")
+                return kids[i]
+        }
+        return null
+    }
+
     function next() {
         step++
         waited = 0
@@ -86,7 +96,7 @@ ApplicationWindow {
                 if (!win.page || win.page.status !== PageStatus.Active)
                     break
                 win.remorseBefore = App.setting("remorse_seconds")
-                App.setSetting("remorse_seconds", JSON.stringify(1))
+                App.setSetting("remorse_seconds", JSON.stringify(60))
                 if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), win.source)
                         || !tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), win.folder + "transfer-cancel.md"))
                     return win.fail("fixtures")
@@ -130,7 +140,25 @@ ApplicationWindow {
                     break
                 if (win.state() !== "waiting")
                     return win.fail("cancelled before the remorse ran out: " + win.state())
-                win.next()
+                if (!Transfers.cancelPending(win.transferId))
+                    return win.fail("the cancel is not saved at the tap")
+                if (win.undone) {
+                    win.next()
+                    break
+                }
+                var remorse = win.activeRemorse(win.row)
+                if (!remorse)
+                    break
+                remorse.cancel()
+                win.undone = true
+                if (Transfers.cancelPending(win.transferId))
+                    return win.fail("undo leaves the cancel saved")
+                if (win.state() !== "waiting")
+                    return win.fail("undo cancelled the transfer: " + win.state())
+                App.setSetting("remorse_seconds", JSON.stringify(1))
+                win.menu = win.row.openMenu()
+                win.step = 3
+                win.waited = 0
                 break
             case 5:
                 if (win.state() !== "canceled")

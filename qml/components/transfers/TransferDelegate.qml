@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import ".."
 import "TransferText.js" as TransferText
+import "CancelUndo.js" as CancelUndo
 
 ListItem {
     id: item
@@ -32,9 +33,12 @@ ListItem {
 
     function cancelLater() {
         var id = row.transferId
+        if (!Transfers.setCancelPending(id, true))
+            return
         //% "Cancelling"
-        remorseAction(qsTrId("lautta-xfr-remorse-cancel"), function() { Transfers.cancel(id) },
-                      App.setting("remorse_seconds") * 1000)
+        var remorse = remorseAction(qsTrId("lautta-xfr-remorse-cancel"), function() { Transfers.cancel(id) },
+                                    App.setting("remorse_seconds") * 1000)
+        CancelUndo.clearOnUndo(remorse, id, Transfers)
     }
 
     function removeLater() {

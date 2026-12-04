@@ -2027,7 +2027,7 @@
     </message>
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
         <translation>તમારી ફાઇલો ક્યાં છે, તે Lautta યાદ રાખે છે, એટલે શોધતાં જ તરત મળી જાય છે, સર્વર સાથે જોડાણ ન હોય તો પણ. દરેક ફાઇલની માત્ર મૂળ માહિતી રાખે છે, અંદરનું લખાણ કે ફોટો &lt;b&gt;ક્યારેય&lt;/b&gt; નહીં.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2630,6 +2630,14 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>આ ફાઇલ ખોલી શકાતી નથી. તેને Lautta મંજૂરી આપે તેના કરતાં વધુ મેમરી જોઈએ છે.</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>%1 ફરી ઉપલબ્ધ થતાં જ આપમેળે ખૂલશે.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>સર્વર ફરી ઉપલબ્ધ થતાં જ આપમેળે ખૂલશે.</translation>
+    </message>
     <message id="lautta-index-device">
         <source>Phone</source>
         <translation>ફોન</translation>
@@ -2708,7 +2716,6 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
-        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>ઍપ ખુલ્લી હોય ને Wi-Fi પર હોય ત્યારે Lautta દિવસમાં વધુમાં વધુ ચાર વાર ફેરફાર તપાસે છે. તમે ઇચ્છો તો તે વધુ વાર પણ તપાસી શકે:</translation>
     </message>
     <message id="lautta-server-search-later">

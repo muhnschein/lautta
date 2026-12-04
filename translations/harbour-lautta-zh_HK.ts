@@ -1980,7 +1980,7 @@
     </message>
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
         <translation>Lautta 會記住你的檔案位置，搜尋時即刻找到，就算伺服器連接不到都得。它只記錄每個檔案的基本資料，&lt;b&gt;從不&lt;/b&gt;記錄檔案內容。</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2574,6 +2574,14 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>無法開啟此檔案。它需要的記憶體超過 Lautta 允許的上限。</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>%1 恢復後會自動開啟。</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>伺服器恢復後會自動開啟。</translation>
+    </message>
     <message id="lautta-index-device">
         <source>Phone</source>
         <translation>手機</translation>
@@ -2652,7 +2660,6 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
-        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>Lautta 每日最多檢查四次變更，只會在程式開啟並連接 Wi-Fi 時檢查。如有需要，亦可以更頻密地檢查：</translation>
     </message>
     <message id="lautta-server-search-later">

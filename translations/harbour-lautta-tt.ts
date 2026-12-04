@@ -1980,7 +1980,7 @@
     </message>
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <oldsource>Lautta remembers where your files are, so search finds them right away, even when a server is switched off. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</oldsource>
+        <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
         <translation>Lautta файлларыгыз кайда ятканын истә тота, шуңа эзләү аларны шунда ук таба, серверга тоташып булмаса да. Ул һәр файл турында төп мәгълүматны гына саклый, эчтәлеген &lt;b&gt;беркайчан да&lt;/b&gt;.</translation>
     </message>
     <message id="lautta-index-charger">
@@ -2574,6 +2574,14 @@
         <source>Can&apos;t open this file. It needs more memory than Lautta allows.</source>
         <translation>Бу файлны ачып булмый. Аңа Lautta рөхсәт иткәннән күбрәк хәтер кирәк.</translation>
     </message>
+    <message id="lautta-dir-err-unreachable-hint">
+        <source>Opens by itself once %1 is back.</source>
+        <translation>%1 яңадан тоташкач, үзе ачылачак.</translation>
+    </message>
+    <message id="lautta-dir-err-unreachable-hint-unnamed">
+        <source>Opens by itself once the server is back.</source>
+        <translation>Сервер яңадан тоташкач, үзе ачылачак.</translation>
+    </message>
     <message id="lautta-index-device">
         <source>Phone</source>
         <translation>Телефон</translation>
@@ -2652,7 +2660,6 @@
     </message>
     <message id="lautta-index-updates-explain">
         <source>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also check more often:</source>
-        <oldsource>Lautta looks for changes at most four times a day, while it is open and on Wi-Fi. If you like, it can also update:</oldsource>
         <translation>Lautta үзгәрешләрне көненә дүрт тапкырдан да ешрак тикшерми, ачык булганда һәм Wi-Fi&apos;га тоташканда. Теләсәгез, ешрак та тикшерә ала:</translation>
     </message>
     <message id="lautta-server-search-later">

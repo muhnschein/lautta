@@ -48,6 +48,8 @@ pub struct Transfers {
     pause: qt_method!(fn(&self, id: i64) -> bool),
     resume: qt_method!(fn(&mut self, id: i64) -> bool),
     cancel: qt_method!(fn(&self, id: i64) -> bool),
+    setCancelPending: qt_method!(fn(&self, id: i64, pending: bool) -> bool),
+    cancelPending: qt_method!(fn(&self, id: i64) -> bool),
     retryFailed: qt_method!(fn(&self, id: i64) -> bool),
     moveUp: qt_method!(fn(&self, id: i64) -> bool),
     moveDown: qt_method!(fn(&self, id: i64) -> bool),
@@ -329,6 +331,14 @@ impl Transfers {
 
     fn cancel(&self, id: i64) -> bool {
         self.report(core().map_or(Ok(()), |c| c.engine.cancel(id)))
+    }
+
+    fn setCancelPending(&self, id: i64, pending: bool) -> bool {
+        self.report(core().map_or(Ok(()), |c| c.engine.set_cancel_pending(id, pending)))
+    }
+
+    fn cancelPending(&self, id: i64) -> bool {
+        core().is_some_and(|c| c.engine.cancel_pending(id).unwrap_or(false))
     }
 
     fn retryFailed(&self, id: i64) -> bool {
