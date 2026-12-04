@@ -7,10 +7,14 @@ usage() {
     exit 2
 }
 pick() {
-    k=${1%/*}
-    n=${1#*/}
-    case "$k$n" in "" | *[!0-9]*) usage ;; esac
-    [ "$1" = "$k/$n" ] && [ "$k" -lt "$n" ] || usage
+    spec=$1
+    k=${spec%/*}
+    n=${spec#*/}
+    case "$k$n" in
+        "" | *[!0-9]*) usage ;;
+        *) ;;
+    esac
+    [ "$spec" = "$k/$n" ] && [ "$k" -lt "$n" ] || usage
     awk -v k="$k" -v n="$n" '(NR - 1) % n == k'
 }
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
@@ -20,7 +24,10 @@ if [ "$1" = --pick ]; then
     exit 0
 fi
 seconds=$1
-case "$seconds" in "" | *[!0-9]*) usage ;; esac
+case "$seconds" in
+    "" | *[!0-9]*) usage ;;
+    *) ;;
+esac
 part=${2:-0/1}
 pick "$part" </dev/null
 cd "$(dirname "$0")/../../fuzz"
