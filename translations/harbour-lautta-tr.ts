@@ -2682,5 +2682,39 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Ayarlar › Hesaplar bölümünde eklediğin sunucular burada görünür.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 çöp kutusuna taşınacak</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 çöp kutusuna taşınıyor</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 çöp kutusuna taşındı</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n öğe çöp kutusuna taşınacak</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n öğe çöp kutusuna taşınıyor</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n öğe çöp kutusuna taşındı</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Çöp kutusuna taşınıyor</translation>
+    </message>
 </context>
 </TS>

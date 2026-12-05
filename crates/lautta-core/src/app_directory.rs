@@ -29,6 +29,12 @@ pub struct PathStep {
 
 const BATCH_QUEUE: usize = 8;
 
+pub const WINDOW_GROWS_EVERY: usize = 10_000;
+
+fn window(every: Duration, sent: usize) -> Duration {
+    every * u32::try_from(1 + sent / WINDOW_GROWS_EVERY).unwrap_or(u32::MAX)
+}
+
 pub async fn forward_coalesced(
     mut rx: UnboundedReceiver<ListEvent>,
     every: Duration,
@@ -36,30 +42,38 @@ pub async fn forward_coalesced(
 ) {
     let mut next_flush = Instant::now();
     let mut held: Option<Vec<Entry>> = None;
+    let mut sent = 0usize;
+    let mut send = |ev: ListEvent, sent: &mut usize| {
+        if let ListEvent::Batch(batch) = &ev {
+            *sent += batch.len();
+        }
+        emit(ev);
+        Instant::now() + window(every, *sent)
+    };
     loop {
         let ev = match held {
             None => rx.recv().await,
             Some(_) => match tokio::time::timeout_at(next_flush, rx.recv()).await {
                 Ok(ev) => ev,
                 Err(_) => {
-                    emit(ListEvent::Batch(held.take().unwrap_or_default()));
-                    next_flush = Instant::now() + every;
+                    next_flush = send(ListEvent::Batch(held.take().unwrap_or_default()), &mut sent);
                     continue;
                 }
             },
         };
         match ev {
             Some(ListEvent::Batch(batch)) if held.is_none() && Instant::now() >= next_flush => {
-                emit(ListEvent::Batch(batch));
-                next_flush = Instant::now() + every;
+                next_flush = send(ListEvent::Batch(batch), &mut sent);
             }
             Some(ListEvent::Batch(batch)) => held.get_or_insert_with(Vec::new).extend(batch),
             other => {
                 if let Some(batch) = held.take() {
-                    emit(ListEvent::Batch(batch));
+                    send(ListEvent::Batch(batch), &mut sent);
                 }
                 match other {
-                    Some(ev) => emit(ev),
+                    Some(ev) => {
+                        send(ev, &mut sent);
+                    }
                     None => return,
                 }
             }

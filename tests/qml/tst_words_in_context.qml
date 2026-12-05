@@ -60,6 +60,7 @@ ApplicationWindow {
             ["copy", "", "lautta-xfr-item-copying"],
             ["move", "", "lautta-xfr-item-moving"],
             ["delete", "", "lautta-xfr-item-deleting"],
+            ["trash", "", "lautta-xfr-item-trashing"],
             ["compress", "", "lautta-xfr-item-compressing"],
             ["extract", "", "lautta-xfr-item-extracting"],
             ["move", "upload", "lautta-xfr-item-uploading"],
@@ -172,6 +173,10 @@ ApplicationWindow {
              "a queued task is still to do")
         same(parts({ "group": "history", "state": "completed" }),
              qsTrId("lautta-xfr-title-copied-one").arg("a.txt").arg("Documents"), "a finished task is done")
+        same(parts({ "kind": "trash", "itemsTotal": 3 }), qsTrId("lautta-xfr-title-trashing-many", 3),
+             "a move to trash never says it deletes")
+        same(parts({ "kind": "trash", "itemsTotal": 1 }), qsTrId("lautta-xfr-title-trashing-one").arg("a.txt"),
+             "one item moving to trash")
     }
 
     function checkPicker(picker) {

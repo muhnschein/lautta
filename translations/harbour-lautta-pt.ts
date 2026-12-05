@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Os servidores que adicionar em Definições › Contas aparecem aqui.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Mover %1 para o Lixo</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>A mover %1 para o Lixo</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 movido para o Lixo</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Mover %n item para o Lixo</numerusform>
+            <numerusform>Mover %n itens para o Lixo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>A mover %n item para o Lixo</numerusform>
+            <numerusform>A mover %n itens para o Lixo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n item movido para o Lixo</numerusform>
+            <numerusform>%n itens movidos para o Lixo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>A mover para o Lixo</translation>
+    </message>
 </context>
 </TS>

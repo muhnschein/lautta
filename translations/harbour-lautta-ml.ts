@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>ക്രമീകരണങ്ങൾ › അക്കൗണ്ടുകൾ എന്നതിൽ ചേർക്കുന്ന സെർവറുകൾ ഇവിടെ കാണാം.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ട്രാഷിലേക്ക് മാറ്റുക</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ട്രാഷിലേക്ക് മാറ്റുന്നു</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ട്രാഷിലേക്ക് മാറ്റി</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n ഇനം ട്രാഷിലേക്ക് മാറ്റുക</numerusform>
+            <numerusform>%n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റുക</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n ഇനം ട്രാഷിലേക്ക് മാറ്റുന്നു</numerusform>
+            <numerusform>%n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റുന്നു</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n ഇനം ട്രാഷിലേക്ക് മാറ്റി</numerusform>
+            <numerusform>%n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റി</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>ട്രാഷിലേക്ക് മാറ്റുന്നു</translation>
+    </message>
 </context>
 </TS>

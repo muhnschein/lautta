@@ -2682,5 +2682,39 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>你在「設定 › 帳戶」中新增的伺服器會顯示在這裡。</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>將 %1 移到垃圾桶</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>正在將 %1 移到垃圾桶</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>已將 %1 移到垃圾桶</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>將 %n 個項目移到垃圾桶</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>正在將 %n 個項目移到垃圾桶</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>已將 %n 個項目移到垃圾桶</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>正在移到垃圾桶</translation>
+    </message>
 </context>
 </TS>

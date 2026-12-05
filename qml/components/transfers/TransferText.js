@@ -92,6 +92,22 @@ function forms(r) {
             qsTrId("lautta-xfr-title-deleting-many", n),
             //% "Deleted %n items"
             qsTrId("lautta-xfr-title-deleted-many", n)]
+    case "trash":
+        if (one)
+            return withArgs([
+                //% "Move %1 to trash"
+                qsTrId("lautta-xfr-title-trash-one"),
+                //% "Moving %1 to trash"
+                qsTrId("lautta-xfr-title-trashing-one"),
+                //% "Moved %1 to trash"
+                qsTrId("lautta-xfr-title-trashed-one")], r.title)
+        return [
+            //% "Move %n items to trash"
+            qsTrId("lautta-xfr-title-trash-many", n),
+            //% "Moving %n items to trash"
+            qsTrId("lautta-xfr-title-trashing-many", n),
+            //% "Moved %n items to trash"
+            qsTrId("lautta-xfr-title-trashed-many", n)]
     case "compress":
         if (one)
             return withArgs([
@@ -349,6 +365,9 @@ function itemRunning(op, direction) {
     case "delete":
         //% "Deleting"
         return qsTrId("lautta-xfr-item-deleting")
+    case "trash":
+        //% "Moving to trash"
+        return qsTrId("lautta-xfr-item-trashing")
     case "compress":
         //% "Compressing"
         return qsTrId("lautta-xfr-item-compressing")

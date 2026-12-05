@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>ਸੈਟਿੰਗਾਂ › ਖਾਤੇ ਵਿੱਚ ਜੋੜੇ ਸਰਵਰ ਇੱਥੇ ਦਿਸਣਗੇ।</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ਨੂੰ ਰੱਦੀ ਵਿੱਚ ਭੇਜੋ</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ਨੂੰ ਰੱਦੀ ਵਿੱਚ ਭੇਜਿਆ ਜਾ ਰਿਹਾ ਹੈ</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ਨੂੰ ਰੱਦੀ ਵਿੱਚ ਭੇਜਿਆ</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n ਆਈਟਮ ਰੱਦੀ ਵਿੱਚ ਭੇਜੋ</numerusform>
+            <numerusform>%n ਆਈਟਮਾਂ ਰੱਦੀ ਵਿੱਚ ਭੇਜੋ</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n ਆਈਟਮ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀ ਜਾ ਰਹੀ ਹੈ</numerusform>
+            <numerusform>%n ਆਈਟਮਾਂ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀਆਂ ਜਾ ਰਹੀਆਂ ਹਨ</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n ਆਈਟਮ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀ</numerusform>
+            <numerusform>%n ਆਈਟਮਾਂ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀਆਂ</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>ਰੱਦੀ ਵਿੱਚ ਭੇਜਿਆ ਜਾ ਰਿਹਾ ਹੈ</translation>
+    </message>
 </context>
 </TS>

@@ -2794,5 +2794,45 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Aici apar serverele pe care le adaugi în Setări › Conturi.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Mutare %1 în coșul de gunoi</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Se mută %1 în coșul de gunoi</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>S-a mutat %1 în coșul de gunoi</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Mutare %n element în coșul de gunoi</numerusform>
+            <numerusform>Mutare %n elemente în coșul de gunoi</numerusform>
+            <numerusform>Mutare %n de elemente în coșul de gunoi</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Se mută %n element în coșul de gunoi</numerusform>
+            <numerusform>Se mută %n elemente în coșul de gunoi</numerusform>
+            <numerusform>Se mută %n de elemente în coșul de gunoi</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>S-a mutat %n element în coșul de gunoi</numerusform>
+            <numerusform>S-au mutat %n elemente în coșul de gunoi</numerusform>
+            <numerusform>S-au mutat %n de elemente în coșul de gunoi</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Se mută în coșul de gunoi</translation>
+    </message>
 </context>
 </TS>
