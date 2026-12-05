@@ -23,6 +23,12 @@
 - A damaged WebP picture on a server or as album art no longer keeps the phone busy for many seconds making its thumbnail. Lautta now reads a WebP's size from its first bytes and stops at once when the picture data is missing ([#461](https://github.com/muhnschein/lautta/issues/461)).
 - Photoshop files and documents from LibreOffice, Microsoft Office, Pages and Numbers show the small preview saved inside them, and e-books (EPUB) show their cover, on the phone and, with server thumbnails on, on servers. Office files show one only when they were saved with a preview. Other formats keep their icon ([#421](https://github.com/muhnschein/lautta/issues/421)).
 - Lautta knows many more kinds of files and gives them a fitting icon: source code in many more languages, build files and settings files such as Makefile, Dockerfile, .bashrc or .gitignore, lockfiles, Jupyter notebooks, 3D and CAD models, design files from Adobe, Affinity, Figma, Sketch, Krita and others, video and music projects, more office and e-book formats, data files and app packages. Code, settings files and notebooks open in the text viewer, and their previews show a small badge for more languages, such as Python, Kotlin, TypeScript, C and C++, C#, Swift, PHP, Go, Ruby, Dart and Dockerfile.
+- A file that another app changes while Lautta copies it is no longer reported as copied. The item fails with "changed while Lautta was copying it", and no half-written copy is left ([#479](https://github.com/muhnschein/lautta/issues/479)).
+- After Lautta is closed during a transfer, the transfer no longer copies its last finished file again when it resumes, and no longer asks whether to replace a file it wrote itself ([#466](https://github.com/muhnschein/lautta/issues/466)).
+- Copies to SMB shares no longer leave hidden `.partial` files behind when a name clashes on the share ([#468](https://github.com/muhnschein/lautta/issues/468)).
+- *Keep both* names further copies "name 3", "name 4" instead of "name 2 2" ([#469](https://github.com/muhnschein/lautta/issues/469)).
+- Copying names that a memory card sees as one name, such as σ, Σ and ς, asks what to do instead of failing with "File exists" ([#485](https://github.com/muhnschein/lautta/issues/485)).
+- Moving a folder onto a memory card or another drive mounted inside the same place no longer fails with "cross-device link" ([#470](https://github.com/muhnschein/lautta/issues/470)).
 
 ## 1.1.1
 
