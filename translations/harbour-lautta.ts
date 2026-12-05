@@ -2783,5 +2783,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

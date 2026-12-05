@@ -42,6 +42,7 @@ struct State {
     holds: HashMap<(String, VPath), (oneshot::Sender<()>, oneshot::Receiver<()>)>,
     root_at: Vec<u8>,
     deep_etags: bool,
+    hides_links: bool,
 }
 
 pub struct Hold {
@@ -97,6 +98,12 @@ impl MemoryProvider {
     pub fn with_deep_etags(mut self) -> MemoryProvider {
         self.lock().deep_etags = true;
         self.caps.raw.insert(cap::DEEP_ETAGS.to_owned());
+        self
+    }
+
+    pub fn hiding_links(mut self) -> MemoryProvider {
+        self.lock().hides_links = true;
+        self.caps.raw.remove(cap::SYMLINKS);
         self
     }
 
@@ -316,7 +323,7 @@ impl MemoryProvider {
         st.nodes
             .iter()
             .filter(|(p, _)| !p.is_root() && p.parent().as_ref() == Some(dir))
-            .map(|(p, n)| Self::entry_for(p, n, st, false))
+            .map(|(p, n)| Self::entry_for(p, n, st, st.hides_links))
             .collect()
     }
 
@@ -461,7 +468,7 @@ impl Provider for MemoryProvider {
             .nodes
             .get(&real)
             .ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
-        let mut entry = Self::entry_for(&real, node, &st, follow);
+        let mut entry = Self::entry_for(&real, node, &st, follow || st.hides_links);
         entry.name = path.name().unwrap_or(b"").to_vec();
         Ok(entry)
     }

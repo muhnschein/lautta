@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>सेटिंग्स › खाते में जोड़े गए सर्वर यहाँ दिखेंगे।</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>यह फ़ोल्डर वापस उसी फ़ोल्डर में ले जाता है जिसमें यह है, इसलिए Lautta ने इसे छोड़ दिया।</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>यह आपके चुने हुए से बाहर की किसी चीज़ का लिंक है, इसलिए Lautta ने इसे छोड़ दिया।</translation>
+    </message>
 </context>
 </TS>

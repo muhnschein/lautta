@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Aquí aparecen los servidores que añadas en Ajustes › Cuentas.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Esta carpeta lleva de vuelta a una carpeta que la contiene, así que Lautta la ha omitido.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Es un enlace a algo que está fuera de lo que elegiste, así que Lautta lo ha omitido.</translation>
+    </message>
 </context>
 </TS>

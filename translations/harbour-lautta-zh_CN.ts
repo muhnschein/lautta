@@ -2682,5 +2682,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>在“设置 › 账户”中添加的服务器会显示在这里。</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>此文件夹会绕回包含它的文件夹，因此 Lautta 已跳过它。</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>这是指向你所选内容之外的链接，因此 Lautta 已跳过它。</translation>
+    </message>
 </context>
 </TS>
