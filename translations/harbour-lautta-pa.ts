@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>ਸੈਟਿੰਗਾਂ › ਖਾਤੇ ਵਿੱਚ ਜੋੜੇ ਸਰਵਰ ਇੱਥੇ ਦਿਸਣਗੇ।</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta ਵੱਲੋਂ ਕਾਪੀ ਕਰਦੇ ਸਮੇਂ %1 ਬਦਲ ਗਈ। ਜਦੋਂ ਕੋਈ ਹੋਰ ਐਪ ਇਸਨੂੰ ਨਾ ਬਦਲ ਰਹੀ ਹੋਵੇ, ਤਾਂ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta ਵੱਲੋਂ ਕਾਪੀ ਕਰਦੇ ਸਮੇਂ ਫ਼ਾਈਲ ਬਦਲ ਗਈ। ਜਦੋਂ ਕੋਈ ਹੋਰ ਐਪ ਇਸਨੂੰ ਨਾ ਬਦਲ ਰਹੀ ਹੋਵੇ, ਤਾਂ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</translation>
+    </message>
 </context>
 </TS>

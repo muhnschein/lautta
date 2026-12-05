@@ -2794,5 +2794,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Čia rodomi serveriai, kuriuos pridedi skiltyje Nustatymai › Paskyros.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 pasikeitė, kol Lautta jį kopijavo. Bandykite dar kartą, kai jo nekeis jokia kita programa.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Failas pasikeitė, kol Lautta jį kopijavo. Bandykite dar kartą, kai jo nekeis jokia kita programa.</translation>
+    </message>
 </context>
 </TS>
