@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: fuzz/corpus
-          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
+          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-corpus-${{ matrix.part }}-
       - name: Fuzz (60 s per target on PRs, 15 min twice a week)
         env:
@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: fuzz/corpus
-          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
+          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
         with:
