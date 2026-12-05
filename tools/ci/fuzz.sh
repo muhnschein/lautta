@@ -33,9 +33,12 @@ pick "$part" </dev/null
 cd "$(dirname "$0")/../../fuzz"
 rustup toolchain install nightly --profile minimal
 cargo +nightly install --locked cargo-fuzz@0.13.2
+with_limits() {
+    "$@" -timeout=30 -rss_limit_mb=2048 -malloc_limit_mb=1024 -max_len=262144
+}
 for target in $(cargo +nightly fuzz list | pick "$part"); do
     echo "== $target"
     mkdir -p "corpus/$target" "seeds/$target"
-    cargo +nightly fuzz run "$target" "corpus/$target" "seeds/$target" -- \
-        -max_total_time="$seconds" -timeout=30 -rss_limit_mb=2048 -malloc_limit_mb=1024 -max_len=262144
+    with_limits cargo +nightly fuzz run "$target" "corpus/$target" "seeds/$target" -- -max_total_time="$seconds"
+    with_limits cargo +nightly fuzz cmin "$target" "corpus/$target" --
 done
