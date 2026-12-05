@@ -370,11 +370,13 @@ fn ensure_parents(st: &mut State, p: &VPath) {
 }
 
 const MAX_HOPS: usize = 40;
+const SERVER_SIDE_HOPS: usize = 8;
 
 fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
     let names: Vec<&[u8]> = path.components().collect();
     let mut cur = VPath::root();
     let mut hops = 0;
+    let max_hops = if st.hides_links { SERVER_SIDE_HOPS } else { MAX_HOPS };
     for (i, name) in names.iter().enumerate() {
         let Ok(mut next) = cur.join(name) else {
             return path.clone();
@@ -383,7 +385,7 @@ fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
         while let (true, Some(Node::Link { target })) = (follow, st.nodes.get(&next)) {
             hops += 1;
             match resolve_link(&next, target, &st.root_at) {
-                Some(t) if hops <= MAX_HOPS => next = t,
+                Some(t) if hops <= max_hops => next = t,
                 _ => return path.clone(),
             }
         }
