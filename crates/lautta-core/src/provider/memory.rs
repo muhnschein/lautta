@@ -376,7 +376,11 @@ fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
     let names: Vec<&[u8]> = path.components().collect();
     let mut cur = VPath::root();
     let mut hops = 0;
-    let max_hops = if st.hides_links { SERVER_SIDE_HOPS } else { MAX_HOPS };
+    let max_hops = if st.hides_links {
+        SERVER_SIDE_HOPS
+    } else {
+        MAX_HOPS
+    };
     for (i, name) in names.iter().enumerate() {
         let Ok(mut next) = cur.join(name) else {
             return path.clone();
