@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Siin on serverid, mille lisad menüüs Seaded › Kontod.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Teisalda %1 prügikasti</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Teisaldan %1 prügikasti</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 teisaldatud prügikasti</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Teisalda %n üksus prügikasti</numerusform>
+            <numerusform>Teisalda %n üksust prügikasti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Teisaldan %n üksuse prügikasti</numerusform>
+            <numerusform>Teisaldan %n üksust prügikasti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n üksus teisaldatud prügikasti</numerusform>
+            <numerusform>%n üksust teisaldatud prügikasti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Teisaldan prügikasti</translation>
+    </message>
 </context>
 </TS>

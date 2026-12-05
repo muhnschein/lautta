@@ -2794,5 +2794,45 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Здесь появятся серверы, добавленные в разделе Настройки › Учётные записи.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Переместить %1 в Корзину</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Перемещение %1 в Корзину</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 перемещено в Корзину</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Переместить %n объект в Корзину</numerusform>
+            <numerusform>Переместить %n объекта в Корзину</numerusform>
+            <numerusform>Переместить %n объектов в Корзину</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Перемещение %n объекта в Корзину</numerusform>
+            <numerusform>Перемещение %n объектов в Корзину</numerusform>
+            <numerusform>Перемещение %n объектов в Корзину</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>В Корзину перемещён %n объект</numerusform>
+            <numerusform>В Корзину перемещено %n объекта</numerusform>
+            <numerusform>В Корзину перемещено %n объектов</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Перемещение в Корзину</translation>
+    </message>
 </context>
 </TS>

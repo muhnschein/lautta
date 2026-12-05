@@ -2682,5 +2682,39 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Máy chủ bạn thêm trong Cài đặt › Tài khoản sẽ hiện ở đây.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Chuyển %1 vào Thùng rác</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Đang chuyển %1 vào Thùng rác</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Đã chuyển %1 vào Thùng rác</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Chuyển %n mục vào Thùng rác</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Đang chuyển %n mục vào Thùng rác</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Đã chuyển %n mục vào Thùng rác</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Đang chuyển vào Thùng rác</translation>
+    </message>
 </context>
 </TS>

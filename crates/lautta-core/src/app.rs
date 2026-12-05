@@ -3,12 +3,12 @@
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
 use crate::db::Db;
 use crate::dircache::DirCache;
-use crate::entry::Entry;
+use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::home_layout::HomeLayout;
 use crate::locations::{ConnectionState, Location, LocationKind, LocationRegistry, LocationStatus};
 use crate::ops::plan::{PlanOptions, Planner};
-use crate::ops::{OperationKind, Plan};
+use crate::ops::{OperationKind, Plan, PlanItem, PlanTotals};
 use crate::org::favourites::Favourites;
 use crate::org::recents::Recents;
 use crate::paths::AppPaths;
@@ -309,26 +309,22 @@ impl Core {
     }
 
     pub async fn delete(&self, items: &[Uri]) -> Result<Option<TransferId>> {
-        let mut permanent = Vec::new();
-        let mut failed = None;
-        for uri in items {
-            if !self.deletes_to_trash(uri) {
-                permanent.push(uri.clone());
-                continue;
-            }
-            if let Err(e) = trash_one(&self.locations, &self.trash, uri).await {
-                failed = Some(e);
-                break;
-            }
+        let (to_trash, permanent): (Vec<Uri>, Vec<Uri>) =
+            items.iter().cloned().partition(|uri| self.deletes_to_trash(uri));
+        let trashed = if to_trash.len() as u64 >= self.settings().large_op_items {
+            self.trash_in_background(to_trash).await.map(Some)
+        } else {
+            self.trash_now(&to_trash).await.map(|()| None)
+        };
+        let mut parents: Vec<Uri> = items.iter().filter_map(Uri::parent).collect();
+        parents.sort_by_key(Uri::to_string);
+        parents.dedup();
+        for parent in &parents {
+            self.invalidate(parent);
         }
-        for parent in items.iter().filter_map(Uri::parent) {
-            self.invalidate(&parent);
-        }
-        if let Some(e) = failed {
-            return Err(e);
-        }
+        let trashed = trashed?;
         if permanent.is_empty() {
-            return Ok(None);
+            return Ok(trashed);
         }
         let dest = permanent[0].parent().unwrap_or_else(|| permanent[0].clone());
         let plan = self.plan(OperationKind::Delete, permanent, dest).await?;
@@ -337,6 +333,61 @@ impl Core {
             .add(plan, &title, TransferOptions::default())
             .await
             .map(Some)
+    }
+
+    async fn trash_now(&self, items: &[Uri]) -> Result<()> {
+        for uri in items {
+            trash_one(&self.locations, &self.trash, uri).await?;
+        }
+        Ok(())
+    }
+
+    async fn trash_in_background(&self, items: Vec<Uri>) -> Result<TransferId> {
+        let mut totals = PlanTotals::default();
+        let mut plan_items = Vec::with_capacity(items.len());
+        for uri in items {
+            let entry = self
+                .provider(&uri.location)?
+                .stat(&uri.path, false, Lane::Bulk)
+                .await
+                .map_err(|e| e.about(&uri))?;
+            match entry.kind {
+                Kind::Dir => totals.dirs += 1,
+                _ => totals.files += 1,
+            }
+            totals.bytes += entry.size.unwrap_or(0);
+            plan_items.push(PlanItem {
+                dst: uri.clone(),
+                src: uri,
+                kind: entry.kind,
+                size: entry.size,
+                mtime_ms: entry.modified_ms(),
+                mode: entry.mode,
+                link_target: None,
+                conflict: None,
+                proposed_name: None,
+                resolution: None,
+                keep_source: false,
+            });
+        }
+        let destination = plan_items[0]
+            .src
+            .parent()
+            .unwrap_or_else(|| plan_items[0].src.clone());
+        let plan = Plan {
+            kind: OperationKind::Delete,
+            destination,
+            items: plan_items,
+            totals,
+            needs_summary: false,
+            hold: Default::default(),
+        };
+        let title = self.plan_title(&plan);
+        let options = TransferOptions {
+            trash: true,
+            ..TransferOptions::default()
+        };
+        self.engine.add(plan, &title, options).await
     }
 
     pub async fn plan(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Plan> {

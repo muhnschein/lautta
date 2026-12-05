@@ -2794,5 +2794,45 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Tady se objeví servery, které přidáš v Nastavení › Účty.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Přesunout %1 do koše</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Přesouvání %1 do koše</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 přesunuto do koše</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Přesunout %n položku do koše</numerusform>
+            <numerusform>Přesunout %n položky do koše</numerusform>
+            <numerusform>Přesunout %n položek do koše</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Přesouvání %n položky do koše</numerusform>
+            <numerusform>Přesouvání %n položek do koše</numerusform>
+            <numerusform>Přesouvání %n položek do koše</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Do koše přesunuta %n položka</numerusform>
+            <numerusform>Do koše přesunuty %n položky</numerusform>
+            <numerusform>Do koše přesunuto %n položek</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Přesouvání do koše</translation>
+    </message>
 </context>
 </TS>

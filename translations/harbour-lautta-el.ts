@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Εδώ εμφανίζονται οι διακομιστές που προσθέτετε στις Ρυθμίσεις › Λογαριασμοί.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Μετακίνηση του «%1» στον κάδο απορριμμάτων</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Μετακινείται το «%1» στον κάδο απορριμμάτων</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Μετακινήθηκε το «%1» στον κάδο απορριμμάτων</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Μετακίνηση %n στοιχείου στον κάδο απορριμμάτων</numerusform>
+            <numerusform>Μετακίνηση %n στοιχείων στον κάδο απορριμμάτων</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Μετακίνηση %n στοιχείου στον κάδο απορριμμάτων</numerusform>
+            <numerusform>Μετακίνηση %n στοιχείων στον κάδο απορριμμάτων</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Μετακινήθηκε %n στοιχείο στον κάδο απορριμμάτων</numerusform>
+            <numerusform>Μετακινήθηκαν %n στοιχεία στον κάδο απορριμμάτων</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Μετακίνηση στον κάδο απορριμμάτων</translation>
+    </message>
 </context>
 </TS>

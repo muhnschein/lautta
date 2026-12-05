@@ -3,10 +3,12 @@
 use super::events;
 use crate::json::to_json;
 use crate::runtime::core;
-use lautta_core::app_transfers::{direction_of, split_error, state_name, wait_reason_name, ProgressBook};
+use lautta_core::app_transfers::{
+    direction_of, shown_kind, split_error, state_name, wait_reason_name, ProgressBook,
+};
 use lautta_core::bridge::Level;
 use lautta_core::ops::OperationKind;
-use lautta_core::transfer::model::{kind_name, operation_name};
+use lautta_core::transfer::model::kind_name;
 use lautta_core::transfer::{TransferEvent, TransferItem, TransferState};
 use lautta_core::vpath::display_name;
 use qmetaobject::prelude::*;
@@ -230,7 +232,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
     };
     Some(to_json(&serde_json::json!({
         "id": s.id,
-        "kind": operation_name(s.kind),
+        "kind": shown_kind(&s),
         "title": s.title,
         "state": state_name(s.state),
         "waitReason": wait_reason_name(s.state),

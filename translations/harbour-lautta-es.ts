@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Aquí aparecen los servidores que añadas en Ajustes › Cuentas.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Mover %1 a la papelera</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Moviendo %1 a la papelera</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Se movió %1 a la papelera</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Mover %n elemento a la papelera</numerusform>
+            <numerusform>Mover %n elementos a la papelera</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Moviendo %n elemento a la papelera</numerusform>
+            <numerusform>Moviendo %n elementos a la papelera</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Se movió %n elemento a la papelera</numerusform>
+            <numerusform>Se movieron %n elementos a la papelera</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Moviendo a la papelera</translation>
+    </message>
 </context>
 </TS>

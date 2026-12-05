@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Servers die je toevoegt in Instellingen › Accounts verschijnen hier.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 naar Prullenbak verplaatsen</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 wordt naar Prullenbak verplaatst</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 naar Prullenbak verplaatst</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n item naar Prullenbak verplaatsen</numerusform>
+            <numerusform>%n items naar Prullenbak verplaatsen</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n item wordt naar Prullenbak verplaatst</numerusform>
+            <numerusform>%n items worden naar Prullenbak verplaatst</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n item naar Prullenbak verplaatst</numerusform>
+            <numerusform>%n items naar Prullenbak verplaatst</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Wordt naar Prullenbak verplaatst</translation>
+    </message>
 </context>
 </TS>

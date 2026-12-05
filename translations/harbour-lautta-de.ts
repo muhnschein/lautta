@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Server, die du unter Einstellungen › Konten hinzufügst, erscheinen hier.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 in den Papierkorb verschieben</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 wird in den Papierkorb verschoben</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 in den Papierkorb verschoben</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n Element in den Papierkorb verschieben</numerusform>
+            <numerusform>%n Elemente in den Papierkorb verschieben</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n Element wird in den Papierkorb verschoben</numerusform>
+            <numerusform>%n Elemente werden in den Papierkorb verschoben</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n Element in den Papierkorb verschoben</numerusform>
+            <numerusform>%n Elemente in den Papierkorb verschoben</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Wird in den Papierkorb verschoben</translation>
+    </message>
 </context>
 </TS>

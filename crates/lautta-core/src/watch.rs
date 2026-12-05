@@ -19,9 +19,11 @@ pub enum WatchEvent {
     Changed(PathBuf),
 }
 
+pub(crate) const MAX_WAIT_DELAYS: u32 = 4;
+
 pub(crate) struct Debouncer<K> {
     delay: Duration,
-    pending: HashMap<K, Instant>,
+    pending: HashMap<K, (Instant, Instant)>,
 }
 
 impl<K: Eq + Hash + Clone> Debouncer<K> {
@@ -33,15 +35,18 @@ impl<K: Eq + Hash + Clone> Debouncer<K> {
     }
 
     pub(crate) fn push(&mut self, key: K, now: Instant) {
-        self.pending.insert(key, now);
+        self.pending.entry(key).or_insert((now, now)).1 = now;
+    }
+
+    fn due_at(&self, (first, last): (Instant, Instant)) -> Instant {
+        (last + self.delay).min(first + self.delay * MAX_WAIT_DELAYS)
     }
 
     pub(crate) fn take_due(&mut self, now: Instant) -> Vec<K> {
-        let delay = self.delay;
         let due: Vec<K> = self
             .pending
             .iter()
-            .filter(|(_, last)| now.saturating_duration_since(**last) >= delay)
+            .filter(|(_, times)| self.due_at(**times) <= now)
             .map(|(k, _)| k.clone())
             .collect();
         for k in &due {
@@ -51,7 +56,7 @@ impl<K: Eq + Hash + Clone> Debouncer<K> {
     }
 
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
-        self.pending.values().map(|last| *last + self.delay).min()
+        self.pending.values().map(|times| self.due_at(*times)).min()
     }
 
     #[cfg(test)]
@@ -288,6 +293,28 @@ mod tests {
         assert!(
             d.take_due(t0 + Duration::from_secs(5)).is_empty(),
             "reported once"
+        );
+    }
+
+    #[test]
+    fn a_steady_stream_of_events_still_fires_once_the_longest_wait_has_passed() {
+        let t0 = Instant::now();
+        let delay = Duration::from_millis(100);
+        let mut d = Debouncer::new(delay);
+        let longest = delay * MAX_WAIT_DELAYS;
+        let mut fired = Vec::new();
+        for step in 0..12 {
+            let now = t0 + Duration::from_millis(50) * step;
+            d.push("a", now);
+            if !d.take_due(now).is_empty() {
+                fired.push(now - t0);
+            }
+        }
+        assert_eq!(fired, [longest], "events every 50 ms, quiet never comes");
+        assert_eq!(
+            d.next_deadline(),
+            Some(t0 + longest + Duration::from_millis(50) * 3 + delay),
+            "the next round waits for quiet again"
         );
     }
 

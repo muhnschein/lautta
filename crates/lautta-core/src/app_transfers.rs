@@ -258,9 +258,17 @@ pub struct TransferRow {
     pub dest_address: String,
 }
 
+pub fn shown_kind(s: &TransferSummary) -> &'static str {
+    if s.kind == OperationKind::Delete && s.options.trash {
+        "trash"
+    } else {
+        operation_name(s.kind)
+    }
+}
+
 impl TransferRow {
     pub fn kind_name(&self) -> &'static str {
-        operation_name(self.summary.kind)
+        shown_kind(&self.summary)
     }
 }
 
@@ -413,6 +421,21 @@ mod tests {
     use super::*;
     use crate::paths::AppPaths;
     use crate::transfer::{TransferOptions, TransferSummary};
+
+    #[test]
+    fn a_delete_into_the_trash_shows_as_a_move_to_trash() {
+        let mut s = summary(1, TransferState::Running, 0, 1);
+        s.kind = OperationKind::Delete;
+        assert_eq!(shown_kind(&s), "delete");
+        s.options.trash = true;
+        assert_eq!(shown_kind(&s), "trash");
+        s.kind = OperationKind::Move;
+        assert_eq!(
+            shown_kind(&s),
+            "move",
+            "a move that may replace into the trash is still a move"
+        );
+    }
 
     fn summary(id: i64, state: TransferState, done: u64, total: u64) -> TransferSummary {
         TransferSummary {

@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Kohdassa Asetukset › Tilit lisäämäsi palvelimet näkyvät tässä.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Siirrä %1 roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Siirretään %1 roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 siirretty roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Siirrä %n kohde roskakoriin</numerusform>
+            <numerusform>Siirrä %n kohdetta roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Siirretään %n kohde roskakoriin</numerusform>
+            <numerusform>Siirretään %n kohdetta roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n kohde siirretty roskakoriin</numerusform>
+            <numerusform>%n kohdetta siirretty roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Siirretään roskakoriin</translation>
+    </message>
 </context>
 </TS>

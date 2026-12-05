@@ -2738,5 +2738,42 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>सेटिंग्ज › खाती मध्ये जोडलेले सर्व्हर इथे दिसतील.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 कचरापेटीत हलवा</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 कचरापेटीत हलवत आहे</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 कचरापेटीत हलवले</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n आयटम कचरापेटीत हलवा</numerusform>
+            <numerusform>%n आयटम कचरापेटीत हलवा</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n आयटम कचरापेटीत हलवत आहे</numerusform>
+            <numerusform>%n आयटम कचरापेटीत हलवत आहे</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n आयटम कचरापेटीत हलवला</numerusform>
+            <numerusform>%n आयटम कचरापेटीत हलवले</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>कचरापेटीत हलवत आहे</translation>
+    </message>
 </context>
 </TS>
