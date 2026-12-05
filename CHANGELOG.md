@@ -21,6 +21,7 @@
 - Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 - The speed shown for a running transfer, in Activity and on the cover, no longer jumps to numbers far above the real speed, such as 700 MB/s for an upload running at about 100 ([#446](https://github.com/muhnschein/lautta/issues/446)).
 - A damaged WebP picture on a server or as album art no longer keeps the phone busy for many seconds making its thumbnail. Lautta now reads a WebP's size from its first bytes and stops at once when the picture data is missing ([#461](https://github.com/muhnschein/lautta/issues/461)).
+- A tiny SVG picture built to blow up when drawn no longer freezes or crashes Lautta. Pictures that repeat text or shapes millions of times are now refused with "too complex to show" ([#473](https://github.com/muhnschein/lautta/issues/473), [#474](https://github.com/muhnschein/lautta/issues/474)).
 
 ## 1.1.1
 
