@@ -239,7 +239,7 @@ fn entities_fit(text: &[u8]) -> Result<(), SvgRefusal> {
         }
         let name_end = text[i..]
             .iter()
-            .position(|b| b.is_ascii_whitespace())
+            .position(u8::is_ascii_whitespace)
             .map_or(text.len(), |n| i + n);
         let name = &text[i..name_end];
         i = name_end;
