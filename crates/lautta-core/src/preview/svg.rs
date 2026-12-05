@@ -575,4 +575,29 @@ mod tests {
         let cdata = format!("<svg>]]><![CDATA[{deep}]]></svg>");
         assert_eq!(svg_refusal(cdata.as_bytes()), None);
     }
+
+    #[test]
+    fn an_external_entity_counts_as_empty_however_often_it_is_used() {
+        let svg = format!(
+            "<!DOCTYPE svg [ <!ENTITY ext PUBLIC \"-//x\" \"a.xml\"> ]><svg>{}</svg>",
+            "<text>&ext;</text>".repeat(1000)
+        );
+        assert_eq!(svg_refusal(svg.as_bytes()), None);
+    }
+
+    #[test]
+    fn a_bare_ampersand_in_an_entity_counts_as_text_up_to_the_cap() {
+        let svg = |uses: usize| {
+            format!(
+                "<!DOCTYPE svg [ <!ENTITY a \"a&bcd\"> ]><svg><text>{}</text></svg>",
+                "&a;".repeat(uses)
+            )
+        };
+        let fits = (MAX_ENTITY_TEXT / 5) as usize;
+        assert_eq!(svg_refusal(svg(fits).as_bytes()), None);
+        assert_eq!(
+            svg_refusal(svg(fits + 1).as_bytes()),
+            Some(SvgRefusal::TooComplex)
+        );
+    }
 }
