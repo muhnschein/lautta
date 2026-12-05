@@ -130,6 +130,9 @@ fn text_for_other(kind: ErrorKind, ctx: &MessageContext) -> String {
         ErrorKind::PasswordRequired => format!("{it} is locked. Open it and enter its password."),
         ErrorKind::WrongPassword => format!("Wrong password for {it}."),
         ErrorKind::TooMuchMemory => format!("Can't open {it}. It needs more memory than Lautta allows."),
+        ErrorKind::SourceChanged => {
+            format!("{it} changed while Lautta was copying it. Try again when no other app is changing it.")
+        }
         ErrorKind::Io => format!("Something went wrong while accessing {it}."),
         ErrorKind::Internal => "Something went wrong inside Lautta.".to_owned(),
         _ => "Something went wrong.".to_owned(),

@@ -22,10 +22,37 @@ use std::os::raw::{c_char, c_int};
 
 cpp! {{
     #include <QtCore/QCoreApplication>
+    #include <QtCore/QSocketNotifier>
+    #include <fcntl.h>
+    #include <signal.h>
+    #include <unistd.h>
     #include <QtCore/QDir>
     #include <QtCore/QLocale>
     #include <QtCore/QTranslator>
     #include <QtGui/QFontDatabase>
+
+    static int lauttaTermPipe[2] = {-1, -1};
+
+    static void lauttaOnTerm(int)
+    {
+        ::alarm(3);
+        const char byte = 1;
+        const ssize_t written = ::write(lauttaTermPipe[1], &byte, 1);
+        (void)written;
+    }
+
+    static void lauttaQuitOnTerm(QCoreApplication *app)
+    {
+        if (::pipe2(lauttaTermPipe, O_CLOEXEC | O_NONBLOCK) != 0)
+            return;
+        QSocketNotifier *notifier = new QSocketNotifier(lauttaTermPipe[0], QSocketNotifier::Read, app);
+        QObject::connect(notifier, &QSocketNotifier::activated, app, &QCoreApplication::quit);
+        struct sigaction action = {};
+        action.sa_handler = lauttaOnTerm;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        ::sigaction(SIGTERM, &action, nullptr);
+    }
 
     static bool lauttaLoadFonts(const QString &directory)
     {
@@ -238,6 +265,7 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
             count = argc;
     #ifdef LAUTTA_SAILFISH
             QGuiApplication *app = SailfishApp::application(count, argv);
+            lauttaQuitOnTerm(app);
             lauttaInstallTranslations(app, SailfishApp::pathTo(QStringLiteral("translations")).toLocalFile());
             if (!lauttaLoadFonts(SailfishApp::pathTo(QStringLiteral("fonts")).toLocalFile()))
                 qWarning("bundled fonts missing");
@@ -248,6 +276,7 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
             view->show();
     #else
             QGuiApplication *app = new QGuiApplication(count, argv);
+            lauttaQuitOnTerm(app);
             QQuickView *view = new QQuickView();
             lauttaRegisterImageProviders(view->engine());
             rust!(LauttaWaitCoreHost [] { wait_core() });
@@ -257,6 +286,7 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     #endif
             int rc = app->exec();
             delete view;
+            rust!(LauttaFlushTransfers [] { runtime::flush_transfers() });
             delete app;
             return rc;
         })
