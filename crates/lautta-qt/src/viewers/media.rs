@@ -22,6 +22,8 @@ pub fn register() {
 }
 
 const POLL: Duration = Duration::from_millis(250);
+const START_LIMIT: Duration = Duration::from_secs(10);
+const POLLS_AFTER_WAKE: u32 = 4;
 
 cpp! {{
     #include <QtMultimedia/QMediaPlayer>
@@ -331,6 +333,21 @@ fn due_seek(pending: &mut Option<i64>, state: &str, before: i64, now: i64) -> Op
     }
 }
 
+const STALLED: i32 = 4;
+const BUFFERING: i32 = 5;
+
+fn stuck_at_start(state: &str, position: i64, duration: i64, status: i32) -> bool {
+    state == "playing" && position <= 0 && duration <= 0 && !matches!(status, STALLED | BUFFERING)
+}
+
+fn gives_up_after(polls: u32) -> bool {
+    POLL.saturating_mul(polls) >= START_LIMIT
+}
+
+fn keeps_polling(busy: bool, state: &str, waits_to_play: bool, polls_left: u32) -> bool {
+    busy || state == "playing" || waits_to_play || polls_left > 0
+}
+
 fn fallback_applies(local: bool, code: i32, status: i32) -> bool {
     !local && matches!(code, 1 | 2) && error_kind(code, status) == "NotPlayable"
 }
@@ -374,6 +391,9 @@ pub struct MediaSource {
     opened: bool,
     seek_once_playing: Option<i64>,
     player_position: i64,
+    stuck_polls: u32,
+    polling: bool,
+    polls_left: u32,
     generation: u64,
     progress: Arc<Progress>,
 }
@@ -419,17 +439,34 @@ impl MediaSource {
             let m = cpp!(unsafe [] -> *mut c_void as "LauttaMedia*" { return lauttaMediaNew(); });
             self.media = m as usize;
             self.mediaObjectChanged();
+        }
+    }
+
+    fn wake(&mut self) {
+        self.polls_left = POLLS_AFTER_WAKE;
+        if self.media != 0 && !self.polling {
+            self.polling = true;
             self.schedule_poll();
         }
     }
 
+    fn should_poll(&self) -> bool {
+        let busy = self.loading || self.downloading || self.seek_once_playing.is_some();
+        let waits_to_play = self.want_play && !self.opened && self.errorKind.is_empty();
+        self.media != 0 && keeps_polling(busy, &self.state.to_string(), waits_to_play, self.polls_left)
+    }
+
     fn schedule_poll(&self) {
         let ptr = QPointer::from(self);
-        qmetaobject::single_shot(POLL, move || {
+        crate::timer::single_shot(POLL, move || {
             if let Some(me) = ptr.as_pinned() {
                 let mut me = me.borrow_mut();
                 me.poll();
-                me.schedule_poll();
+                if me.should_poll() {
+                    me.schedule_poll();
+                } else {
+                    me.polling = false;
+                }
             }
         });
     }
@@ -438,6 +475,7 @@ impl MediaSource {
         if self.media == 0 {
             return;
         }
+        self.polls_left = self.polls_left.saturating_sub(1);
         let state = state_name(i32::try_from(self.player_info(2)).unwrap_or(0));
         let before = self.player_position;
         self.player_position = self.player_info(0);
@@ -454,10 +492,14 @@ impl MediaSource {
         self.duration = duration;
         self.state = qstr(state);
         self.playing = state == "playing";
+        let stuck = self.opened && stuck_at_start(state, self.player_position, duration as i64, status);
+        self.stuck_polls = if stuck { self.stuck_polls + 1 } else { 0 };
         if let Some(e) = self.opened.then(|| self.read_failure()).flatten() {
             changed |= self.read_failed(&e);
         } else if code != 0 && self.opened {
             changed |= self.player_failed(code, status);
+        } else if gives_up_after(self.stuck_polls) && self.errorKind.is_empty() {
+            changed |= self.never_started();
         }
         if self.downloading {
             changed |= self.update_progress();
@@ -465,6 +507,13 @@ impl MediaSource {
         if changed {
             self.changed();
         }
+    }
+
+    fn never_started(&mut self) -> bool {
+        self.stop();
+        self.errorKind = qstr("NotPlayable");
+        self.errorMessage = QString::default();
+        true
     }
 
     fn update_progress(&mut self) -> bool {
@@ -535,6 +584,8 @@ impl MediaSource {
         self.fell_back = false;
         self.opened = false;
         self.seek_once_playing = None;
+        self.position = 0.0;
+        self.duration = 0.0;
         self.local = false;
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
@@ -546,6 +597,7 @@ impl MediaSource {
         }
         self.ensure_player();
         self.open();
+        self.wake();
     }
 
     fn setPreferDownload(&mut self, on: bool) {
@@ -602,6 +654,7 @@ impl MediaSource {
         if self.want_play {
             self.play();
         }
+        self.wake();
     }
 
     fn start_download(&mut self) {
@@ -619,6 +672,7 @@ impl MediaSource {
             progress.done.store(done, Ordering::Relaxed);
             progress.total.store(total.unwrap_or(0), Ordering::Relaxed);
         });
+        self.wake();
         let gen = self.generation;
         run_then(
             self,
@@ -665,6 +719,7 @@ impl MediaSource {
             let m = self.player_ptr();
             cpp!(unsafe [m as "LauttaMedia*"] { m->player->play(); });
         }
+        self.wake();
     }
 
     fn pause(&mut self) {
@@ -673,6 +728,7 @@ impl MediaSource {
             let m = self.player_ptr();
             cpp!(unsafe [m as "LauttaMedia*"] { m->player->pause(); });
         }
+        self.wake();
     }
 
     fn stop(&mut self) {
@@ -681,12 +737,14 @@ impl MediaSource {
             let m = self.player_ptr();
             cpp!(unsafe [m as "LauttaMedia*"] { m->player->stop(); });
         }
+        self.wake();
     }
 
     fn seek(&mut self, ms: f64) {
         if self.media == 0 {
             return;
         }
+        self.wake();
         let ms = ms.max(0.0) as i64;
         if waits_for_playback(self.opened, &self.state.to_string()) {
             self.seek_once_playing = Some(ms);
@@ -775,6 +833,44 @@ mod tests {
 
     fn free_device(device: *mut c_void) {
         cpp!(unsafe [device as "LauttaMediaDevice*"] { delete device; });
+    }
+
+    #[test]
+    fn a_player_playing_at_zero_with_no_length_is_stuck_unless_it_buffers() {
+        assert!(stuck_at_start("playing", 0, -1, 2));
+        assert!(stuck_at_start("playing", 0, 0, 6));
+        assert!(!stuck_at_start("playing", 0, -1, STALLED));
+        assert!(!stuck_at_start("playing", 0, -1, BUFFERING));
+        assert!(!stuck_at_start("playing", 1, -1, 6), "moving");
+        assert!(!stuck_at_start("playing", 0, 1, 6), "knows its length");
+        assert!(!stuck_at_start("paused", 0, -1, 6));
+        assert!(!stuck_at_start("stopped", 0, -1, 6));
+    }
+
+    #[test]
+    fn the_player_is_watched_only_while_something_can_change() {
+        assert!(!keeps_polling(false, "paused", false, 0), "paused");
+        assert!(!keeps_polling(false, "stopped", false, 0), "ended or stopped");
+        assert!(keeps_polling(false, "playing", false, 0));
+        assert!(
+            keeps_polling(true, "stopped", false, 0),
+            "loading, downloading or a seek waits"
+        );
+        assert!(
+            keeps_polling(false, "stopped", true, 0),
+            "asked to play, not open yet"
+        );
+        assert!(
+            keeps_polling(false, "paused", false, 1),
+            "just after a tap or an open"
+        );
+    }
+
+    #[test]
+    fn a_stuck_player_is_given_up_after_ten_seconds_of_polls() {
+        let polls = u32::try_from(START_LIMIT.as_millis() / POLL.as_millis()).unwrap();
+        assert!(!gives_up_after(polls - 1));
+        assert!(gives_up_after(polls));
     }
 
     #[test]

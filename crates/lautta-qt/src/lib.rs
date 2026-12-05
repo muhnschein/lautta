@@ -13,6 +13,7 @@ pub mod operations;
 pub mod runtime;
 pub mod scan;
 pub mod search;
+pub mod timer;
 pub mod transfers;
 pub mod viewers;
 

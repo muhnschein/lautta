@@ -21,6 +21,8 @@
 - Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 - The speed shown for a running transfer, in Activity and on the cover, no longer jumps to numbers far above the real speed, such as 700 MB/s for an upload running at about 100 ([#446](https://github.com/muhnschein/lautta/issues/446)).
 - A damaged WebP picture on a server or as album art no longer keeps the phone busy for many seconds making its thumbnail. Lautta now reads a WebP's size from its first bytes and stops at once when the picture data is missing ([#461](https://github.com/muhnschein/lautta/issues/461)).
+- The video and music player no longer keeps the phone busy once a video is paused or has ended, which drained the battery while the page stayed open ([#492](https://github.com/muhnschein/lautta/issues/492)).
+- A damaged video that never starts now says it can't be played after about 10 seconds, instead of showing a clock stuck at 0:00 forever ([#476](https://github.com/muhnschein/lautta/issues/476)).
 
 ## 1.1.1
 

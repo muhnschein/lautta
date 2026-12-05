@@ -186,7 +186,7 @@ impl TransfersModel {
             None => false,
         });
         let me = QPointer::from(self);
-        qmetaobject::single_shot(std::time::Duration::from_millis(0), move || {
+        crate::timer::single_shot(std::time::Duration::from_millis(0), move || {
             if let Some(p) = me.as_pinned() {
                 p.borrow_mut().refresh();
             }
