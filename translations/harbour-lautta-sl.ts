@@ -2858,5 +2858,13 @@
         <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
         <translation>To je povezava na nekaj zunaj vaše izbire, zato jo je Lautta preskočila.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 se je spremenil, medtem ko ga je Lautta kopirala. Poskusite znova, ko ga ne bo spreminjala nobena druga aplikacija.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Datoteka se je spremenila, medtem ko jo je Lautta kopirala. Poskusite znova, ko je ne bo spreminjala nobena druga aplikacija.</translation>
+    </message>
 </context>
 </TS>

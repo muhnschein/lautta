@@ -135,6 +135,12 @@ function message(kind, context) {
     case "LinkOutside":
         //% "This is a link to something outside what you chose, so Lautta skipped it."
         return qsTrId("lautta-err-link-outside")
+    case "SourceChanged":
+        return _pick(item,
+                     //% "%1 changed while Lautta was copying it. Try again when no other app is changing it."
+                     qsTrId("lautta-err-source-changed"),
+                     //% "The file changed while Lautta was copying it. Try again when no other app is changing it."
+                     qsTrId("lautta-err-source-changed-unnamed"))
     case "Sandbox":
         //% "Lautta isn't allowed to read this file."
         return qsTrId("lautta-err-sandbox")

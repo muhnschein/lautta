@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{
-    AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ReadHandle, ReadOptions,
-    RenameMode, SpaceInfo, WriteOptions,
+    AttributeChanges, CopyOptions, Disposition, FileId, Lane, ProgressSink, Provider, ReadHandle,
+    ReadOptions, RenameMode, SpaceInfo, WriteOptions,
 };
 use crate::entry::{cap, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
@@ -43,6 +43,7 @@ struct State {
     root_at: Vec<u8>,
     deep_etags: bool,
     hides_links: bool,
+    mounts: Vec<VPath>,
 }
 
 pub struct Hold {
@@ -105,6 +106,20 @@ impl MemoryProvider {
         self.lock().hides_links = true;
         self.caps.raw.remove(cap::SYMLINKS);
         self
+    }
+
+    pub fn with_mount(self, dir: &str) -> MemoryProvider {
+        self.lock().mounts.push(Self::vp(dir));
+        self
+    }
+
+    fn device(st: &State, path: &VPath) -> u64 {
+        st.mounts
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| path.starts_with(m))
+            .max_by_key(|(_, m)| m.depth())
+            .map_or(1, |(i, _)| i as u64 + 2)
     }
 
     pub fn with_batch(mut self, batch: usize) -> MemoryProvider {
@@ -555,11 +570,26 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
+    async fn file_id(&self, path: &VPath) -> Option<FileId> {
+        let st = self.lock();
+        if st.mounts.is_empty() || !st.nodes.contains_key(path) {
+            return None;
+        }
+        let inode = st.nodes.keys().position(|p| p == path)? as u64;
+        Some(FileId {
+            device: Self::device(&st, path),
+            inode,
+        })
+    }
+
     async fn rename(&self, from: &VPath, to: &VPath, mode: RenameMode) -> Result<()> {
         self.enter("rename", from)?;
         self.require_write()?;
         {
             let mut st = self.lock();
+            if Self::device(&st, from) != Self::device(&st, to) {
+                return Err(Error::kind(ErrorKind::CrossesDevice));
+            }
             if !st.nodes.contains_key(from) {
                 return Err(Error::kind(ErrorKind::NotFound));
             }

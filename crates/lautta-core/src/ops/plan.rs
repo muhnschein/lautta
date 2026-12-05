@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::conflict::{make_conflict, ConflictContext, Side};
-use super::names::{safe_name, NameRules};
+use super::names::{fold_name, safe_name, NameRules};
 use super::{Conflict, OperationKind, Plan, PlanItem, PlanTotals};
 use crate::entry::{cap, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
@@ -422,7 +422,11 @@ impl Scan<'_> {
         if self.kind == OperationKind::Move && same_location && src.parent().as_ref() == Some(destination) {
             return Ok(());
         }
-        self.rename_move = self.kind == OperationKind::Move && same_location;
+        self.rename_move = self.kind == OperationKind::Move
+            && same_location
+            && !self
+                .crosses_device(&*provider, &src.path, &destination.path)
+                .await;
         self.as_links = self.links_as_links(src, destination);
         self.root = src.path.clone();
         self.hidden_links = hides_links(&*provider).await;
@@ -441,6 +445,11 @@ impl Scan<'_> {
             keep_source: false,
         };
         self.add_node(node, destination.clone(), frame).await
+    }
+
+    async fn crosses_device(&self, provider: &dyn Provider, src: &VPath, destination: &VPath) -> bool {
+        let (from, to) = tokio::join!(provider.file_id(src), self.dst.file_id(destination));
+        matches!((from, to), (Some(a), Some(b)) if a.device != b.device)
     }
 
     fn links_as_links(&self, src: &Uri, destination: &Uri) -> bool {
@@ -706,9 +715,7 @@ impl Scan<'_> {
 
     fn key(&self, dst: &Uri) -> Vec<u8> {
         if self.rules.case_insensitive {
-            String::from_utf8_lossy(dst.path.as_bytes())
-                .to_lowercase()
-                .into_bytes()
+            fold_name(dst.path.as_bytes())
         } else {
             dst.path.as_bytes().to_vec()
         }
@@ -1741,6 +1748,60 @@ mod tests {
         .await
         .unwrap();
         assert!(p.items[1].conflict.is_some());
+    }
+
+    #[tokio::test]
+    async fn greek_sigma_forms_are_one_name_on_a_case_insensitive_destination() {
+        let dst = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::CASE_INSENSITIVE]));
+        dst.add_dir("d");
+        let src = MemoryProvider::default();
+        for name in ["\u{3c3}.txt", "\u{3a3}.txt", "\u{3c2}.txt"] {
+            src.add_file(&format!("n/{name}"), b"1", 1);
+        }
+        let r = StaticResolver::default()
+            .with("s", Arc::new(src))
+            .with("d", Arc::new(dst));
+        let cancel = AtomicBool::new(false);
+        let p = Planner::plan(
+            OperationKind::Copy,
+            vec![uri("s", "n")],
+            uri("d", "d"),
+            &r,
+            &PlanOptions::default(),
+            &cancel,
+            &|_| {},
+        )
+        .await
+        .unwrap();
+        let asked = p.items.iter().filter(|i| i.conflict.is_some()).count();
+        assert_eq!(asked, 2, "two of the three sigma names meet the first one");
+    }
+
+    #[tokio::test]
+    async fn a_folder_moved_onto_another_mount_in_the_same_place_is_planned_item_by_item() {
+        let mem = MemoryProvider::default().with_mount("card");
+        mem.add_file("Documents/trip/a.jpg", b"1", 1);
+        mem.add_file("Documents/trip/b.jpg", b"2", 1);
+        mem.add_dir("card");
+        let r = StaticResolver::default().with("m", Arc::new(mem.clone()));
+        let p = plan(OperationKind::Move, &["Documents/trip"], "card", &r)
+            .await
+            .unwrap();
+        assert_eq!(dsts(&p), vec!["card/trip", "card/trip/a.jpg", "card/trip/b.jpg"]);
+        mem.add_dir("Documents/elsewhere");
+        let p = plan(
+            OperationKind::Move,
+            &["Documents/trip"],
+            "Documents/elsewhere",
+            &r,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            dsts(&p),
+            vec!["Documents/elsewhere/trip"],
+            "same mount: one rename"
+        );
     }
 }
 

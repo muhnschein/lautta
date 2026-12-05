@@ -38,12 +38,13 @@ pub enum ErrorKind {
     TooMuchMemory,
     LinkLoop,
     LinkOutside,
+    SourceChanged,
     Io,
     Internal,
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 35] = [
+    pub const ALL: [ErrorKind; 36] = [
         ErrorKind::NotFound,
         ErrorKind::AlreadyExists,
         ErrorKind::PermissionDenied,
@@ -77,6 +78,7 @@ impl ErrorKind {
         ErrorKind::TooMuchMemory,
         ErrorKind::LinkLoop,
         ErrorKind::LinkOutside,
+        ErrorKind::SourceChanged,
         ErrorKind::Io,
         ErrorKind::Internal,
     ];
@@ -116,6 +118,7 @@ impl ErrorKind {
             ErrorKind::TooMuchMemory => "TooMuchMemory",
             ErrorKind::LinkLoop => "LinkLoop",
             ErrorKind::LinkOutside => "LinkOutside",
+            ErrorKind::SourceChanged => "SourceChanged",
             ErrorKind::Io => "Io",
             ErrorKind::Internal => "Internal",
         }

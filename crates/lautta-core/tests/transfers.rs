@@ -383,13 +383,15 @@ async fn a_failing_item_does_not_stop_the_rest_and_can_be_retried() {
     assert_eq!(items[0].state, ItemState::Failed);
     assert!(items[0].error.as_deref().unwrap().contains("TimedOut"));
 
+    let stats_of_good = || r.local.calls().iter().filter(|c| *c == "stat good").count();
+    let before = stats_of_good();
+    assert!(before > 0);
     r.engine.retry_failed(id).unwrap();
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Completed, "{s:?}");
     assert_eq!((s.items_done, s.items_failed), (2, 0));
     assert_eq!(s.error, None);
-    let stats_of_good = r.local.calls().iter().filter(|c| *c == "stat good").count();
-    assert_eq!(stats_of_good, 1, "only the failed item ran again");
+    assert_eq!(stats_of_good(), before, "only the failed item ran again");
     assert_eq!(r.remote.read_file("bad").unwrap(), b"12345");
 }
 
@@ -1884,4 +1886,36 @@ async fn an_item_the_planner_already_failed_never_runs_and_retry_leaves_it_faile
     assert_eq!(s.state, TransferState::Failed);
     assert_eq!((s.items_done, s.items_failed), (1, 1));
     assert!(!r.remote.exists("odd"));
+}
+
+#[tokio::test]
+async fn a_folder_moves_onto_another_mount_in_the_same_place_with_its_contents() {
+    use lautta_core::ops::plan::{PlanOptions, Planner};
+    let local = MemoryProvider::default().with_mount("card");
+    local.add_file("trip/a.jpg", b"aaa", 1);
+    local.add_file("trip/sub/b.jpg", b"bb", 1);
+    local.add_dir("card");
+    let r = rig_on(Db::open_in_memory().unwrap(), local, MemoryProvider::default());
+    let resolver = StaticResolver::default().with(LOCAL, Arc::new(r.local.clone()));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let p = Planner::plan(
+        OperationKind::Move,
+        vec![Uri::new(LOCAL, vp("trip"))],
+        Uri::new(LOCAL, vp("card")),
+        &resolver,
+        &PlanOptions::default(),
+        &cancel,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r.engine.items(id));
+    assert_eq!(r.local.read_file("card/trip/a.jpg").as_deref(), Some(&b"aaa"[..]));
+    assert_eq!(
+        r.local.read_file("card/trip/sub/b.jpg").as_deref(),
+        Some(&b"bb"[..])
+    );
+    assert!(!r.local.exists("trip"), "{:?}", r.local.paths());
 }

@@ -2690,5 +2690,13 @@
         <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
         <translation>Бу сез сайлаганнан читтәге нәрсәгәдер сылтама, шуңа күрә Lautta аны калдырды.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta аны күчергәндә %1 үзгәрде. Аны бер башка кушымта да үзгәртмәгәндә кабатлап карагыз.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta файлны күчергәндә ул үзгәрде. Аны бер башка кушымта да үзгәртмәгәндә кабатлап карагыз.</translation>
+    </message>
 </context>
 </TS>

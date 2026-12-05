@@ -2802,5 +2802,13 @@
         <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
         <translation>Šī ir saite uz kaut ko ārpus jūsu izvēles, tāpēc Lautta to izlaida.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 mainījās, kamēr Lautta to kopēja. Mēģiniet vēlreiz, kad neviena cita lietotne to nemaina.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Fails mainījās, kamēr Lautta to kopēja. Mēģiniet vēlreiz, kad neviena cita lietotne to nemaina.</translation>
+    </message>
 </context>
 </TS>

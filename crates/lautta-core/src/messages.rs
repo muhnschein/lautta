@@ -136,6 +136,9 @@ fn text_for_other(kind: ErrorKind, ctx: &MessageContext) -> String {
         ErrorKind::LinkOutside => {
             "This is a link to something outside what you chose, so Lautta skipped it.".to_owned()
         }
+        ErrorKind::SourceChanged => {
+            format!("{it} changed while Lautta was copying it. Try again when no other app is changing it.")
+        }
         ErrorKind::Io => format!("Something went wrong while accessing {it}."),
         ErrorKind::Internal => "Something went wrong inside Lautta.".to_owned(),
         _ => "Something went wrong.".to_owned(),

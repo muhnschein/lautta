@@ -24,6 +24,12 @@
 - One file or folder Lautta can't read no longer stops a whole folder from being copied, moved or deleted. Everything else is copied, and the one item is listed as failed with its reason ([#480](https://github.com/muhnschein/lautta/issues/480)).
 - A folder on a server that leads back into a folder above it (a link loop) is skipped and listed as failed. Before, copying, moving or deleting the folder walked in circles and then failed as a whole ([#481](https://github.com/muhnschein/lautta/issues/481)).
 - Copying a folder to a server no longer uploads what its links point to outside that folder, such as other folders on the phone. Such links are skipped and listed as failed ([#463](https://github.com/muhnschein/lautta/issues/463)).
+- A file that another app changes while Lautta copies it is no longer reported as copied. The item fails with "changed while Lautta was copying it", and no half-written copy is left ([#479](https://github.com/muhnschein/lautta/issues/479)).
+- After Lautta is closed during a transfer, the transfer no longer copies its last finished file again when it resumes, and no longer asks whether to replace a file it wrote itself ([#466](https://github.com/muhnschein/lautta/issues/466)).
+- Copies to SMB shares no longer leave hidden `.partial` files behind when a name clashes on the share ([#468](https://github.com/muhnschein/lautta/issues/468)).
+- *Keep both* names further copies "name 3", "name 4" instead of "name 2 2" ([#469](https://github.com/muhnschein/lautta/issues/469)).
+- Copying names that a memory card sees as one name, such as σ, Σ and ς, asks what to do instead of failing with "File exists" ([#485](https://github.com/muhnschein/lautta/issues/485)).
+- Moving a folder onto a memory card or another drive mounted inside the same place no longer fails with "cross-device link" ([#470](https://github.com/muhnschein/lautta/issues/470)).
 
 ## 1.1.1
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::names::{keep_both_for, NameRules};
+use super::names::{fold_name, keep_both_for, NameRules};
 use super::{Conflict, ConflictChoice, Plan, PlanItem};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
@@ -247,7 +247,7 @@ struct NameCache {
 
 fn normalise(name: &[u8], case_insensitive: bool) -> Vec<u8> {
     if case_insensitive {
-        String::from_utf8_lossy(name).to_lowercase().into_bytes()
+        fold_name(name)
     } else {
         name.to_vec()
     }

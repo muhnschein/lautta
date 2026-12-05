@@ -2746,5 +2746,13 @@
         <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
         <translation>Il s&apos;agit d&apos;un lien vers un élément hors de votre sélection, Lautta l&apos;a donc ignoré.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 a changé pendant que Lautta le copiait. Réessayez lorsqu&apos;aucune autre application ne le modifie.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Le fichier a changé pendant que Lautta le copiait. Réessayez lorsqu&apos;aucune autre application ne le modifie.</translation>
+    </message>
 </context>
 </TS>
