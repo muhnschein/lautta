@@ -2783,6 +2783,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation type="unfinished"></translation>

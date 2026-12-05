@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Máy chủ bạn thêm trong Cài đặt › Tài khoản sẽ hiện ở đây.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 đã thay đổi trong lúc Lautta sao chép. Hãy thử lại khi không có ứng dụng nào khác đang thay đổi nó.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Tệp đã thay đổi trong lúc Lautta sao chép. Hãy thử lại khi không có ứng dụng nào khác đang thay đổi nó.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>Chuyển %1 vào Thùng rác</translation>

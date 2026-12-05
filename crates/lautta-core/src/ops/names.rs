@@ -62,6 +62,15 @@ fn last_extension_start(name: &[u8]) -> Option<usize> {
     Some(dot)
 }
 
+pub fn fold_name(name: &[u8]) -> Vec<u8> {
+    String::from_utf8_lossy(name)
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == '\u{3c2}' { '\u{3c3}' } else { c })
+        .collect::<String>()
+        .into_bytes()
+}
+
 pub fn keep_both_name(name: &[u8], taken: &dyn Fn(&[u8]) -> bool) -> Vec<u8> {
     numbered_name(name, false, taken)
 }
@@ -408,5 +417,15 @@ mod tests {
         };
         assert_eq!(safe_name(b"abc.def.ghi", r), b"abc.d");
         assert_eq!(safe_name(b"abcd.efgh", r), b"abcd");
+    }
+
+    #[test]
+    fn folded_names_meet_where_a_fat_card_sees_one_name() {
+        let f = |s: &str| String::from_utf8(fold_name(s.as_bytes())).unwrap();
+        assert_eq!(f("\u{3a3}.TXT"), "\u{3c3}.txt");
+        assert_eq!(f("\u{3c2}.txt"), "\u{3c3}.txt");
+        assert_eq!(f("ReadMe.txt"), "readme.txt");
+        assert_ne!(f("a.txt"), f("b.txt"));
+        assert_eq!(fold_name(&[0xff, b'A']), "\u{fffd}a".as_bytes());
     }
 }

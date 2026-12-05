@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Servrar som du lägger till under Inställningar › Konton visas här.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 ändrades medan Lautta kopierade den. Försök igen när ingen annan app ändrar den.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Filen ändrades medan Lautta kopierade den. Försök igen när ingen annan app ändrar den.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>Flytta %1 till papperskorgen</translation>

@@ -188,6 +188,11 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Err(None) => return keep_both(env, plan).await,
         Err(Some(e)) => return Err(e),
     };
+    if let Some(found) = &existing {
+        if placed_before(env, job, found).await {
+            return Ok(Outcome::Done);
+        }
+    }
     let same = existing.is_some() && same_file(env, plan).await;
     let mode = match decide(
         plan,
@@ -204,17 +209,42 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     };
     match place_file(env, job, mode).await {
         Err(e) if e.kind == ErrorKind::AlreadyExists && !mode.replace => {
+            cleanup_temp(&*env.dst, job).await;
             match stat_dst(env, &plan.dst.path).await {
                 Ok(Some(d)) => Ok(Outcome::Ask(build_conflict(
                     plan, &d, false, can_resume, add_only,
                 ))),
-                Ok(None) => Err(e),
+                Ok(None) => Ok(Outcome::Ask(build_conflict(
+                    plan,
+                    &unseen_twin(plan),
+                    false,
+                    false,
+                    add_only,
+                ))),
                 Err(None) => keep_both(env, plan).await,
                 Err(Some(s)) => Err(s),
             }
         }
         other => other.map(|()| Outcome::Done),
     }
+}
+
+fn unseen_twin(plan: &PlanItem) -> Entry {
+    Entry::new(plan.dst.name().unwrap_or_default(), Kind::File)
+}
+
+async fn placed_before(env: &ItemEnv, job: &ItemJob, found: &Entry) -> bool {
+    let plan = &job.plan;
+    if job.fresh || plan.conflict.is_some() || plan.resolution.is_some() || found.kind != Kind::File {
+        return false;
+    }
+    if found.size.is_none() || found.size != plan.size {
+        return false;
+    }
+    let Ok(temp) = temp_path(&plan.dst, &job.temp_name) else {
+        return false;
+    };
+    matches!(stat_opt(&*env.dst, &temp).await, Ok(None))
 }
 
 async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()> {
@@ -537,9 +567,12 @@ async fn finish_placement(
 ) -> Result<()> {
     let plan = &job.plan;
     let got = env.dst.stat(write_path, false, Lane::Bulk).await?;
-    let checked = check_written(env, plan, write_path, &got, expected).await;
+    let checked = match source_unchanged(env, plan, src_entry).await {
+        Ok(()) => check_written(env, plan, write_path, &got, expected).await,
+        Err(e) => Err(e),
+    };
     if let Err(e) = checked {
-        if e.kind == ErrorKind::Io && temp_used {
+        if matches!(e.kind, ErrorKind::Io | ErrorKind::SourceChanged) && temp_used {
             cleanup_temp(&*env.dst, job).await;
         }
         return Err(e);
@@ -550,6 +583,18 @@ async fn finish_placement(
         env.dst
             .rename(write_path, &plan.dst.path, rename_mode(mode))
             .await?;
+    }
+    Ok(())
+}
+
+async fn source_unchanged(env: &ItemEnv, plan: &PlanItem, before: &Entry) -> Result<()> {
+    let now = env.src.stat(&plan.src.path, true, Lane::Bulk).await?;
+    if now.size != before.size || now.modified != before.modified {
+        return Err(Error::new(
+            ErrorKind::SourceChanged,
+            "the file changed while it was being copied",
+        )
+        .about(&plan.src));
     }
     Ok(())
 }
@@ -578,8 +623,9 @@ async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
         return Err(Error::new(ErrorKind::InvalidArgument, "destination has no name"));
     };
     let is_dir = plan.kind == Kind::Dir;
+    let base = keep_both_base(plan, name, is_dir);
     for n in 2..1000 {
-        let candidate = parent.join(&numbered_name(name, n, is_dir))?;
+        let candidate = parent.join(&numbered_name(&base, n, is_dir))?;
         match stat_dst(env, &candidate.path).await {
             Ok(None) => return Ok(Outcome::KeepBoth(candidate)),
             Ok(Some(_)) | Err(None) => {}
@@ -587,6 +633,19 @@ async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
         }
     }
     Err(Error::new(ErrorKind::AlreadyExists, "no free name for the copy"))
+}
+
+fn keep_both_base(plan: &PlanItem, name: &[u8], is_dir: bool) -> Vec<u8> {
+    let first = plan
+        .proposed_name
+        .as_deref()
+        .or_else(|| plan.src.name())
+        .unwrap_or(name);
+    if first != name && (2..1000).any(|n| numbered_name(first, n, is_dir) == name) {
+        first.to_vec()
+    } else {
+        name.to_vec()
+    }
 }
 
 async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
@@ -1380,7 +1439,7 @@ mod tests {
         src.add_file("f", b"new", 1);
         dst.add_file("f", b"old", 1);
         let e = env(&src, &dst, false, OperationKind::Copy);
-        let out = run_item(&e, &job(item("f", "f", Kind::File, 3))).await.unwrap();
+        let out = run_item(&e, &fresh(item("f", "f", Kind::File, 3))).await.unwrap();
         assert!(matches!(out, Outcome::Ask(_)));
         assert_eq!(dst.read_file("f").unwrap(), b"old");
     }
@@ -1444,15 +1503,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn already_exists_from_the_final_rename_without_a_file_is_an_error() {
+    async fn already_exists_from_the_final_rename_without_a_visible_file_asks() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
         src.add_file("f", b"new", 1);
         let j = job(item("f", "f", Kind::File, 3));
         let temp = String::from_utf8(j.temp_name.clone()).unwrap();
         dst.fail_next("rename", &temp, Error::kind(ErrorKind::AlreadyExists));
         let e = env(&src, &dst, false, OperationKind::Copy);
-        let err = run_item(&e, &j).await.unwrap_err();
-        assert_eq!(err.kind, ErrorKind::AlreadyExists);
+        let Outcome::Ask(c) = run_item(&e, &j).await.unwrap() else {
+            panic!("expected a question");
+        };
+        assert!(!c.resumable);
+        assert!(!dst.exists(&temp));
     }
 
     #[tokio::test]
@@ -1654,5 +1716,199 @@ mod tests {
             disposition(&j, &target, 0, WriteMode::default()),
             Disposition::Create
         );
+    }
+
+    fn fresh(plan: PlanItem) -> ItemJob {
+        ItemJob {
+            fresh: true,
+            ..job(plan)
+        }
+    }
+
+    fn temp_of(j: &ItemJob) -> String {
+        let dir = j.plan.dst.path.parent().unwrap();
+        dir.join(&j.temp_name).unwrap().display()
+    }
+
+    #[tokio::test]
+    async fn a_source_rewritten_while_it_is_copied_fails_and_leaves_nothing_behind() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("big.bin", b"0123456789", 5000);
+        dst.add_dir("d");
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let j = fresh(item("big.bin", "d/big.bin", Kind::File, 10));
+        let hold = dst.hold_next("stat", &temp_of(&j));
+        let run = tokio::spawn({
+            let j = ItemJob { ..j };
+            async move { run_item(&e, &j).await }
+        });
+        hold.reached.await.unwrap();
+        src.add_file("big.bin", b"0123456789", 9000);
+        hold.release.send(()).unwrap();
+        let err = run.await.unwrap().unwrap_err();
+        assert_eq!(err.kind, ErrorKind::SourceChanged);
+        assert_eq!(err.subject, Some(Uri::new("a", vp("big.bin"))));
+        assert_eq!(dst.paths(), vec!["d".to_owned()], "no torn copy, no temporary");
+    }
+
+    #[tokio::test]
+    async fn a_source_that_grew_while_it_is_copied_fails() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("log.txt", b"12345", 5000);
+        dst.add_dir("d");
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let j = fresh(item("log.txt", "d/log.txt", Kind::File, 5));
+        let hold = dst.hold_next("stat", &temp_of(&j));
+        let run = tokio::spawn(async move { run_item(&e, &j).await });
+        hold.reached.await.unwrap();
+        src.add_file("log.txt", b"123456", 5000);
+        hold.release.send(()).unwrap();
+        assert_eq!(run.await.unwrap().unwrap_err().kind, ErrorKind::SourceChanged);
+        assert!(!dst.exists("d/log.txt"));
+    }
+
+    #[tokio::test]
+    async fn an_untouched_source_copies_as_before() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("a.txt", b"12345", 5000);
+        dst.add_dir("d");
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let out = run_item(&e, &fresh(item("a.txt", "d/a.txt", Kind::File, 5))).await;
+        assert_eq!(out.unwrap(), Outcome::Done);
+        assert_eq!(dst.read_file("d/a.txt").unwrap(), b"12345");
+    }
+
+    #[tokio::test]
+    async fn a_name_the_destination_refuses_as_taken_asks_and_leaves_no_temporary() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("readme.txt", b"12345", 5000);
+        dst.add_dir("d");
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let j = fresh(item("readme.txt", "d/readme.txt", Kind::File, 5));
+        dst.fail_next("rename", &temp_of(&j), Error::kind(ErrorKind::AlreadyExists));
+        let Outcome::Ask(c) = run_item(&e, &j).await.unwrap() else {
+            panic!("expected a question");
+        };
+        assert!(c.choices.contains(&ConflictChoice::KeepBoth));
+        assert!(c.choices.contains(&ConflictChoice::Skip));
+        assert_eq!(
+            dst.paths(),
+            vec!["d".to_owned()],
+            "the uploaded temporary is gone"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_twin_that_appears_during_the_upload_asks_and_leaves_no_temporary() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("ReadMe.txt", b"12345", 5000);
+        dst.add_dir("d");
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let j = fresh(item("ReadMe.txt", "d/ReadMe.txt", Kind::File, 5));
+        let hold = dst.hold_next("stat", &temp_of(&j));
+        let temp = temp_of(&j);
+        let run = tokio::spawn(async move { run_item(&e, &j).await });
+        hold.reached.await.unwrap();
+        dst.add_file("d/ReadMe.txt", b"other", 1);
+        hold.release.send(()).unwrap();
+        let out = run.await.unwrap().unwrap();
+        assert!(matches!(out, Outcome::Ask(_)), "{out:?}");
+        assert!(!dst.exists(&temp));
+        assert_eq!(dst.read_file("d/ReadMe.txt").unwrap(), b"other");
+    }
+
+    #[tokio::test]
+    async fn keep_both_numbers_from_the_original_name_not_from_an_earlier_copy() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("a.txt", b"1", 1);
+        for name in ["d/a.txt", "d/a 2.txt", "d/a 3.txt"] {
+            dst.add_file(name, b"x", 1);
+        }
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let mut it = item("a.txt", "d/a 2.txt", Kind::File, 1);
+        it.resolution = Some(ConflictChoice::KeepBoth);
+        let Outcome::KeepBoth(u) = run_item(&e, &job(it)).await.unwrap() else {
+            panic!("expected keep both");
+        };
+        assert_eq!(u.path.display(), "d/a 4.txt");
+    }
+
+    #[test]
+    fn keep_both_starts_from_the_name_the_planner_gave() {
+        let named = |src: &str, dst: &str, proposed: Option<&str>| {
+            let mut it = item(src, dst, Kind::File, 1);
+            it.proposed_name = proposed.map(|p| p.as_bytes().to_vec());
+            let name = it.dst.name().unwrap().to_vec();
+            String::from_utf8(keep_both_base(&it, &name, false)).unwrap()
+        };
+        assert_eq!(named("a.txt", "d/a 2.txt", None), "a.txt");
+        assert_eq!(named("a.txt", "d/a 17.txt", None), "a.txt");
+        assert_eq!(
+            named("Photo 2023.jpg", "d/Photo 2023.jpg", None),
+            "Photo 2023.jpg"
+        );
+        assert_eq!(named("a?.txt", "d/a_ 2.txt", Some("a_.txt")), "a_.txt");
+        assert_eq!(named("scan.pdf", "d/Report 2.pdf", None), "Report 2.pdf");
+        assert_eq!(named("a.txt", "d/a 1000.txt", None), "a 1000.txt");
+        let mut dir = item("Photos", "d/Photos 2", Kind::Dir, 0);
+        dir.size = None;
+        assert_eq!(keep_both_base(&dir, b"Photos 2", true), b"Photos".to_vec());
+    }
+
+    type Change = fn(&mut PlanItem, &mut ItemJob, &MemoryProvider);
+
+    fn resumed(plan: PlanItem) -> ItemJob {
+        job(plan)
+    }
+
+    #[tokio::test]
+    async fn a_file_this_transfer_already_put_in_place_counts_as_done_when_resumed() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("small.bin", b"12345", 5000);
+        dst.add_file("d/small.bin", b"12345", 5000);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        src.clear_calls();
+        let out = run_item(&e, &resumed(item("small.bin", "d/small.bin", Kind::File, 5))).await;
+        assert_eq!(out.unwrap(), Outcome::Done);
+        assert!(src.calls().is_empty(), "nothing read again: {:?}", src.calls());
+    }
+
+    #[tokio::test]
+    async fn a_file_at_the_destination_is_not_taken_as_ours_without_every_sign() {
+        let cases: [(&str, Change); 5] = [
+            ("fresh item", |_, j, _| j.fresh = true),
+            ("other size", |p, _, _| p.size = Some(4)),
+            ("planned conflict", |p, _, d| {
+                p.conflict = Some(build_conflict(
+                    p,
+                    &Entry::new(b"small.bin", Kind::File),
+                    false,
+                    false,
+                    false,
+                ));
+                let _ = d;
+            }),
+            ("answered", |p, _, _| p.resolution = Some(ConflictChoice::Skip)),
+            ("temporary still there", |_, j, d| {
+                let t = temp_of(j);
+                d.add_file(&t, b"12", 1);
+            }),
+        ];
+        for (what, change) in cases {
+            let (src, dst) = (plain(), plain());
+            src.add_file("small.bin", b"12345", 5000);
+            dst.add_file("d/small.bin", b"12345", 5000);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            let mut it = item("small.bin", "d/small.bin", Kind::File, 5);
+            let mut j = resumed(it.clone());
+            change(&mut it, &mut j, &dst);
+            j.plan = it;
+            src.clear_calls();
+            let out = run_item(&e, &j).await.unwrap();
+            assert!(
+                out != Outcome::Done || !src.calls().is_empty(),
+                "{what}: taken as done without looking at the source"
+            );
+        }
     }
 }

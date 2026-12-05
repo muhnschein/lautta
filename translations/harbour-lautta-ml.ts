@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>ക്രമീകരണങ്ങൾ › അക്കൗണ്ടുകൾ എന്നതിൽ ചേർക്കുന്ന സെർവറുകൾ ഇവിടെ കാണാം.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta പകർത്തുന്നതിനിടെ %1 മാറി. മറ്റൊരു ആപ്പും ഇത് മാറ്റാത്തപ്പോൾ വീണ്ടും ശ്രമിക്കുക.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta പകർത്തുന്നതിനിടെ ഫയൽ മാറി. മറ്റൊരു ആപ്പും ഇത് മാറ്റാത്തപ്പോൾ വീണ്ടും ശ്രമിക്കുക.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>%1 ട്രാഷിലേക്ക് മാറ്റുക</translation>

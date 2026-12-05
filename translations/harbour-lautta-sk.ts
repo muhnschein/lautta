@@ -2794,6 +2794,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Tu sa zobrazia servery, ktoré pridáš v Nastavenia › Účty.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 sa zmenil, kým ho Lautta kopírovala. Skúste to znova, keď ho nebude meniť žiadna iná aplikácia.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Súbor sa zmenil, kým ho Lautta kopírovala. Skúste to znova, keď ho nebude meniť žiadna iná aplikácia.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>Presunúť %1 do koša</translation>

@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Siin on serverid, mille lisad menüüs Seaded › Kontod.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 muutus, kui Lautta seda kopeeris. Proovi uuesti, kui ükski teine rakendus seda ei muuda.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Fail muutus, kui Lautta seda kopeeris. Proovi uuesti, kui ükski teine rakendus seda ei muuda.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>Teisalda %1 prügikasti</translation>

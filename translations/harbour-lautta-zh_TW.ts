@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>你在「設定 › 帳戶」中新增的伺服器會顯示在這裡。</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta 複製 %1 時它有所變更。請在沒有其他應用程式更改它時再試。</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta 複製此檔案時它有所變更。請在沒有其他應用程式更改它時再試。</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>將 %1 移到垃圾桶</translation>

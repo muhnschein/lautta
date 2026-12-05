@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Тук се показват сървърите, които добавите в Настройки › Акаунти.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 се промени, докато Lautta го копираше. Опитайте отново, когато никое друго приложение не го променя.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Файлът се промени, докато Lautta го копираше. Опитайте отново, когато никое друго приложение не го променя.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>Преместване на %1 в кошчето</translation>

@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Itt jelennek meg a Beállítások › Fiókok oldalon hozzáadott kiszolgálók.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 megváltozott, miközben a Lautta másolta. Próbáld újra, amikor egyetlen másik alkalmazás sem módosítja.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>A fájl megváltozott, miközben a Lautta másolta. Próbáld újra, amikor egyetlen másik alkalmazás sem módosítja.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>%1 áthelyezése a Kukába</translation>

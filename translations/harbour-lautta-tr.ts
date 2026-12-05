@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Ayarlar › Hesaplar bölümünde eklediğin sunucular burada görünür.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1, Lautta onu kopyalarken değişti. Başka hiçbir uygulama onu değiştirmiyorken yeniden deneyin.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Dosya, Lautta onu kopyalarken değişti. Başka hiçbir uygulama onu değiştirmiyorken yeniden deneyin.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>%1 çöp kutusuna taşınacak</translation>

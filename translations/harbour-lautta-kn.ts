@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>ಸೆಟ್ಟಿಂಗ್‌ಗಳು › ಖಾತೆಗಳು ಎಂಬಲ್ಲಿ ಸೇರಿಸಿದ ಸರ್ವರ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta ನಕಲಿಸುತ್ತಿದ್ದಾಗ %1 ಬದಲಾಗಿದೆ. ಬೇರೆ ಯಾವ ಆ್ಯಪ್ ಕೂಡ ಅದನ್ನು ಬದಲಾಯಿಸದಿರುವಾಗ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta ನಕಲಿಸುತ್ತಿದ್ದಾಗ ಫೈಲ್ ಬದಲಾಗಿದೆ. ಬೇರೆ ಯಾವ ಆ್ಯಪ್ ಕೂಡ ಅದನ್ನು ಬದಲಾಯಿಸದಿರುವಾಗ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</translation>
+    </message>
     <message id="lautta-xfr-title-trash-one">
         <source>Move %1 to trash</source>
         <translation>%1 ಅನ್ನು ಅನುಪಯುಕ್ತಕ್ಕೆ ಸರಿಸಿ</translation>
