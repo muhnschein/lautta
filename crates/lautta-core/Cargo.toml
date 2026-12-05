@@ -42,6 +42,7 @@ zxcvbn = { version = "3", default-features = false }
 hex = "0.4"
 notify = { version = "6", default-features = false }
 image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+image-webp = "0.2"
 gif = "0.13"
 kamadak-exif = "0.5"
 lofty = "0.25"
