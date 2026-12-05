@@ -57,23 +57,23 @@ ApplicationWindow {
     }
 
     function tilesInOrder() {
-        var tiles = findAll(list.contentItem, function (x) { return x.objectName === "searchGridTile" }, [])
-        if (tiles.length < page.columns)
-            return "only " + tiles.length + " tiles"
+        var rows = findAll(list.contentItem, function (x) { return x.objectName === "searchGridRow" }, [])
         var seen = 0
-        for (var i = 0; i < tiles.length; ++i) {
-            var tile = tiles[i]
-            var at = tile.mapToItem(list.contentItem, 0, 0)
-            var index = Math.round(at.y / tile.height) * page.columns + Math.round(at.x / page.cellWidth)
-            var name = findAll(tile, function (x) { return x.nameLines !== undefined }, [])[0].name
-            if (name !== numbered(index))
-                return "tile " + index + " shows " + name
-            var label = findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0]
-            if (plain(label.text).indexOf("zq") !== 0)
-                return "tile " + index + " is labelled " + plain(label.text)
-            seen++
+        for (var r = 0; r < rows.length; ++r) {
+            var tiles = findAll(rows[r], function (x) { return x.objectName === "searchGridTile" }, [])
+            for (var i = 0; i < tiles.length; ++i) {
+                var tile = tiles[i]
+                var index = rows[r].first + Math.round(tile.x / page.cellWidth)
+                var name = findAll(tile, function (x) { return x.nameLines !== undefined }, [])[0].name
+                if (name !== numbered(index))
+                    return "tile " + index + " shows " + name
+                var label = findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0]
+                if (plain(label.text).indexOf("zq") !== 0)
+                    return "tile " + index + " is labelled " + plain(label.text)
+                seen++
+            }
         }
-        return seen > 0 ? "" : "no tile checked"
+        return seen < page.columns ? "only " + seen + " tiles" : ""
     }
 
     Component.onCompleted: {
@@ -96,7 +96,7 @@ ApplicationWindow {
         onTriggered: {
             win.waited++
             if (win.waited > 300)
-                return win.fail("step " + win.step + " timed out")
+                return win.fail("step " + win.step + " timed out" + (win.list ? ": " + win.list.count + " rows, " + win.tilesInOrder() : ""))
             switch (win.step) {
             case 0:
                 win.page = pageStack.currentPage
