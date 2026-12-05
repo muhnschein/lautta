@@ -9,7 +9,8 @@ use crate::settings::Settings;
 use crate::uri::Uri;
 use image::codecs::jpeg::JpegDecoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, ImageOutputFormat, RgbaImage};
+use image::{DynamicImage, ImageFormat, ImageOutputFormat, RgbImage, RgbaImage};
+use image_webp::WebPDecoder;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
@@ -161,9 +162,7 @@ fn decode_gif(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
         .ok_or_else(|| gif_error("no image in file"))?;
     let (left, top, width, height) = (frame.left, frame.top, frame.width, frame.height);
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(image::ImageError::Limits(image::error::LimitError::from_kind(
-            image::error::LimitErrorKind::DimensionError,
-        )));
+        return Err(too_many_pixels());
     }
     let line = usize::from(width) * 4;
     let mut pixels = vec![0u8; line * usize::from(height)];
@@ -181,10 +180,53 @@ fn decode_gif(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
     Ok(DynamicImage::ImageRgba8(screen))
 }
 
+fn webp_error(e: impl std::fmt::Display) -> image::ImageError {
+    image::ImageError::Decoding(image::error::DecodingError::new(
+        ImageFormat::WebP.into(),
+        e.to_string(),
+    ))
+}
+
+fn too_many_pixels() -> image::ImageError {
+    image::ImageError::Limits(image::error::LimitError::from_kind(
+        image::error::LimitErrorKind::DimensionError,
+    ))
+}
+
+fn decode_webp(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(webp_error)?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(too_many_pixels());
+    }
+    let size = decoder
+        .output_buffer_size()
+        .ok_or_else(|| webp_error("image size overflows"))?;
+    let mut pixels = vec![0u8; size];
+    decoder.read_image(&mut pixels).map_err(webp_error)?;
+    let image = if decoder.has_alpha() {
+        RgbaImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgba8)
+    } else {
+        RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8)
+    };
+    image.ok_or_else(|| webp_error("pixel buffer does not match the image size"))
+}
+
+fn dimensions(bytes: &[u8]) -> image::ImageResult<(u32, u32)> {
+    let reader = image::io::Reader::new(Cursor::new(bytes)).with_guessed_format()?;
+    if reader.format() == Some(ImageFormat::WebP) {
+        return WebPDecoder::new(Cursor::new(bytes))
+            .map(|d| d.dimensions())
+            .map_err(webp_error);
+    }
+    reader.into_dimensions()
+}
+
 fn decode_at_least(bytes: &[u8], target: u32) -> image::ImageResult<DynamicImage> {
     match image::guess_format(bytes)? {
         ImageFormat::Jpeg => {}
         ImageFormat::Gif => return decode_gif(bytes),
+        ImageFormat::WebP => return decode_webp(bytes),
         _ => return image::load_from_memory(bytes),
     }
     let mut decoder = JpegDecoder::new(Cursor::new(bytes))?;
@@ -195,12 +237,7 @@ fn decode_at_least(bytes: &[u8], target: u32) -> image::ImageResult<DynamicImage
 
 pub fn render_thumbnail(bytes: &[u8], target: u32, orientation: u8) -> Result<Vec<u8>> {
     let target = target.max(1);
-    let reader = image::io::Reader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|_| thumb_error("unknown image format"))?;
-    let (w, h) = reader
-        .into_dimensions()
-        .map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
+    let (w, h) = dimensions(bytes).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
         return Err(thumb_error("image too large to thumbnail"));
     }
@@ -218,7 +255,7 @@ pub const GLOW_SIDE: u32 = 48;
 
 pub fn render_glow(cover: &[u8]) -> Result<Vec<u8>> {
     let img =
-        image::load_from_memory(cover).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
+        decode_at_least(cover, GLOW_SIDE).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
     let small = img.resize_exact(GLOW_SIDE, GLOW_SIDE, FilterType::Triangle);
     let soft = image::imageops::blur(&small.to_rgb8(), GLOW_SIDE as f32 / 12.0);
     encode(&DynamicImage::ImageRgb8(soft))
@@ -1185,6 +1222,91 @@ mod tests {
             ThumbSource::App,
             "only tags are read: no size limit"
         );
+    }
+
+    const WEBP_LOSSY: &[u8] = include_bytes!("../tests/fixtures/green-red-64x48.webp");
+    const WEBP_LOSSLESS_ALPHA: &[u8] = include_bytes!("../tests/fixtures/blue-half-clear-32x16.webp");
+    const WEBP_LOSSY_ALPHA: &[u8] = include_bytes!("../tests/fixtures/yellow-half-clear-lossy-32x16.webp");
+    const WEBP_CLAIMS_20_MEGAPIXELS: [u8; 52] = [
+        0x52, 0x49, 0x46, 0x46, 0x3a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 0x2e,
+        0x00, 0x00, 0x00, 0xb0, 0x01, 0x00, 0x9d, 0x01, 0x2a, 0x2b, 0xa6, 0x06, 0x08, 0x2e, 0xff, 0x00, 0x72,
+        0xf2, 0x72, 0x72, 0x72, 0x72, 0x00, 0xdd, 0xd0, 0x82, 0xff, 0xdd, 0x82, 0x05, 0x01, 0x38, 0x73, 0x00,
+        0x00,
+    ];
+
+    fn webp_claiming_268_megapixels() -> Vec<u8> {
+        let mut bytes = WEBP_CLAIMS_20_MEGAPIXELS.to_vec();
+        bytes[26..30].copy_from_slice(&[0xd2, 0xff, 0xff, 0xff]);
+        bytes
+    }
+
+    #[test]
+    fn the_webp_size_check_reads_only_the_header() {
+        let mut header_only = WEBP_CLAIMS_20_MEGAPIXELS[..30].to_vec();
+        header_only[4..8].copy_from_slice(&22u32.to_le_bytes());
+        header_only[16..20].copy_from_slice(&10u32.to_le_bytes());
+        assert_eq!(dimensions(&header_only).unwrap(), (9771, 2054));
+    }
+
+    #[test]
+    fn a_lossy_webp_thumbnail_keeps_its_shape_and_colours() {
+        let thumb = image::load_from_memory(&render_thumbnail(WEBP_LOSSY, 32, 1).unwrap())
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(thumb.dimensions(), (32, 24));
+        let left = thumb.get_pixel(4, 12).0;
+        let right = thumb.get_pixel(28, 12).0;
+        assert!(left[1] > 150 && left[0] < 80, "{left:?}");
+        assert!(right[0] > 150 && right[1] < 80, "{right:?}");
+    }
+
+    #[test]
+    fn a_webp_with_alpha_keeps_its_clear_half_lossless_and_lossy() {
+        for (bytes, colour) in [
+            (WEBP_LOSSLESS_ALPHA, [20, 40, 220]),
+            (WEBP_LOSSY_ALPHA, [220, 200, 20]),
+        ] {
+            let thumb = image::load_from_memory(&render_thumbnail(bytes, 64, 1).unwrap()).unwrap();
+            assert!(thumb.color().has_alpha());
+            let thumb = thumb.to_rgba8();
+            assert_eq!(thumb.dimensions(), (32, 16));
+            let solid = thumb.get_pixel(4, 8).0;
+            assert!(solid[3] > 240, "{solid:?}");
+            assert!(
+                solid[..3]
+                    .iter()
+                    .zip(colour)
+                    .all(|(got, want)| got.abs_diff(want) < 30),
+                "{solid:?}"
+            );
+            assert!(thumb.get_pixel(28, 8).0[3] < 15, "{:?}", thumb.get_pixel(28, 8));
+        }
+    }
+
+    #[test]
+    fn a_52_byte_webp_claiming_20_megapixels_is_refused_not_decoded() {
+        let err = render_thumbnail(&WEBP_CLAIMS_20_MEGAPIXELS, 128, 1).unwrap_err();
+        assert!(err.message.contains("not a decodable image"), "{}", err.message);
+        assert!(render_glow(&WEBP_CLAIMS_20_MEGAPIXELS).is_err());
+    }
+
+    #[test]
+    fn a_webp_claiming_more_than_the_pixel_limit_is_refused_as_too_large() {
+        let bytes = webp_claiming_268_megapixels();
+        assert_eq!(dimensions(&bytes).unwrap(), (16338, 16383));
+        let err = render_thumbnail(&bytes, 128, 1).unwrap_err();
+        assert!(err.message.contains("too large"), "{}", err.message);
+        assert!(matches!(decode_webp(&bytes), Err(image::ImageError::Limits(_))));
+    }
+
+    #[test]
+    fn the_glow_of_a_webp_cover_keeps_its_colour() {
+        let glow = image::load_from_memory(&render_glow(WEBP_LOSSY).unwrap())
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(glow.dimensions(), (GLOW_SIDE, GLOW_SIDE));
+        let p = glow.get_pixel(4, GLOW_SIDE / 2).0;
+        assert!(p[1] > 150 && p[0] < 80, "{p:?}");
     }
 
     #[test]
