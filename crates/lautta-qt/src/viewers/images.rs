@@ -772,6 +772,38 @@ mod tests {
         );
         assert!(e.ends_with("too large for a thumbnail"), "{e}");
 
+        let mut laughs = String::from("<!DOCTYPE svg [ <!ENTITY l0 \"lol\">");
+        for n in 1..=6 {
+            laughs.push_str(&format!(
+                "<!ENTITY l{n} \"{}\">",
+                format!("&l{};", n - 1).repeat(10)
+            ));
+        }
+        laughs.push_str(
+            r#"]><svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><text>&l6;</text></svg>"#,
+        );
+        let mut bomb = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="9" height="9"><defs><circle id="l0" r="1"/>"#,
+        );
+        for n in 1..=9 {
+            bomb.push_str(&format!(
+                "<g id=\"l{n}\">{}</g>",
+                format!("<use xlink:href=\"#l{}\"/>", n - 1).repeat(10)
+            ));
+        }
+        bomb.push_str(r##"</defs><use xlink:href="#l9"/></svg>"##);
+        nas.add_file("p/laughs.svg", laughs.as_bytes(), 1);
+        nas.add_file("p/bomb.svg", bomb.as_bytes(), 1);
+        for (scheme, uri) in [
+            ("lautta-file", "lautta://nv-qt-images/p/laughs.svg"),
+            ("lautta-thumb", "lautta://nv-qt-images/p/laughs.svg?size=64"),
+            ("lautta-file", "lautta://nv-qt-images/p/bomb.svg"),
+            ("lautta-thumb", "lautta://nv-qt-images/p/bomb.svg?size=64"),
+        ] {
+            let (e, ..) = probe(scheme, uri, (64, 64));
+            assert_eq!(e, "Unsupported: image too complex to show", "{uri}");
+        }
+
         nas.add_file(
             "p/two.pdf",
             &lautta_pdf::sample::build(&[
