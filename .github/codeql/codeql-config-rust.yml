@@ -6,5 +6,6 @@ paths-ignore:
   - crates/*/tests
   - crates/*/src/**/tests.rs
   - crates/*/src/**/tests
+  - fuzz
   - tests
   - third_party

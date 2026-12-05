@@ -1,0 +1,45 @@
+name: Fuzz
+on:
+  schedule:
+    - cron: '41 3 * * 2'
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - crates/lautta-core/**
+      - crates/lautta-pdf/**
+      - fuzz/**
+      - Cargo.lock
+      - tools/ci/fuzz.sh
+      - .github/workflows/fuzz.yml
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  fuzz:
+    name: Fuzz file readers (${{ matrix.part }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Fuzz (60 s per target on PRs, 30 min weekly)
+        env:
+          PART: ${{ matrix.part }}
+          SECONDS_EACH: ${{ github.event_name == 'pull_request' && 60 || 1800 }}
+        run: ./tools/ci/fuzz.sh "$SECONDS_EACH" "$PART/3"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: fuzz-reproducers-${{ matrix.part }}
+          path: fuzz/artifacts
+          if-no-files-found: ignore
