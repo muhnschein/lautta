@@ -376,6 +376,21 @@ fn assert_only_safe(p: &ArchiveProvider) {
     let paths: Vec<String> = p.entries().iter().map(|e| e.path.display()).collect();
     assert_eq!(paths, ["dotted.txt", "good", "good/ok.txt"]);
     assert_eq!(p.skipped_entries(), 5);
+    let skipped: Vec<String> = p
+        .skipped_names()
+        .iter()
+        .map(|n| String::from_utf8_lossy(n).into_owned())
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            "../evil.txt",
+            "/abs/evil.txt",
+            "a/../../evil.txt",
+            "C:/evil.txt",
+            "win\\..\\evil.txt"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -431,6 +446,7 @@ async fn conflicting_entries_are_skipped_and_later_duplicates_win() {
     ]);
     let p = open_named("c.tar", &data, tmp.path()).await.unwrap();
     assert_eq!(p.skipped_entries(), 2);
+    assert_eq!(p.skipped_names(), [b"dir".to_vec(), b"same.txt/child".to_vec()]);
     assert_eq!(read_entry(&p, "same.txt").await, b"newer");
     assert_eq!(read_entry(&p, "dir/file").await, b"1");
 }
@@ -1433,4 +1449,16 @@ fn indexing_stops_when_its_open_is_dropped() {
         panic!("indexed although its open was dropped");
     };
     assert_eq!(err.kind, ErrorKind::Canceled, "{err:?}");
+}
+
+#[tokio::test]
+async fn only_so_many_skipped_names_are_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let names: Vec<String> = (0..MAX_SKIPPED_NAMES + 5).map(|i| format!("../e{i}")).collect();
+    let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    let p = open_named("many.tar", &tar_bytes(&entries), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(p.skipped_entries(), MAX_SKIPPED_NAMES + 5);
+    assert_eq!(p.skipped_names().len(), MAX_SKIPPED_NAMES);
 }
