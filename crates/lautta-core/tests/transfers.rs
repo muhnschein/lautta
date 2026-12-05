@@ -42,6 +42,7 @@ fn item(sl: &str, src: &str, dl: &str, dst: &str, kind: Kind, size: u64) -> Plan
         proposed_name: None,
         resolution: None,
         keep_source: false,
+        failure: None,
     }
 }
 
@@ -1847,4 +1848,40 @@ async fn a_pending_cancel_needs_an_unfinished_transfer() {
         r.engine.set_cancel_pending(987_654, true).unwrap_err().kind,
         ErrorKind::NotFound
     );
+}
+
+#[tokio::test]
+async fn an_item_the_planner_already_failed_never_runs_and_retry_leaves_it_failed() {
+    let r = rig();
+    r.local.add_file("good", b"12345", 1);
+    r.local.add_file("odd", b"12345", 1);
+    let mut odd = item(LOCAL, "odd", REMOTE, "odd", Kind::File, 5);
+    odd.failure = Some("InvalidName: FTP cannot carry this name".into());
+    let items = vec![odd, item(LOCAL, "good", REMOTE, "good", Kind::File, 5)];
+    let id = r
+        .engine
+        .add(
+            plan(OperationKind::Copy, REMOTE, items),
+            "",
+            TransferOptions::default(),
+        )
+        .await
+        .unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Failed);
+    assert_eq!((s.items_done, s.items_failed), (1, 1));
+    assert!(r.remote.exists("good") && !r.remote.exists("odd"));
+    assert!(!r.local.calls().iter().any(|c| c.ends_with(" odd")));
+    let items = r.engine.items(id).unwrap();
+    assert_eq!(items[0].state, ItemState::Failed);
+    assert_eq!(
+        items[0].error.as_deref(),
+        Some("InvalidName: FTP cannot carry this name")
+    );
+
+    r.engine.retry_failed(id).unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Failed);
+    assert_eq!((s.items_done, s.items_failed), (1, 1));
+    assert!(!r.remote.exists("odd"));
 }

@@ -2794,5 +2794,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Тут з&apos;являться сервери, додані в «Налаштування › Облікові записи».</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Ця тека веде назад до теки, яка її містить, тому Lautta її пропустила.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Це посилання на щось поза вибраним, тому Lautta його пропустила.</translation>
+    </message>
 </context>
 </TS>

@@ -2794,5 +2794,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Aici apar serverele pe care le adaugi în Setări › Conturi.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Acest dosar duce înapoi într-un dosar care îl conține, așa că Lautta l-a sărit.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Acesta este un link către ceva din afara selecției tale, așa că Lautta l-a sărit.</translation>
+    </message>
 </context>
 </TS>

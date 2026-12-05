@@ -191,7 +191,7 @@ impl Store {
 #[derive(Debug, Clone)]
 pub enum Write {
     Summary(TransferSummary),
-    Item(TransferId, TransferItem),
+    Item(TransferId, Box<TransferItem>),
     Delete(TransferId),
 }
 
@@ -334,6 +334,7 @@ fn read_item(r: &Row<'_>) -> Result<TransferItem> {
             proposed_name: extra.proposed_name,
             resolution: extra.resolution,
             keep_source: extra.keep_source,
+            failure: extra.failure,
         },
         state: ItemState::from_name(&r.get::<_, String>(6)?),
         committed: to_u64(r.get(7)?),
@@ -406,6 +407,7 @@ mod tests {
         t.items[0].plan.resolution = Some(ConflictChoice::KeepBoth);
         t.items[0].plan.link_target = Some(b"tgt".to_vec());
         t.items[0].plan.keep_source = true;
+        t.items[0].plan.failure = Some("LinkLoop".into());
         t.items[0].state = ItemState::Failed;
         t.items[0].temp_name = Some(b".x.lautta-1.part".to_vec());
         t.items[0].committed = 4;
@@ -475,7 +477,10 @@ mod tests {
         t.state = TransferState::Running;
         t.items[1].state = ItemState::Done;
         store
-            .apply(&[Write::Summary(t.summary()), Write::Item(t.id, t.items[1].clone())])
+            .apply(&[
+                Write::Summary(t.summary()),
+                Write::Item(t.id, Box::new(t.items[1].clone())),
+            ])
             .unwrap();
         let loaded = store.load_all().unwrap();
         assert_eq!(loaded[0].state, TransferState::Running);

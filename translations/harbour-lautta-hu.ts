@@ -2682,5 +2682,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Itt jelennek meg a Beállítások › Fiókok oldalon hozzáadott kiszolgálók.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Ez a mappa visszavezet egy őt tartalmazó mappába, ezért a Lautta kihagyta.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Ez egy hivatkozás a kijelölésen kívüli elemre, ezért a Lautta kihagyta.</translation>
+    </message>
 </context>
 </TS>

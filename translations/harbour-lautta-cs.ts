@@ -2794,5 +2794,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Tady se objeví servery, které přidáš v Nastavení › Účty.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Tato složka vede zpět do složky, která ji obsahuje, proto ji Lautta přeskočila.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Toto je odkaz na něco mimo to, co jste vybrali, proto ho Lautta přeskočila.</translation>
+    </message>
 </context>
 </TS>

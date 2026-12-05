@@ -2682,5 +2682,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Máy chủ bạn thêm trong Cài đặt › Tài khoản sẽ hiện ở đây.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Thư mục này dẫn ngược vào một thư mục chứa nó, nên Lautta đã bỏ qua.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Đây là liên kết tới một thứ nằm ngoài phần bạn đã chọn, nên Lautta đã bỏ qua.</translation>
+    </message>
 </context>
 </TS>

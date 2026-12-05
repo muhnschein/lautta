@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>அமைப்புகள் › கணக்குகள் இல் சேர்க்கும் சேவையகங்கள் இங்கே தெரியும்.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>இந்தக் கோப்புறை தன்னைக் கொண்டுள்ள கோப்புறைக்கே திரும்ப அழைத்துச் செல்கிறது, எனவே Lautta இதைத் தவிர்த்தது.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>இது நீங்கள் தேர்ந்தெடுத்தவற்றுக்கு வெளியே உள்ள ஒன்றுக்கான தொடுப்பு, எனவே Lautta இதைத் தவிர்த்தது.</translation>
+    </message>
 </context>
 </TS>

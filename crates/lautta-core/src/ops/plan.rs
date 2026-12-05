@@ -32,6 +32,7 @@ pub struct PlanOptions {
     pub link_policy: LinkPolicy,
     pub same_provider_kind: Option<bool>,
     pub max_linked_items: usize,
+    pub follow_links_outside: bool,
 }
 
 impl Default for PlanOptions {
@@ -42,6 +43,7 @@ impl Default for PlanOptions {
             link_policy: LinkPolicy::Auto,
             same_provider_kind: None,
             max_linked_items: MAX_LINKED_ITEMS,
+            follow_links_outside: false,
         }
     }
 }
@@ -99,7 +101,7 @@ fn finish(
         if it.kind != Kind::Dir && moves_bytes {
             totals.bytes = totals.bytes.saturating_add(it.size.unwrap_or(0));
         }
-        totals.conflicts += u64::from(it.conflict.is_some());
+        totals.conflicts += u64::from(it.conflict.is_some() && it.failure.is_none());
         totals.renamed += u64::from(it.proposed_name.is_some());
     }
     let needs_summary =
@@ -127,6 +129,57 @@ async fn children(provider: &dyn Provider, dir: &VPath) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
+fn fails_one_entry(e: &Error) -> bool {
+    matches!(
+        e.kind,
+        ErrorKind::NotFound
+            | ErrorKind::PermissionDenied
+            | ErrorKind::InvalidName
+            | ErrorKind::NotADirectory
+            | ErrorKind::NotAFile
+            | ErrorKind::Unsupported
+            | ErrorKind::Io
+    )
+}
+
+type Print = Option<u64>;
+
+fn listing_print(listing: &[Entry], hidden_links: bool) -> Print {
+    use std::hash::{Hash, Hasher};
+    if !hidden_links || listing.len() < 2 {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for e in listing {
+        e.name.hash(&mut h);
+        e.kind.to_wire().hash(&mut h);
+        e.size.hash(&mut h);
+        e.modified_ms().hash(&mut h);
+    }
+    Some(h.finish())
+}
+
+fn repeats(print: Print, above: &[Print]) -> bool {
+    print.is_some() && above.contains(&print)
+}
+
+async fn hides_links(provider: &dyn Provider) -> bool {
+    !provider.known_capabilities().await.has(cap::SYMLINKS)
+}
+
+async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
+    let mut out = Vec::new();
+    if !hidden_links {
+        return out;
+    }
+    for dir in path.ancestors() {
+        if let Ok(listing) = children(provider, &dir).await {
+            out.push(listing_print(&listing, true));
+        }
+    }
+    out
+}
+
 fn item_from(src: Uri, dst: Uri, kind: Kind, entry: &Entry) -> PlanItem {
     let is_dir = kind == Kind::Dir;
     PlanItem {
@@ -145,6 +198,7 @@ fn item_from(src: Uri, dst: Uri, kind: Kind, entry: &Entry) -> PlanItem {
         proposed_name: None,
         resolution: None,
         keep_source: false,
+        failure: None,
     }
 }
 
@@ -166,7 +220,9 @@ async fn plan_delete(
             .stat(&src.path, false, Lane::Bulk)
             .await
             .map_err(|e| e.about(src))?;
-        scan.walk(src.clone(), entry).await?;
+        let hidden_links = hides_links(&*provider).await;
+        let above = prints_above(&*provider, &src.path, hidden_links).await;
+        scan.walk(src.clone(), entry, hidden_links, above).await?;
     }
     Ok(scan.items)
 }
@@ -179,33 +235,57 @@ struct DeleteScan<'a> {
 }
 
 enum DeleteStep {
-    Visit(Uri, Entry),
-    Emit(Uri, Entry),
+    Visit(Uri, Entry, usize),
+    Emit(Uri, Entry, Option<Error>),
 }
 
 impl DeleteScan<'_> {
-    async fn walk(&mut self, src: Uri, entry: Entry) -> Result<()> {
-        let mut stack = vec![DeleteStep::Visit(src, entry)];
+    async fn walk(&mut self, src: Uri, entry: Entry, hidden_links: bool, above: Vec<Print>) -> Result<()> {
+        let mut stack = vec![DeleteStep::Visit(src, entry, 0)];
+        let mut prints: Vec<Print> = Vec::new();
         while let Some(step) = stack.pop() {
             check_cancel(self.cancel)?;
             match step {
-                DeleteStep::Visit(src, entry) if entry.kind == Kind::Dir => {
+                DeleteStep::Visit(src, entry, depth) if entry.kind == Kind::Dir => {
+                    prints.truncate(depth);
                     let provider = self.resolver.provider(&src.location)?;
-                    let listing = children(&*provider, &src.path).await.map_err(|e| e.about(&src))?;
+                    let listing = match children(&*provider, &src.path).await {
+                        Ok(listing) => listing,
+                        Err(e) if depth > 0 && !hidden_links && fails_one_entry(&e) => {
+                            stack.push(DeleteStep::Emit(src, entry, Some(e)));
+                            continue;
+                        }
+                        Err(e) => return Err(e.about(&src)),
+                    };
+                    let print = listing_print(&listing, hidden_links);
+                    if repeats(print, &prints) || repeats(print, &above) {
+                        stack.push(DeleteStep::Emit(
+                            src,
+                            entry,
+                            Some(Error::kind(ErrorKind::LinkLoop)),
+                        ));
+                        continue;
+                    }
+                    prints.push(print);
                     let mut visits = Vec::with_capacity(listing.len());
                     for child in listing {
-                        visits.push(DeleteStep::Visit(src.join(&child.name)?, child));
+                        visits.push(DeleteStep::Visit(src.join(&child.name)?, child, depth + 1));
                     }
-                    stack.push(DeleteStep::Emit(src, entry));
+                    stack.push(DeleteStep::Emit(src, entry, None));
                     stack.extend(visits.into_iter().rev());
                 }
-                DeleteStep::Visit(src, entry) | DeleteStep::Emit(src, entry) => {
-                    self.items.push(item_from(src.clone(), src, entry.kind, &entry));
-                    (self.progress)(self.items.len() as u64);
-                }
+                DeleteStep::Visit(src, entry, _) => self.emit(src, &entry, None),
+                DeleteStep::Emit(src, entry, failure) => self.emit(src, &entry, failure),
             }
         }
         Ok(())
+    }
+
+    fn emit(&mut self, src: Uri, entry: &Entry, failure: Option<Error>) {
+        let mut item = item_from(src.clone(), src, entry.kind, entry);
+        item.failure = failure.map(|e| e.to_string());
+        self.items.push(item);
+        (self.progress)(self.items.len() as u64);
     }
 }
 
@@ -246,6 +326,9 @@ async fn plan_transfer(
         items: Vec::new(),
         planned: HashMap::new(),
         linked: 0,
+        root: VPath::root(),
+        hidden_links: false,
+        above: Vec::new(),
     };
     for src in sources {
         scan.add_source(src, destination).await?;
@@ -292,6 +375,7 @@ struct Descend {
     dst_dir: Uri,
     frame: Frame,
     seen: Seen,
+    print: Print,
 }
 
 struct Scan<'a> {
@@ -308,6 +392,9 @@ struct Scan<'a> {
     items: Vec<PlanItem>,
     planned: HashMap<Vec<u8>, usize>,
     linked: usize,
+    root: VPath,
+    hidden_links: bool,
+    above: Vec<Print>,
 }
 
 impl Scan<'_> {
@@ -337,6 +424,9 @@ impl Scan<'_> {
         }
         self.rename_move = self.kind == OperationKind::Move && same_location;
         self.as_links = self.links_as_links(src, destination);
+        self.root = src.path.clone();
+        self.hidden_links = hides_links(&*provider).await;
+        self.above = prints_above(&*provider, &src.path, self.hidden_links).await;
         let node = Node {
             src: src.clone(),
             real: src.path.clone(),
@@ -375,9 +465,11 @@ impl Scan<'_> {
             depth: 0,
         }];
         let mut ancestors: Vec<Seen> = Vec::new();
+        let mut prints: Vec<Print> = Vec::new();
         while let Some(next) = stack.pop() {
             check_cancel(self.cancel)?;
             ancestors.truncate(next.depth);
+            prints.truncate(next.depth);
             let dir = match next.node.entry.kind {
                 Kind::Symlink => self.add_link(next.node, &next.parent, next.frame).await?,
                 Kind::Dir => Some((next.node, next.frame)),
@@ -395,10 +487,14 @@ impl Scan<'_> {
                 }
             };
             let Some((node, frame)) = dir else { continue };
-            let Some(descend) = self.add_dir(node, &next.parent, frame, &ancestors).await? else {
+            let Some(descend) = self
+                .add_dir(node, &next.parent, frame, &ancestors, &prints)
+                .await?
+            else {
                 continue;
             };
             ancestors.push(descend.seen);
+            prints.push(descend.print);
             stack.extend(descend.children.into_iter().rev().map(|child| Pending {
                 node: child,
                 parent: descend.dst_dir.clone(),
@@ -415,6 +511,7 @@ impl Scan<'_> {
         parent: &Uri,
         frame: Frame,
         ancestors: &[Seen],
+        prints: &[Print],
     ) -> Result<Option<Descend>> {
         if ancestors.contains(&node.seen) {
             return Ok(None);
@@ -436,9 +533,19 @@ impl Scan<'_> {
         }
         let dst_dir = item.dst.clone();
         let provider = self.resolver.provider(&node.src.location)?;
-        let listing = children(&*provider, &node.real)
-            .await
-            .map_err(|e| e.about(&node.src))?;
+        let listing = match children(&*provider, &node.real).await {
+            Ok(listing) => listing,
+            Err(e) if !ancestors.is_empty() && fails_one_entry(&e) => {
+                self.fail(added.index, e);
+                return Ok(None);
+            }
+            Err(e) => return Err(e.about(&node.src)),
+        };
+        let print = listing_print(&listing, self.hidden_links);
+        if repeats(print, prints) || repeats(print, &self.above) {
+            self.fail(added.index, Error::kind(ErrorKind::LinkLoop));
+            return Ok(None);
+        }
         let mut kids = Vec::with_capacity(listing.len());
         for entry in listing {
             let real = node.real.join(&entry.name)?;
@@ -459,15 +566,35 @@ impl Scan<'_> {
                 ..frame
             },
             seen: node.seen,
+            print,
         }))
+    }
+
+    fn fail(&mut self, index: usize, e: Error) {
+        let item = &mut self.items[index];
+        item.conflict = None;
+        item.failure = Some(e.to_string());
+    }
+
+    fn add_failed(&mut self, src: &Uri, entry: &Entry, parent: &Uri, e: Error) -> Result<()> {
+        let dst = parent.join(&safe_name(&entry.name, self.rules))?;
+        let mut item = item_from(src.clone(), dst, entry.kind, entry);
+        item.failure = Some(e.to_string());
+        self.items.push(item);
+        (self.progress)(self.items.len() as u64);
+        Ok(())
     }
 
     async fn add_link(&mut self, node: Node, parent: &Uri, frame: Frame) -> Result<Option<(Node, Frame)>> {
         let provider = self.resolver.provider(&node.src.location)?;
-        let link = provider
-            .read_link(&node.src.path)
-            .await
-            .map_err(|e| e.about(&node.src))?;
+        let link = match provider.read_link(&node.src.path).await {
+            Ok(link) => link,
+            Err(e) if fails_one_entry(&e) => {
+                self.add_failed(&node.src, &node.entry, parent, e)?;
+                return Ok(None);
+            }
+            Err(e) => return Err(e.about(&node.src)),
+        };
         if self.as_links {
             self.add_item(&node.src, &node.entry, Kind::Symlink, parent, frame, Some(link))
                 .await?;
@@ -477,20 +604,39 @@ impl Scan<'_> {
         if link_depth > MAX_LINK_DEPTH {
             return Ok(None);
         }
+        let resolved = if frame.through_link {
+            None
+        } else {
+            resolve_link(&node.real, &link)
+        };
+        let chosen = node.src.path == self.root;
+        let inside = resolved.as_ref().is_some_and(|r| r.starts_with(&self.root));
+        if chosen {
+            if let Some(real) = &resolved {
+                self.root = real.clone();
+            }
+        } else if !inside && !self.opts.follow_links_outside {
+            self.add_failed(
+                &node.src,
+                &node.entry,
+                parent,
+                Error::kind(ErrorKind::LinkOutside),
+            )?;
+            return Ok(None);
+        }
         let target = match provider.stat(&node.src.path, true, Lane::Bulk).await {
             Ok(e) => e,
             Err(e) if e.kind == ErrorKind::NotFound => return Ok(None),
+            Err(e) if fails_one_entry(&e) => {
+                self.add_failed(&node.src, &node.entry, parent, e)?;
+                return Ok(None);
+            }
             Err(e) => return Err(e.about(&node.src)),
         };
         if target.kind == Kind::Symlink {
             return Ok(None);
         }
         let followed_link = link.clone();
-        let resolved = if frame.through_link {
-            None
-        } else {
-            resolve_link(&node.real, &link)
-        };
         let through_link = resolved.is_none();
         let (real, seen) = match resolved {
             Some(real) => (real.clone(), Seen::Path(real)),
@@ -686,6 +832,16 @@ mod tests {
 
     fn dsts(p: &Plan) -> Vec<String> {
         p.items.iter().map(|i| i.dst.path.display()).collect()
+    }
+
+    fn failures(p: &Plan) -> Vec<(String, String)> {
+        p.items
+            .iter()
+            .filter_map(|i| {
+                let f = i.failure.as_deref()?;
+                Some((i.dst.path.display(), f.split(':').next().unwrap_or(f).to_owned()))
+            })
+            .collect()
     }
 
     fn srcs(p: &Plan) -> Vec<String> {
@@ -1044,10 +1200,10 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(subject(err), Some(uri("m", "s/b").to_string()));
-        mem.fail_next("read_link", "s/b/l", Error::kind(ErrorKind::Io));
+        mem.fail_next("read_link", "s/b/l", Error::kind(ErrorKind::ConnectionLost));
         let err = plan(OperationKind::Copy, &["s/b"], "dst", &r).await.unwrap_err();
         assert_eq!(subject(err), Some(uri("m", "s/b/l").to_string()));
-        mem.fail_next("stat", "s/b/l", Error::kind(ErrorKind::Io));
+        mem.fail_next("stat", "s/b/l", Error::kind(ErrorKind::ConnectionLost));
         let opts = PlanOptions {
             link_policy: LinkPolicy::FollowTargets,
             ..PlanOptions::default()
@@ -1278,6 +1434,7 @@ mod tests {
     fn follow() -> PlanOptions {
         PlanOptions {
             link_policy: LinkPolicy::FollowTargets,
+            follow_links_outside: true,
             ..PlanOptions::default()
         }
     }
@@ -1317,13 +1474,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn other_errors_while_following_a_link_fail_the_plan() {
+    async fn connection_errors_while_following_a_link_fail_the_plan() {
         let (mem, r) = link_to_file();
-        mem.fail_next("stat", "s/l", Error::kind(ErrorKind::PermissionDenied));
+        mem.fail_next("stat", "s/l", Error::kind(ErrorKind::ConnectionLost));
         let err = plan_with(OperationKind::Copy, &["s"], "dst", &r, &follow())
             .await
             .unwrap_err();
-        assert_eq!(err.kind, ErrorKind::PermissionDenied);
+        assert_eq!(err.kind, ErrorKind::ConnectionLost);
+    }
+
+    #[tokio::test]
+    async fn a_link_whose_target_cannot_be_read_fails_alone() {
+        let (mem, r) = link_to_file();
+        mem.fail_next("stat", "s/l", Error::kind(ErrorKind::PermissionDenied));
+        let p = plan_with(OperationKind::Copy, &["s"], "dst", &r, &follow())
+            .await
+            .unwrap();
+        assert_eq!(dsts(&p), vec!["dst/s", "dst/s/a", "dst/s/l"]);
+        assert_eq!(failures(&p), vec![("dst/s/l".into(), "PermissionDenied".into())]);
+    }
+
+    #[tokio::test]
+    async fn a_link_that_cannot_be_read_fails_alone() {
+        let (mem, r) = link_to_file();
+        mem.fail_next("read_link", "s/l", Error::new(ErrorKind::Io, "bad block"));
+        let p = plan(OperationKind::Copy, &["s"], "dst", &r).await.unwrap();
+        assert_eq!(dsts(&p), vec!["dst/s", "dst/s/a", "dst/s/l"]);
+        assert_eq!(p.items[2].failure.as_deref(), Some("Io: bad block"));
+        assert_eq!(p.items[2].kind, Kind::Symlink);
     }
 
     #[tokio::test]
@@ -1563,5 +1741,473 @@ mod tests {
         .await
         .unwrap();
         assert!(p.items[1].conflict.is_some());
+    }
+}
+
+#[cfg(test)]
+mod entry_failure_tests {
+    use super::*;
+    use crate::provider::memory::MemoryProvider;
+    use crate::provider::StaticResolver;
+    use crate::transfer::{ItemState, Transfer, TransferOptions};
+
+    fn uri(loc: &str, path: &str) -> Uri {
+        Uri::new(loc, VPath::parse(path.as_bytes()).unwrap())
+    }
+
+    fn two(src: MemoryProvider) -> (MemoryProvider, StaticResolver) {
+        let dst = MemoryProvider::default();
+        dst.add_dir("d");
+        let r = StaticResolver::default()
+            .with("s", Arc::new(src))
+            .with("d", Arc::new(dst.clone()));
+        (dst, r)
+    }
+
+    async fn run(
+        kind: OperationKind,
+        srcs: &[&str],
+        dest: Uri,
+        r: &StaticResolver,
+        opts: &PlanOptions,
+    ) -> Result<Plan> {
+        let cancel = AtomicBool::new(false);
+        let sources = srcs.iter().map(|p| uri("s", p)).collect();
+        Planner::plan(kind, sources, dest, r, opts, &cancel, &|_| {}).await
+    }
+
+    async fn copy(srcs: &[&str], r: &StaticResolver, opts: &PlanOptions) -> Result<Plan> {
+        run(OperationKind::Copy, srcs, uri("d", "d"), r, opts).await
+    }
+
+    fn rows(p: &Plan) -> Vec<(String, Option<String>)> {
+        p.items
+            .iter()
+            .map(|i| {
+                let path = if p.kind == OperationKind::Delete {
+                    &i.src
+                } else {
+                    &i.dst
+                };
+                let failure = i
+                    .failure
+                    .as_deref()
+                    .map(|f| f.split(':').next().unwrap_or(f).to_owned());
+                (path.path.display(), failure)
+            })
+            .collect()
+    }
+
+    fn ok(path: &str) -> (String, Option<String>) {
+        (path.to_owned(), None)
+    }
+
+    fn failed(path: &str, kind: ErrorKind) -> (String, Option<String>) {
+        (path.to_owned(), Some(kind.name().to_owned()))
+    }
+
+    fn tree() -> MemoryProvider {
+        let src = MemoryProvider::default();
+        src.add_file("s/a/x", b"1", 1);
+        src.add_file("s/b/y", b"1", 1);
+        src.add_file("s/c", b"1", 1);
+        src
+    }
+
+    #[tokio::test]
+    async fn one_folder_the_server_cannot_list_fails_alone_and_the_rest_is_planned() {
+        let src = tree();
+        src.fail_next(
+            "list",
+            "s/a",
+            Error::new(ErrorKind::InvalidName, "FTP cannot carry this name"),
+        );
+        let (_, r) = two(src);
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("d/s"),
+                failed("d/s/a", ErrorKind::InvalidName),
+                ok("d/s/b"),
+                ok("d/s/b/y"),
+                ok("d/s/c")
+            ]
+        );
+        assert_eq!(
+            p.items[1].failure.as_deref(),
+            Some("InvalidName: FTP cannot carry this name")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lost_connection_while_listing_still_fails_the_whole_plan() {
+        let src = tree();
+        src.fail_next("list", "s/a", Error::kind(ErrorKind::ConnectionLost));
+        let (_, r) = two(src);
+        let err = copy(&["s"], &r, &PlanOptions::default()).await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::ConnectionLost);
+        assert_eq!(err.subject, Some(uri("s", "s/a")));
+    }
+
+    #[tokio::test]
+    async fn a_failed_folder_asks_no_question_even_when_its_name_is_taken() {
+        let src = tree();
+        src.fail_next("list", "s/a", Error::kind(ErrorKind::PermissionDenied));
+        let (dst, r) = two(src);
+        dst.add_dir("d/s/a");
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        let a = &p.items[1];
+        assert_eq!(a.dst, uri("d", "d/s/a"));
+        assert!(a.failure.is_some() && a.conflict.is_none());
+        assert_eq!(p.totals.conflicts, 1, "only d/s itself");
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_error_about_one_entry_fails_only_that_entry() {
+        for kind in [
+            ErrorKind::NotFound,
+            ErrorKind::PermissionDenied,
+            ErrorKind::InvalidName,
+            ErrorKind::NotADirectory,
+            ErrorKind::NotAFile,
+            ErrorKind::Unsupported,
+            ErrorKind::Io,
+        ] {
+            let src = tree();
+            src.fail_next("list", "s/b", Error::kind(kind));
+            let (_, r) = two(src);
+            let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+            assert_eq!(p.items.len(), 5, "{kind}");
+            assert_eq!(rows(&p)[3], failed("d/s/b", kind));
+        }
+        for kind in [
+            ErrorKind::TimedOut,
+            ErrorKind::BridgeUnavailable,
+            ErrorKind::Canceled,
+            ErrorKind::Internal,
+        ] {
+            let src = tree();
+            src.fail_next("list", "s/b", Error::kind(kind));
+            let (_, r) = two(src);
+            assert_eq!(
+                copy(&["s"], &r, &PlanOptions::default()).await.unwrap_err().kind,
+                kind
+            );
+        }
+    }
+
+    fn looping_server() -> MemoryProvider {
+        let src = MemoryProvider::default().hiding_links();
+        src.add_file("s/a/x", b"1", 1);
+        src.add_symlink("s/a/up", "..");
+        src.add_symlink("s/a/me", ".");
+        src.add_file("s/b", b"22", 2);
+        src
+    }
+
+    #[tokio::test]
+    async fn a_server_folder_that_lists_like_a_folder_above_it_is_a_loop_and_is_skipped() {
+        let (_, r) = two(looping_server());
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("d/s"),
+                ok("d/s/a"),
+                failed("d/s/a/me", ErrorKind::LinkLoop),
+                failed("d/s/a/up", ErrorKind::LinkLoop),
+                ok("d/s/a/x"),
+                ok("d/s/b")
+            ]
+        );
+        assert_eq!(p.items[3].kind, Kind::Dir);
+    }
+
+    #[tokio::test]
+    async fn the_same_listing_in_a_sibling_is_no_loop() {
+        let src = MemoryProvider::default().hiding_links();
+        for dir in ["s/one", "s/two", "s/one/again"] {
+            src.add_file(&format!("{dir}/x"), b"1", 1);
+            src.add_file(&format!("{dir}/y"), b"1", 1);
+        }
+        let (_, r) = two(src);
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert!(p.items.iter().all(|i| i.failure.is_none()));
+        assert_eq!(p.items.len(), 10);
+    }
+
+    #[tokio::test]
+    async fn listings_alike_are_no_loop_where_the_server_shows_links() {
+        let src = MemoryProvider::default();
+        for dir in ["s/a", "s/a/a"] {
+            src.add_file(&format!("{dir}/x"), b"1", 1);
+        }
+        src.add_file("s/x", b"1", 1);
+        src.set_mtime("s/a", 5);
+        src.set_mtime("s/a/a", 5);
+        let (_, r) = two(src.clone());
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert!(p.items.iter().all(|i| i.failure.is_none()));
+        assert_eq!(p.items.len(), 6);
+        let hidden = MemoryProvider::default().hiding_links();
+        for dir in ["s/a", "s/a/a"] {
+            hidden.add_file(&format!("{dir}/x"), b"1", 1);
+        }
+        hidden.add_file("s/x", b"1", 1);
+        hidden.set_mtime("s/a", 5);
+        hidden.set_mtime("s/a/a", 5);
+        let (_, r) = two(hidden);
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![ok("d/s"), failed("d/s/a", ErrorKind::LinkLoop), ok("d/s/x")]
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_a_server_folder_never_walks_through_a_loop() {
+        let (_, r) = two(looping_server());
+        let p = run(
+            OperationKind::Delete,
+            &["s/a"],
+            uri("s", "s"),
+            &r,
+            &PlanOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                failed("s/a/me", ErrorKind::LinkLoop),
+                failed("s/a/up", ErrorKind::LinkLoop),
+                ok("s/a/x"),
+                ok("s/a")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_skips_a_folder_it_cannot_list_but_not_the_chosen_one() {
+        let src = tree();
+        src.fail_next("list", "s/a", Error::kind(ErrorKind::PermissionDenied));
+        let (_, r) = two(src.clone());
+        let p = run(
+            OperationKind::Delete,
+            &["s"],
+            uri("s", ""),
+            &r,
+            &PlanOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                failed("s/a", ErrorKind::PermissionDenied),
+                ok("s/b/y"),
+                ok("s/b"),
+                ok("s/c"),
+                ok("s")
+            ]
+        );
+        src.fail_next("list", "s", Error::kind(ErrorKind::PermissionDenied));
+        let err = run(
+            OperationKind::Delete,
+            &["s"],
+            uri("s", ""),
+            &r,
+            &PlanOptions::default(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::PermissionDenied);
+    }
+
+    fn links() -> MemoryProvider {
+        let src = MemoryProvider::default().rooted_at("/home/u");
+        src.add_file("Documents/links/inside.txt", b"in", 1);
+        src.add_symlink("Documents/links/local-link.txt", "inside.txt");
+        src.add_symlink("Documents/links/os-release.txt", "/etc/os-release");
+        src.add_symlink("Documents/links/photos", "../../Pictures");
+        src.add_symlink("Documents/links/home", "/home/u/Pictures");
+        src.add_file("Pictures/me.jpg", b"private", 1);
+        src
+    }
+
+    #[tokio::test]
+    async fn links_leading_outside_the_chosen_folder_are_not_followed_to_a_server() {
+        let (_, r) = two(links());
+        let p = copy(&["Documents/links"], &r, &PlanOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("d/links"),
+                failed("d/links/home", ErrorKind::LinkOutside),
+                ok("d/links/inside.txt"),
+                ok("d/links/local-link.txt"),
+                failed("d/links/os-release.txt", ErrorKind::LinkOutside),
+                failed("d/links/photos", ErrorKind::LinkOutside)
+            ]
+        );
+        assert!(p
+            .items
+            .iter()
+            .all(|i| !i.src.path.display().contains("Pictures") || i.failure.is_some()));
+        assert_eq!(p.items[3].kind, Kind::File);
+        assert_eq!(p.items[3].src, uri("s", "Documents/links/local-link.txt"));
+    }
+
+    #[tokio::test]
+    async fn links_leading_outside_are_followed_when_the_caller_allows_it() {
+        let (_, r) = two(links());
+        let opts = PlanOptions {
+            follow_links_outside: true,
+            ..PlanOptions::default()
+        };
+        let p = copy(&["Documents/links"], &r, &opts).await.unwrap();
+        let names: Vec<String> = rows(&p).into_iter().map(|(d, _)| d).collect();
+        assert!(names.contains(&"d/links/photos/me.jpg".to_owned()), "{names:?}");
+        assert!(names.contains(&"d/links/home/me.jpg".to_owned()), "{names:?}");
+        assert!(p.items.iter().all(|i| i.failure.is_none()));
+    }
+
+    #[tokio::test]
+    async fn a_chosen_link_is_followed_and_links_inside_its_target_stay_in_bounds() {
+        let src = links();
+        src.add_symlink("Pictures/back", "../Documents");
+        src.add_symlink("Pictures/self", "me.jpg");
+        let (_, r) = two(src);
+        let p = copy(&["Documents/links/photos"], &r, &PlanOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("d/photos"),
+                failed("d/photos/back", ErrorKind::LinkOutside),
+                ok("d/photos/me.jpg"),
+                ok("d/photos/self")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn planned_failures_start_failed_and_are_not_retried() {
+        let src = tree();
+        src.fail_next("list", "s/a", Error::kind(ErrorKind::InvalidName));
+        let (_, r) = two(src);
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        let t = Transfer::from_plan(1, p, "", TransferOptions::default(), 0);
+        let states: Vec<ItemState> = t.items.iter().map(|i| i.state).collect();
+        assert_eq!(
+            states,
+            vec![
+                ItemState::Pending,
+                ItemState::Failed,
+                ItemState::Pending,
+                ItemState::Pending,
+                ItemState::Pending
+            ]
+        );
+        assert_eq!(t.items[1].error.as_deref(), Some("InvalidName"));
+        assert_eq!(t.items_failed, 1);
+        assert_eq!(t.items[1].extra().failure.as_deref(), Some("InvalidName"));
+    }
+}
+
+#[cfg(test)]
+mod loop_above_tests {
+    use super::*;
+    use crate::provider::memory::MemoryProvider;
+    use crate::provider::StaticResolver;
+
+    fn uri(path: &str) -> Uri {
+        Uri::new("s", VPath::parse(path.as_bytes()).unwrap())
+    }
+
+    fn server() -> (MemoryProvider, StaticResolver) {
+        let src = MemoryProvider::default().hiding_links();
+        src.add_file("s/a/x", b"1", 1);
+        src.add_symlink("s/a/up", "..");
+        src.add_file("s/b/keep", b"22", 2);
+        let dst = MemoryProvider::default();
+        dst.add_dir("d");
+        let r = StaticResolver::default()
+            .with("s", Arc::new(src.clone()))
+            .with("d", Arc::new(dst));
+        (src, r)
+    }
+
+    async fn run(kind: OperationKind, dest: Uri, r: &StaticResolver) -> Plan {
+        let cancel = AtomicBool::new(false);
+        Planner::plan(
+            kind,
+            vec![uri("s/a")],
+            dest,
+            r,
+            &PlanOptions::default(),
+            &cancel,
+            &|_| {},
+        )
+        .await
+        .unwrap()
+    }
+
+    fn reaches_sibling(p: &Plan) -> bool {
+        p.items
+            .iter()
+            .any(|i| i.src.path.display().contains("up/b") && i.failure.is_none())
+    }
+
+    #[tokio::test]
+    async fn a_loop_to_a_folder_above_the_chosen_one_is_caught_before_a_delete_walks_through_it() {
+        let (_, r) = server();
+        let p = run(OperationKind::Delete, uri("s"), &r).await;
+        assert!(!reaches_sibling(&p));
+        let up = p.items.iter().find(|i| i.src == uri("s/a/up")).unwrap();
+        assert_eq!(up.failure.as_deref(), Some("LinkLoop"));
+        assert_eq!(p.items.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_loop_to_a_folder_above_the_chosen_one_is_caught_before_a_move_walks_through_it() {
+        let (_, r) = server();
+        let p = run(
+            OperationKind::Move,
+            Uri::new("d", VPath::parse(b"d").unwrap()),
+            &r,
+        )
+        .await;
+        assert!(!reaches_sibling(&p));
+        assert_eq!(
+            p.items
+                .iter()
+                .filter(|i| i.failure.as_deref() == Some("LinkLoop"))
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_on_a_server_that_hides_links_still_stops_at_an_unreadable_folder() {
+        let (src, r) = server();
+        src.fail_next("list", "s/a/up", Error::kind(ErrorKind::NotFound));
+        let cancel = AtomicBool::new(false);
+        let err = Planner::plan(
+            OperationKind::Delete,
+            vec![uri("s/a")],
+            uri("s"),
+            &r,
+            &PlanOptions::default(),
+            &cancel,
+            &|_| {},
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NotFound);
     }
 }

@@ -21,6 +21,9 @@
 - Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 - The speed shown for a running transfer, in Activity and on the cover, no longer jumps to numbers far above the real speed, such as 700 MB/s for an upload running at about 100 ([#446](https://github.com/muhnschein/lautta/issues/446)).
 - A damaged WebP picture on a server or as album art no longer keeps the phone busy for many seconds making its thumbnail. Lautta now reads a WebP's size from its first bytes and stops at once when the picture data is missing ([#461](https://github.com/muhnschein/lautta/issues/461)).
+- One file or folder Lautta can't read no longer stops a whole folder from being copied, moved or deleted. Everything else is copied, and the one item is listed as failed with its reason ([#480](https://github.com/muhnschein/lautta/issues/480)).
+- A folder on a server that leads back into a folder above it (a link loop) is skipped and listed as failed. Before, copying, moving or deleting the folder walked in circles and then failed as a whole ([#481](https://github.com/muhnschein/lautta/issues/481)).
+- Copying a folder to a server no longer uploads what its links point to outside that folder, such as other folders on the phone. Such links are skipped and listed as failed ([#463](https://github.com/muhnschein/lautta/issues/463)).
 
 ## 1.1.1
 

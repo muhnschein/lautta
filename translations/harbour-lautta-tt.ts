@@ -2682,5 +2682,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Көйләүләр › Хисап язмалары бүлегендә өстәгән серверлар монда күренә.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Бу папка аны үз эченә алган папкага кире алып бара, шуңа күрә Lautta аны калдырды.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Бу сез сайлаганнан читтәге нәрсәгәдер сылтама, шуңа күрә Lautta аны калдырды.</translation>
+    </message>
 </context>
 </TS>
