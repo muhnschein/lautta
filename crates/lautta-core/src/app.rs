@@ -25,6 +25,7 @@ use crate::volumes::VolumeWatcher;
 use crate::watch::{DirWatch, DirWatcher, WatchEvent, DIR_DEBOUNCE};
 use crate::workcopy::WorkingCopies;
 use async_trait::async_trait;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -37,6 +38,22 @@ const DIRCACHE_ENTRIES: usize = 64;
 pub enum Started {
     Transfer(TransferId),
     NeedsSummary(Box<Plan>),
+}
+
+const LIST_PARENT_FROM: usize = 64;
+
+fn parents_worth_listing(items: &[Uri]) -> Vec<Uri> {
+    let mut counts: HashMap<Uri, usize> = HashMap::new();
+    for parent in items.iter().filter_map(Uri::parent) {
+        *counts.entry(parent).or_default() += 1;
+    }
+    let mut parents: Vec<Uri> = counts
+        .into_iter()
+        .filter(|(_, count)| *count >= LIST_PARENT_FROM)
+        .map(|(parent, _)| parent)
+        .collect();
+    parents.sort();
+    parents
 }
 
 pub struct Core {
@@ -342,15 +359,36 @@ impl Core {
         Ok(())
     }
 
+    async fn listed_parents(&self, items: &[Uri]) -> Result<HashMap<Uri, HashMap<Vec<u8>, Entry>>> {
+        let mut listed = HashMap::new();
+        for parent in parents_worth_listing(items) {
+            let provider = self.provider(&parent.location)?;
+            let listing = list_all(&*provider, &parent.path, Lane::Bulk)
+                .await
+                .map_err(|e| e.about(&parent))?;
+            let names = listing.into_iter().map(|e| (e.name.clone(), e)).collect();
+            listed.insert(parent, names);
+        }
+        Ok(listed)
+    }
+
     async fn trash_in_background(&self, items: Vec<Uri>) -> Result<TransferId> {
         let mut totals = PlanTotals::default();
         let mut plan_items = Vec::with_capacity(items.len());
+        let mut listed = self.listed_parents(&items).await?;
         for uri in items {
-            let entry = self
-                .provider(&uri.location)?
-                .stat(&uri.path, false, Lane::Bulk)
-                .await
-                .map_err(|e| e.about(&uri))?;
+            let names = uri.parent().and_then(|p| listed.get_mut(&p));
+            let entry = match names {
+                Some(names) => uri
+                    .name()
+                    .and_then(|n| names.remove(n))
+                    .ok_or_else(|| Error::kind(ErrorKind::NotFound).about(&uri))?,
+                None => self
+                    .provider(&uri.location)?
+                    .stat(&uri.path, false, Lane::Bulk)
+                    .await
+                    .map_err(|e| e.about(&uri))?,
+            };
             match entry.kind {
                 Kind::Dir => totals.dirs += 1,
                 _ => totals.files += 1,
@@ -570,5 +608,27 @@ fn view_defaults(s: &Settings) -> ViewPrefs {
         show_hidden: s.show_hidden,
         view_mode: ViewMode::parse(&s.view_mode).unwrap_or(base.view_mode),
         thumbnails: s.thumbnails_local,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uris(parent: &str, n: usize) -> Vec<Uri> {
+        (0..n)
+            .map(|i| Uri::parse(&format!("lautta://user-documents/{parent}/f{i}")).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn only_folders_with_many_chosen_items_are_listed_instead_of_asked_one_by_one() {
+        let mut items = uris("many", LIST_PARENT_FROM);
+        items.extend(uris("few", LIST_PARENT_FROM - 1));
+        assert_eq!(
+            parents_worth_listing(&items),
+            [Uri::parse("lautta://user-documents/many").unwrap()]
+        );
+        assert!(parents_worth_listing(&uris("few", LIST_PARENT_FROM - 1)).is_empty());
     }
 }

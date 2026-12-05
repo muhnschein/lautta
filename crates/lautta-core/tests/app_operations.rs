@@ -4,7 +4,7 @@ use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::*;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
-use lautta_core::entry::{cap, Capabilities};
+use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::password::Password;
@@ -1361,4 +1361,42 @@ async fn an_archive_that_needs_too_much_memory_is_refused_by_name() {
     };
     assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{err:?}");
     assert_eq!(err.subject, Some(archive));
+}
+
+#[tokio::test]
+async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_names_a_vanished_item() {
+    let h = home().await;
+    trash_in_background_from(&h, 1);
+    let mut items = Vec::new();
+    for i in 0..100 {
+        write(&h.root.join(format!("Documents/big/f{i:03}")), b"x");
+        items.push(uri(&format!("lautta://user-documents/big/f{i:03}")));
+    }
+    std::fs::create_dir(h.root.join("Documents/big/sub")).unwrap();
+    items.push(uri("lautta://user-documents/big/sub"));
+    let gone = uri("lautta://user-documents/big/gone");
+    let mut with_gone = items.clone();
+    with_gone.push(gone.clone());
+    let e = h.core.delete(&with_gone).await.unwrap_err();
+    assert_eq!(e.kind, ErrorKind::NotFound);
+    assert_eq!(e.subject, Some(gone));
+    let id = h.core.delete(&items).await.unwrap().expect("a transfer");
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Completed, "{s:?}");
+    let kinds: Vec<Kind> = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .iter()
+        .map(|i| i.plan.kind)
+        .collect();
+    assert_eq!(kinds.iter().filter(|k| **k == Kind::Dir).count(), 1);
+    assert_eq!(kinds.iter().filter(|k| **k == Kind::File).count(), 100);
+    assert_eq!(h.core.trash.list().unwrap().len(), 101);
 }

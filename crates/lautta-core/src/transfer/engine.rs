@@ -115,7 +115,7 @@ impl Live {
             .items
             .iter()
             .filter(|i| i.state == ItemState::Pending)
-            .map(|i| (i.seq, is_barrier(op, i.plan.kind)))
+            .map(|i| (i.seq, is_barrier(op, i.plan.kind, self.t.options.trash)))
             .collect()
     }
 }
@@ -125,8 +125,8 @@ struct Running {
     committed: bool,
 }
 
-fn is_barrier(op: OperationKind, kind: Kind) -> bool {
-    op == OperationKind::Delete || kind != Kind::File
+fn is_barrier(op: OperationKind, kind: Kind, trash: bool) -> bool {
+    (op == OperationKind::Delete && !trash) || kind != Kind::File
 }
 
 #[derive(Default)]
@@ -707,7 +707,7 @@ impl Inner {
             live.t.set_item_state(seq, ItemState::Pending);
             self.write_item(live, seq);
             let kind = live.t.items[seq as usize].plan.kind;
-            requeue.push((seq, is_barrier(op, kind)));
+            requeue.push((seq, is_barrier(op, kind, live.t.options.trash)));
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
         live.rate.reset();
@@ -735,7 +735,10 @@ impl Inner {
         }
         let again: Vec<(u32, bool)> = reopened
             .iter()
-            .map(|s| (*s, is_barrier(op, live.t.items[*s as usize].plan.kind)))
+            .map(|s| {
+                let kind = live.t.items[*s as usize].plan.kind;
+                (*s, is_barrier(op, kind, live.t.options.trash))
+            })
             .collect();
         st.sched.requeue(id, again);
         self.set_state(st, id, TransferState::Queued)?;
@@ -1328,7 +1331,7 @@ impl Inner {
         }
         live.t.set_item_state(seq, ItemState::Pending);
         self.write_item(live, seq);
-        let barrier = is_barrier(op, live.t.items[seq as usize].plan.kind);
+        let barrier = is_barrier(op, live.t.items[seq as usize].plan.kind, live.t.options.trash);
         st.sched.requeue(id, [(seq, barrier)]);
     }
 
@@ -1431,6 +1434,16 @@ mod tests {
     use crate::provider::memory::MemoryProvider;
     use crate::provider::StaticResolver;
     use crate::vpath::VPath;
+
+    #[test]
+    fn files_going_to_the_trash_may_run_side_by_side_but_deletes_and_folders_wait_their_turn() {
+        assert!(!is_barrier(OperationKind::Delete, Kind::File, true));
+        assert!(is_barrier(OperationKind::Delete, Kind::Dir, true));
+        assert!(is_barrier(OperationKind::Delete, Kind::File, false));
+        assert!(!is_barrier(OperationKind::Copy, Kind::File, false));
+        assert!(is_barrier(OperationKind::Copy, Kind::Dir, false));
+        assert!(is_barrier(OperationKind::Move, Kind::Dir, true));
+    }
 
     fn file_item(src: &str, dst: &str) -> PlanItem {
         PlanItem {
