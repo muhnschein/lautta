@@ -1098,7 +1098,11 @@ impl Inner {
         let Some(live) = st.live.get_mut(&pick.transfer) else {
             return;
         };
-        let root = live.t.items[pick.seq as usize].plan.src.clone();
+        let root_item = &live.t.items[pick.seq as usize];
+        if root_item.plan.kind == Kind::File {
+            return;
+        }
+        let root = root_item.plan.src.clone();
         let inside: Vec<u32> = live
             .t
             .items
@@ -1110,6 +1114,9 @@ impl Inner {
         for seq in &inside {
             live.t.set_item_state(*seq, to);
             self.write_item(live, *seq);
+        }
+        if inside.is_empty() {
+            return;
         }
         let gone: HashSet<u32> = inside.into_iter().collect();
         st.sched.drop_pending(pick.transfer, |s| !gone.contains(&s));

@@ -125,6 +125,14 @@ ApplicationWindow {
              progress + " · " + qsTrId("lautta-xfr-eta-left").arg(TransferText.duration(240)),
              "a running task says how far and how long, not how fast")
         same(TransferText.rowLine(row({ "rate": 0 }), false), progress, "no time left without a rate")
+        var empty = row({ "kind": "delete", "bytesDone": 0, "bytesTotal": 0, "rate": 0, "itemsDone": 250, "itemsTotal": 1000 })
+        var counted = qsTrId("lautta-xfr-items-progress").arg(250).arg(1000)
+        same(TransferText.rowLine(empty, false), counted, "a task of empty items counts items, not bytes")
+        same(TransferText.status(empty, false), counted, "its status counts items too")
+        same(TransferText.amountLine(row({}), 0, -1), progress, "a task with bytes counts bytes")
+        same(TransferText.doneFraction(empty), 0.25, "its bar moves by items")
+        same(TransferText.doneFraction(row({})), 0.25, "a task with bytes moves by bytes")
+        same(TransferText.doneFraction(row({ "bytesTotal": 0, "itemsTotal": 0 })), 0, "nothing to do: an empty bar")
         same(TransferText.rowLine(row({ "state": "queued", "bytesDone": 0 }), false), qsTrId("lautta-xfr-queued"),
              "a queued task says so")
         same(TransferText.rowLine(row({ "group": "waiting", "state": "waiting", "waitReason": "question", "questions": 2 }), false),
