@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Kohdassa Asetukset › Tilit lisäämäsi palvelimet näkyvät tässä.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 muuttui, kun Lautta kopioi sitä. Yritä uudelleen, kun mikään muu sovellus ei muuta sitä.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Tiedosto muuttui, kun Lautta kopioi sitä. Yritä uudelleen, kun mikään muu sovellus ei muuta sitä.</translation>
+    </message>
 </context>
 </TS>

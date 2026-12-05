@@ -129,6 +129,12 @@ function message(kind, context) {
                      qsTrId("lautta-err-too-much-memory"),
                      //% "Can't open this file. It needs more memory than Lautta allows."
                      qsTrId("lautta-err-too-much-memory-unnamed"))
+    case "SourceChanged":
+        return _pick(item,
+                     //% "%1 changed while Lautta was copying it. Try again when no other app is changing it."
+                     qsTrId("lautta-err-source-changed"),
+                     //% "The file changed while Lautta was copying it. Try again when no other app is changing it."
+                     qsTrId("lautta-err-source-changed-unnamed"))
     case "Sandbox":
         //% "Lautta isn't allowed to read this file."
         return qsTrId("lautta-err-sandbox")
