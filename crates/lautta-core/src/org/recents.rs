@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::{location_prefix, now_ms, parse_uri};
+use super::{descendant_prefix, location_prefix, now_ms, parse_uri, rewrite_uris};
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
 use crate::uri::Uri;
+use crate::vpath::display_name;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -161,6 +162,25 @@ impl Recents {
         let conn = self.db.lock();
         conn.execute("DELETE FROM reading_positions", [])?;
         Ok(conn.execute("DELETE FROM recents", [])?)
+    }
+
+    pub fn on_moved(&self, old: &Uri, new: &Uri) -> Result<usize> {
+        let conn = self.db.lock();
+        let n = rewrite_uris(&conn, "recents", old, new)?;
+        if let Some(name) = new.name() {
+            conn.execute(
+                "UPDATE recents SET name = ?1 WHERE uri = ?2",
+                (display_name(name), new.to_string()),
+            )?;
+        }
+        Ok(n)
+    }
+
+    pub fn forget(&self, uri: &Uri) -> Result<usize> {
+        Ok(self.db.lock().execute(
+            "DELETE FROM recents WHERE uri = ?1 OR substr(uri, 1, length(?2)) = ?2",
+            (uri.to_string(), descendant_prefix(uri)),
+        )?)
     }
 
     pub fn purge_location(&self, location: &str) -> Result<usize> {
@@ -325,6 +345,59 @@ mod tests {
         r.record_at(&u("lautta://x/a"), "a", RecentKind::Opened, 1)
             .unwrap();
         assert_eq!(r.clear().unwrap(), 1);
+    }
+
+    fn uris_and_names(r: &Recents) -> Vec<(String, String)> {
+        r.list(&RecentsFilter::default())
+            .unwrap()
+            .into_iter()
+            .map(|x| (x.uri.to_string(), x.name))
+            .collect()
+    }
+
+    fn pair(uri: &str, name: &str) -> (String, String) {
+        (uri.to_owned(), name.to_owned())
+    }
+
+    #[test]
+    fn forget_drops_an_item_and_what_is_under_it_only() {
+        let r = store();
+        for (i, path) in ["a", "a/b.txt", "ab", "c"].iter().enumerate() {
+            r.record_at(
+                &u(&format!("lautta://x/{path}")),
+                path,
+                RecentKind::Opened,
+                i as i64,
+            )
+            .unwrap();
+        }
+        r.record_at(&u("lautta://x/a"), "a", RecentKind::Previewed, 9)
+            .unwrap();
+        assert_eq!(r.forget(&u("lautta://x/a")).unwrap(), 3);
+        assert_eq!(
+            uris_and_names(&r),
+            [pair("lautta://x/c", "c"), pair("lautta://x/ab", "ab")]
+        );
+    }
+
+    #[test]
+    fn a_move_renames_the_item_and_moves_what_is_under_it() {
+        let r = store();
+        r.record_at(&u("lautta://x/a"), "a", RecentKind::Opened, 3)
+            .unwrap();
+        r.record_at(&u("lautta://x/a/b.txt"), "b.txt", RecentKind::Opened, 2)
+            .unwrap();
+        r.record_at(&u("lautta://x/ab"), "ab", RecentKind::Opened, 1)
+            .unwrap();
+        assert_eq!(r.on_moved(&u("lautta://x/a"), &u("lautta://x/d/z")).unwrap(), 2);
+        assert_eq!(
+            uris_and_names(&r),
+            [
+                pair("lautta://x/d/z", "z"),
+                pair("lautta://x/d/z/b.txt", "b.txt"),
+                pair("lautta://x/ab", "ab")
+            ]
+        );
     }
 
     #[test]

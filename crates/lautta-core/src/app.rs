@@ -86,12 +86,25 @@ impl Trasher for LocalTrasher {
     }
 }
 
-struct FavouritesFollow(Favourites);
+struct FollowChanges {
+    favourites: Favourites,
+    recents: Recents,
+    locations: LocationRegistry,
+}
 
-impl MoveListener for FavouritesFollow {
+impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
-        if from.location == to.location && from.parent() != to.parent() {
-            let _ = self.0.on_moved(from, to);
+        if from.location != to.location {
+            self.deleted(from);
+        } else if from.parent() != to.parent() {
+            let _ = self.favourites.on_moved(from, to);
+            let _ = self.recents.on_moved(from, to);
+        }
+    }
+
+    fn deleted(&self, uri: &Uri) {
+        if self.locations.to_local_path(uri).is_none() {
+            let _ = self.recents.forget(uri);
         }
     }
 }
@@ -136,7 +149,12 @@ impl Core {
             locations: locations.clone(),
             trash: trash.clone(),
         }));
-        deps.moves = Some(Arc::new(FavouritesFollow(Favourites::new(db.clone()))));
+        let recents = Recents::new(db.clone());
+        deps.moves = Some(Arc::new(FollowChanges {
+            favourites: Favourites::new(db.clone()),
+            recents: recents.clone(),
+            locations: locations.clone(),
+        }));
         let cfg = EngineConfig {
             scratch_dir: paths.cache_dir(),
             ..EngineConfig::default()
@@ -159,7 +177,7 @@ impl Core {
             runtime: tokio::runtime::Handle::current(),
             dircache: DirCache::new(db.clone(), DIRCACHE_ENTRIES)?,
             favourites: Favourites::new(db.clone()),
-            recents: Recents::new(db.clone()),
+            recents,
             recent_searches: RecentSearches::new(db.clone()),
             location_prefs: LocationPrefsStore::new(db.clone()),
             home_layout: HomeLayout::new(db.clone()),
@@ -283,6 +301,7 @@ impl Core {
 
     fn after_move(&self, from: &Uri, to: &Uri) {
         let _ = self.favourites.on_moved(from, to);
+        let _ = self.recents.on_moved(from, to);
     }
 
     pub fn deletes_to_trash(&self, uri: &Uri) -> bool {

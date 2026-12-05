@@ -1075,8 +1075,10 @@ impl Inner {
         let (Some(moves), Some(item)) = (&self.deps.moves, live.t.items.get(seq as usize)) else {
             return;
         };
-        if live.t.kind == OperationKind::Move {
-            moves.moved(&item.plan.src, &item.plan.dst);
+        match live.t.kind {
+            OperationKind::Move => moves.moved(&item.plan.src, &item.plan.dst),
+            OperationKind::Delete => moves.deleted(&item.plan.src),
+            _ => {}
         }
     }
 

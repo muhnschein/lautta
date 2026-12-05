@@ -30,6 +30,7 @@ pub trait Trasher: Send + Sync {
 
 pub trait MoveListener: Send + Sync {
     fn moved(&self, from: &Uri, to: &Uri);
+    fn deleted(&self, uri: &Uri);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

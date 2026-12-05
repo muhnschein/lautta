@@ -444,6 +444,7 @@ impl Core {
             .recents
             .list(&RecentsFilter::default())?
             .into_iter()
+            .filter(|r| !self.known_gone(r))
             .filter(|r| seen.insert(r.uri.to_string()))
             .take(limit)
             .map(|r| self.recent_tile(r, settings.thumbnails_local, &thumbs))
@@ -779,12 +780,33 @@ impl Core {
         let now = now_ms();
         let settings = self.settings();
         let thumbs = ThumbSettings::new(&settings);
+        let all = RecentsFilter {
+            limit: None,
+            ..filter.clone()
+        };
         Ok(self
             .recents
-            .list(filter)?
+            .list(&all)?
             .into_iter()
+            .filter(|r| !self.known_gone(r))
+            .take(filter.limit.unwrap_or(usize::MAX))
             .map(|r| self.recent_row(r, now, settings.thumbnails_local, &thumbs))
             .collect())
+    }
+
+    fn known_gone(&self, r: &Recent) -> bool {
+        if let Some(path) = self.locations.to_local_path(&r.uri) {
+            return std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        }
+        let (Some(folder), Some(name)) = (r.uri.parent(), r.uri.name()) else {
+            return false;
+        };
+        match self.dircache.get(&folder) {
+            Ok(Some(listing)) => {
+                listing.fetched_ms >= r.at_ms && listing.entries.iter().all(|e| e.name != name)
+            }
+            _ => false,
+        }
     }
 
     fn recent_row(&self, r: Recent, now: i64, shown: bool, thumbs: &ThumbSettings) -> RecentRow {

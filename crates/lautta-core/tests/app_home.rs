@@ -203,8 +203,15 @@ fn kinds(rows: &[Row], section: &str) -> Vec<&'static str> {
     of(rows, section).iter().map(|r| r.kind).collect()
 }
 
+fn on_disk(core: &Core, at: &Uri) {
+    let path = core.locations.to_local_path(at).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"x").unwrap();
+}
+
 fn record(core: &Core, name: &str, kind: RecentKind, at_ms: i64) {
     let at = uri(&format!("lautta://user-documents/{name}"));
+    on_disk(core, &at);
     core.recents.record_at(&at, name, kind, at_ms).unwrap();
 }
 
@@ -590,6 +597,9 @@ async fn location_display_names_apply() {
 async fn recents_rows_say_where_and_when() {
     let e = env(None, &["Documents/Uni"]).await;
     let f = uri("lautta://user-documents/Uni/notes.txt");
+    for name in ["Uni/notes.txt", "x.pdf", "old.txt", "older.txt"] {
+        on_disk(&e.core, &uri(&format!("lautta://user-documents/{name}")));
+    }
     e.core
         .recents
         .record(&f, "notes.txt", RecentKind::Previewed)

@@ -18,6 +18,7 @@
 - Cancelling a transfer counts from the tap. If Lautta closes while *Cancelling* still counts down, the transfer no longer starts again at the next launch; it is cancelled and its partial file removed ([#411](https://github.com/muhnschein/lautta/issues/411)).
 - A server folder that couldn't be reached lists again by itself once the phone changes network or the server shows as connected again; no need to tap *Retry* ([#409](https://github.com/muhnschein/lautta/issues/409)).
 - When a server folder can't be reached, the line under "Can't reach this place" now says the folder opens by itself once the server is back, instead of repeating the title.
+- Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 
 ## 1.1.1
 
