@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Server, die du unter Einstellungen › Konten hinzufügst, erscheinen hier.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 hat sich geändert, während Lautta es kopiert hat. Versuche es erneut, wenn keine andere App es ändert.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Die Datei hat sich geändert, während Lautta sie kopiert hat. Versuche es erneut, wenn keine andere App sie ändert.</translation>
+    </message>
 </context>
 </TS>

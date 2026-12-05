@@ -2738,5 +2738,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>அமைப்புகள் › கணக்குகள் இல் சேர்க்கும் சேவையகங்கள் இங்கே தெரியும்.</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta நகலெடுக்கும்போது %1 மாறியது. வேறு எந்த செயலியும் அதை மாற்றாதபோது மீண்டும் முயலவும்.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Lautta நகலெடுக்கும்போது கோப்பு மாறியது. வேறு எந்த செயலியும் அதை மாற்றாதபோது மீண்டும் முயலவும்.</translation>
+    </message>
 </context>
 </TS>
