@@ -31,6 +31,7 @@
 - *Keep both* names further copies "name 3", "name 4" instead of "name 2 2" ([#469](https://github.com/muhnschein/lautta/issues/469)).
 - Copying names that a memory card sees as one name, such as σ, Σ and ς, asks what to do instead of failing with "File exists" ([#485](https://github.com/muhnschein/lautta/issues/485)).
 - Moving a folder onto a memory card or another drive mounted inside the same place no longer fails with "cross-device link" ([#470](https://github.com/muhnschein/lautta/issues/470)).
+- A tiny SVG picture built to blow up when drawn no longer freezes or crashes Lautta. Pictures that repeat text or shapes millions of times are now refused with "too complex to show" ([#473](https://github.com/muhnschein/lautta/issues/473), [#474](https://github.com/muhnschein/lautta/issues/474)).
 
 ## 1.1.1
 
