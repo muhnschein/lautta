@@ -53,6 +53,7 @@ pub mod pdf_pages;
 pub mod preview;
 pub mod scan;
 pub mod thumbs;
+pub mod thumbs_embedded;
 pub mod thumbs_pdf;
 pub mod thumbs_text;
 pub(crate) mod zipaes;

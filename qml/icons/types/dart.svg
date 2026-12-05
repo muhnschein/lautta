@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Page of h.svg, made one colour (white), letter drawn for Lautta. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M11 1C12.1046 1 13 1.89543 13 3V9H12V3C12 2.44772 11.5523 2 11 2H8V4C8 5.10457 7.10457 6 6 6H4V13C4 13.5523 4.44772 14 5 14H10V15H5C3.89543 15 3 14.1046 3 13V5.41406C3.00004 5.1489 3.10547 4.89453 3.29297 4.70703L6.70703 1.29297C6.89453 1.10547 7.1489 1.00004 7.41406 1H11ZM4.41406 5H6C6.55228 5 7 4.55228 7 4V2.41406L4.41406 5Z" fill="#ffffff"/>
+<path fill-rule="evenodd" d="M10.6 10.014H12.2C13.9 10.014 14.85 11.1 14.85 13.007C14.85 14.914 13.9 16 12.2 16H10.6V10.014ZM11.625 10.95V15.064H12.15C13.25 15.064 13.8 14.4 13.8 13.007C13.8 11.614 13.25 10.95 12.15 10.95H11.625Z" fill="#ffffff"/>
+</svg>

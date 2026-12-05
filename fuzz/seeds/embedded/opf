@@ -1,0 +1,1 @@
+<package><metadata><meta name="cover" content="c"/></metadata><manifest><item id="c" href="../img/a%20b.jpg" media-type="image/jpeg"/><item properties="cover-image" href='x&amp;y.png'/><!-- c --></manifest></package>
