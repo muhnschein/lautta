@@ -374,12 +374,12 @@ const MAX_HOPS: usize = 40;
 fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
     let names: Vec<&[u8]> = path.components().collect();
     let mut cur = VPath::root();
+    let mut hops = 0;
     for (i, name) in names.iter().enumerate() {
         let Ok(mut next) = cur.join(name) else {
             return path.clone();
         };
         let follow = follow_last || i + 1 < names.len();
-        let mut hops = 0;
         while let (true, Some(Node::Link { target })) = (follow, st.nodes.get(&next)) {
             hops += 1;
             match resolve_link(&next, target, &st.root_at) {
