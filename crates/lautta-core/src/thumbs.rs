@@ -1141,7 +1141,7 @@ mod tests {
     fn text_code_and_markdown_get_their_first_lines() {
         let on = settings();
         let off = ThumbSettings { remote: false };
-        for name in ["notes.txt", "main.rs", "README.md", "data.csv"] {
+        for name in ["notes.txt", "main.rs", "README.md", "data.csv", "run.bat"] {
             for local in [true, false] {
                 assert_eq!(
                     thumbnail_source(&file(name, Some(5)), local, true, &on),
