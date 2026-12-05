@@ -2794,5 +2794,13 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Тут з&apos;являться сервери, додані в «Налаштування › Облікові записи».</translation>
     </message>
+    <message id="lautta-err-source-changed">
+        <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>%1 змінився, поки Lautta його копіювала. Спробуйте ще раз, коли жодна інша програма його не змінюватиме.</translation>
+    </message>
+    <message id="lautta-err-source-changed-unnamed">
+        <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
+        <translation>Файл змінився, поки Lautta його копіювала. Спробуйте ще раз, коли жодна інша програма його не змінюватиме.</translation>
+    </message>
 </context>
 </TS>

@@ -21,6 +21,12 @@
 - Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
 - The speed shown for a running transfer, in Activity and on the cover, no longer jumps to numbers far above the real speed, such as 700 MB/s for an upload running at about 100 ([#446](https://github.com/muhnschein/lautta/issues/446)).
 - A damaged WebP picture on a server or as album art no longer keeps the phone busy for many seconds making its thumbnail. Lautta now reads a WebP's size from its first bytes and stops at once when the picture data is missing ([#461](https://github.com/muhnschein/lautta/issues/461)).
+- A file that another app changes while Lautta copies it is no longer reported as copied. The item fails with "changed while Lautta was copying it", and no half-written copy is left ([#479](https://github.com/muhnschein/lautta/issues/479)).
+- After Lautta is closed during a transfer, the transfer no longer copies its last finished file again when it resumes, and no longer asks whether to replace a file it wrote itself ([#466](https://github.com/muhnschein/lautta/issues/466)).
+- Copies to SMB shares no longer leave hidden `.partial` files behind when a name clashes on the share ([#468](https://github.com/muhnschein/lautta/issues/468)).
+- *Keep both* names further copies "name 3", "name 4" instead of "name 2 2" ([#469](https://github.com/muhnschein/lautta/issues/469)).
+- Copying names that a memory card sees as one name, such as σ, Σ and ς, asks what to do instead of failing with "File exists" ([#485](https://github.com/muhnschein/lautta/issues/485)).
+- Moving a folder onto a memory card or another drive mounted inside the same place no longer fails with "cross-device link" ([#470](https://github.com/muhnschein/lautta/issues/470)).
 
 ## 1.1.1
 
