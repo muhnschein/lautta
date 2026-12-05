@@ -91,6 +91,15 @@ ApplicationWindow {
         })
     }
 
+    function regrouped(grid) {
+        var rows = rowsOf(grid)
+        return rows.every(function (row) {
+            var cells = cellsOf(row)
+            return cells.length === Math.max(0, Math.min(grid.columns, view.model.count - row.first))
+                && cells.every(function (c, i) { return view.model.indexOf(win.base + c.itemName) === row.first + i })
+        })
+    }
+
     function cellHeight(width, nameLines, captionLines) {
         return metrics.cellHeight(width, nameLines * metrics.nameLineHeight + captionLines * metrics.captionHeight)
     }
@@ -236,7 +245,8 @@ ApplicationWindow {
         var top = grid.contentY
         tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + "d")
         view.model.refresh()
-        waitFor(function () { return view.model.count === names.length + 1 && rowsOf(grid).length === 4 }, "the new item's row")
+        waitFor(function () { return view.model.count === names.length + 1 && rowsOf(grid).length === 4 && regrouped(grid) },
+                "the new item's row")
         var rows = rowsOf(grid)
         same(namesIn(rows), [names.slice(0, 3), [longName, "d", "e"], ["f", "g", "h"], ["i"]], "the rows after it regrouped")
         checkRows(rows, "with the new item")
