@@ -344,6 +344,22 @@ fn gives_up_after(polls: u32) -> bool {
     POLL.saturating_mul(polls) >= START_LIMIT
 }
 
+#[derive(Clone, Copy)]
+struct SeekInFlight {
+    from: i64,
+    to: i64,
+    polls: u32,
+}
+
+fn seek_landed(seek: &mut Option<SeekInFlight>, now: i64) {
+    if let Some(s) = seek.as_mut() {
+        s.polls += 1;
+        if now != s.from || gives_up_after(s.polls) {
+            *seek = None;
+        }
+    }
+}
+
 fn keeps_polling(busy: bool, state: &str, waits_to_play: bool, polls_left: u32) -> bool {
     busy || state == "playing" || waits_to_play || polls_left > 0
 }
@@ -390,6 +406,7 @@ pub struct MediaSource {
     fell_back: bool,
     opened: bool,
     seek_once_playing: Option<i64>,
+    seek_in_flight: Option<SeekInFlight>,
     player_position: i64,
     stuck_polls: u32,
     polling: bool,
@@ -451,7 +468,10 @@ impl MediaSource {
     }
 
     fn should_poll(&self) -> bool {
-        let busy = self.loading || self.downloading || self.seek_once_playing.is_some();
+        let busy = self.loading
+            || self.downloading
+            || self.seek_once_playing.is_some()
+            || self.seek_in_flight.is_some();
         let waits_to_play = self.want_play && !self.opened && self.errorKind.is_empty();
         self.media != 0 && keeps_polling(busy, &self.state.to_string(), waits_to_play, self.polls_left)
     }
@@ -482,7 +502,11 @@ impl MediaSource {
         if let Some(ms) = due_seek(&mut self.seek_once_playing, state, before, self.player_position) {
             self.seek_player(ms);
         }
-        let position = self.seek_once_playing.unwrap_or(self.player_position) as f64;
+        seek_landed(&mut self.seek_in_flight, self.player_position);
+        let position = self
+            .seek_once_playing
+            .or(self.seek_in_flight.map(|s| s.to))
+            .unwrap_or(self.player_position) as f64;
         let duration = self.player_info(1) as f64;
         let code = i32::try_from(self.player_info(3)).unwrap_or(0);
         let status = i32::try_from(self.player_info(4)).unwrap_or(0);
@@ -584,6 +608,7 @@ impl MediaSource {
         self.fell_back = false;
         self.opened = false;
         self.seek_once_playing = None;
+        self.seek_in_flight = None;
         self.position = 0.0;
         self.duration = 0.0;
         self.local = false;
@@ -752,6 +777,13 @@ impl MediaSource {
             self.changed();
             return;
         }
+        self.seek_in_flight = Some(SeekInFlight {
+            from: self.player_position,
+            to: ms,
+            polls: 0,
+        });
+        self.position = ms as f64;
+        self.changed();
         self.seek_player(ms);
     }
 
@@ -864,6 +896,36 @@ mod tests {
             keeps_polling(false, "paused", false, 1),
             "just after a tap or an open"
         );
+    }
+
+    #[test]
+    fn a_seek_is_shown_until_the_player_reports_a_new_position_or_ten_seconds_pass() {
+        let mut seek = Some(SeekInFlight {
+            from: 4000,
+            to: 8000,
+            polls: 0,
+        });
+        seek_landed(&mut seek, 4000);
+        assert!(seek.is_some(), "a paused player still at the old spot");
+        seek_landed(&mut seek, 7800);
+        assert!(seek.is_none(), "the player moved");
+
+        let polls = u32::try_from(START_LIMIT.as_millis() / POLL.as_millis()).unwrap();
+        let mut stuck = Some(SeekInFlight {
+            from: 4000,
+            to: 4000,
+            polls: 0,
+        });
+        for _ in 1..polls {
+            seek_landed(&mut stuck, 4000);
+        }
+        assert!(stuck.is_some(), "still waiting just under ten seconds");
+        seek_landed(&mut stuck, 4000);
+        assert!(stuck.is_none(), "given up after ten seconds");
+
+        let mut none = None;
+        seek_landed(&mut none, 4000);
+        assert!(none.is_none());
     }
 
     #[test]
