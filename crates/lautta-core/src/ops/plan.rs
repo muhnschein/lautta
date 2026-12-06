@@ -123,7 +123,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
-async fn children(provider: &dyn Provider, dir: &VPath) -> Result<Vec<Entry>> {
+pub(crate) async fn children(provider: &dyn Provider, dir: &VPath) -> Result<Vec<Entry>> {
     let mut entries = list_all(provider, dir, Lane::Bulk).await?;
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(entries)
@@ -142,9 +142,9 @@ fn fails_one_entry(e: &Error) -> bool {
     )
 }
 
-type Print = Option<u64>;
+pub(crate) type Print = Option<u64>;
 
-fn listing_print(listing: &[Entry], hidden_links: bool) -> Print {
+pub(crate) fn listing_print(listing: &[Entry], hidden_links: bool) -> Print {
     use std::hash::{Hash, Hasher};
     if !hidden_links || listing.len() < 2 {
         return None;
@@ -159,15 +159,15 @@ fn listing_print(listing: &[Entry], hidden_links: bool) -> Print {
     Some(h.finish())
 }
 
-fn repeats(print: Print, above: &[Print]) -> bool {
+pub(crate) fn repeats(print: Print, above: &[Print]) -> bool {
     print.is_some() && above.contains(&print)
 }
 
-async fn hides_links(provider: &dyn Provider) -> bool {
+pub(crate) async fn hides_links(provider: &dyn Provider) -> bool {
     !provider.known_capabilities().await.has(cap::SYMLINKS)
 }
 
-async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
+pub(crate) async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
     let mut out = Vec::new();
     if !hidden_links {
         return out;
