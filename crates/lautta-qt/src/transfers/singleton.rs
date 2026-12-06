@@ -87,7 +87,7 @@ impl QSingletonInit for Transfers {
         self.barMode = QString::from(BarMode::Hidden.name());
         self.recompute();
         let me = QPointer::from(&*self);
-        qmetaobject::single_shot(Duration::from_millis(0), move || {
+        crate::timer::single_shot(Duration::from_millis(0), move || {
             if let Some(p) = me.as_pinned() {
                 p.borrow_mut().start();
             }
@@ -167,7 +167,7 @@ impl Transfers {
         self.flash_timer = true;
         let me = QPointer::from(&*self);
         let wait = Duration::from_millis(u64::try_from(ms).unwrap_or(0) + 50);
-        qmetaobject::single_shot(wait, move || {
+        crate::timer::single_shot(wait, move || {
             if let Some(p) = me.as_pinned() {
                 let mut t = p.borrow_mut();
                 t.flash_timer = false;

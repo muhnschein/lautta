@@ -32,6 +32,8 @@
 - A transfer waiting for its server tries again by itself, first after 15 seconds, then less often, up to every 5 minutes. Before, it waited until the phone changed network ([#467](https://github.com/muhnschein/lautta/issues/467)).
 - Closing Lautta during a copy on the phone no longer leaves a hidden `.lautta-tmp` file behind ([#495](https://github.com/muhnschein/lautta/issues/495)).
 - A tiny SVG picture built to blow up when drawn no longer freezes or crashes Lautta. Pictures that repeat text or shapes millions of times are now refused with "too complex to show" ([#473](https://github.com/muhnschein/lautta/issues/473), [#474](https://github.com/muhnschein/lautta/issues/474)).
+- The video and music player no longer keeps the phone busy once a video is paused or has ended, which drained the battery while the page stayed open ([#492](https://github.com/muhnschein/lautta/issues/492)).
+- A damaged video that never starts now says it can't be played after about 10 seconds, instead of showing a clock stuck at 0:00 forever ([#476](https://github.com/muhnschein/lautta/issues/476)).
 
 ## 1.1.1
 

@@ -38,7 +38,7 @@ pub fn dispatch(ev: &TransferEvent) {
 }
 
 pub fn reload() {
-    qmetaobject::single_shot(std::time::Duration::from_millis(0), || {
+    crate::timer::single_shot(std::time::Duration::from_millis(0), || {
         dispatch(&TransferEvent::Changed(RELOAD));
     });
 }
