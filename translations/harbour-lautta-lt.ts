@@ -2810,5 +2810,45 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Failas pasikeitė, kol Lautta jį kopijavo. Bandykite dar kartą, kai jo nekeis jokia kita programa.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Perkelti %1 į šiukšlinę</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 perkeliama į šiukšlinę</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 perkelta į šiukšlinę</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Perkelti %n elementą į šiukšlinę</numerusform>
+            <numerusform>Perkelti %n elementus į šiukšlinę</numerusform>
+            <numerusform>Perkelti %n elementų į šiukšlinę</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Į šiukšlinę perkeliamas %n elementas</numerusform>
+            <numerusform>Į šiukšlinę perkeliami %n elementai</numerusform>
+            <numerusform>Į šiukšlinę perkeliama %n elementų</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Į šiukšlinę perkeltas %n elementas</numerusform>
+            <numerusform>Į šiukšlinę perkelti %n elementai</numerusform>
+            <numerusform>Į šiukšlinę perkelta %n elementų</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Perkeliama į šiukšlinę</translation>
+    </message>
 </context>
 </TS>

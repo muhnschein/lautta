@@ -2754,5 +2754,42 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta কপি করার সময় ফাইলটি বদলে গেছে। অন্য কোনো অ্যাপ এটি না বদলালে আবার চেষ্টা করুন।</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ট্র্যাশে সরানো</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ট্র্যাশে সরানো হচ্ছে</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ট্র্যাশে সরানো হয়েছে</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হচ্ছে</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হচ্ছে</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হয়েছে</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হয়েছে</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>ট্র্যাশে সরানো হচ্ছে</translation>
+    </message>
 </context>
 </TS>

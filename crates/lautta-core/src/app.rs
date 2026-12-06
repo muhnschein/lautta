@@ -3,12 +3,12 @@
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
 use crate::db::Db;
 use crate::dircache::DirCache;
-use crate::entry::Entry;
+use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::home_layout::HomeLayout;
 use crate::locations::{ConnectionState, Location, LocationKind, LocationRegistry, LocationStatus};
 use crate::ops::plan::{PlanOptions, Planner};
-use crate::ops::{OperationKind, Plan};
+use crate::ops::{OperationKind, Plan, PlanItem, PlanTotals};
 use crate::org::favourites::Favourites;
 use crate::org::recents::Recents;
 use crate::paths::AppPaths;
@@ -25,6 +25,7 @@ use crate::volumes::VolumeWatcher;
 use crate::watch::{DirWatch, DirWatcher, WatchEvent, DIR_DEBOUNCE};
 use crate::workcopy::WorkingCopies;
 use async_trait::async_trait;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -37,6 +38,22 @@ const DIRCACHE_ENTRIES: usize = 64;
 pub enum Started {
     Transfer(TransferId),
     NeedsSummary(Box<Plan>),
+}
+
+const LIST_PARENT_FROM: usize = 64;
+
+fn parents_worth_listing(items: &[Uri]) -> Vec<Uri> {
+    let mut counts: HashMap<Uri, usize> = HashMap::new();
+    for parent in items.iter().filter_map(Uri::parent) {
+        *counts.entry(parent).or_default() += 1;
+    }
+    let mut parents: Vec<Uri> = counts
+        .into_iter()
+        .filter(|(_, count)| *count >= LIST_PARENT_FROM)
+        .map(|(parent, _)| parent)
+        .collect();
+    parents.sort();
+    parents
 }
 
 pub const EXIT_IO_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
@@ -317,26 +334,22 @@ impl Core {
     }
 
     pub async fn delete(&self, items: &[Uri]) -> Result<Option<TransferId>> {
-        let mut permanent = Vec::new();
-        let mut failed = None;
-        for uri in items {
-            if !self.deletes_to_trash(uri) {
-                permanent.push(uri.clone());
-                continue;
-            }
-            if let Err(e) = trash_one(&self.locations, &self.trash, uri).await {
-                failed = Some(e);
-                break;
-            }
+        let (to_trash, permanent): (Vec<Uri>, Vec<Uri>) =
+            items.iter().cloned().partition(|uri| self.deletes_to_trash(uri));
+        let trashed = if to_trash.len() as u64 >= self.settings().large_op_items {
+            self.trash_in_background(to_trash).await.map(Some)
+        } else {
+            self.trash_now(&to_trash).await.map(|()| None)
+        };
+        let mut parents: Vec<Uri> = items.iter().filter_map(Uri::parent).collect();
+        parents.sort_by_key(Uri::to_string);
+        parents.dedup();
+        for parent in &parents {
+            self.invalidate(parent);
         }
-        for parent in items.iter().filter_map(Uri::parent) {
-            self.invalidate(&parent);
-        }
-        if let Some(e) = failed {
-            return Err(e);
-        }
+        let trashed = trashed?;
         if permanent.is_empty() {
-            return Ok(None);
+            return Ok(trashed);
         }
         let dest = permanent[0].parent().unwrap_or_else(|| permanent[0].clone());
         let plan = self.plan(OperationKind::Delete, permanent, dest).await?;
@@ -345,6 +358,83 @@ impl Core {
             .add(plan, &title, TransferOptions::default())
             .await
             .map(Some)
+    }
+
+    async fn trash_now(&self, items: &[Uri]) -> Result<()> {
+        for uri in items {
+            trash_one(&self.locations, &self.trash, uri).await?;
+        }
+        Ok(())
+    }
+
+    async fn listed_parents(&self, items: &[Uri]) -> Result<HashMap<Uri, HashMap<Vec<u8>, Entry>>> {
+        let mut listed = HashMap::new();
+        for parent in parents_worth_listing(items) {
+            let provider = self.provider(&parent.location)?;
+            let listing = list_all(&*provider, &parent.path, Lane::Bulk)
+                .await
+                .map_err(|e| e.about(&parent))?;
+            let names = listing.into_iter().map(|e| (e.name.clone(), e)).collect();
+            listed.insert(parent, names);
+        }
+        Ok(listed)
+    }
+
+    async fn trash_in_background(&self, items: Vec<Uri>) -> Result<TransferId> {
+        let mut totals = PlanTotals::default();
+        let mut plan_items = Vec::with_capacity(items.len());
+        let mut listed = self.listed_parents(&items).await?;
+        for uri in items {
+            let names = uri.parent().and_then(|p| listed.get_mut(&p));
+            let entry = match names {
+                Some(names) => uri
+                    .name()
+                    .and_then(|n| names.remove(n))
+                    .ok_or_else(|| Error::kind(ErrorKind::NotFound).about(&uri))?,
+                None => self
+                    .provider(&uri.location)?
+                    .stat(&uri.path, false, Lane::Bulk)
+                    .await
+                    .map_err(|e| e.about(&uri))?,
+            };
+            match entry.kind {
+                Kind::Dir => totals.dirs += 1,
+                _ => totals.files += 1,
+            }
+            totals.bytes += entry.size.unwrap_or(0);
+            plan_items.push(PlanItem {
+                dst: uri.clone(),
+                src: uri,
+                kind: entry.kind,
+                size: entry.size,
+                mtime_ms: entry.modified_ms(),
+                mode: entry.mode,
+                link_target: None,
+                conflict: None,
+                proposed_name: None,
+                resolution: None,
+                keep_source: false,
+                failure: None,
+            });
+        }
+        let destination = plan_items[0]
+            .src
+            .parent()
+            .unwrap_or_else(|| plan_items[0].src.clone());
+        let plan = Plan {
+            kind: OperationKind::Delete,
+            destination,
+            items: plan_items,
+            totals,
+            needs_summary: false,
+            hold: Default::default(),
+        };
+        let title = self.plan_title(&plan);
+        let options = TransferOptions {
+            trash: true,
+            ..TransferOptions::default()
+        };
+        self.engine.add(plan, &title, options).await
     }
 
     pub async fn plan(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Plan> {
@@ -528,5 +618,27 @@ fn view_defaults(s: &Settings) -> ViewPrefs {
         show_hidden: s.show_hidden,
         view_mode: ViewMode::parse(&s.view_mode).unwrap_or(base.view_mode),
         thumbnails: s.thumbnails_local,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uris(parent: &str, n: usize) -> Vec<Uri> {
+        (0..n)
+            .map(|i| Uri::parse(&format!("lautta://user-documents/{parent}/f{i}")).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn only_folders_with_many_chosen_items_are_listed_instead_of_asked_one_by_one() {
+        let mut items = uris("many", LIST_PARENT_FROM);
+        items.extend(uris("few", LIST_PARENT_FROM - 1));
+        assert_eq!(
+            parents_worth_listing(&items),
+            [Uri::parse("lautta://user-documents/many").unwrap()]
+        );
+        assert!(parents_worth_listing(&uris("few", LIST_PARENT_FROM - 1)).is_empty());
     }
 }

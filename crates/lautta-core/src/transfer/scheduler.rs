@@ -188,7 +188,7 @@ impl Scheduler {
         self.cursor = cursor;
         for (item, barrier) in &picked {
             if let Some(e) = self.entry_mut(item.transfer) {
-                e.pending.retain(|p| p.0 != item.seq);
+                e.pending.pop_front();
                 e.running += 1;
                 e.barrier_running = *barrier;
             }

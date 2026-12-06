@@ -2754,5 +2754,42 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Filen ändrades medan Lautta kopierade den. Försök igen när ingen annan app ändrar den.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Flytta %1 till papperskorgen</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Flyttar %1 till papperskorgen</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Flyttade %1 till papperskorgen</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Flytta %n objekt till papperskorgen</numerusform>
+            <numerusform>Flytta %n objekt till papperskorgen</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Flyttar %n objekt till papperskorgen</numerusform>
+            <numerusform>Flyttar %n objekt till papperskorgen</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Flyttade %n objekt till papperskorgen</numerusform>
+            <numerusform>Flyttade %n objekt till papperskorgen</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Flyttar till papperskorgen</translation>
+    </message>
 </context>
 </TS>

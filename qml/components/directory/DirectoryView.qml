@@ -503,6 +503,7 @@ Item {
         notice.show(ErrorText.message(kind, { "location": dir.locationName, "item": item }))
     }
 
+    onUriChanged: listPlace.restart()
     onGridModeChanged: fitGridRows()
     Component.onCompleted: fitGridRows()
 
@@ -529,6 +530,14 @@ Item {
         onSelectedCountChanged: view.setSelection(Selection.afterCount({ "selecting": view.selectionMode,
                                                                           "waiting": view.selectionWaiting },
                                                                         selectedCount))
+    }
+
+    ListPlace {
+        id: listPlace
+
+        listView: list
+        listModel: dir
+        active: !view.gridMode
     }
 
     PathModel {

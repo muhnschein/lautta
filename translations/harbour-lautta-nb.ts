@@ -2754,5 +2754,42 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Filen ble endret mens Lautta kopierte den. Prøv igjen når ingen annen app endrer den.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Flytt %1 til papirkurven</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Flytter %1 til papirkurven</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 flyttet til papirkurven</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Flytt %n element til papirkurven</numerusform>
+            <numerusform>Flytt %n elementer til papirkurven</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Flytter %n element til papirkurven</numerusform>
+            <numerusform>Flytter %n elementer til papirkurven</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n element flyttet til papirkurven</numerusform>
+            <numerusform>%n elementer flyttet til papirkurven</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Flytter til papirkurven</translation>
+    </message>
 </context>
 </TS>

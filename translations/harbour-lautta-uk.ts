@@ -2810,5 +2810,45 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Файл змінився, поки Lautta його копіювала. Спробуйте ще раз, коли жодна інша програма його не змінюватиме.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Перемістити %1 у Кошик</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Переміщення %1 у Кошик</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Переміщено %1 у Кошик</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Перемістити %n елемент у Кошик</numerusform>
+            <numerusform>Перемістити %n елементи у Кошик</numerusform>
+            <numerusform>Перемістити %n елементів у Кошик</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Переміщення %n елемента у Кошик</numerusform>
+            <numerusform>Переміщення %n елементів у Кошик</numerusform>
+            <numerusform>Переміщення %n елементів у Кошик</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Переміщено %n елемент у Кошик</numerusform>
+            <numerusform>Переміщено %n елементи у Кошик</numerusform>
+            <numerusform>Переміщено %n елементів у Кошик</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Переміщення у Кошик</translation>
+    </message>
 </context>
 </TS>

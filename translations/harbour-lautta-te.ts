@@ -2754,5 +2754,42 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta కాపీ చేస్తుండగా ఫైల్ మారింది. వేరే ఏ యాప్ దాన్ని మార్చనప్పుడు మళ్లీ ప్రయత్నించండి.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ను ట్రాష్‌కు తరలించు</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ను ట్రాష్‌కు తరలిస్తోంది</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ట్రాష్‌కు తరలించబడింది</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n అంశాన్ని ట్రాష్‌కు తరలించు</numerusform>
+            <numerusform>%n అంశాలను ట్రాష్‌కు తరలించు</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n అంశాన్ని ట్రాష్‌కు తరలిస్తోంది</numerusform>
+            <numerusform>%n అంశాలను ట్రాష్‌కు తరలిస్తోంది</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n అంశం ట్రాష్‌కు తరలించబడింది</numerusform>
+            <numerusform>%n అంశాలు ట్రాష్‌కు తరలించబడ్డాయి</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>ట్రాష్‌కు తరలిస్తోంది</translation>
+    </message>
 </context>
 </TS>

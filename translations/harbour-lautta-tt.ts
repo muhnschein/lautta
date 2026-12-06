@@ -2698,5 +2698,39 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta файлны күчергәндә ул үзгәрде. Аны бер башка кушымта да үзгәртмәгәндә кабатлап карагыз.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Кәрзингә күчерү: %1</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Кәрзингә күчерелә: %1</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Кәрзингә күчерелде: %1</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Кәрзингә күчерү: %n элемент</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n элемент Кәрзингә күчерелә</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Кәрзингә күчерелде: %n элемент</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Кәрзингә күчерелә</translation>
+    </message>
 </context>
 </TS>

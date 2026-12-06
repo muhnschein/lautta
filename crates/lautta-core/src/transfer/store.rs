@@ -201,26 +201,26 @@ fn options_json(o: &TransferOptions) -> Result<String> {
 
 fn write_summary(conn: &Connection, s: &TransferSummary) -> Result<()> {
     let (state, reason) = s.state.to_db();
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE transfers SET title=?,state=?,waiting_reason=?,position=?,finished_ms=?,\
          bytes_total=?,bytes_done=?,items_total=?,items_done=?,items_failed=?,options=?,error=? \
          WHERE id=?",
-        params![
-            s.title,
-            state,
-            reason,
-            s.position,
-            s.finished_ms,
-            to_i64(s.bytes_total),
-            to_i64(s.bytes_done),
-            to_i64(s.items_total),
-            to_i64(s.items_done),
-            to_i64(s.items_failed),
-            options_json(&s.options)?,
-            s.error,
-            s.id,
-        ],
-    )?;
+    )?
+    .execute(params![
+        s.title,
+        state,
+        reason,
+        s.position,
+        s.finished_ms,
+        to_i64(s.bytes_total),
+        to_i64(s.bytes_done),
+        to_i64(s.items_total),
+        to_i64(s.items_done),
+        to_i64(s.items_failed),
+        options_json(&s.options)?,
+        s.error,
+        s.id,
+    ])?;
     Ok(())
 }
 
@@ -229,43 +229,43 @@ fn extra_json(item: &TransferItem) -> Result<String> {
 }
 
 fn insert_item(conn: &Connection, transfer: TransferId, item: &TransferItem) -> Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO transfer_items(transfer_id,seq,src_uri,dst_uri,kind,size,state,committed,\
          temp_name,conflict,attempts,error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        params![
-            transfer,
-            item.seq,
-            item.plan.src.to_string(),
-            item.plan.dst.to_string(),
-            kind_name(item.plan.kind),
-            item.plan.size.map(to_i64),
-            item.state.name(),
-            to_i64(item.committed),
-            item.temp_name,
-            extra_json(item)?,
-            item.attempts,
-            item.error,
-        ],
-    )?;
+    )?
+    .execute(params![
+        transfer,
+        item.seq,
+        item.plan.src.to_string(),
+        item.plan.dst.to_string(),
+        kind_name(item.plan.kind),
+        item.plan.size.map(to_i64),
+        item.state.name(),
+        to_i64(item.committed),
+        item.temp_name,
+        extra_json(item)?,
+        item.attempts,
+        item.error,
+    ])?;
     Ok(())
 }
 
 fn write_item(conn: &Connection, transfer: TransferId, item: &TransferItem) -> Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE transfer_items SET dst_uri=?,state=?,committed=?,temp_name=?,conflict=?,\
          attempts=?,error=? WHERE transfer_id=? AND seq=?",
-        params![
-            item.plan.dst.to_string(),
-            item.state.name(),
-            to_i64(item.committed),
-            item.temp_name,
-            extra_json(item)?,
-            item.attempts,
-            item.error,
-            transfer,
-            item.seq,
-        ],
-    )?;
+    )?
+    .execute(params![
+        item.plan.dst.to_string(),
+        item.state.name(),
+        to_i64(item.committed),
+        item.temp_name,
+        extra_json(item)?,
+        item.attempts,
+        item.error,
+        transfer,
+        item.seq,
+    ])?;
     Ok(())
 }
 
