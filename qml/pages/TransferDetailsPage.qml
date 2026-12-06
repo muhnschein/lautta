@@ -46,7 +46,7 @@ Page {
                 visible: page.s !== null
                 minimumValue: 0
                 maximumValue: 1
-                value: page.s && page.s.bytesTotal > 0 ? page.s.bytesDone / page.s.bytesTotal : 0
+                value: page.s ? TransferText.doneFraction(page.s) : 0
                 indeterminate: page.s !== null && page.s.state === "scanning"
                 label: page.s ? TransferText.etaLine(page.s.rate, page.s.eta) : ""
             }
@@ -54,7 +54,7 @@ Page {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 visible: page.s !== null
-                text: page.s ? TransferText.progressLine(page.s.bytesDone, page.s.bytesTotal, 0, -1) : ""
+                text: page.s ? TransferText.amountLine(page.s, 0, -1) : ""
                 font.pixelSize: Theme.fontSizeLarge
                 font.weight: Font.Light
                 color: Theme.highlightColor

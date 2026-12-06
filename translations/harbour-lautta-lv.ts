@@ -2810,5 +2810,45 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Fails mainījās, kamēr Lautta to kopēja. Mēģiniet vēlreiz, kad neviena cita lietotne to nemaina.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Pārvietot %1 uz miskasti</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Pārvieto %1 uz miskasti</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 pārvietots uz miskasti</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Pārvietot %n vienumu uz miskasti</numerusform>
+            <numerusform>Pārvietot %n vienumus uz miskasti</numerusform>
+            <numerusform>Pārvietot %n vienumu uz miskasti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Pārvieto %n vienumu uz miskasti</numerusform>
+            <numerusform>Pārvieto %n vienumus uz miskasti</numerusform>
+            <numerusform>Pārvieto %n vienumu uz miskasti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Uz miskasti pārvietots %n vienums</numerusform>
+            <numerusform>Uz miskasti pārvietoti %n vienumi</numerusform>
+            <numerusform>Uz miskasti pārvietots %n vienumu</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Pārvieto uz miskasti</translation>
+    </message>
 </context>
 </TS>

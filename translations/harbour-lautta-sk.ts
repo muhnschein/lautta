@@ -2810,5 +2810,45 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Súbor sa zmenil, kým ho Lautta kopírovala. Skúste to znova, keď ho nebude meniť žiadna iná aplikácia.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Presunúť %1 do koša</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 sa presúva do koša</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Presunuté do koša: %1</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Presunúť %n položku do koša</numerusform>
+            <numerusform>Presunúť %n položky do koša</numerusform>
+            <numerusform>Presunúť %n položiek do koša</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Presúva sa %n položka do koša</numerusform>
+            <numerusform>Presúvajú sa %n položky do koša</numerusform>
+            <numerusform>Presúva sa %n položiek do koša</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n položka presunutá do koša</numerusform>
+            <numerusform>%n položky presunuté do koša</numerusform>
+            <numerusform>%n položiek presunutých do koša</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Presúva sa do koša</translation>
+    </message>
 </context>
 </TS>

@@ -2754,5 +2754,42 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Tiedosto muuttui, kun Lautta kopioi sitä. Yritä uudelleen, kun mikään muu sovellus ei muuta sitä.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Siirrä %1 roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Siirretään %1 roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 siirretty roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Siirrä %n kohde roskakoriin</numerusform>
+            <numerusform>Siirrä %n kohdetta roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Siirretään %n kohde roskakoriin</numerusform>
+            <numerusform>Siirretään %n kohdetta roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n kohde siirretty roskakoriin</numerusform>
+            <numerusform>%n kohdetta siirretty roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Siirretään roskakoriin</translation>
+    </message>
 </context>
 </TS>

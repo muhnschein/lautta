@@ -2754,5 +2754,42 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta ફાઇલની નકલ કરતું હતું ત્યારે તે બદલાઈ ગઈ. કોઈ બીજી ઍપ તેને બદલતી ન હોય ત્યારે ફરી પ્રયાસ કરો.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ને કચરાપેટીમાં ખસેડો</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ને કચરાપેટીમાં ખસેડવામાં આવે છે</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ને કચરાપેટીમાં ખસેડ્યું</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n આઇટમ કચરાપેટીમાં ખસેડો</numerusform>
+            <numerusform>%n આઇટમ્સ કચરાપેટીમાં ખસેડો</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n આઇટમ કચરાપેટીમાં ખસેડવામાં આવે છે</numerusform>
+            <numerusform>%n આઇટમ્સ કચરાપેટીમાં ખસેડવામાં આવે છે</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n આઇટમ કચરાપેટીમાં ખસેડી</numerusform>
+            <numerusform>%n આઇટમ્સ કચરાપેટીમાં ખસેડી</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>કચરાપેટીમાં ખસેડવામાં આવે છે</translation>
+    </message>
 </context>
 </TS>

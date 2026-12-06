@@ -2866,5 +2866,48 @@
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Datoteka se je spremenila, medtem ko jo je Lautta kopirala. Poskusite znova, ko je ne bo spreminjala nobena druga aplikacija.</translation>
     </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Premakni %1 v Smeti</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Premikanje %1 v Smeti</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 premaknjeno v Smeti</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Premakni %n element v Smeti</numerusform>
+            <numerusform>Premakni %n elementa v Smeti</numerusform>
+            <numerusform>Premakni %n elemente v Smeti</numerusform>
+            <numerusform>Premakni %n elementov v Smeti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Premikanje %n elementa v Smeti</numerusform>
+            <numerusform>Premikanje %n elementov v Smeti</numerusform>
+            <numerusform>Premikanje %n elementov v Smeti</numerusform>
+            <numerusform>Premikanje %n elementov v Smeti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n element premaknjen v Smeti</numerusform>
+            <numerusform>%n elementa premaknjena v Smeti</numerusform>
+            <numerusform>%n elementi premaknjeni v Smeti</numerusform>
+            <numerusform>%n elementov premaknjenih v Smeti</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Premikanje v Smeti</translation>
+    </message>
 </context>
 </TS>

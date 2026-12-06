@@ -7,6 +7,7 @@ use crate::viewprefs::ViewPrefs;
 use std::collections::{HashMap, HashSet};
 
 pub const LARGE_FOLDER_THRESHOLD: usize = 20_000;
+pub const MAX_INSERT_RUNS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListChange {
@@ -188,6 +189,9 @@ impl ListingState {
         }
         merged.extend(old_iter);
         self.visible = merged;
+        if changes.len() > MAX_INSERT_RUNS {
+            return vec![ListChange::Reset];
+        }
         changes
     }
 
@@ -684,6 +688,39 @@ mod tests {
             "a duplicate of an unchanged entry changes nothing"
         );
         assert_eq!(names(&s), ["a", "b", "c", "d", "e"]);
+    }
+
+    fn interleaved(first: usize, runs: usize) -> (Vec<Entry>, Vec<Entry>) {
+        let name = |i: usize| format!("f{i:04}");
+        let shown = (0..first).map(|i| file(&name(2 * i + 1), 1)).collect();
+        let fresh = (0..runs).map(|i| file(&name(2 * i), 1)).collect();
+        (shown, fresh)
+    }
+
+    #[test]
+    fn a_batch_scattered_over_more_runs_than_the_cap_resets_the_list() {
+        let (shown, fresh) = interleaved(MAX_INSERT_RUNS + 1, MAX_INSERT_RUNS + 1);
+        let mut s = ListingState::default();
+        let mut mirror = Vec::new();
+        apply_to_mirror(&mut mirror, &s.apply_batch(shown), &s);
+        let changes = s.apply_batch(fresh);
+        assert_eq!(changes, [ListChange::Reset]);
+        apply_to_mirror(&mut mirror, &changes, &s);
+        assert_eq!(s.len(), 2 * (MAX_INSERT_RUNS + 1));
+    }
+
+    #[test]
+    fn a_batch_scattered_over_as_many_runs_as_the_cap_inserts_each_run() {
+        let (shown, fresh) = interleaved(MAX_INSERT_RUNS, MAX_INSERT_RUNS);
+        let mut s = ListingState::default();
+        let mut mirror = Vec::new();
+        apply_to_mirror(&mut mirror, &s.apply_batch(shown), &s);
+        let changes = s.apply_batch(fresh);
+        assert_eq!(changes.len(), MAX_INSERT_RUNS);
+        assert!(changes
+            .iter()
+            .all(|c| matches!(c, ListChange::Insert { count: 1, .. })));
+        apply_to_mirror(&mut mirror, &changes, &s);
     }
 
     #[test]
