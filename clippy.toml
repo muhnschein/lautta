@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "qmetaobject::single_shot", reason = "drops the sub-second part of its delay; use crate::timer::single_shot" },
+]

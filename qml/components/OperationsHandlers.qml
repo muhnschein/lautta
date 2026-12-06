@@ -16,13 +16,14 @@ Item {
         notice.show()
     }
 
-    function context(subject) {
+    function context(subject, reading) {
         if (!subject)
             return {}
         return {
             "item": Operations.displayPath(subject),
             "name": App.nameOf(subject),
-            "location": App.locationName(subject)
+            "location": App.locationName(subject),
+            "open": reading === true
         }
     }
 
@@ -68,7 +69,7 @@ Item {
             if (action === "extract")
                 handlers.askPassword(uri, wrong)
         }
-        onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject)))
+        onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject, reading)))
         onStarted: handlers.background()
         onJobStarted: handlers.background()
         onJobFinished: {

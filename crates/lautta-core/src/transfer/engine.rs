@@ -30,6 +30,16 @@ pub struct EngineConfig {
     pub room: Room,
     pub retention_days: u32,
     pub progress_event_interval_ms: i64,
+    pub wait_retry: Duration,
+    pub wait_retry_max: Duration,
+}
+
+impl EngineConfig {
+    pub fn wait_delay(&self, waits: u32) -> Duration {
+        self.wait_retry
+            .saturating_mul(2u32.saturating_pow(waits))
+            .min(self.wait_retry_max)
+    }
 }
 
 impl Default for EngineConfig {
@@ -41,6 +51,8 @@ impl Default for EngineConfig {
             room: Room::default(),
             retention_days: DEFAULT_RETENTION_DAYS,
             progress_event_interval_ms: 250,
+            wait_retry: Duration::from_secs(15),
+            wait_retry_max: Duration::from_secs(300),
         }
     }
 }
@@ -74,6 +86,7 @@ struct Live {
     last_event_ms: i64,
     finalizer: Option<AbortHandle>,
     locations: HashSet<String>,
+    waits: u32,
 }
 
 impl Live {
@@ -92,6 +105,7 @@ impl Live {
             last_event_ms: i64::MIN,
             finalizer: None,
             locations,
+            waits: 0,
         }
     }
 
@@ -138,6 +152,7 @@ struct State {
     volumes_gone: HashSet<String>,
     throttle: ProgressThrottle,
     busy: bool,
+    halted: bool,
 }
 
 enum Cmd {
@@ -579,6 +594,16 @@ impl Engine {
         Ok(n)
     }
 
+    pub fn halt(&self) {
+        let mut st = self.inner.lock();
+        st.halted = true;
+        for live in st.live.values() {
+            for running in live.running.values().filter(|r| !r.committed) {
+                running.task.abort();
+            }
+        }
+    }
+
     pub async fn flush(&self) {
         let (tx, rx) = oneshot::channel();
         if self.inner.writer.send(Cmd::Flush(tx)).is_ok() {
@@ -896,6 +921,9 @@ impl Inner {
     }
 
     fn pump(self: &Arc<Self>, st: &mut State) {
+        if st.halted {
+            return;
+        }
         for pick in st.sched.start_runnable() {
             if st.live.get(&pick.transfer).map(|l| l.t.state) == Some(TransferState::Queued) {
                 if let Err(e) = self.set_state(st, pick.transfer, TransferState::Running) {
@@ -1060,6 +1088,9 @@ impl Inner {
             if state == ItemState::Done {
                 item.committed = item.size();
             }
+        }
+        if state == ItemState::Done {
+            live.waits = 0;
         }
         self.write_item(live, pick.seq);
         if state == ItemState::Done {
@@ -1227,14 +1258,47 @@ impl Inner {
                 {
                     return Next::Stop;
                 }
-                if let Err(err) = self.suspend(&mut st, pick.transfer, TransferState::Waiting(reason)) {
-                    log::debug!("cannot wait: {err}");
+                match self.suspend(&mut st, pick.transfer, TransferState::Waiting(reason)) {
+                    Ok(()) => self.try_again_later(&mut st, pick.transfer, reason),
+                    Err(err) => log::debug!("cannot wait: {err}"),
                 }
                 self.pump(&mut st);
                 Next::Stop
             }
             None => Next::Fail(e),
         }
+    }
+
+    fn try_again_later(self: &Arc<Self>, st: &mut State, id: TransferId, reason: WaitReason) {
+        let Some(live) = st.live.get_mut(&id) else {
+            return;
+        };
+        let delay = self.cfg.wait_delay(live.waits);
+        live.waits = live.waits.saturating_add(1);
+        let round = live.waits;
+        let me = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Some(me) = me.upgrade() {
+                me.wait_over(id, reason, round);
+            }
+        });
+    }
+
+    fn wait_over(self: &Arc<Self>, id: TransferId, reason: WaitReason, round: u32) {
+        let mut st = self.lock();
+        let due = st.live.get(&id).is_some_and(|live| {
+            live.waits == round
+                && live.t.state == TransferState::Waiting(reason)
+                && Self::blocked_reason(&st, live).is_none()
+        });
+        if !due {
+            return;
+        }
+        if let Err(e) = self.set_state(&mut st, id, TransferState::Queued) {
+            log::debug!("try again {id}: {e}");
+        }
+        self.pump(&mut st);
     }
 
     fn note_attempt(&self, pick: ItemRef, attempts: u32) {
