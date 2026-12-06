@@ -414,6 +414,7 @@ impl Core {
                 proposed_name: None,
                 resolution: None,
                 keep_source: false,
+                failure: None,
             });
         }
         let destination = plan_items[0]
