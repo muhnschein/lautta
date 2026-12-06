@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Playing many songs or videos one after another no longer makes Lautta use more and more memory ([#487](https://github.com/muhnschein/lautta/issues/487)).
 - Extracting an archive with names Lautta can't unpack safely, such as `..\..\file`, now lists each of them as failed instead of leaving them out and reporting success ([#464](https://github.com/muhnschein/lautta/issues/464)).
 - Huge folders open much faster: a folder of 100,000 files no longer takes most of a minute on a slow phone ([#477](https://github.com/muhnschein/lautta/issues/477)).
 - While a big folder loads, the list stays at its first row unless you scroll. Before, it slid down by itself ([#482](https://github.com/muhnschein/lautta/issues/482)).

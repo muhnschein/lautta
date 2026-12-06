@@ -34,6 +34,7 @@ cpp! {{
     #include <QtCore/QEvent>
     #include <QtCore/QIODevice>
     #include <QtCore/QMetaProperty>
+    #include <QtCore/QPointer>
     #include <QtCore/QTimer>
     #include <QtCore/QVariant>
     #include <QtQml/QQmlEngine>
@@ -99,7 +100,9 @@ cpp! {{
         qint64 m_size;
         bool m_held = false;
     };
+}}
 
+cpp! {{
     class LauttaPlayer : public QMediaPlayer {
     public:
         LauttaPlayer() : QMediaPlayer(nullptr, QMediaPlayer::StreamPlayback)
@@ -131,10 +134,40 @@ cpp! {{
         LauttaMediaDevice *device = nullptr;
     };
 
+    static const int LAUTTA_IDLE_PLAYERS = 1;
+
+    static QList<QPointer<LauttaPlayer>> &lauttaIdlePlayers()
+    {
+        static QList<QPointer<LauttaPlayer>> idle;
+        return idle;
+    }
+
+    static LauttaPlayer *lauttaTakePlayer()
+    {
+        auto &idle = lauttaIdlePlayers();
+        while (!idle.isEmpty()) {
+            if (LauttaPlayer *p = idle.takeLast())
+                return p;
+        }
+        return new LauttaPlayer;
+    }
+
+    static void lauttaParkPlayer(LauttaPlayer *p)
+    {
+        p->refused = QMediaPlayer::NoError;
+        QTimer::singleShot(0, p, [p]() {
+            auto &idle = lauttaIdlePlayers();
+            if (idle.size() < LAUTTA_IDLE_PLAYERS)
+                idle.append(p);
+            else
+                delete p;
+        });
+    }
+
     static LauttaMedia *lauttaMediaNew()
     {
         auto *m = new LauttaMedia;
-        m->player = new LauttaPlayer;
+        m->player = lauttaTakePlayer();
         return m;
     }
 
@@ -212,8 +245,8 @@ cpp! {{
                 m->device->setParent(m->player);
         } else {
             m->player->setMedia(QMediaContent());
-            delete m->player;
             delete m->device;
+            lauttaParkPlayer(m->player);
         }
         delete m;
     }
@@ -986,6 +1019,42 @@ mod tests {
             got.to_string(),
             "5 5 6 6 5",
             "the player's own error (no backend here), other control errors stay the player's, playlist guess, kept, a new stream starts clean"
+        );
+    }
+
+    #[test]
+    fn a_closed_player_is_kept_for_the_next_file_and_only_one_waits() {
+        app();
+        let got = cpp!(unsafe [] -> QString as "QString" {
+            QStringList steps;
+            LauttaMedia *a = lauttaMediaNew();
+            LauttaMedia *b = lauttaMediaNew();
+            QPointer<LauttaPlayer> first = a->player;
+            QPointer<LauttaPlayer> second = b->player;
+            a->player->refused = QMediaPlayer::MediaIsPlaylist;
+            steps << (first != second ? "two" : "one");
+            lauttaMediaFree(a);
+            LauttaMedia *early = lauttaMediaNew();
+            steps << (early->player != first ? "fresh-before-the-page-is-gone" : "reused-too-early");
+            lauttaMediaFree(early);
+            lauttaMediaFree(b);
+            QCoreApplication::processEvents();
+            const int alive = int(!first.isNull()) + int(!second.isNull());
+            steps << QString::number(alive);
+            LauttaMedia *next = lauttaMediaNew();
+            steps << (next->player == first || next->player == second ? "reused" : "new");
+            steps << QString::number(next->player->failure() == QMediaPlayer::MediaIsPlaylist ? 6 : 0);
+            LauttaMedia *other = lauttaMediaNew();
+            steps << (other->player != next->player ? "own" : "shared");
+            lauttaMediaFree(next);
+            lauttaMediaFree(other);
+            QCoreApplication::processEvents();
+            return steps.join(QLatin1Char(' '));
+        });
+        assert_eq!(
+            got.to_string(),
+            "two fresh-before-the-page-is-gone 1 reused 0 own",
+            "players differ, none handed out before the closing page is gone, one waits, the next file gets it clean, a second file gets its own"
         );
     }
 
