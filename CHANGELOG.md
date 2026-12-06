@@ -1,50 +1,85 @@
 # Changelog
 
-## Unreleased
+## 1.1.2
 
-- Compressing a server folder that holds a shortcut back into a folder above it works now. Lautta leaves that shortcut out, as copying does, instead of going round in circles and failing ([#500](https://github.com/muhnschein/lautta/issues/500)).
-- Extracting an archive with names Lautta can't unpack safely, such as `..\..\file`, now lists each of them as failed instead of leaving them out and reporting success ([#464](https://github.com/muhnschein/lautta/issues/464)).
-- Huge folders open much faster: a folder of 100,000 files no longer takes most of a minute on a slow phone ([#477](https://github.com/muhnschein/lautta/issues/477)).
-- While a big folder loads, the list stays at its first row unless you scroll. Before, it slid down by itself ([#482](https://github.com/muhnschein/lautta/issues/482)).
-- An open folder keeps up while another app keeps changing it. Before, it showed nothing new until the changes stopped ([#478](https://github.com/muhnschein/lautta/issues/478)).
-- Moving many items to Trash runs in Activity, with progress, can be cancelled there, and is much faster. Before, 100,000 files took over half an hour with nothing to show how far it was ([#483](https://github.com/muhnschein/lautta/issues/483)).
-- Search is fuzzy now: it finds names that have the typed letters in order, with the words in any order. "anrep" and "report annual" both find "Annual - Report 2025.pdf". `'word`, `^word`, `word$` and `!word` narrow a search further ([#418](https://github.com/muhnschein/lautta/issues/418)).
-- Search results are one list with the best matches first, and every result names its place ([#420](https://github.com/muhnschein/lautta/issues/420)).
-- Fuzzy search can be turned off in *Settings › Search*.
-- The first time you search while servers are set up, Lautta offers fast search on your servers too, explains what it means, and lets you pick the servers. *Settings › Search* now has three parts, *Matching*, *Fast search* and *Updates*, in plainer words.
-- In the PDF viewer's *Pages*, a document of landscape pages gets landscape tiles, so the pages fill them. Before, every tile was shaped for a portrait page, which left a wide empty band above each landscape page.
-- The cover has two actions: Home opens Lautta on Home, Search opens search across all places ([#144](https://github.com/muhnschein/lautta/issues/144)).
-- Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. The folders themselves keep their names ([#416](https://github.com/muhnschein/lautta/issues/416)).
-- Search results work like files in a folder: in the list a long press opens the item menu, now with *Show in folder*, which opens the folder and points out the file; in the grid a long press starts selection. *Select* in the pulley, or holding and dragging, picks several results to share, copy, cut or delete at once; with one picked, *More actions* offers *Show in folder* too ([#419](https://github.com/muhnschein/lautta/issues/419)).
-- When Lautta points out a file, the other items briefly dim so it stands out, even among look-alike files: after *Show in folder*, paste, extract, compress, a new folder, a saved scan and rename.
-- The selection bar offers *Share* only when every picked item is a file. No app takes a shared folder, so the button led nowhere ([#431](https://github.com/muhnschein/lautta/issues/431)).
-- After deleting a search result, its place's line counts one result less. Before, the count stayed as it was ([#435](https://github.com/muhnschein/lautta/issues/435)).
-- Moving or copying an item into a linked folder that leads back to where it already is no longer offers *Replace*. Only *Keep both* and *Skip* are offered, as for any copy into its own folder ([#410](https://github.com/muhnschein/lautta/issues/410)).
-- A compressed file Lautta refuses because unpacking it would need too much memory now says so: "Can't open big.xz. It needs more memory than Lautta allows." Before, it said "This location can't do this." Very large images and archives with more entries than Lautta can list say the same ([#412](https://github.com/muhnschein/lautta/issues/412)).
-- Cancelling a transfer counts from the tap. If Lautta closes while *Cancelling* still counts down, the transfer no longer starts again at the next launch; it is cancelled and its partial file removed ([#411](https://github.com/muhnschein/lautta/issues/411)).
-- A server folder that couldn't be reached lists again by itself once the phone changes network or the server shows as connected again; no need to tap *Retry* ([#409](https://github.com/muhnschein/lautta/issues/409)).
-- When a server folder can't be reached, the line under "Can't reach this place" now says the folder opens by itself once the server is back, instead of repeating the title.
-- Recents no longer show files and folders that are gone. Ones deleted or moved to Trash on the phone come back if restored. Server files hide once Lautta deleted them, or once Lautta last saw their folder without them. Renamed or moved items stay in Recents under their new name ([#430](https://github.com/muhnschein/lautta/issues/430)).
-- The speed shown for a running transfer, in Activity and on the cover, no longer jumps to numbers far above the real speed, such as 700 MB/s for an upload running at about 100 ([#446](https://github.com/muhnschein/lautta/issues/446)).
-- A damaged WebP picture on a server or as album art no longer keeps the phone busy for many seconds making its thumbnail. Lautta now reads a WebP's size from its first bytes and stops at once when the picture data is missing ([#461](https://github.com/muhnschein/lautta/issues/461)).
-- Photoshop files and documents from LibreOffice, Microsoft Office, Pages and Numbers show the small preview saved inside them, and e-books (EPUB) show their cover, on the phone and, with server thumbnails on, on servers. Office files show one only when they were saved with a preview. Other formats keep their icon ([#421](https://github.com/muhnschein/lautta/issues/421)).
-- Lautta knows many more kinds of files and gives them a fitting icon: source code in many more languages, build files and settings files such as Makefile, Dockerfile, .bashrc or .gitignore, lockfiles, Jupyter notebooks, 3D and CAD models, design files from Adobe, Affinity, Figma, Sketch, Krita and others, video and music projects, more office and e-book formats, data files and app packages. Code, settings files and notebooks open in the text viewer, and their previews show a small badge for more languages, such as Python, Kotlin, TypeScript, C and C++, C#, Swift, PHP, Go, Ruby, Dart and Dockerfile.
-- One file or folder Lautta can't read no longer stops a whole folder from being copied, moved or deleted. Everything else is copied, and the one item is listed as failed with its reason ([#480](https://github.com/muhnschein/lautta/issues/480)).
-- A folder on a server that leads back into a folder above it (a link loop) is skipped and listed as failed. Before, copying, moving or deleting the folder walked in circles and then failed as a whole ([#481](https://github.com/muhnschein/lautta/issues/481)).
-- Copying a folder to a server no longer uploads what its links point to outside that folder, such as other folders on the phone. Such links are skipped and listed as failed ([#463](https://github.com/muhnschein/lautta/issues/463)).
-- A file that another app changes while Lautta copies it is no longer reported as copied. The item fails with "changed while Lautta was copying it", and no half-written copy is left ([#479](https://github.com/muhnschein/lautta/issues/479)).
-- After Lautta is closed during a transfer, the transfer no longer copies its last finished file again when it resumes, and no longer asks whether to replace a file it wrote itself ([#466](https://github.com/muhnschein/lautta/issues/466)).
-- Copies to SMB shares no longer leave hidden `.partial` files behind when a name clashes on the share ([#468](https://github.com/muhnschein/lautta/issues/468)).
-- *Keep both* names further copies "name 3", "name 4" instead of "name 2 2" ([#469](https://github.com/muhnschein/lautta/issues/469)).
-- Copying names that a memory card sees as one name, such as σ, Σ and ς, asks what to do instead of failing with "File exists" ([#485](https://github.com/muhnschein/lautta/issues/485)).
-- Moving a folder onto a memory card or another drive mounted inside the same place no longer fails with "cross-device link" ([#470](https://github.com/muhnschein/lautta/issues/470)).
-- When the phone runs out of space while Lautta saves its own data, Lautta now says there isn't enough space instead of showing a generic error ([#465](https://github.com/muhnschein/lautta/issues/465)).
-- When compressing fails because a file can't be read, the message names that file and says it couldn't be opened ([#471](https://github.com/muhnschein/lautta/issues/471)).
-- A transfer waiting for its server tries again by itself, first after 15 seconds, then less often, up to every 5 minutes. Before, it waited until the phone changed network ([#467](https://github.com/muhnschein/lautta/issues/467)).
-- Closing Lautta during a copy on the phone no longer leaves a hidden `.lautta-tmp` file behind ([#495](https://github.com/muhnschein/lautta/issues/495)).
-- A tiny SVG picture built to blow up when drawn no longer freezes or crashes Lautta. Pictures that repeat text or shapes millions of times are now refused with "too complex to show" ([#473](https://github.com/muhnschein/lautta/issues/473), [#474](https://github.com/muhnschein/lautta/issues/474)).
-- The video and music player no longer keeps the phone busy once a video is paused or has ended, which drained the battery while the page stayed open ([#492](https://github.com/muhnschein/lautta/issues/492)).
-- A damaged video that never starts now says it can't be played after about 10 seconds, instead of showing a clock stuck at 0:00 forever ([#476](https://github.com/muhnschein/lautta/issues/476)).
+Fuzzy search, many more file types with previews, Home and Search on the cover, and lots of fixes from stress testing Lautta with huge folders, hostile files and broken connections.
+
+Works with netvfs 2.0.0 and newer. Update netvfs to 2.0.2 too for its many server fixes.
+
+### Search
+
+- Search is fuzzy: it finds names that have the typed letters in order, with the words in any order, so "anrep" and "report annual" both find "Annual - Report 2025.pdf". `'word`, `^word`, `word$` and `!word` narrow a search further. Fuzzy matching can be turned off in *Settings › Search*. ([#424], [#436])
+- Results are one list with the best matches first, and every result names its place. Deleting a result lowers its place's count. ([#424], [#436], [#438])
+- Results work like files in a folder: a long press opens the item menu, now with *Show in folder*, and *Select* or holding and dragging picks several results to share, copy, cut or delete. ([#427])
+- The first time you search while servers are set up, Lautta offers fast search on your servers too and lets you pick them. *Settings › Search* now has three parts, *Matching*, *Fast search* and *Updates*, in plainer words. ([#444])
+
+### Folders and files
+
+- Lautta knows many more kinds of files and gives them a fitting icon: source code in many more languages, build and settings files, notebooks, 3D and CAD models, design files, video and music projects, more office and e-book formats. Code and settings files open in the text viewer, and their previews show a small language badge. ([#496])
+- Photoshop files and documents from LibreOffice, Microsoft Office, Pages and Numbers show the preview saved inside them, and EPUB e-books show their cover, also on servers with server thumbnails on. ([#496])
+- Huge folders open much faster: 100,000 files no longer take most of a minute on a slow phone. A big folder stays at its first row while it loads, and an open folder keeps up while another app keeps changing it. ([#494])
+- Documents, Downloads, Pictures, Music, Videos, Public and Playlists show in the phone's language. ([#425])
+- When Lautta points out a file, such as after *Show in folder*, paste, extract or rename, the other items briefly dim so it stands out. ([#433])
+- The selection bar offers *Share* only when every picked item is a file. ([#434])
+- Recents no longer show files and folders that are gone. Items restored from Trash come back, and renamed or moved ones show under their new name. ([#448])
+- The cover has two actions: Home and Search. ([#423])
+
+### Copying, moving and Trash
+
+- Moving many items to Trash runs in Activity, with progress, can be cancelled there, and is much faster. Before, 100,000 files took over half an hour. ([#494])
+- One unreadable file, a link loop on a server or a link that points outside the folder no longer fails a whole copy, move or delete. Everything else goes through and those items are listed as failed. Links that point outside a folder are no longer uploaded with it. ([#490])
+- A file that another app changes while Lautta copies it fails with "changed while Lautta was copying it" instead of being reported as copied. ([#491])
+- After Lautta is closed during a transfer, resuming no longer copies the last file again or asks to replace a file Lautta wrote itself. No hidden `.lautta-tmp` or `.partial` files are left behind. ([#491], [#498])
+- Cancelling counts from the tap, and a transfer cancelled while Lautta closes stays cancelled. ([#443])
+- A transfer waiting for its server tries again by itself, first after 15 seconds, then less often, up to every 5 minutes. ([#498])
+- *Keep both* names further copies "name 3", "name 4" instead of "name 2 2". Names a memory card sees as one, such as σ and Σ, ask what to do instead of failing, and moving a folder onto a drive mounted inside the same place works. ([#491])
+- Copying an item into a linked folder that leads back to where it already is no longer offers *Replace*. ([#439])
+- The speed shown for a running transfer no longer jumps far above the real speed. ([#472])
+- When the phone runs out of space while Lautta saves its own data, Lautta says so instead of showing a generic error. ([#498])
+
+### Archives
+
+- Extracting lists names Lautta can't unpack safely, such as `..\..\file`, as failed instead of reporting success. ([#501])
+- Compressing a server folder with a link back into a folder above it works: the link is left out. When a file can't be read, the error names it. ([#503], [#498])
+- A compressed file that would need too much memory to unpack says so, as do very large images and archives with too many entries. ([#441])
+
+### Servers
+
+- A server folder that couldn't be reached lists again by itself once the phone changes network or the server is back, and the page says it will. ([#440], [#445])
+
+### Viewers
+
+- In the PDF viewer's *Pages*, landscape pages get landscape tiles. ([#417])
+- The player no longer keeps the phone busy once a video is paused or has ended, and a damaged video that never starts says it can't be played after about 10 seconds. ([#499])
+- SVG pictures built to blow up when drawn, and damaged WebP pictures, no longer freeze Lautta or keep the phone busy. ([#497], [#488])
+
+[#417]: https://github.com/muhnschein/lautta/pull/417
+[#423]: https://github.com/muhnschein/lautta/pull/423
+[#424]: https://github.com/muhnschein/lautta/pull/424
+[#425]: https://github.com/muhnschein/lautta/pull/425
+[#427]: https://github.com/muhnschein/lautta/pull/427
+[#433]: https://github.com/muhnschein/lautta/pull/433
+[#434]: https://github.com/muhnschein/lautta/pull/434
+[#436]: https://github.com/muhnschein/lautta/pull/436
+[#438]: https://github.com/muhnschein/lautta/pull/438
+[#439]: https://github.com/muhnschein/lautta/pull/439
+[#440]: https://github.com/muhnschein/lautta/pull/440
+[#441]: https://github.com/muhnschein/lautta/pull/441
+[#443]: https://github.com/muhnschein/lautta/pull/443
+[#444]: https://github.com/muhnschein/lautta/pull/444
+[#445]: https://github.com/muhnschein/lautta/pull/445
+[#448]: https://github.com/muhnschein/lautta/pull/448
+[#472]: https://github.com/muhnschein/lautta/pull/472
+[#488]: https://github.com/muhnschein/lautta/pull/488
+[#490]: https://github.com/muhnschein/lautta/pull/490
+[#491]: https://github.com/muhnschein/lautta/pull/491
+[#494]: https://github.com/muhnschein/lautta/pull/494
+[#496]: https://github.com/muhnschein/lautta/pull/496
+[#497]: https://github.com/muhnschein/lautta/pull/497
+[#498]: https://github.com/muhnschein/lautta/pull/498
+[#499]: https://github.com/muhnschein/lautta/pull/499
+[#501]: https://github.com/muhnschein/lautta/pull/501
+[#503]: https://github.com/muhnschein/lautta/pull/503
 
 ## 1.1.1
 
