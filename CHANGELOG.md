@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Lautta's cover on the home screen shows many more of its icons: every kind of file and folder, and the code badges.
+- While Lautta is on its Home page, its cover in the app switcher shows many more of its icons: every kind of file and folder, and the code badges. ([#509])
+
+[#509]: https://github.com/muhnschein/lautta/pull/509
 
 ## 1.1.2
 
