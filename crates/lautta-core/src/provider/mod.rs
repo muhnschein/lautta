@@ -208,6 +208,10 @@ pub trait Provider: Send + Sync {
         self.capabilities()
     }
 
+    fn left_out(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
     async fn file_id(&self, _path: &VPath) -> Option<FileId> {
         None
     }

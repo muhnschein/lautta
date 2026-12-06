@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Extracting an archive with names Lautta can't unpack safely, such as `..\..\file`, now lists each of them as failed instead of leaving them out and reporting success ([#464](https://github.com/muhnschein/lautta/issues/464)).
 - Search is fuzzy now: it finds names that have the typed letters in order, with the words in any order. "anrep" and "report annual" both find "Annual - Report 2025.pdf". `'word`, `^word`, `word$` and `!word` narrow a search further ([#418](https://github.com/muhnschein/lautta/issues/418)).
 - Search results are one list with the best matches first, and every result names its place ([#420](https://github.com/muhnschein/lautta/issues/420)).
 - Fuzzy search can be turned off in *Settings › Search*.

@@ -1297,3 +1297,57 @@ async fn an_archive_that_needs_too_much_memory_is_refused_by_name() {
     assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{err:?}");
     assert_eq!(err.subject, Some(archive));
 }
+
+#[tokio::test]
+async fn an_archive_entry_lautta_cannot_unpack_is_reported_as_a_failed_item() {
+    let h = home().await;
+    write(&h.root.join("Documents/bs/ok.txt"), b"ok");
+    write(&h.root.join("Documents/bs/..\\..\\up.txt"), b"up");
+    let zip = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/bs")],
+            &uri("lautta://user-downloads/"),
+            "bs",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = h.core.extract(&zip, None).await.unwrap() else {
+        panic!("a small extract starts at once");
+    };
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!((s.items_total, s.items_failed), (3, 1), "{s:?}");
+    assert_eq!(std::fs::read(h.root.join("Downloads/bs/ok.txt")).unwrap(), b"ok");
+    let items = h.core.engine.items(id).unwrap();
+    let failed: Vec<_> = items
+        .iter()
+        .filter(|i| i.plan.failure.is_some())
+        .map(|i| (i.plan.dst.to_string(), i.error.clone()))
+        .collect();
+    assert_eq!(
+        failed,
+        [(
+            uri("lautta://user-downloads/bs/..\\..\\up.txt").to_string(),
+            Some("InvalidName".to_owned())
+        )]
+    );
+
+    h.core.apply_settings(Settings {
+        large_op_items: 1,
+        ..Settings::default()
+    });
+    let Started::NeedsSummary(plan) = h.core.extract(&zip, None).await.unwrap() else {
+        panic!("a large extract needs the summary");
+    };
+    assert_eq!(
+        (plan.totals.dirs, plan.totals.files),
+        (1, 2),
+        "the summary counts the entry left out"
+    );
+}

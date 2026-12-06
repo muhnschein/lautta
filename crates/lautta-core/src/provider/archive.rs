@@ -988,6 +988,10 @@ impl Provider for ArchiveProvider {
         Capabilities::with(&[cap::READ_ONLY, cap::RANDOM_READ])
     }
 
+    fn left_out(&self) -> Vec<Vec<u8>> {
+        self.skipped_names().to_vec()
+    }
+
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
         let inner = &self.inner;
         let (resolved, node) = inner.resolve(dir, true)?;
