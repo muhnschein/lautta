@@ -692,7 +692,7 @@ impl Core {
                 let kind = if item.is_dir {
                     None
                 } else {
-                    mime::extension_of(name).and_then(|e| mime::from_extension(&e))
+                    mime::type_of_name(name)
                 };
                 TrashEntry {
                     id: item.id,

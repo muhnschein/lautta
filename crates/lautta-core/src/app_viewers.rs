@@ -17,6 +17,7 @@ use crate::thumbs::{
     ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES, MAX_SVG_THUMB_BYTES,
     THUMB_CACHE_BYTES, THUMB_SIZES,
 };
+use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
 use crate::thumbs_pdf::PdfThumbs;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
 use crate::uri::Uri;
@@ -716,6 +717,7 @@ impl Previews {
             return svg_thumbnail(core, &file).await.map(Arc::new);
         }
         let pdf = category_of(entry) == FileCategory::Pdf;
+        let embedded = embedded_preview(entry);
         let version = thumb_key(&file.key_uri, 0, entry.modified_ms(), entry.etag.as_deref());
         if pdf && self.pdf.is_refused(&version) {
             return Err(Error::new(ErrorKind::Unsupported, "PDF cannot be drawn"));
@@ -741,11 +743,17 @@ impl Previews {
                 ErrorKind::Unsupported,
                 "battery saving: server PDFs not read",
             ));
-        } else if audio && kind == PreviewKind::Thumb && !file.local && core.power_save() {
+        } else if ((audio && kind == PreviewKind::Thumb) || embedded.is_some())
+            && !file.local
+            && core.power_save()
+        {
             return Err(Error::new(
                 ErrorKind::Unsupported,
-                "battery saving: server audio not read",
+                "battery saving: server files not read",
             ));
+        } else if let Some(preview) = embedded {
+            let cache = core.paths.cache_dir().join("archives");
+            embedded_thumbnail(Arc::clone(&file.provider), &file.path, preview, size, cache).await?
         } else if audio {
             let (bytes, own) = self.audio_cover(core, &file, size).await?;
             if own {

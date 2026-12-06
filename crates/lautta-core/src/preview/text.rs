@@ -128,7 +128,9 @@ const CONFIG: &[&str] = &[
     "editorconfig",
 ];
 
-const DATA: &[&str] = &["json", "xml", "csv", "tsv", "svg", "rss", "atom", "xsd", "plist"];
+const DATA: &[&str] = &[
+    "json", "xml", "csv", "tsv", "svg", "rss", "atom", "xsd", "plist", "ipynb",
+];
 
 const SPECIAL_NAMES: &[(&str, TextKind)] = &[
     ("makefile", TextKind::Code("Make")),
@@ -157,7 +159,15 @@ pub fn text_kind(name: &[u8]) -> TextKind {
         "log" => TextKind::Log,
         e if CONFIG.contains(&e) || crate::mime::is_systemd_unit_extension(e) => TextKind::Config,
         e if DATA.contains(&e) => TextKind::Data,
-        _ => TextKind::Plain,
+        _ => match crate::mime::category_of_name(name) {
+            crate::mime::FileCategory::Code => TextKind::Code("Code"),
+            _ if lower.starts_with('.')
+                && (crate::mime::extension_of(name).is_none() || crate::mime::named_file(name).is_some()) =>
+            {
+                TextKind::Config
+            }
+            _ => TextKind::Plain,
+        },
     }
 }
 
@@ -273,5 +283,31 @@ mod tests {
         assert_eq!(text_kind(b"\xff.rs"), TextKind::Code("Rust"));
         assert!(TextKind::Code("C").monospace() && TextKind::Log.monospace() && TextKind::Data.monospace());
         assert!(!TextKind::Plain.monospace() && !TextKind::Markdown.monospace());
+    }
+
+    #[test]
+    fn newer_source_files_and_dotfiles_are_monospace_documentation_is_not() {
+        for name in [
+            "App.swift",
+            "Main.KTS",
+            "build.gradle",
+            "Cargo.lock",
+            "Jenkinsfile",
+            ".zshrc",
+        ] {
+            assert_eq!(text_kind(name.as_bytes()), TextKind::Code("Code"), "{name}");
+        }
+        for name in [".npmrc", ".env.local", ".hidden"] {
+            assert_eq!(text_kind(name.as_bytes()), TextKind::Config, "{name}");
+        }
+        for name in ["guide.rst", "book.adoc", "LICENSE", ".hidden.txt", "a.ipynb"] {
+            let want = if name.ends_with("ipynb") {
+                TextKind::Data
+            } else {
+                TextKind::Plain
+            };
+            assert_eq!(text_kind(name.as_bytes()), want, "{name}");
+        }
+        assert!(reads_as_prose(b".hidden.txt"));
     }
 }

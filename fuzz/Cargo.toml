@@ -62,3 +62,10 @@ path = "fuzz_targets/pdf.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "embedded"
+path = "fuzz_targets/embedded.rs"
+test = false
+doc = false
+bench = false

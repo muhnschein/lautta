@@ -6,6 +6,7 @@ use crate::mime::{category_of, mime_of, shows_in_app, FileCategory};
 use crate::preview::exif;
 use crate::provider::{read_all, ReadHandle};
 use crate::settings::Settings;
+use crate::thumbs_embedded::embedded_preview;
 use crate::uri::Uri;
 use image::codecs::jpeg::JpegDecoder;
 use image::imageops::FilterType;
@@ -60,11 +61,17 @@ impl ThumbSettings {
 }
 
 pub fn thumbnail_source(entry: &Entry, local: bool, shown: bool, set: &ThumbSettings) -> ThumbSource {
-    if !shown
-        || entry.is_special()
-        || entry.flags.contains(EntryFlags::NOT_ACCESSIBLE)
-        || !shows_in_app(&mime_of(entry).unwrap_or_default())
-    {
+    if !shown || entry.is_special() || entry.flags.contains(EntryFlags::NOT_ACCESSIBLE) {
+        return ThumbSource::Icon;
+    }
+    if embedded_preview(entry).is_some() {
+        return if local || set.remote {
+            ThumbSource::App
+        } else {
+            ThumbSource::Icon
+        };
+    }
+    if !shows_in_app(&mime_of(entry).unwrap_or_default()) {
         return ThumbSource::Icon;
     }
     match (category_of(entry), local) {
@@ -1047,7 +1054,9 @@ mod tests {
     #[test]
     fn pictures_videos_and_songs_lautta_cannot_show_keep_their_glyph() {
         let on = settings();
-        for name in ["a.cr2", "b.psd", "c.heic", "d.wmv", "e.ape"] {
+        for name in [
+            "a.cr2", "b.xcf", "c.heic", "d.wmv", "e.ape", "f.kra", "g.prproj", "h.als",
+        ] {
             for local in [true, false] {
                 assert_eq!(
                     thumbnail_source(&file(name, Some(5)), local, true, &on),
@@ -1060,6 +1069,48 @@ mod tests {
             thumbnail_source(&file("f.pgm", Some(5)), false, true, &on),
             ThumbSource::App
         );
+    }
+
+    #[test]
+    fn files_with_a_saved_preview_get_the_apps_thumbnail_where_pictures_would() {
+        let on = settings();
+        let off = ThumbSettings { remote: false };
+        for name in ["a.psd", "b.epub", "c.docx", "d.odt", "e.pages", "f.xlsm", "g.odg"] {
+            assert_eq!(
+                thumbnail_source(&file(name, Some(5)), true, true, &off),
+                ThumbSource::App,
+                "{name} on the phone"
+            );
+            assert_eq!(
+                thumbnail_source(&file(name, Some(5)), false, true, &on),
+                ThumbSource::App,
+                "{name} on a server"
+            );
+            assert_eq!(
+                thumbnail_source(&file(name, Some(5)), false, true, &off),
+                ThumbSource::Icon,
+                "{name} on a server, switch off"
+            );
+            assert_eq!(
+                thumbnail_source(&file(name, Some(5)), true, false, &on),
+                ThumbSource::Icon,
+                "{name} with Show thumbnails off"
+            );
+            let mut hidden = file(name, Some(5));
+            hidden.flags |= EntryFlags::NOT_ACCESSIBLE;
+            assert_eq!(
+                thumbnail_source(&hidden, true, true, &on),
+                ThumbSource::Icon,
+                "{name}"
+            );
+        }
+        for name in ["c.doc", "d.fodt", "e.blend", "f.nds", "g.3mf", "h.odb"] {
+            assert_eq!(
+                thumbnail_source(&file(name, Some(5)), true, true, &on),
+                ThumbSource::Icon,
+                "{name}"
+            );
+        }
     }
 
     #[test]
@@ -1090,7 +1141,7 @@ mod tests {
     fn text_code_and_markdown_get_their_first_lines() {
         let on = settings();
         let off = ThumbSettings { remote: false };
-        for name in ["notes.txt", "main.rs", "README.md", "data.csv"] {
+        for name in ["notes.txt", "main.rs", "README.md", "data.csv", "run.bat"] {
             for local in [true, false] {
                 assert_eq!(
                     thumbnail_source(&file(name, Some(5)), local, true, &on),
@@ -1119,7 +1170,7 @@ mod tests {
                 "{name}: an empty file keeps its glyph"
             );
         }
-        for name in ["a.docx", "a.zip", "unknown"] {
+        for name in ["a.doc", "a.zip", "unknown"] {
             assert_eq!(
                 thumbnail_source(&file(name, Some(5)), true, true, &on),
                 ThumbSource::Icon,

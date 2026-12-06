@@ -391,7 +391,7 @@ pub fn from_extension(ext: &str) -> Option<(&'static str, FileCategory)> {
         "kdbx" => ("application/x-keepass2", Key),
         "exe" | "dll" => ("application/x-msdownload", Executable),
         "msi" => ("application/x-msi", Executable),
-        "bat" | "cmd" => ("application/x-bat", Executable),
+        "bat" | "cmd" => ("application/x-bat", Code),
         "class" => ("application/java-vm", Executable),
         "appimage" => ("application/vnd.appimage", Executable),
         "ttf" => ("font/ttf", Font),
@@ -422,8 +422,442 @@ pub fn from_extension(ext: &str) -> Option<(&'static str, FileCategory)> {
         "blend" => ("application/x-blender", Cad),
         "rpm" => ("application/x-rpm", Package),
         "apk" => ("application/vnd.android.package-archive", Package),
-        _ => return None,
+        _ => return more_types(ext),
     })
+}
+
+type TypeRow = (&'static [&'static str], &'static str, FileCategory);
+
+const MORE_TYPES: &[TypeRow] = &[
+    (&["tsx", "mts", "cts"], "text/x-typescript", FileCategory::Code),
+    (&["jsx", "cjs"], "text/javascript", FileCategory::Code),
+    (&["vue"], "text/x-vue", FileCategory::Code),
+    (&["svelte"], "text/x-svelte", FileCategory::Code),
+    (&["astro"], "text/x-astro", FileCategory::Code),
+    (&["scss"], "text/x-scss", FileCategory::Code),
+    (&["sass"], "text/x-sass", FileCategory::Code),
+    (&["less"], "text/x-less", FileCategory::Code),
+    (&["styl"], "text/x-stylus", FileCategory::Code),
+    (
+        &["jsonc", "json5", "geojson", "webmanifest", "har"],
+        "application/json",
+        FileCategory::Code,
+    ),
+    (&["jsonl", "ndjson"], "application/x-ndjson", FileCategory::Code),
+    (
+        &[
+            "xsl", "xslt", "xsd", "rss", "atom", "xaml", "resx", "csproj", "vbproj", "fsproj", "vcxproj",
+            "props", "nuspec", "gpx", "kml", "xliff", "xlf",
+        ],
+        "application/xml",
+        FileCategory::Code,
+    ),
+    (&["cs", "csx"], "text/x-csharp", FileCategory::Code),
+    (&["fs", "fsi", "fsx"], "text/x-fsharp", FileCategory::Code),
+    (&["vb"], "text/x-vb", FileCategory::Code),
+    (&["vbs"], "text/x-vbscript", FileCategory::Code),
+    (&["swift"], "text/x-swift", FileCategory::Code),
+    (&["m", "mm"], "text/x-objc", FileCategory::Code),
+    (&["dart"], "text/x-dart", FileCategory::Code),
+    (&["scala", "sbt"], "text/x-scala", FileCategory::Code),
+    (&["groovy", "gradle"], "text/x-groovy", FileCategory::Code),
+    (&["kts"], "text/x-kotlin", FileCategory::Code),
+    (
+        &["clj", "cljs", "cljc", "edn"],
+        "text/x-clojure",
+        FileCategory::Code,
+    ),
+    (&["ex", "exs", "heex"], "text/x-elixir", FileCategory::Code),
+    (&["erl", "hrl"], "text/x-erlang", FileCategory::Code),
+    (&["hs", "lhs", "cabal"], "text/x-haskell", FileCategory::Code),
+    (&["ml", "mli"], "text/x-ocaml", FileCategory::Code),
+    (&["elm"], "text/x-elm", FileCategory::Code),
+    (&["rkt", "scm"], "text/x-scheme", FileCategory::Code),
+    (&["lisp", "cl", "el"], "text/x-lisp", FileCategory::Code),
+    (&["nim"], "text/x-nim", FileCategory::Code),
+    (&["zig"], "text/x-zig", FileCategory::Code),
+    (&["jl"], "text/x-julia", FileCategory::Code),
+    (&["r"], "text/x-r", FileCategory::Code),
+    (&["rmd", "qmd"], "text/x-r-markdown", FileCategory::Code),
+    (
+        &["f", "for", "f90", "f95", "f03", "f08"],
+        "text/x-fortran",
+        FileCategory::Code,
+    ),
+    (&["pas", "pp", "dpr", "lpr"], "text/x-pascal", FileCategory::Code),
+    (&["d"], "text/x-d", FileCategory::Code),
+    (&["cr"], "text/x-crystal", FileCategory::Code),
+    (&["hx"], "text/x-haxe", FileCategory::Code),
+    (&["coffee"], "text/x-coffeescript", FileCategory::Code),
+    (&["ps1", "psm1", "psd1"], "text/x-powershell", FileCategory::Code),
+    (
+        &["zsh", "ksh", "csh", "tcsh", "fish"],
+        "application/x-shellscript",
+        FileCategory::Code,
+    ),
+    (&["awk"], "text/x-awk", FileCategory::Code),
+    (&["tcl"], "text/x-tcl", FileCategory::Code),
+    (&["vim"], "text/x-vim", FileCategory::Code),
+    (&["nix"], "text/x-nix", FileCategory::Code),
+    (&["tf", "tfvars", "hcl"], "text/x-hcl", FileCategory::Code),
+    (&["proto"], "text/x-protobuf", FileCategory::Code),
+    (&["graphql", "gql"], "text/x-graphql", FileCategory::Code),
+    (&["sol"], "text/x-solidity", FileCategory::Code),
+    (&["asm", "s"], "text/x-asm", FileCategory::Code),
+    (&["cu", "cuh"], "text/x-cuda", FileCategory::Code),
+    (
+        &["glsl", "vert", "frag", "hlsl", "wgsl", "metal"],
+        "text/x-shader",
+        FileCategory::Code,
+    ),
+    (&["hh", "hxx", "inl", "ipp"], "text/x-c++src", FileCategory::Code),
+    (&["pyi", "pyw", "pyx"], "text/x-python", FileCategory::Code),
+    (&["rake", "gemspec", "podspec"], "text/x-ruby", FileCategory::Code),
+    (&["phtml"], "text/x-php", FileCategory::Code),
+    (&["pm", "t"], "text/x-perl", FileCategory::Code),
+    (&["ino", "pde"], "text/x-arduino", FileCategory::Code),
+    (&["scad"], "text/x-openscad", FileCategory::Code),
+    (&["gcode", "gco"], "text/x-gcode", FileCategory::Code),
+    (
+        &["tex", "ltx", "sty", "cls", "bib"],
+        "text/x-tex",
+        FileCategory::Code,
+    ),
+    (&["mk", "mak"], "text/x-makefile", FileCategory::Code),
+    (
+        &["ninja", "bzl", "bazel", "gn", "gni", "meson"],
+        "text/x-source",
+        FileCategory::Code,
+    ),
+    (
+        &[
+            "erb", "ejs", "hbs", "mustache", "twig", "jinja", "j2", "liquid", "pug", "haml", "slim", "jsp",
+            "asp", "aspx", "cshtml", "razor",
+        ],
+        "text/x-template",
+        FileCategory::Code,
+    ),
+    (&["lock"], "text/x-lockfile", FileCategory::Code),
+    (
+        &["sln", "pbxproj", "xcconfig", "gyp", "gypi"],
+        "text/x-source",
+        FileCategory::Code,
+    ),
+    (&["http", "rest"], "text/x-http", FileCategory::Code),
+    (&["ipynb"], "application/x-ipynb+json", FileCategory::Notebook),
+    (
+        &["rst", "adoc", "asciidoc", "org", "textile", "rdoc", "pod"],
+        "text/plain",
+        FileCategory::Text,
+    ),
+    (
+        &["text", "env", "properties", "cnf", "prefs", "ldif"],
+        "text/plain",
+        FileCategory::Text,
+    ),
+    (
+        &["ott"],
+        "application/vnd.oasis.opendocument.text-template",
+        FileCategory::Document,
+    ),
+    (
+        &["oth"],
+        "application/vnd.oasis.opendocument.text-web",
+        FileCategory::Document,
+    ),
+    (
+        &["odm"],
+        "application/vnd.oasis.opendocument.text-master",
+        FileCategory::Document,
+    ),
+    (
+        &["stw", "abw", "zabw", "lwp", "wbk", "wpt"],
+        "application/x-office-document",
+        FileCategory::Document,
+    ),
+    (
+        &["gdoc"],
+        "application/vnd.google-apps.document",
+        FileCategory::Document,
+    ),
+    (
+        &["azw", "kfx"],
+        "application/vnd.amazon.ebook",
+        FileCategory::Document,
+    ),
+    (&["ps"], "application/postscript", FileCategory::Document),
+    (&["indt"], "application/x-adobe-indesign", FileCategory::Document),
+    (
+        &["afpub"],
+        "application/x-desktop-publishing",
+        FileCategory::Document,
+    ),
+    (
+        &["ots"],
+        "application/vnd.oasis.opendocument.spreadsheet-template",
+        FileCategory::Spreadsheet,
+    ),
+    (
+        &["xla", "xlam", "xlw", "et", "ett"],
+        "application/vnd.ms-excel",
+        FileCategory::Spreadsheet,
+    ),
+    (
+        &["gsheet"],
+        "application/vnd.google-apps.spreadsheet",
+        FileCategory::Spreadsheet,
+    ),
+    (
+        &["otp"],
+        "application/vnd.oasis.opendocument.presentation-template",
+        FileCategory::Presentation,
+    ),
+    (
+        &["pot", "ppa", "ppam", "sldx", "sldm", "dps", "dpt"],
+        "application/vnd.ms-powerpoint",
+        FileCategory::Presentation,
+    ),
+    (
+        &["gslides"],
+        "application/vnd.google-apps.presentation",
+        FileCategory::Presentation,
+    ),
+    (
+        &["parquet"],
+        "application/vnd.apache.parquet",
+        FileCategory::Database,
+    ),
+    (&["avro"], "application/vnd.apache.avro", FileCategory::Database),
+    (
+        &["arrow", "feather"],
+        "application/vnd.apache.arrow.file",
+        FileCategory::Database,
+    ),
+    (&["h5", "hdf5"], "application/x-hdf5", FileCategory::Database),
+    (&["npy", "npz"], "application/x-numpy", FileCategory::Database),
+    (
+        &["duckdb", "db3", "s3db"],
+        "application/vnd.sqlite3",
+        FileCategory::Database,
+    ),
+    (
+        &["lrcat"],
+        "application/x-lightroom-catalog",
+        FileCategory::Database,
+    ),
+    (&["obj"], "model/obj", FileCategory::Cad),
+    (&["fbx"], "model/x-fbx", FileCategory::Cad),
+    (&["dae"], "model/vnd.collada+xml", FileCategory::Cad),
+    (&["usd", "usda", "usdc"], "model/vnd.usd", FileCategory::Cad),
+    (&["usdz"], "model/vnd.usdz+zip", FileCategory::Cad),
+    (&["ply"], "model/x-ply", FileCategory::Cad),
+    (&["x3d"], "model/x3d+xml", FileCategory::Cad),
+    (&["wrl", "vrml"], "model/vrml", FileCategory::Cad),
+    (&["amf"], "model/x-amf", FileCategory::Cad),
+    (
+        &["max", "ma", "mb", "c4d", "3dm", "jt"],
+        "model/x-3d-scene",
+        FileCategory::Cad,
+    ),
+    (&["blend1"], "application/x-blender", FileCategory::Cad),
+    (&["fcstd1"], "application/x-freecad", FileCategory::Cad),
+    (&["dwt", "dwf", "dwfx"], "image/vnd.dwg", FileCategory::Cad),
+    (
+        &[
+            "f3d",
+            "f3z",
+            "ipt",
+            "iam",
+            "idw",
+            "catpart",
+            "catproduct",
+            "x_t",
+            "x_b",
+            "rvt",
+            "rfa",
+            "ifc",
+            "pln",
+        ],
+        "application/x-cad",
+        FileCategory::Cad,
+    ),
+    (
+        &["deb"],
+        "application/vnd.debian.binary-package",
+        FileCategory::Package,
+    ),
+    (
+        &["flatpak", "flatpakref"],
+        "application/vnd.flatpak",
+        FileCategory::Package,
+    ),
+    (&["snap"], "application/vnd.snap", FileCategory::Package),
+    (&["ipa"], "application/x-ios-app", FileCategory::Package),
+    (
+        &["msix", "appx", "msixbundle", "appxbundle"],
+        "application/msix",
+        FileCategory::Package,
+    ),
+    (
+        &["whl", "nupkg", "gem", "crate", "vsix", "xpi"],
+        "application/x-package",
+        FileCategory::Package,
+    ),
+    (
+        &["so", "dylib"],
+        "application/x-sharedlib",
+        FileCategory::Executable,
+    ),
+    (&["wasm"], "application/wasm", FileCategory::Executable),
+    (&["eot"], "application/vnd.ms-fontobject", FileCategory::Font),
+    (&["vdi"], "application/x-virtualbox-vdi", FileCategory::DiskImage),
+    (&["wim"], "application/x-ms-wim", FileCategory::DiskImage),
+    (&["tbz"], "application/x-bzip2", FileCategory::Archive),
+    (&["tzst", "zstd"], "application/zstd", FileCategory::Archive),
+    (&["jfif"], "image/jpeg", FileCategory::Image),
+];
+
+const OTHER_APP_TYPES: &[TypeRow] = &[
+    (&["psb"], "image/vnd.adobe.photoshop", FileCategory::Image),
+    (&["ai", "ait"], "image/x-illustrator", FileCategory::Image),
+    (&["eps"], "image/x-eps", FileCategory::Image),
+    (&["xcf"], "image/x-xcf", FileCategory::Image),
+    (&["kra"], "image/x-krita", FileCategory::Image),
+    (&["ora"], "image/openraster", FileCategory::Image),
+    (&["xd"], "image/x-adobe-xd", FileCategory::Image),
+    (&["fig"], "image/x-figma", FileCategory::Image),
+    (&["sketch"], "image/x-sketch", FileCategory::Image),
+    (&["afphoto", "afdesign"], "image/x-affinity", FileCategory::Image),
+    (&["cdr"], "image/x-coreldraw", FileCategory::Image),
+    (&["procreate"], "image/x-procreate", FileCategory::Image),
+    (&["clip"], "image/x-clip-studio", FileCategory::Image),
+    (&["pdn"], "image/x-paint-net", FileCategory::Image),
+    (
+        &["odg"],
+        "application/vnd.oasis.opendocument.graphics",
+        FileCategory::Image,
+    ),
+    (
+        &["otg"],
+        "application/vnd.oasis.opendocument.graphics-template",
+        FileCategory::Image,
+    ),
+    (
+        &["fodg"],
+        "application/vnd.oasis.opendocument.graphics-flat-xml",
+        FileCategory::Image,
+    ),
+    (
+        &["vsd", "vsdx", "vsdm", "vssx", "vstx"],
+        "image/x-visio",
+        FileCategory::Image,
+    ),
+    (&["jxr", "hdp", "wdp"], "image/jxr", FileCategory::Image),
+    (
+        &["mrw", "dcr", "3fr", "iiq", "x3f", "rwl"],
+        "image/x-raw-photo",
+        FileCategory::Image,
+    ),
+    (&["prproj"], "video/x-premiere-project", FileCategory::Video),
+    (
+        &["aep", "aet"],
+        "video/x-after-effects-project",
+        FileCategory::Video,
+    ),
+    (&["drp"], "video/x-davinci-project", FileCategory::Video),
+    (
+        &["kdenlive", "mlt", "veg", "fcpxml"],
+        "video/x-video-project",
+        FileCategory::Video,
+    ),
+    (&["sesx"], "audio/x-audition-session", FileCategory::Audio),
+    (&["als"], "audio/x-ableton-live-set", FileCategory::Audio),
+    (&["flp"], "audio/x-fl-studio-project", FileCategory::Audio),
+    (&["aup", "aup3"], "audio/x-audacity-project", FileCategory::Audio),
+    (
+        &["rpp", "cpr", "ptx"],
+        "audio/x-music-project",
+        FileCategory::Audio,
+    ),
+    (&["mscz", "mscx"], "audio/x-musescore", FileCategory::Audio),
+];
+
+fn more_types(ext: &str) -> Option<(&'static str, FileCategory)> {
+    MORE_TYPES
+        .iter()
+        .chain(OTHER_APP_TYPES)
+        .find(|(exts, _, _)| exts.contains(&ext))
+        .map(|(_, mime, category)| (*mime, *category))
+}
+
+const NAMED_FILES: &[(&str, &str, FileCategory)] = &[
+    (
+        "makefile gnumakefile",
+        "text/x-makefile",
+        FileCategory::Code,
+    ),
+    (
+        "dockerfile containerfile",
+        "text/x-dockerfile",
+        FileCategory::Code,
+    ),
+    (
+        "cmakelists.txt",
+        "text/x-cmake",
+        FileCategory::Code,
+    ),
+    (
+        "meson.build build.bazel workspace.bazel",
+        "text/x-source",
+        FileCategory::Code,
+    ),
+    (
+        "jenkinsfile",
+        "text/x-groovy",
+        FileCategory::Code,
+    ),
+    (
+        "vagrantfile gemfile rakefile podfile fastfile brewfile guardfile berksfile",
+        "text/x-ruby",
+        FileCategory::Code,
+    ),
+    (
+        "procfile justfile snakefile pipfile caddyfile tiltfile earthfile pkgbuild apkbuild codeowners go.mod go.sum go.work",
+        "text/x-source",
+        FileCategory::Code,
+    ),
+    (
+        ".bashrc .bash_profile .bash_login .bash_logout .bash_aliases .profile .zshrc .zprofile .zshenv .zlogin .kshrc .xinitrc .xprofile .xsession",
+        "application/x-shellscript",
+        FileCategory::Code,
+    ),
+    (
+        ".gitignore .gitattributes .gitmodules .gitconfig .mailmap .editorconfig .env .npmrc .nvmrc .yarnrc .babelrc .eslintrc .prettierrc .stylelintrc .browserslistrc .dockerignore .npmignore .eslintignore .prettierignore .hgignore .htaccess .htpasswd .vimrc .gvimrc .exrc .inputrc .xresources .xdefaults .curlrc .wgetrc .clang-format .clang-tidy .flake8 .pylintrc .netrc .nanorc .screenrc .tmux.conf .condarc .tool-versions",
+        "text/plain",
+        FileCategory::Text,
+    ),
+    (
+        "readme license licence copying authors contributors changelog changes news todo install notice version maintainers thanks credits history",
+        "text/plain",
+        FileCategory::Text,
+    ),
+];
+
+pub fn named_file(name: &[u8]) -> Option<(&'static str, FileCategory)> {
+    let lower = std::str::from_utf8(name).ok()?.to_ascii_lowercase();
+    let key = if lower.starts_with(".env.") {
+        ".env"
+    } else {
+        lower.as_str()
+    };
+    NAMED_FILES
+        .iter()
+        .find(|(names, _, _)| names.split(' ').any(|n| n == key))
+        .map(|(_, mime, category)| (*mime, *category))
+}
+
+fn made_by_other_apps(mime: &str) -> bool {
+    OTHER_APP_TYPES.iter().any(|(_, m, _)| *m == mime)
 }
 
 const MIME_PREFIXES: &[(&str, FileCategory)] = &[
@@ -515,6 +949,9 @@ pub fn category_from_mime(mime: &str) -> FileCategory {
 }
 
 fn by_name(name: &[u8], content_type: Option<&str>) -> Option<(&'static str, FileCategory)> {
+    if let Some(named) = named_file(name) {
+        return Some(named);
+    }
     let ext = extension_of(name)?;
     if ext == "ts" && content_type.is_some_and(|ct| category_from_mime(ct) == FileCategory::Video) {
         return Some((MPEG_TS, FileCategory::Video));
@@ -529,10 +966,12 @@ pub fn category_of_typed(name: &[u8], content_type: Option<&str>) -> FileCategor
     }
 }
 
+pub fn type_of_name(name: &[u8]) -> Option<(&'static str, FileCategory)> {
+    by_name(name, None)
+}
+
 pub fn category_of_name(name: &[u8]) -> FileCategory {
-    extension_of(name)
-        .and_then(|e| from_extension(&e))
-        .map_or(FileCategory::Other, |(_, c)| c)
+    type_of_name(name).map_or(FileCategory::Other, |(_, c)| c)
 }
 
 pub fn category_of(entry: &Entry) -> FileCategory {
@@ -683,7 +1122,9 @@ pub fn viewer_for(category: FileCategory, mime: &str) -> Viewer {
         FileCategory::Archive => archive_viewer(mime),
         FileCategory::Package if mime == "application/vnd.android.package-archive" => Viewer::Archive,
         FileCategory::Other => other_viewer(mime),
-        FileCategory::Mail | FileCategory::Key | FileCategory::Executable if TEXT_MIMES.contains(&mime) => {
+        FileCategory::Mail | FileCategory::Key | FileCategory::Executable | FileCategory::Notebook
+            if TEXT_MIMES.contains(&mime) =>
+        {
             Viewer::Text
         }
         FileCategory::Folder
@@ -704,7 +1145,8 @@ pub fn viewer_for(category: FileCategory, mime: &str) -> Viewer {
     }
 }
 
-const TEXT_MIMES: [&str; 5] = [
+const TEXT_MIMES: [&str; 6] = [
+    "application/x-ipynb+json",
     "message/rfc822",
     "application/mbox",
     "application/x-pem-file",
@@ -791,7 +1233,7 @@ const NOT_IN_APP: [&str; 74] = [
 
 pub fn shows_in_app(mime: &str) -> bool {
     let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    !NOT_IN_APP.contains(&base.as_str())
+    !NOT_IN_APP.contains(&base.as_str()) && !made_by_other_apps(&base)
 }
 
 fn archive_viewer(mime: &str) -> Viewer {
@@ -1007,7 +1449,8 @@ mod tests {
                 assert_eq!(viewer_of(name.as_bytes(), "", None), *viewer, "{ext}");
             }
         }
-        assert_eq!(category_of_name(b"go.mod"), FileCategory::Other);
+        assert_eq!(category_of_name(b"song.mod"), FileCategory::Other);
+        assert_eq!(category_of_name(b"go.mod"), FileCategory::Code);
         assert_eq!(viewer_of(b"a.jpg", "", None), Viewer::Image);
         assert_eq!(viewer_of(b"a.mp3", "", None), Viewer::Audio);
         assert_eq!(viewer_of(b"a.zip", "", None), Viewer::Archive);
@@ -1238,10 +1681,7 @@ mod tests {
                 ],
                 Key,
             ),
-            (
-                &["exe", "dll", "msi", "bat", "cmd", "class", "appimage"],
-                Executable,
-            ),
+            (&["exe", "dll", "msi", "class", "appimage"], Executable),
             (&["ttf", "otf", "woff", "woff2", "ttc", "pfb", "afm"], Font),
             (&["iso", "img", "dmg", "vhd", "vhdx", "vmdk", "qcow2"], DiskImage),
             (
@@ -1299,8 +1739,218 @@ mod tests {
     }
 
     #[test]
+    fn source_code_configs_and_lockfiles_get_their_kind_and_open_as_text() {
+        use FileCategory::*;
+        let want: [(&[&str], FileCategory); 2] = [
+            (
+                &[
+                    "tsx", "jsx", "cjs", "vue", "svelte", "scss", "less", "jsonc", "json5", "jsonl",
+                    "ndjson", "geojson", "xsl", "xsd", "csproj", "gpx", "cs", "fs", "vb", "vbs", "swift",
+                    "m", "mm", "dart", "scala", "gradle", "kts", "clj", "ex", "erl", "hs", "ml", "elm",
+                    "rkt", "lisp", "el", "nim", "zig", "jl", "r", "rmd", "f90", "pas", "d", "coffee", "ps1",
+                    "zsh", "fish", "awk", "tcl", "vim", "nix", "tf", "hcl", "proto", "graphql", "sol", "asm",
+                    "cu", "glsl", "wgsl", "hpp", "hxx", "pyi", "rake", "pm", "ino", "scad", "gcode", "tex",
+                    "bib", "mk", "bzl", "erb", "twig", "jinja", "j2", "lock", "sln", "http", "bat", "cmd",
+                ],
+                Code,
+            ),
+            (
+                &["rst", "adoc", "org", "text", "env", "properties", "cnf", "ldif"],
+                Text,
+            ),
+        ];
+        for (exts, category) in want {
+            for ext in exts {
+                let name = format!("x.{}", ext.to_ascii_uppercase());
+                assert_eq!(category_of_name(name.as_bytes()), category, "{ext}");
+                assert_eq!(viewer_of(name.as_bytes(), "", None), Viewer::Text, "{ext}");
+            }
+        }
+        assert_eq!(mime_of(&file("App.tsx")).as_deref(), Some("text/x-typescript"));
+        assert_eq!(mime_of(&file("Cargo.lock")).as_deref(), Some("text/x-lockfile"));
+    }
+
+    #[test]
+    fn build_files_dotfiles_and_readmes_are_known_by_their_name() {
+        use FileCategory::*;
+        for (name, category, mime) in [
+            ("Makefile", Code, "text/x-makefile"),
+            ("GNUmakefile", Code, "text/x-makefile"),
+            ("Dockerfile", Code, "text/x-dockerfile"),
+            ("Containerfile", Code, "text/x-dockerfile"),
+            ("CMakeLists.txt", Code, "text/x-cmake"),
+            ("meson.build", Code, "text/x-source"),
+            ("Jenkinsfile", Code, "text/x-groovy"),
+            ("Gemfile", Code, "text/x-ruby"),
+            ("PKGBUILD", Code, "text/x-source"),
+            ("go.sum", Code, "text/x-source"),
+            (".bashrc", Code, "application/x-shellscript"),
+            (".ZSHRC", Code, "application/x-shellscript"),
+            (".gitignore", Text, "text/plain"),
+            (".editorconfig", Text, "text/plain"),
+            (".env", Text, "text/plain"),
+            (".env.production", Text, "text/plain"),
+            (".vimrc", Text, "text/plain"),
+            ("README", Text, "text/plain"),
+            ("LICENSE", Text, "text/plain"),
+            ("Changelog", Text, "text/plain"),
+        ] {
+            let entry = file(name);
+            assert_eq!(category_of(&entry), category, "{name}");
+            assert_eq!(category_of_name(name.as_bytes()), category, "{name}");
+            assert_eq!(mime_of(&entry).as_deref(), Some(mime), "{name}");
+            assert_eq!(viewer_of(name.as_bytes(), "", None), Viewer::Text, "{name}");
+        }
+        for name in [
+            &b"Makefile.bak"[..],
+            b"my-readme",
+            b".envrc.x",
+            b"\xffREADME",
+            b"build",
+            b"workspace",
+        ] {
+            assert_eq!(category_of_name(name), FileCategory::Other, "{name:?}");
+        }
+        assert_eq!(category_of_name(b"README.md"), Markdown);
+        assert_eq!(category_of_name(b".tmux.conf"), Text);
+        assert_eq!(type_of_name(b"Dockerfile"), Some(("text/x-dockerfile", Code)));
+        assert_eq!(type_of_name(b"a.png"), Some(("image/png", Image)));
+        assert_eq!(type_of_name(b"noext"), None);
+    }
+
+    #[test]
+    fn jupyter_notebooks_are_notebooks_that_open_as_text() {
+        assert_eq!(category_of_name(b"Analysis.ipynb"), FileCategory::Notebook);
+        assert_eq!(viewer_of(b"Analysis.ipynb", "", None), Viewer::Text);
+        assert_eq!(viewer_of(b"Notes.one", "", None), Viewer::External);
+    }
+
+    #[test]
+    fn design_media_projects_3d_office_and_packages_get_their_kind_and_open_elsewhere() {
+        use FileCategory::*;
+        let want: [(&[&str], FileCategory); 10] = [
+            (
+                &[
+                    "psb",
+                    "ai",
+                    "ait",
+                    "eps",
+                    "xcf",
+                    "kra",
+                    "ora",
+                    "xd",
+                    "fig",
+                    "sketch",
+                    "afphoto",
+                    "afdesign",
+                    "cdr",
+                    "procreate",
+                    "clip",
+                    "pdn",
+                    "odg",
+                    "otg",
+                    "vsdx",
+                    "vsd",
+                    "jxr",
+                    "mrw",
+                    "3fr",
+                    "iiq",
+                    "x3f",
+                ],
+                Image,
+            ),
+            (
+                &["prproj", "aep", "aet", "drp", "kdenlive", "mlt", "veg", "fcpxml"],
+                Video,
+            ),
+            (
+                &[
+                    "sesx", "als", "flp", "aup", "aup3", "rpp", "cpr", "ptx", "mscz", "mscx",
+                ],
+                Audio,
+            ),
+            (
+                &[
+                    "obj", "fbx", "dae", "usd", "usda", "usdc", "usdz", "ply", "x3d", "wrl", "amf", "max",
+                    "ma", "mb", "c4d", "3dm", "jt", "blend1", "fcstd1", "dwt", "dwf", "f3d", "ipt", "iam",
+                    "catpart", "x_t", "rvt", "ifc", "pln",
+                ],
+                Cad,
+            ),
+            (
+                &[
+                    "ott", "oth", "odm", "stw", "abw", "lwp", "wbk", "wpt", "gdoc", "azw", "kfx", "ps",
+                    "indt", "afpub",
+                ],
+                Document,
+            ),
+            (&["ots", "xla", "xlam", "xlw", "et", "ett", "gsheet"], Spreadsheet),
+            (
+                &[
+                    "otp", "pot", "ppa", "ppam", "sldx", "sldm", "dps", "dpt", "gslides",
+                ],
+                Presentation,
+            ),
+            (
+                &[
+                    "parquet", "avro", "arrow", "feather", "h5", "hdf5", "npy", "npz", "duckdb", "db3",
+                    "lrcat",
+                ],
+                Database,
+            ),
+            (
+                &[
+                    "deb",
+                    "flatpak",
+                    "flatpakref",
+                    "snap",
+                    "ipa",
+                    "msix",
+                    "appx",
+                    "whl",
+                    "nupkg",
+                    "gem",
+                    "crate",
+                    "vsix",
+                    "xpi",
+                ],
+                Package,
+            ),
+            (&["so", "dylib", "wasm"], Executable),
+        ];
+        for (exts, category) in want {
+            for ext in exts {
+                let name = format!("x.{}", ext.to_ascii_uppercase());
+                assert_eq!(category_of_name(name.as_bytes()), category, "{ext}");
+                assert_eq!(viewer_of(name.as_bytes(), "", None), Viewer::External, "{ext}");
+                let mime = mime_of(&file(&name)).unwrap_or_default();
+                if matches!(category, Image | Video | Audio) {
+                    assert!(!shows_in_app(&mime), "{ext} {mime}");
+                }
+            }
+        }
+        assert_eq!(category_of_name(b"x.eot"), Font);
+        assert_eq!(category_of_name(b"x.vdi"), DiskImage);
+        assert_eq!(category_of_name(b"x.wim"), DiskImage);
+        assert_eq!(category_of_name(b"x.tbz"), Archive);
+        assert_eq!(category_of_name(b"x.tzst"), Archive);
+        assert_eq!(viewer_of(b"photo.JFIF", "", None), Viewer::Image);
+        assert!(!shows_in_app("IMAGE/X-XCF ; v=1"));
+        assert!(shows_in_app("image/png"));
+    }
+
+    #[test]
     fn names_shared_with_other_formats_stay_unknown() {
-        for name in ["id_ed25519.pub", "server.key", "graph.dot", "subs.sub"] {
+        for name in [
+            "id_ed25519.pub",
+            "server.key",
+            "graph.dot",
+            "subs.sub",
+            "song.mod",
+            "scene.3ds",
+            "data.dat",
+            "fw.bin",
+        ] {
             assert_eq!(category_of_name(name.as_bytes()), FileCategory::Other, "{name}");
         }
     }

@@ -40,6 +40,9 @@ pub fn thumb_monospace(name: &[u8]) -> bool {
 
 pub fn type_icon(name: &[u8]) -> &'static str {
     let lower = String::from_utf8_lossy(name).to_lowercase();
+    if let Some(icon) = named_type_icon(&lower) {
+        return icon;
+    }
     let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
     match ext {
         e if crate::mime::is_markdown_extension(e) => "types/markdown",
@@ -58,8 +61,47 @@ pub fn type_icon(name: &[u8]) -> &'static str {
         "ini" | "conf" | "cfg" | "properties" => "types/config",
         e if crate::mime::is_systemd_unit_extension(e) => "types/config",
         "rs" => "types/rust",
+        "py" | "pyi" | "pyw" => "types/python",
+        "kt" | "kts" => "types/kotlin",
+        "ts" | "tsx" | "mts" | "cts" => "types/typescript",
+        "c" => "types/c",
+        "cpp" | "cc" | "cxx" | "c++" => "types/cpp",
+        "h" | "hpp" | "hh" | "hxx" => "types/header",
+        "cs" | "csx" => "types/csharp",
+        "swift" => "types/swift",
+        "php" | "phtml" => "types/php",
+        "dockerfile" | "containerfile" => "types/docker",
+        "scala" | "sbt" => "types/scala",
+        "pl" | "pm" => "types/perl",
+        "groovy" => "types/groovy",
+        "gradle" => "types/gradle",
+        "graphql" | "gql" => "types/graphql",
+        "tf" | "tfvars" | "hcl" => "types/terraform",
+        "vue" => "types/vue",
+        "bat" | "cmd" => "types/batch",
+        "rst" => "types/rst",
+        "go" => "types/go",
+        "rb" | "rake" | "gemspec" => "types/ruby",
+        "lua" => "types/lua",
+        "dart" => "types/dart",
+        "mk" | "mak" => "types/make",
         _ => "types/text",
     }
+}
+
+fn named_type_icon(lower: &str) -> Option<&'static str> {
+    Some(match lower {
+        "makefile" | "gnumakefile" => "types/make",
+        "dockerfile" | "containerfile" | ".dockerignore" => "types/docker",
+        "jenkinsfile" => "types/groovy",
+        "gemfile" | "rakefile" | "vagrantfile" | "podfile" | "fastfile" | "brewfile" | "guardfile"
+        | "berksfile" => "types/ruby",
+        "go.mod" | "go.sum" | "go.work" => "types/go",
+        ".gitignore" | ".gitattributes" | ".gitmodules" => "types/gitignore",
+        ".editorconfig" => "types/editorconfig",
+        n if n.ends_with(".gradle.kts") => "types/gradle",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -157,13 +199,64 @@ mod tests {
             ("a.properties", "types/config"),
             ("main.rs", "types/rust"),
             ("notes.txt", "types/text"),
-            ("main.py", "types/text"),
             ("README", "types/text"),
             ("sshd.service", "types/config"),
             ("web.Container", "types/config"),
+            ("main.py", "types/python"),
+            ("stubs.PYI", "types/python"),
+            ("Main.kt", "types/kotlin"),
+            ("build.kts", "types/kotlin"),
+            ("app.ts", "types/typescript"),
+            ("App.tsx", "types/typescript"),
+            ("main.c", "types/c"),
+            ("view.cpp", "types/cpp"),
+            ("view.cc", "types/cpp"),
+            ("view.h", "types/header"),
+            ("view.hpp", "types/header"),
+            ("Program.cs", "types/csharp"),
+            ("App.swift", "types/swift"),
+            ("index.php", "types/php"),
+            ("Dockerfile", "types/docker"),
+            ("Containerfile", "types/docker"),
+            ("web.dockerfile", "types/docker"),
+            (".dockerignore", "types/docker"),
+            ("Main.scala", "types/scala"),
+            ("build.sbt", "types/scala"),
+            ("tool.pl", "types/perl"),
+            ("Tool.pm", "types/perl"),
+            ("Build.groovy", "types/groovy"),
+            ("Jenkinsfile", "types/groovy"),
+            ("build.gradle", "types/gradle"),
+            ("build.gradle.kts", "types/gradle"),
+            ("schema.graphql", "types/graphql"),
+            ("query.gql", "types/graphql"),
+            ("main.tf", "types/terraform"),
+            ("prod.tfvars", "types/terraform"),
+            ("App.vue", "types/vue"),
+            ("run.bat", "types/batch"),
+            ("run.CMD", "types/batch"),
+            ("index.rst", "types/rst"),
+            ("main.go", "types/go"),
+            ("go.mod", "types/go"),
+            ("go.sum", "types/go"),
+            ("app.rb", "types/ruby"),
+            ("Gemfile", "types/ruby"),
+            ("Rakefile", "types/ruby"),
+            ("init.lua", "types/lua"),
+            ("main.dart", "types/dart"),
+            ("Makefile", "types/make"),
+            ("GNUmakefile", "types/make"),
+            ("rules.mk", "types/make"),
+            (".gitignore", "types/gitignore"),
+            (".gitattributes", "types/gitignore"),
+            (".editorconfig", "types/editorconfig"),
+            ("notes.gitignore.txt", "types/text"),
+            ("my-makefile", "types/text"),
         ];
+        let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../qml/icons");
         for (name, icon) in cases {
             assert_eq!(type_icon(name.as_bytes()), icon, "{name}");
+            assert!(icons.join(format!("{icon}.svg")).is_file(), "{icon}");
         }
     }
 }
