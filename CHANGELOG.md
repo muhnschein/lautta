@@ -31,6 +31,7 @@
 - When compressing fails because a file can't be read, the message names that file and says it couldn't be opened ([#471](https://github.com/muhnschein/lautta/issues/471)).
 - A transfer waiting for its server tries again by itself, first after 15 seconds, then less often, up to every 5 minutes. Before, it waited until the phone changed network ([#467](https://github.com/muhnschein/lautta/issues/467)).
 - Closing Lautta during a copy on the phone no longer leaves a hidden `.lautta-tmp` file behind ([#495](https://github.com/muhnschein/lautta/issues/495)).
+- A tiny SVG picture built to blow up when drawn no longer freezes or crashes Lautta. Pictures that repeat text or shapes millions of times are now refused with "too complex to show" ([#473](https://github.com/muhnschein/lautta/issues/473), [#474](https://github.com/muhnschein/lautta/issues/474)).
 
 ## 1.1.1
 
