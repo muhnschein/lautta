@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Servere du legger til under Innstillinger › Kontoer, vises her.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Denne mappen fører tilbake til en mappe som inneholder den, så Lautta hoppet over den.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Dette er en lenke til noe utenfor det du valgte, så Lautta hoppet over den.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 ble endret mens Lautta kopierte den. Prøv igjen når ingen annen app endrer den.</translation>

@@ -161,7 +161,7 @@ Page {
                         wrapMode: Text.WordWrap
                     }
                     Label {
-                        visible: model.state === "failed" && page.finished
+                        visible: retryable && page.finished
                         height: visible ? implicitHeight : 0
                         //% "Retry"
                         text: qsTrId("lautta-xfr-item-retry")

@@ -2794,6 +2794,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Šeit parādās serveri, ko pievieno sadaļā „Iestatījumi › Konti“.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Šī mape ved atpakaļ uz mapi, kurā tā atrodas, tāpēc Lautta to izlaida.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Šī ir saite uz kaut ko ārpus jūsu izvēles, tāpēc Lautta to izlaida.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 mainījās, kamēr Lautta to kopēja. Mēģiniet vēlreiz, kad neviena cita lietotne to nemaina.</translation>

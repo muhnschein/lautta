@@ -207,6 +207,8 @@ pub struct ItemExtra {
     pub resolution: Option<ConflictChoice>,
     #[serde(default)]
     pub keep_source: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,6 +236,7 @@ impl TransferItem {
             proposed_name: self.plan.proposed_name.clone(),
             resolution: self.plan.resolution,
             keep_source: self.plan.keep_source,
+            failure: self.plan.failure.clone(),
         }
     }
 }
@@ -340,12 +343,16 @@ impl Transfer {
             .enumerate()
             .map(|(n, p)| TransferItem {
                 seq: u32::try_from(n).unwrap_or(u32::MAX),
+                state: if p.failure.is_some() {
+                    ItemState::Failed
+                } else {
+                    ItemState::Pending
+                },
+                error: p.failure.clone(),
                 plan: p,
-                state: ItemState::Pending,
                 committed: 0,
                 temp_name: None,
                 attempts: 0,
-                error: None,
             })
             .collect();
         let mut t = Transfer {

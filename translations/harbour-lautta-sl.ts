@@ -2850,6 +2850,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Tu se prikažejo strežniki, ki jih dodaš v Nastavitve › Računi.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Ta mapa vodi nazaj v mapo, ki jo vsebuje, zato jo je Lautta preskočila.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>To je povezava na nekaj zunaj vaše izbire, zato jo je Lautta preskočila.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 se je spremenil, medtem ko ga je Lautta kopirala. Poskusite znova, ko ga ne bo spreminjala nobena druga aplikacija.</translation>

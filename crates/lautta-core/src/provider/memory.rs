@@ -42,6 +42,7 @@ struct State {
     holds: HashMap<(String, VPath), (oneshot::Sender<()>, oneshot::Receiver<()>)>,
     root_at: Vec<u8>,
     deep_etags: bool,
+    hides_links: bool,
     mounts: Vec<VPath>,
 }
 
@@ -98,6 +99,12 @@ impl MemoryProvider {
     pub fn with_deep_etags(mut self) -> MemoryProvider {
         self.lock().deep_etags = true;
         self.caps.raw.insert(cap::DEEP_ETAGS.to_owned());
+        self
+    }
+
+    pub fn hiding_links(mut self) -> MemoryProvider {
+        self.lock().hides_links = true;
+        self.caps.raw.remove(cap::SYMLINKS);
         self
     }
 
@@ -331,7 +338,7 @@ impl MemoryProvider {
         st.nodes
             .iter()
             .filter(|(p, _)| !p.is_root() && p.parent().as_ref() == Some(dir))
-            .map(|(p, n)| Self::entry_for(p, n, st, false))
+            .map(|(p, n)| Self::entry_for(p, n, st, st.hides_links))
             .collect()
     }
 
@@ -363,20 +370,26 @@ fn ensure_parents(st: &mut State, p: &VPath) {
 }
 
 const MAX_HOPS: usize = 40;
+const SERVER_SIDE_HOPS: usize = 8;
 
 fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
     let names: Vec<&[u8]> = path.components().collect();
     let mut cur = VPath::root();
+    let mut hops = 0;
+    let max_hops = if st.hides_links {
+        SERVER_SIDE_HOPS
+    } else {
+        MAX_HOPS
+    };
     for (i, name) in names.iter().enumerate() {
         let Ok(mut next) = cur.join(name) else {
             return path.clone();
         };
         let follow = follow_last || i + 1 < names.len();
-        let mut hops = 0;
         while let (true, Some(Node::Link { target })) = (follow, st.nodes.get(&next)) {
             hops += 1;
             match resolve_link(&next, target, &st.root_at) {
-                Some(t) if hops <= MAX_HOPS => next = t,
+                Some(t) if hops <= max_hops => next = t,
                 _ => return path.clone(),
             }
         }
@@ -476,7 +489,7 @@ impl Provider for MemoryProvider {
             .nodes
             .get(&real)
             .ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
-        let mut entry = Self::entry_for(&real, node, &st, follow);
+        let mut entry = Self::entry_for(&real, node, &st, follow || st.hides_links);
         entry.name = path.name().unwrap_or(b"").to_vec();
         Ok(entry)
     }

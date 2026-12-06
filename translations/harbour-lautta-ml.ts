@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>ക്രമീകരണങ്ങൾ › അക്കൗണ്ടുകൾ എന്നതിൽ ചേർക്കുന്ന സെർവറുകൾ ഇവിടെ കാണാം.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>ഈ ഫോൾഡർ അതിനെ ഉൾക്കൊള്ളുന്ന ഒരു ഫോൾഡറിലേക്ക് തിരികെ നയിക്കുന്നു, അതിനാൽ Lautta ഇത് ഒഴിവാക്കി.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>ഇത് നിങ്ങൾ തിരഞ്ഞെടുത്തതിന് പുറത്തുള്ള ഒന്നിലേക്കുള്ള ലിങ്കാണ്, അതിനാൽ Lautta ഇത് ഒഴിവാക്കി.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta പകർത്തുന്നതിനിടെ %1 മാറി. മറ്റൊരു ആപ്പും ഇത് മാറ്റാത്തപ്പോൾ വീണ്ടും ശ്രമിക്കുക.</translation>

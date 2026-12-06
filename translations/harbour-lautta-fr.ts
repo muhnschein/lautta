@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Les serveurs ajoutés dans Paramètres › Comptes apparaissent ici.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Ce dossier ramène dans un dossier qui le contient, Lautta l&apos;a donc ignoré.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Il s&apos;agit d&apos;un lien vers un élément hors de votre sélection, Lautta l&apos;a donc ignoré.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 a changé pendant que Lautta le copiait. Réessayez lorsqu&apos;aucune autre application ne le modifie.</translation>

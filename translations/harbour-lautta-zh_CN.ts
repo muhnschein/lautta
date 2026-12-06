@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>在“设置 › 账户”中添加的服务器会显示在这里。</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>此文件夹会绕回包含它的文件夹，因此 Lautta 已跳过它。</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>这是指向你所选内容之外的链接，因此 Lautta 已跳过它。</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta 复制 %1 时它发生了变化。请在没有其他应用更改它时重试。</translation>

@@ -130,6 +130,12 @@ fn text_for_other(kind: ErrorKind, ctx: &MessageContext) -> String {
         ErrorKind::PasswordRequired => format!("{it} is locked. Open it and enter its password."),
         ErrorKind::WrongPassword => format!("Wrong password for {it}."),
         ErrorKind::TooMuchMemory => format!("Can't open {it}. It needs more memory than Lautta allows."),
+        ErrorKind::LinkLoop => {
+            "This folder leads back into a folder that contains it, so Lautta skipped it.".to_owned()
+        }
+        ErrorKind::LinkOutside => {
+            "This is a link to something outside what you chose, so Lautta skipped it.".to_owned()
+        }
         ErrorKind::SourceChanged => {
             format!("{it} changed while Lautta was copying it. Try again when no other app is changing it.")
         }
