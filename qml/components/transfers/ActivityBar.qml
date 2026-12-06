@@ -105,7 +105,7 @@ Item {
             ProgressCircle {
                 anchors.fill: parent
                 visible: bar.mode === "running" || bar.mode === "paused"
-                value: bar.summary && bar.summary.bytesTotal > 0 ? bar.summary.bytesDone / bar.summary.bytesTotal : 0
+                value: bar.summary ? TransferText.doneFraction(bar.summary) : 0
                 progressColor: Theme.highlightColor
                 backgroundColor: Theme.rgba(Theme.primaryColor, Theme.opacityFaint)
                 borderWidth: Theme.paddingSmall / 2

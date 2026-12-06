@@ -23,6 +23,7 @@ pub struct Transfers {
     waitingCount: qt_property!(i32; NOTIFY changed),
     questionCount: qt_property!(i32; NOTIFY changed),
     busy: qt_property!(bool; NOTIFY changed),
+    itemsDone: qt_property!(i64; NOTIFY changed),
     bytesDone: qt_property!(i64; NOTIFY changed),
     bytesTotal: qt_property!(i64; NOTIFY changed),
     rate: qt_property!(i64; NOTIFY changed),
@@ -199,6 +200,7 @@ impl Transfers {
             a.waiting as i32,
             questions as i32,
             busy,
+            to_i64(a.items_done),
             to_i64(a.bytes_done),
             to_i64(a.bytes_total),
             to_i64(a.rate),
@@ -211,6 +213,7 @@ impl Transfers {
             self.waitingCount,
             self.questionCount,
             self.busy,
+            self.itemsDone,
             self.bytesDone,
             self.bytesTotal,
             self.rate,
@@ -226,6 +229,7 @@ impl Transfers {
             self.waitingCount,
             self.questionCount,
             self.busy,
+            self.itemsDone,
             self.bytesDone,
             self.bytesTotal,
             self.rate,
@@ -441,5 +445,26 @@ impl Transfers {
     fn summaryJson(&self, id: i64) -> QString {
         let text = core().and_then(|c| super::items::summary_json(&c, id, &self.book));
         QString::from(text.unwrap_or_default().as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transfer_that_only_counts_items_still_reports_each_step() {
+        let mut t = Transfers::default();
+        let mut a = Aggregate {
+            active: 1,
+            unfinished: 1,
+            items_done: 1,
+            ..Aggregate::default()
+        };
+        assert!(t.apply_summary(&a, 0, true));
+        assert!(!t.apply_summary(&a, 0, true), "nothing new");
+        a.items_done = 2;
+        assert!(t.apply_summary(&a, 0, true), "one more item, no bytes");
+        assert_eq!(t.itemsDone, 2);
     }
 }

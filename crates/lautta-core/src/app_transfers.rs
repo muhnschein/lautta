@@ -177,6 +177,7 @@ pub struct Aggregate {
     pub waiting: usize,
     pub paused: usize,
     pub unfinished: usize,
+    pub items_done: u64,
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub rate: u64,
@@ -216,12 +217,13 @@ impl ProgressBook {
 
     pub fn aggregate(&self, list: &[TransferSummary]) -> Aggregate {
         let mut a = Aggregate::default();
-        let (mut paused_done, mut paused_total) = (0, 0);
+        let (mut paused_done, mut paused_total, mut paused_items) = (0, 0, 0);
         for s in list {
             match group_of(s.state) {
                 TransferGroup::Active => {
                     let (done, rate, _) = self.of(s);
                     a.active += 1;
+                    a.items_done += s.items_done;
                     a.bytes_done += done;
                     a.bytes_total += s.bytes_total;
                     a.rate += rate;
@@ -231,12 +233,13 @@ impl ProgressBook {
                     a.paused += 1;
                     paused_done += self.of(s).0;
                     paused_total += s.bytes_total;
+                    paused_items += s.items_done;
                 }
                 _ => {}
             }
         }
         if a.active == 0 {
-            (a.bytes_done, a.bytes_total) = (paused_done, paused_total);
+            (a.bytes_done, a.bytes_total, a.items_done) = (paused_done, paused_total, paused_items);
         }
         a.unfinished = a.active + a.waiting + a.paused;
         a.eta_secs = (a.rate > 0).then(|| a.bytes_total.saturating_sub(a.bytes_done) / a.rate);
@@ -438,6 +441,16 @@ mod tests {
     }
 
     fn summary(id: i64, state: TransferState, done: u64, total: u64) -> TransferSummary {
+        items_summary(id, state, done, total, 0)
+    }
+
+    fn items_summary(
+        id: i64,
+        state: TransferState,
+        done: u64,
+        total: u64,
+        items_done: u64,
+    ) -> TransferSummary {
         TransferSummary {
             id,
             kind: OperationKind::Copy,
@@ -450,11 +463,33 @@ mod tests {
             bytes_total: total,
             bytes_done: done,
             items_total: 1,
-            items_done: 0,
+            items_done,
             items_failed: 0,
             error: None,
             options: TransferOptions::default(),
         }
+    }
+
+    #[test]
+    fn aggregate_counts_finished_items_of_moving_transfers_or_else_of_paused_ones() {
+        use TransferState::*;
+        let book = ProgressBook::default();
+        let moving = [
+            items_summary(1, Running, 0, 0, 30),
+            items_summary(2, Running, 0, 0, 12),
+            items_summary(3, Paused, 0, 0, 500),
+            items_summary(4, Completed, 0, 0, 7000),
+        ];
+        assert_eq!(
+            book.aggregate(&moving).items_done,
+            42,
+            "items alone move a trash run"
+        );
+        let resting = [
+            items_summary(3, Paused, 0, 0, 500),
+            items_summary(4, Completed, 0, 0, 7000),
+        ];
+        assert_eq!(book.aggregate(&resting).items_done, 500);
     }
 
     #[test]

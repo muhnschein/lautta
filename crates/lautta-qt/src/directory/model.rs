@@ -36,6 +36,7 @@ use tokio::task::AbortHandle;
 const BATCH_EVERY: std::time::Duration = std::time::Duration::from_millis(120);
 const SUGGEST_SAMPLE: usize = 64;
 const QUIET_AFTER_LISTINGS_OF: std::time::Duration = std::time::Duration::from_secs(1);
+const REST_PER_LISTING: u32 = 3;
 const ROLE_BASE: i32 = 0x0100;
 const ROLES: [&str; 26] = [
     "name",
@@ -606,7 +607,7 @@ impl DirectoryModel {
             .listing_started
             .map(|started| started.elapsed())
             .filter(|took| *took >= QUIET_AFTER_LISTINGS_OF)
-            .map(|took| std::time::Instant::now() + took);
+            .map(|took| std::time::Instant::now() + took * REST_PER_LISTING);
         if std::mem::take(&mut self.dirty) {
             self.refresh_when_quiet();
         }
@@ -1469,12 +1470,14 @@ mod tests {
     }
 
     #[test]
-    fn a_change_soon_after_a_slow_listing_waits_as_long_as_that_listing_took() {
+    fn a_change_soon_after_a_slow_listing_waits_three_times_as_long_as_that_listing_took() {
         let mut m = on_server();
         listed_in(&mut m, std::time::Duration::from_secs(60));
         let wait = m.quiet_until.map(|t| t - std::time::Instant::now());
         assert!(
-            wait.is_some_and(|w| w > std::time::Duration::from_secs(59)),
+            wait.is_some_and(
+                |w| w > std::time::Duration::from_secs(179) && w < std::time::Duration::from_secs(181)
+            ),
             "{wait:?}"
         );
         m.on_watch(m.generation);
