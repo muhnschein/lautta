@@ -167,7 +167,7 @@ pub(crate) async fn hides_links(provider: &dyn Provider) -> bool {
     !provider.known_capabilities().await.has(cap::SYMLINKS)
 }
 
-pub(crate) async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
+async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
     let mut out = Vec::new();
     if !hidden_links {
         return out;

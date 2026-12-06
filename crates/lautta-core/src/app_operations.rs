@@ -23,6 +23,7 @@ use crate::vpath::{display_name, validate_name};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -637,6 +638,7 @@ impl Core {
             .collect();
         let final_name = free_name(file_name.as_bytes(), &taken);
         let target = dest_dir.join(&final_name)?;
+        opts.writing = being_written(&final_name);
         opts.total_hint = self.measure(sources).await.ok().map(|m| m.bytes);
         opts.spool_dir = Some(self.paths.cache_dir());
         match self.locations.to_local_path(&target) {
@@ -801,12 +803,17 @@ pub(crate) fn free_name(name: &[u8], taken: &HashSet<Vec<u8>>) -> Vec<u8> {
     }
 }
 
+fn being_written(name: &[u8]) -> Vec<Vec<u8>> {
+    vec![name.to_vec(), part_name(name)]
+}
+
+fn part_name(name: &[u8]) -> Vec<u8> {
+    [b".".as_slice(), name, b".lautta-part"].concat()
+}
+
 fn part_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    path.with_file_name(format!(".{name}.lautta-part"))
+    let name = path.file_name().map(OsStrExt::as_bytes).unwrap_or_default();
+    path.with_file_name(std::ffi::OsStr::from_bytes(&part_name(name)))
 }
 
 async fn compress_remote(

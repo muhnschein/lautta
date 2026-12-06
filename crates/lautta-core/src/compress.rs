@@ -4,7 +4,7 @@ mod zipstream;
 
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
-use crate::ops::plan::{children, hides_links, listing_print, prints_above, repeats, Print};
+use crate::ops::plan::{children, hides_links, listing_print, repeats, Print};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
@@ -70,6 +70,7 @@ pub struct CompressOptions {
     pub progress: ProgressSink,
     pub cancel: Arc<AtomicBool>,
     pub password: Option<Password>,
+    pub writing: Vec<Vec<u8>>,
 }
 
 impl CompressOptions {
@@ -81,6 +82,7 @@ impl CompressOptions {
             spool_dir: None,
             room: Room::default(),
             password: None,
+            writing: Vec::new(),
             progress: no_progress(),
             cancel: Arc::new(AtomicBool::new(false)),
         }
@@ -426,7 +428,9 @@ impl Walker<'_> {
         let hidden_links = hides_links(provider.as_ref()).await;
         let mut loops = Loops {
             hidden_links,
-            above: prints_above(provider.as_ref(), &uri.path, hidden_links).await,
+            above: self
+                .prints_above(provider.as_ref(), &uri.path, hidden_links)
+                .await,
             path: Vec::new(),
         };
         let mut stack = vec![Item {
@@ -449,6 +453,31 @@ impl Walker<'_> {
         Ok(())
     }
 
+    fn print(&self, listing: &[Entry], hidden_links: bool) -> Print {
+        if !hidden_links {
+            return None;
+        }
+        let before: Vec<Entry> = listing
+            .iter()
+            .filter(|e| !self.opts.writing.contains(&e.name))
+            .cloned()
+            .collect();
+        listing_print(&before, true)
+    }
+
+    async fn prints_above(&self, provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
+        let mut out = Vec::new();
+        if !hidden_links {
+            return out;
+        }
+        for dir in path.ancestors() {
+            if let Ok(listing) = children(provider, &dir).await {
+                out.push(self.print(&listing, true));
+            }
+        }
+        out
+    }
+
     fn meta(item: &Item) -> EntryMeta {
         EntryMeta {
             path: item.name.clone(),
@@ -465,7 +494,7 @@ impl Walker<'_> {
         let children = children(item.provider.as_ref(), &item.path)
             .await
             .map_err(|e| e.about(&item.uri()))?;
-        let print = listing_print(&children, loops.hidden_links);
+        let print = self.print(&children, loops.hidden_links);
         if repeats(print, &loops.path) || repeats(print, &loops.above) {
             self.stats.skipped += 1;
             return Ok(());
