@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
+import itertools
+import math
 import pathlib
 import re
 import sys
@@ -14,9 +16,11 @@ TILT = -18
 LANES, COLUMNS = 13, 11
 STEP, PITCH, GLYPH = 46, 44, 26
 STROKE = 1.5
-GLYPHS = ["file-database-28", "file-video-28", "file-document-28", "types/text", "types/markdown", "link",
-          "types/json", "file-folder-28", "server", "home", "file-package-28", "lock", "types/shell", "dir-copy",
-          "file-image-28", "file-audio-28", "file-archive-28", "types/rust"]
+LIT_GLYPHS = ["file-database-28", "file-video-28", "file-document-28", "types/text", "types/markdown", "link",
+              "types/json", "file-folder-28", "server", "home", "file-package-28", "lock", "types/shell", "dir-copy",
+              "file-image-28", "file-audio-28", "file-archive-28", "types/rust"]
+PLACES = ["link", "server", "home", "lock", "dir-copy"]
+MIX_STRIDE = 7
 FAINT = {0: 0.55, 2: 0.55, 3: 0.42}
 
 
@@ -24,10 +28,35 @@ def lit(lane):
     return lane % 4 == 1
 
 
+def families():
+    kinds = sorted(p.stem for p in ICONS.glob("file-*-28.svg"))
+    folders = [k for k in kinds if k.startswith("file-folder")]
+    files = [k for k in kinds if k not in folders]
+    badges = sorted(f"types/{p.stem}" for p in (ICONS / "types").glob("*.svg"))
+    return [badges, files, folders, PLACES]
+
+
+def spread(groups):
+    ranked = sorted(((i + 0.5) / len(g), n, i) for n, g in enumerate(groups) for i in range(len(g)))
+    return [groups[n][i] for _, n, i in ranked]
+
+
+def mix():
+    even = spread(families())
+    stride = next(k for k in itertools.count(MIX_STRIDE) if math.gcd(k, len(even)) == 1)
+    return [even[i * stride % len(even)] for i in range(len(even))]
+
+
+MIX = mix()
+
+
 def glyph_at(lane, column):
-    if lit(lane) and column % 4 == (lane // 4) % 4:
+    if not lit(lane):
+        faint_lane = lane - (lane + 2) // 4
+        return MIX[(faint_lane * COLUMNS + column) % len(MIX)]
+    if column % 4 == (lane // 4) % 4:
         return "lautta"
-    return GLYPHS[(lane * COLUMNS + column) % len(GLYPHS)]
+    return LIT_GLYPHS[(lane * COLUMNS + column) % len(LIT_GLYPHS)]
 
 
 def parse(name):
@@ -35,7 +64,7 @@ def parse(name):
     head, body = re.search(r"<svg([^>]*)>(.*)</svg>", text, re.S).groups()
     box = [float(v) for v in re.search(r'viewBox="([^"]*)"', head).group(1).split()]
     keep = dict(re.findall(r'\b(fill|stroke|stroke-linecap|stroke-linejoin)="([^"]*)"', head))
-    return box, keep, "".join(line.strip() for line in body.splitlines())
+    return box, keep, re.sub(r">\s+<", "><", re.sub(r"\s+", " ", body)).strip()
 
 
 def glyph(name, x, y):
