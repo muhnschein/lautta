@@ -243,3 +243,17 @@ fn entries_left_out_of_an_archive_become_failed_items_named_where_they_would_hav
         .iter()
         .all(|i| i.kind == Kind::File && i.failure.as_deref() == Some("InvalidName")));
 }
+
+#[test]
+fn an_archive_being_written_goes_by_its_name_and_by_its_part_file_name() {
+    let names = being_written("bündel.zip".as_bytes());
+    let part = part_path(Path::new("/x/bündel.zip"));
+    assert_eq!(
+        names,
+        [
+            "bündel.zip".as_bytes().to_vec(),
+            part.file_name().unwrap().as_bytes().to_vec()
+        ]
+    );
+    assert_eq!(part, Path::new("/x/.bündel.zip.lautta-part"));
+}

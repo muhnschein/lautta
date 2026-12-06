@@ -4,6 +4,7 @@ mod zipstream;
 
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
+use crate::ops::plan::{children, hides_links, listing_print, repeats, Print};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
@@ -69,6 +70,7 @@ pub struct CompressOptions {
     pub progress: ProgressSink,
     pub cancel: Arc<AtomicBool>,
     pub password: Option<Password>,
+    pub writing: Vec<Vec<u8>>,
 }
 
 impl CompressOptions {
@@ -80,6 +82,7 @@ impl CompressOptions {
             spool_dir: None,
             room: Room::default(),
             password: None,
+            writing: Vec::new(),
             progress: no_progress(),
             cancel: Arc::new(AtomicBool::new(false)),
         }
@@ -384,6 +387,13 @@ struct Item {
     path: VPath,
     name: Vec<u8>,
     entry: Entry,
+    depth: usize,
+}
+
+struct Loops {
+    hidden_links: bool,
+    above: Vec<Print>,
+    path: Vec<Print>,
 }
 
 impl Item {
@@ -415,23 +425,57 @@ impl Walker<'_> {
             .stat(&uri.path, false, Lane::Bulk)
             .await
             .map_err(|e| e.about(uri))?;
+        let hidden_links = hides_links(provider.as_ref()).await;
+        let mut loops = Loops {
+            hidden_links,
+            above: self
+                .prints_above(provider.as_ref(), &uri.path, hidden_links)
+                .await,
+            path: Vec::new(),
+        };
         let mut stack = vec![Item {
             provider,
             location: uri.location.clone(),
             path: uri.path.clone(),
             name,
             entry,
+            depth: 0,
         }];
         while let Some(item) = stack.pop() {
             self.check_cancel()?;
             match item.entry.kind {
-                Kind::Dir => self.add_dir(item, &mut stack).await?,
+                Kind::Dir => self.add_dir(item, &mut stack, &mut loops).await?,
                 Kind::File => self.add_file(&item).await?,
                 Kind::Symlink => self.add_link(&item).await?,
                 _ => self.stats.skipped += 1,
             }
         }
         Ok(())
+    }
+
+    fn print(&self, listing: &[Entry], hidden_links: bool) -> Print {
+        if !hidden_links {
+            return None;
+        }
+        let before: Vec<Entry> = listing
+            .iter()
+            .filter(|e| !self.opts.writing.contains(&e.name))
+            .cloned()
+            .collect();
+        listing_print(&before, true)
+    }
+
+    async fn prints_above(&self, provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
+        let mut out = Vec::new();
+        if !hidden_links {
+            return out;
+        }
+        for dir in path.ancestors() {
+            if let Ok(listing) = children(provider, &dir).await {
+                out.push(self.print(&listing, true));
+            }
+        }
+        out
     }
 
     fn meta(item: &Item) -> EntryMeta {
@@ -445,14 +489,20 @@ impl Walker<'_> {
         }
     }
 
-    async fn add_dir(&mut self, item: Item, stack: &mut Vec<Item>) -> Result<()> {
-        self.send(Msg::Entry(Self::meta(&item))).await?;
-        self.stats.dirs += 1;
-        let mut children = crate::provider::list_all(item.provider.as_ref(), &item.path, Lane::Bulk)
+    async fn add_dir(&mut self, item: Item, stack: &mut Vec<Item>, loops: &mut Loops) -> Result<()> {
+        loops.path.truncate(item.depth);
+        let children = children(item.provider.as_ref(), &item.path)
             .await
             .map_err(|e| e.about(&item.uri()))?;
-        children.sort_by(|a, b| b.name.cmp(&a.name));
-        for child in children {
+        let print = self.print(&children, loops.hidden_links);
+        if repeats(print, &loops.path) || repeats(print, &loops.above) {
+            self.stats.skipped += 1;
+            return Ok(());
+        }
+        loops.path.push(print);
+        self.send(Msg::Entry(Self::meta(&item))).await?;
+        self.stats.dirs += 1;
+        for child in children.into_iter().rev() {
             validate_name(&child.name)?;
             let mut name = item.name.clone();
             name.push(b'/');
@@ -463,6 +513,7 @@ impl Walker<'_> {
                 path: item.path.join(&child.name)?,
                 name,
                 entry: child,
+                depth: item.depth + 1,
             });
         }
         Ok(())

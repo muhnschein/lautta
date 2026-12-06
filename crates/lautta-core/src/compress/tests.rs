@@ -925,3 +925,103 @@ async fn a_source_that_cannot_be_reached_is_named_in_the_error() {
     .unwrap_err();
     assert_eq!(err.subject, Some(uri("mem", "single.txt")));
 }
+
+#[tokio::test]
+async fn a_server_folder_that_leads_back_into_a_folder_above_it_is_left_out() {
+    let mem = MemoryProvider::default().hiding_links();
+    mem.add_file("s/a/x", b"1", 0);
+    mem.add_symlink("s/a/up", "..");
+    mem.add_symlink("s/a/me", ".");
+    mem.add_file("s/b", b"22", 0);
+    let resolver = StaticResolver::default().with("mem", Arc::new(mem));
+    for source in ["s", "s/a"] {
+        let sink = SharedBuf::default();
+        let stats = compress(
+            &resolver,
+            &[uri("mem", source)],
+            sink.clone(),
+            &CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+        let mut z = zip::ZipArchive::new(io::Cursor::new(sink.bytes())).unwrap();
+        let names: Vec<String> = (0..z.len())
+            .map(|i| z.by_index(i).unwrap().name().unwrap().into_owned())
+            .collect();
+        let expected: &[&str] = if source == "s" {
+            &["s/", "s/a/", "s/a/x", "s/b"]
+        } else {
+            &["a/", "a/x"]
+        };
+        assert_eq!(names, expected, "{source}");
+        assert_eq!(stats.skipped, 2, "{source}");
+    }
+}
+
+#[tokio::test]
+async fn the_same_listing_in_a_sibling_is_compressed_in_full() {
+    let mem = MemoryProvider::default().hiding_links();
+    for dir in ["s/one", "s/two", "s/one/again"] {
+        mem.add_file(&format!("{dir}/x"), b"1", 0);
+        mem.add_file(&format!("{dir}/y"), b"1", 0);
+    }
+    let resolver = StaticResolver::default().with("mem", Arc::new(mem));
+    let sink = SharedBuf::default();
+    let stats = compress(
+        &resolver,
+        &[uri("mem", "s")],
+        sink.clone(),
+        &CompressOptions::new(ArchiveKind::Zip),
+    )
+    .await
+    .unwrap();
+    assert_eq!((stats.dirs, stats.files, stats.skipped), (4, 6, 0));
+}
+
+#[derive(Clone)]
+struct IntoServer {
+    mem: MemoryProvider,
+    at: &'static str,
+    buf: SharedBuf,
+}
+
+impl Write for IntoServer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.buf.write(buf)?;
+        self.mem.add_file(self.at, &self.buf.bytes(), 0);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Sink for IntoServer {}
+
+#[tokio::test]
+async fn a_loop_back_into_the_folder_the_archive_goes_to_leaves_out_the_archive_too() {
+    let mem = MemoryProvider::default().hiding_links();
+    mem.add_file("s/x/f", &noise(400_000, 7), 0);
+    mem.add_symlink("s/x/up", "..");
+    mem.add_file("s/other", b"22", 0);
+    let resolver = StaticResolver::default().with("mem", Arc::new(mem.clone()));
+    let sink = IntoServer {
+        mem,
+        at: "s/x.zip",
+        buf: SharedBuf::default(),
+    };
+    let opts = CompressOptions {
+        writing: vec![b"x.zip".to_vec(), b".x.zip.lautta-part".to_vec()],
+        ..CompressOptions::new(ArchiveKind::Zip)
+    };
+    let stats = compress(&resolver, &[uri("mem", "s/x")], sink.clone(), &opts)
+        .await
+        .unwrap();
+    let mut z = zip::ZipArchive::new(io::Cursor::new(sink.buf.bytes())).unwrap();
+    let names: Vec<String> = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    assert_eq!(names, ["x/", "x/f"]);
+    assert_eq!(stats.skipped, 1);
+}
