@@ -138,7 +138,7 @@ cpp! {{
 
     static QList<QPointer<LauttaPlayer>> &lauttaIdlePlayers()
     {
-        static QList<QPointer<LauttaPlayer>> idle;
+        static thread_local QList<QPointer<LauttaPlayer>> idle;
         return idle;
     }
 
@@ -1038,7 +1038,8 @@ mod tests {
             steps << (early->player != first ? "fresh-before-the-page-is-gone" : "reused-too-early");
             lauttaMediaFree(early);
             lauttaMediaFree(b);
-            QCoreApplication::processEvents();
+            QEventLoop loop;
+            loop.processEvents();
             const int alive = int(!first.isNull()) + int(!second.isNull());
             steps << QString::number(alive);
             LauttaMedia *next = lauttaMediaNew();
@@ -1048,7 +1049,7 @@ mod tests {
             steps << (other->player != next->player ? "own" : "shared");
             lauttaMediaFree(next);
             lauttaMediaFree(other);
-            QCoreApplication::processEvents();
+            loop.processEvents();
             return steps.join(QLatin1Char(' '));
         });
         assert_eq!(
