@@ -23,11 +23,47 @@ class Pattern(unittest.TestCase):
         rows = [[c for c in range(cl.COLUMNS) if cl.glyph_at(n, c) == "lautta"] for n in range(cl.LANES)]
         self.assertEqual(rows, [[], [0, 4, 8], [], [], [], [1, 5, 9], [], [], [], [2, 6, 10], [], [], []])
 
-    def test_other_glyphs_cycle_through_own_icons(self):
-        names = {cl.glyph_at(n, c) for n in range(cl.LANES) for c in range(cl.COLUMNS)}
-        self.assertEqual(names, set(cl.GLYPHS) | {"lautta"})
+    def test_lit_lanes_keep_their_own_glyph_cycle(self):
+        for n in [1, 5, 9]:
+            for c in range(cl.COLUMNS):
+                if cl.glyph_at(n, c) != "lautta":
+                    self.assertEqual(cl.glyph_at(n, c), cl.LIT_GLYPHS[(n * cl.COLUMNS + c) % len(cl.LIT_GLYPHS)])
+
+    def test_faint_lanes_show_every_file_folder_and_badge_glyph(self):
+        faint = [n for n in range(cl.LANES) if not cl.lit(n)]
+        names = {cl.glyph_at(n, c) for n in faint for c in range(cl.COLUMNS)}
+        badges = {f"types/{p.stem}" for p in (cl.ICONS / "types").glob("*.svg")}
+        kinds = {p.stem for p in cl.ICONS.glob("file-*-28.svg")}
+        self.assertGreater(len(badges), 40)
+        self.assertIn("file-folder-music-28", kinds)
+        self.assertEqual(names, badges | kinds | {"link", "server", "home", "lock", "dir-copy"})
         for name in names:
             self.assertTrue((cl.ICONS / f"{name}.svg").exists(), name)
+
+    def test_faint_lanes_run_on_through_the_mix(self):
+        faint = [n for n in range(cl.LANES) if not cl.lit(n)]
+        cells = [cl.glyph_at(n, c) for n in faint for c in range(cl.COLUMNS)]
+        self.assertEqual(cells, [cl.MIX[i % len(cl.MIX)] for i in range(len(cells))])
+
+    def test_families_keep_badges_files_folders_and_places_apart(self):
+        badges, files, folders, places = cl.families()
+        self.assertTrue(all(b.startswith("types/") for b in badges))
+        self.assertTrue(files and not any(f.startswith("file-folder") for f in files))
+        self.assertIn("file-folder-28", folders)
+        self.assertTrue(all(f.startswith("file-folder") for f in folders))
+        self.assertEqual(places, cl.PLACES)
+        for family in (badges, files, folders):
+            self.assertEqual(family, sorted(family))
+
+    def test_spread_interleaves_families_by_share(self):
+        self.assertEqual(cl.spread([["a", "b", "c", "d"], ["x", "y"], ["p"]]), ["a", "x", "b", "p", "c", "y", "d"])
+        self.assertEqual(cl.spread([["a", "b"], ["x", "y"]]), ["a", "x", "b", "y"])
+
+    def test_mix_steps_through_spread_by_stride_coprime_with_its_length(self):
+        for size, stride in [(80, 7), (14, 9), (7, 8)]:
+            with mock.patch.object(cl, "families", return_value=[[f"g{i}" for i in range(size)]]):
+                got = cl.mix()
+            self.assertEqual(got, [f"g{i * stride % size}" for i in range(size)])
 
 
 class Drawing(unittest.TestCase):

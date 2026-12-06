@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Lautta's cover on the home screen shows many more of its icons: every kind of file and folder, and the code badges.
+
 ## 1.1.2
 
 Fuzzy search, many more file types with previews, Home and Search on the cover, and lots of fixes from stress testing Lautta with huge folders, hostile files and broken connections.
