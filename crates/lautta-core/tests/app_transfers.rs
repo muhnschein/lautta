@@ -436,3 +436,42 @@ async fn copying_a_folder_between_phone_folders_copies_what_a_link_shows() {
         Some(&b"keep me"[..])
     );
 }
+
+#[tokio::test]
+async fn getting_ready_to_quit_stops_copies_and_waits_until_local_files_are_let_go() {
+    let h = home().await;
+    let nas = with_nas(&h);
+    nas.add_file("a.txt", b"hello", 1);
+    let hold = nas.hold_next("download_into", "a.txt");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://nv-nas/a.txt")],
+            uri("lautta://user-documents/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), hold.reached)
+        .await
+        .expect("copy reaches the server")
+        .unwrap();
+    let busy = h.core.locations.io_semaphore().acquire_owned().await.unwrap();
+    let mut exit = Box::pin(h.core.prepare_exit());
+    assert!(futures::poll!(exit.as_mut()).is_pending());
+    let mut release = hold.release;
+    tokio::time::timeout(std::time::Duration::from_secs(10), release.closed())
+        .await
+        .expect("running copy is dropped");
+    h.core.engine.flush().await;
+    assert!(futures::poll!(exit.as_mut()).is_pending());
+    drop(busy);
+    tokio::time::timeout(std::time::Duration::from_secs(10), exit)
+        .await
+        .expect("ready once local files are let go");
+    assert_eq!(h.core.engine.get(id).unwrap().state, TransferState::Running);
+    assert!(!h.root.join("Documents/a.txt").exists());
+}

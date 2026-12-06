@@ -745,6 +745,7 @@ impl Provider for MemoryProvider {
         progress: ProgressSink,
     ) -> Result<()> {
         self.enter("download_into", src)?;
+        self.held("download_into", src).await;
         let data = {
             let st = self.lock();
             match st.nodes.get(&canonical(&st, src, true)) {

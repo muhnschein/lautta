@@ -206,6 +206,11 @@ pub struct LocationRegistry {
 }
 
 impl LocationRegistry {
+    pub async fn local_io_idle(&self) {
+        let all = u32::try_from(crate::provider::local::IO_PERMITS).unwrap_or(u32::MAX);
+        let _ = self.inner.io.acquire_many(all).await;
+    }
+
     pub fn new(paths: AppPaths) -> LocationRegistry {
         let media_root = volumes::media_root(&paths);
         LocationRegistry::with_media_root(paths, media_root)
@@ -862,6 +867,18 @@ mod tests {
             !e.reg.apply_volume_event(&VolumeEvent::Disappeared(v)),
             "already gone"
         );
+    }
+
+    #[tokio::test]
+    async fn local_io_is_idle_only_once_no_local_operation_holds_a_permit() {
+        let e = env_with(&[]);
+        let busy = e.reg.io_semaphore().acquire_owned().await.unwrap();
+        let mut idle = Box::pin(e.reg.local_io_idle());
+        assert!(futures::poll!(idle.as_mut()).is_pending());
+        drop(busy);
+        tokio::time::timeout(Duration::from_secs(10), idle)
+            .await
+            .expect("idle once the permit is back");
     }
 
     #[tokio::test]

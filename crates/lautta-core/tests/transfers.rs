@@ -79,6 +79,16 @@ fn rig() -> Rig {
     )
 }
 
+fn rig_cfg(cfg: EngineConfig) -> Rig {
+    rig_with(
+        Db::open_in_memory().unwrap(),
+        MemoryProvider::default(),
+        MemoryProvider::default(),
+        cfg,
+        None,
+    )
+}
+
 fn rig_on(db: Db, local: MemoryProvider, remote: MemoryProvider) -> Rig {
     rig_with(db, local, remote, config(), None)
 }
@@ -438,6 +448,160 @@ async fn a_lost_bridge_makes_the_transfer_wait_and_resume_by_itself() {
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn a_server_outage_longer_than_the_retries_resumes_by_itself() {
+    for kind in [ErrorKind::NetworkUnreachable, ErrorKind::ConnectionLost] {
+        let cfg = EngineConfig {
+            wait_retry: Duration::from_millis(20),
+            ..config()
+        };
+        let r = rig_cfg(cfg);
+        r.local.add_file("f", b"hello", 1);
+        for _ in 0..9 {
+            r.local.fail_next("stat", "f", Error::kind(kind));
+        }
+        let id = r
+            .engine
+            .add(copy_one("f"), "", TransferOptions::default())
+            .await
+            .unwrap();
+        let s = settled(&r.engine, id).await;
+        assert_eq!(s.state, TransferState::Completed, "{kind:?}");
+        assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+        let stats = r.local.calls().iter().filter(|c| *c == "stat f").count();
+        assert!(stats >= 10, "{kind:?}: retried after waiting, {stats} stats");
+    }
+}
+
+#[tokio::test]
+async fn a_transfer_stays_waiting_for_a_while_when_the_network_goes_down_meanwhile() {
+    let cfg = EngineConfig {
+        wait_retry: Duration::from_secs(1),
+        ..config()
+    };
+    let r = rig_cfg(cfg);
+    r.local.add_file("f", b"hello", 1);
+    for _ in 0..4 {
+        r.local
+            .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
+    }
+    let id = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
+    r.engine.network_available(false);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(
+        r.engine.get(id).unwrap().state,
+        TransferState::Waiting(WaitReason::Network)
+    );
+    r.engine.network_available(true);
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_finished_item_starts_the_waits_over() {
+    let cfg = EngineConfig {
+        wait_retry: Duration::from_millis(100),
+        ..config()
+    };
+    let r = rig_cfg(cfg);
+    r.local.add_dir("d");
+    r.local.add_file("d/f", b"hello", 1);
+    for _ in 0..4 {
+        r.remote
+            .fail_next("make_dir", "d", Error::kind(ErrorKind::NetworkUnreachable));
+        r.local
+            .fail_next("stat", "d/f", Error::kind(ErrorKind::NetworkUnreachable));
+    }
+    let started = tokio::time::Instant::now();
+    let id = r
+        .engine
+        .add(
+            plan(
+                OperationKind::Copy,
+                REMOTE,
+                vec![
+                    item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+                    item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
+                ],
+            ),
+            "",
+            TransferOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(200) && took < Duration::from_millis(250),
+        "two waits of the first length and the retries: {took:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wait_cut_short_by_the_bridge_leaves_the_next_wait_its_full_length() {
+    let cfg = EngineConfig {
+        wait_retry: Duration::from_millis(100),
+        ..config()
+    };
+    let r = rig_cfg(cfg);
+    r.local.add_file("f", b"hello", 1);
+    for _ in 0..8 {
+        r.local
+            .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
+    }
+    let started = tokio::time::Instant::now();
+    let id = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
+    r.engine.bridge_available(true);
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(200),
+        "the first wait's timer must not end the second: {took:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_transfer_paused_while_it_waits_stays_paused_after_the_wait() {
+    let cfg = EngineConfig {
+        wait_retry: Duration::from_millis(100),
+        ..config()
+    };
+    let r = rig_cfg(cfg);
+    r.local.add_file("f", b"hello", 1);
+    for _ in 0..4 {
+        r.local
+            .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
+    }
+    let id = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
+    r.engine.pause(id).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Paused);
+}
+
+#[test]
+fn the_wait_before_trying_again_doubles_up_to_its_cap() {
+    let cfg = EngineConfig::default();
+    let waits: Vec<u64> = [0, 1, 2, 3, 4, 5, 40]
+        .iter()
+        .map(|n| cfg.wait_delay(*n).as_secs())
+        .collect();
+    assert_eq!(waits, vec![15, 30, 60, 120, 240, 300, 300]);
 }
 
 #[tokio::test]
@@ -1881,4 +2045,33 @@ async fn a_folder_moves_onto_another_mount_in_the_same_place_with_its_contents()
         Some(&b"bb"[..])
     );
     assert!(!r.local.exists("trip"), "{:?}", r.local.paths());
+}
+
+#[tokio::test]
+async fn a_halted_engine_drops_its_running_items_keeps_their_state_and_starts_nothing() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    r.local.add_file("g", b"hello", 1);
+    let hold = r.remote.hold_next("stat", "f");
+    let id = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    hold.reached.await.unwrap();
+    let before = r.engine.items(id).unwrap()[0].state;
+    r.engine.halt();
+    let mut release = hold.release;
+    tokio::time::timeout(Duration::from_secs(10), release.closed())
+        .await
+        .expect("running copy is dropped");
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Running);
+    assert_eq!(r.engine.items(id).unwrap()[0].state, before);
+    let later = r
+        .engine
+        .add(copy_one("g"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(r.engine.get(later).unwrap().state, TransferState::Queued);
+    assert!(!r.remote.exists("f") && !r.remote.exists("g"));
 }
