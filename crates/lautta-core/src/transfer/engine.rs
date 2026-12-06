@@ -634,7 +634,7 @@ impl Inner {
 
     fn write_item(&self, live: &Live, seq: u32) {
         if let Some(item) = live.t.items.get(seq as usize) {
-            self.send(Write::Item(live.t.id, item.clone()));
+            self.send(Write::Item(live.t.id, Box::new(item.clone())));
         }
     }
 
@@ -844,7 +844,7 @@ impl Inner {
             .t
             .items
             .iter()
-            .filter(|i| i.state == ItemState::Failed)
+            .filter(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
             .map(|i| i.seq)
             .collect();
         for seq in failed {
@@ -1502,6 +1502,7 @@ mod tests {
             proposed_name: None,
             resolution: None,
             keep_source: false,
+            failure: None,
         }
     }
 

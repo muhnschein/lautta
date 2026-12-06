@@ -355,6 +355,7 @@ impl Core {
             threshold_items: settings.large_op_items,
             threshold_bytes: settings.large_op_bytes,
             same_provider_kind: (kind == OperationKind::Move && all_local).then_some(true),
+            follow_links_outside: all_local,
             ..PlanOptions::default()
         };
         let cancel = AtomicBool::new(false);

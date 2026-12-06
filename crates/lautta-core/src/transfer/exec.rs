@@ -819,6 +819,7 @@ mod tests {
             proposed_name: None,
             resolution: None,
             keep_source: false,
+            failure: None,
         }
     }
 
