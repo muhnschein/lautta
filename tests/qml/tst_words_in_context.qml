@@ -60,6 +60,7 @@ ApplicationWindow {
             ["copy", "", "lautta-xfr-item-copying"],
             ["move", "", "lautta-xfr-item-moving"],
             ["delete", "", "lautta-xfr-item-deleting"],
+            ["trash", "", "lautta-xfr-item-trashing"],
             ["compress", "", "lautta-xfr-item-compressing"],
             ["extract", "", "lautta-xfr-item-extracting"],
             ["move", "upload", "lautta-xfr-item-uploading"],
@@ -124,6 +125,14 @@ ApplicationWindow {
              progress + " · " + qsTrId("lautta-xfr-eta-left").arg(TransferText.duration(240)),
              "a running task says how far and how long, not how fast")
         same(TransferText.rowLine(row({ "rate": 0 }), false), progress, "no time left without a rate")
+        var empty = row({ "kind": "delete", "bytesDone": 0, "bytesTotal": 0, "rate": 0, "itemsDone": 250, "itemsTotal": 1000 })
+        var counted = qsTrId("lautta-xfr-items-progress").arg(250).arg(1000)
+        same(TransferText.rowLine(empty, false), counted, "a task of empty items counts items, not bytes")
+        same(TransferText.status(empty, false), counted, "its status counts items too")
+        same(TransferText.amountLine(row({}), 0, -1), progress, "a task with bytes counts bytes")
+        same(TransferText.doneFraction(empty), 0.25, "its bar moves by items")
+        same(TransferText.doneFraction(row({})), 0.25, "a task with bytes moves by bytes")
+        same(TransferText.doneFraction(row({ "bytesTotal": 0, "itemsTotal": 0 })), 0, "nothing to do: an empty bar")
         same(TransferText.rowLine(row({ "state": "queued", "bytesDone": 0 }), false), qsTrId("lautta-xfr-queued"),
              "a queued task says so")
         same(TransferText.rowLine(row({ "group": "waiting", "state": "waiting", "waitReason": "question", "questions": 2 }), false),
@@ -172,6 +181,10 @@ ApplicationWindow {
              "a queued task is still to do")
         same(parts({ "group": "history", "state": "completed" }),
              qsTrId("lautta-xfr-title-copied-one").arg("a.txt").arg("Documents"), "a finished task is done")
+        same(parts({ "kind": "trash", "itemsTotal": 3 }), qsTrId("lautta-xfr-title-trashing-many", 3),
+             "a move to trash never says it deletes")
+        same(parts({ "kind": "trash", "itemsTotal": 1 }), qsTrId("lautta-xfr-title-trashing-one").arg("a.txt"),
+             "one item moving to trash")
     }
 
     function checkPicker(picker) {

@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>அமைப்புகள் › கணக்குகள் இல் சேர்க்கும் சேவையகங்கள் இங்கே தெரியும்.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>இந்தக் கோப்புறை தன்னைக் கொண்டுள்ள கோப்புறைக்கே திரும்ப அழைத்துச் செல்கிறது, எனவே Lautta இதைத் தவிர்த்தது.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>இது நீங்கள் தேர்ந்தெடுத்தவற்றுக்கு வெளியே உள்ள ஒன்றுக்கான தொடுப்பு, எனவே Lautta இதைத் தவிர்த்தது.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta நகலெடுக்கும்போது %1 மாறியது. வேறு எந்த செயலியும் அதை மாற்றாதபோது மீண்டும் முயலவும்.</translation>
@@ -2745,6 +2753,43 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta நகலெடுக்கும்போது கோப்பு மாறியது. வேறு எந்த செயலியும் அதை மாற்றாதபோது மீண்டும் முயலவும்.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ஐக் குப்பைத்தொட்டிக்கு நகர்த்து</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ஐக் குப்பைத்தொட்டிக்கு நகர்த்துகிறது</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ஐக் குப்பைத்தொட்டிக்கு நகர்த்தியது</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n உருப்படியைக் குப்பைத்தொட்டிக்கு நகர்த்து</numerusform>
+            <numerusform>%n உருப்படிகளைக் குப்பைத்தொட்டிக்கு நகர்த்து</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n உருப்படியைக் குப்பைத்தொட்டிக்கு நகர்த்துகிறது</numerusform>
+            <numerusform>%n உருப்படிகளைக் குப்பைத்தொட்டிக்கு நகர்த்துகிறது</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n உருப்படியைக் குப்பைத்தொட்டிக்கு நகர்த்தியது</numerusform>
+            <numerusform>%n உருப்படிகளைக் குப்பைத்தொட்டிக்கு நகர்த்தியது</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>குப்பைத்தொட்டிக்கு நகர்த்துகிறது</translation>
     </message>
 </context>
 </TS>

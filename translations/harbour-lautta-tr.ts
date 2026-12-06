@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Ayarlar › Hesaplar bölümünde eklediğin sunucular burada görünür.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Bu klasör kendisini içeren bir klasöre geri götürüyor, bu yüzden Lautta onu atladı.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Bu, seçiminizin dışındaki bir şeye giden bir bağlantı, bu yüzden Lautta onu atladı.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1, Lautta onu kopyalarken değişti. Başka hiçbir uygulama onu değiştirmiyorken yeniden deneyin.</translation>
@@ -2689,6 +2697,40 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Dosya, Lautta onu kopyalarken değişti. Başka hiçbir uygulama onu değiştirmiyorken yeniden deneyin.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 çöp kutusuna taşınacak</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 çöp kutusuna taşınıyor</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 çöp kutusuna taşındı</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n öğe çöp kutusuna taşınacak</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n öğe çöp kutusuna taşınıyor</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n öğe çöp kutusuna taşındı</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Çöp kutusuna taşınıyor</translation>
     </message>
 </context>
 </TS>

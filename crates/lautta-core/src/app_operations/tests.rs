@@ -20,6 +20,7 @@ fn item(src: &str, dst: &str, kind: Kind, proposed: Option<&str>) -> PlanItem {
         proposed_name: proposed.map(|p| p.as_bytes().to_vec()),
         resolution: None,
         keep_source: false,
+        failure: None,
     }
 }
 
@@ -207,4 +208,38 @@ fn conflict_choice_names() {
 fn names_of_kinds() {
     assert_eq!(kind_name(OperationKind::Copy), "copy");
     assert_eq!(kind_name(OperationKind::Move), "move");
+}
+
+#[test]
+fn entries_left_out_of_an_archive_become_failed_items_named_where_they_would_have_gone() {
+    let root = Uri::parse("lautta://archive-1/").unwrap();
+    let dest = Uri::parse("lautta://user-downloads/bs").unwrap();
+    let names: Vec<Vec<u8>> = vec![
+        b"..\\..\\up.txt".to_vec(),
+        b"d/../../x".to_vec(),
+        b"/abs/y".to_vec(),
+        b"n\0ul".to_vec(),
+        b"..".to_vec(),
+    ];
+    let items = left_out_items(&root, &dest, &names);
+    let shown: Vec<(String, String)> = items
+        .iter()
+        .map(|i| (i.src.path.display(), i.dst.to_string()))
+        .collect();
+    let at = |p: &str| dest.join(p.as_bytes()).unwrap().to_string();
+    let joined = dest.join(b"d").unwrap().join(b"x").unwrap().to_string();
+    let abs = dest.join(b"abs").unwrap().join(b"y").unwrap().to_string();
+    assert_eq!(
+        shown,
+        [
+            ("..\\..\\up.txt".to_owned(), at("..\\..\\up.txt")),
+            ("d/x".to_owned(), joined),
+            ("abs/y".to_owned(), abs),
+            ("n_ul".to_owned(), at("n_ul")),
+            ("".to_owned(), dest.to_string()),
+        ]
+    );
+    assert!(items
+        .iter()
+        .all(|i| i.kind == Kind::File && i.failure.as_deref() == Some("InvalidName")));
 }

@@ -30,6 +30,16 @@ pub struct EngineConfig {
     pub room: Room,
     pub retention_days: u32,
     pub progress_event_interval_ms: i64,
+    pub wait_retry: Duration,
+    pub wait_retry_max: Duration,
+}
+
+impl EngineConfig {
+    pub fn wait_delay(&self, waits: u32) -> Duration {
+        self.wait_retry
+            .saturating_mul(2u32.saturating_pow(waits))
+            .min(self.wait_retry_max)
+    }
 }
 
 impl Default for EngineConfig {
@@ -41,6 +51,8 @@ impl Default for EngineConfig {
             room: Room::default(),
             retention_days: DEFAULT_RETENTION_DAYS,
             progress_event_interval_ms: 250,
+            wait_retry: Duration::from_secs(15),
+            wait_retry_max: Duration::from_secs(300),
         }
     }
 }
@@ -74,6 +86,7 @@ struct Live {
     last_event_ms: i64,
     finalizer: Option<AbortHandle>,
     locations: HashSet<String>,
+    waits: u32,
 }
 
 impl Live {
@@ -92,6 +105,7 @@ impl Live {
             last_event_ms: i64::MIN,
             finalizer: None,
             locations,
+            waits: 0,
         }
     }
 
@@ -115,7 +129,7 @@ impl Live {
             .items
             .iter()
             .filter(|i| i.state == ItemState::Pending)
-            .map(|i| (i.seq, is_barrier(op, i.plan.kind)))
+            .map(|i| (i.seq, is_barrier(op, i.plan.kind, self.t.options.trash)))
             .collect()
     }
 }
@@ -125,8 +139,8 @@ struct Running {
     committed: bool,
 }
 
-fn is_barrier(op: OperationKind, kind: Kind) -> bool {
-    op == OperationKind::Delete || kind != Kind::File
+fn is_barrier(op: OperationKind, kind: Kind, trash: bool) -> bool {
+    (op == OperationKind::Delete && !trash) || kind != Kind::File
 }
 
 #[derive(Default)]
@@ -138,6 +152,7 @@ struct State {
     volumes_gone: HashSet<String>,
     throttle: ProgressThrottle,
     busy: bool,
+    halted: bool,
 }
 
 enum Cmd {
@@ -579,6 +594,16 @@ impl Engine {
         Ok(n)
     }
 
+    pub fn halt(&self) {
+        let mut st = self.inner.lock();
+        st.halted = true;
+        for live in st.live.values() {
+            for running in live.running.values().filter(|r| !r.committed) {
+                running.task.abort();
+            }
+        }
+    }
+
     pub async fn flush(&self) {
         let (tx, rx) = oneshot::channel();
         if self.inner.writer.send(Cmd::Flush(tx)).is_ok() {
@@ -609,7 +634,7 @@ impl Inner {
 
     fn write_item(&self, live: &Live, seq: u32) {
         if let Some(item) = live.t.items.get(seq as usize) {
-            self.send(Write::Item(live.t.id, item.clone()));
+            self.send(Write::Item(live.t.id, Box::new(item.clone())));
         }
     }
 
@@ -707,7 +732,7 @@ impl Inner {
             live.t.set_item_state(seq, ItemState::Pending);
             self.write_item(live, seq);
             let kind = live.t.items[seq as usize].plan.kind;
-            requeue.push((seq, is_barrier(op, kind)));
+            requeue.push((seq, is_barrier(op, kind, live.t.options.trash)));
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
         live.rate.reset();
@@ -735,7 +760,10 @@ impl Inner {
         }
         let again: Vec<(u32, bool)> = reopened
             .iter()
-            .map(|s| (*s, is_barrier(op, live.t.items[*s as usize].plan.kind)))
+            .map(|s| {
+                let kind = live.t.items[*s as usize].plan.kind;
+                (*s, is_barrier(op, kind, live.t.options.trash))
+            })
             .collect();
         st.sched.requeue(id, again);
         self.set_state(st, id, TransferState::Queued)?;
@@ -819,7 +847,7 @@ impl Inner {
             .t
             .items
             .iter()
-            .filter(|i| i.state == ItemState::Failed)
+            .filter(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
             .map(|i| i.seq)
             .collect();
         for seq in failed {
@@ -896,6 +924,9 @@ impl Inner {
     }
 
     fn pump(self: &Arc<Self>, st: &mut State) {
+        if st.halted {
+            return;
+        }
         for pick in st.sched.start_runnable() {
             if st.live.get(&pick.transfer).map(|l| l.t.state) == Some(TransferState::Queued) {
                 if let Err(e) = self.set_state(st, pick.transfer, TransferState::Running) {
@@ -1061,6 +1092,9 @@ impl Inner {
                 item.committed = item.size();
             }
         }
+        if state == ItemState::Done {
+            live.waits = 0;
+        }
         self.write_item(live, pick.seq);
         if state == ItemState::Done {
             self.report_move(live, pick.seq);
@@ -1098,7 +1132,11 @@ impl Inner {
         let Some(live) = st.live.get_mut(&pick.transfer) else {
             return;
         };
-        let root = live.t.items[pick.seq as usize].plan.src.clone();
+        let root_item = &live.t.items[pick.seq as usize];
+        if root_item.plan.kind == Kind::File {
+            return;
+        }
+        let root = root_item.plan.src.clone();
         let inside: Vec<u32> = live
             .t
             .items
@@ -1110,6 +1148,9 @@ impl Inner {
         for seq in &inside {
             live.t.set_item_state(*seq, to);
             self.write_item(live, *seq);
+        }
+        if inside.is_empty() {
+            return;
         }
         let gone: HashSet<u32> = inside.into_iter().collect();
         st.sched.drop_pending(pick.transfer, |s| !gone.contains(&s));
@@ -1227,14 +1268,47 @@ impl Inner {
                 {
                     return Next::Stop;
                 }
-                if let Err(err) = self.suspend(&mut st, pick.transfer, TransferState::Waiting(reason)) {
-                    log::debug!("cannot wait: {err}");
+                match self.suspend(&mut st, pick.transfer, TransferState::Waiting(reason)) {
+                    Ok(()) => self.try_again_later(&mut st, pick.transfer, reason),
+                    Err(err) => log::debug!("cannot wait: {err}"),
                 }
                 self.pump(&mut st);
                 Next::Stop
             }
             None => Next::Fail(e),
         }
+    }
+
+    fn try_again_later(self: &Arc<Self>, st: &mut State, id: TransferId, reason: WaitReason) {
+        let Some(live) = st.live.get_mut(&id) else {
+            return;
+        };
+        let delay = self.cfg.wait_delay(live.waits);
+        live.waits = live.waits.saturating_add(1);
+        let round = live.waits;
+        let me = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Some(me) = me.upgrade() {
+                me.wait_over(id, reason, round);
+            }
+        });
+    }
+
+    fn wait_over(self: &Arc<Self>, id: TransferId, reason: WaitReason, round: u32) {
+        let mut st = self.lock();
+        let due = st.live.get(&id).is_some_and(|live| {
+            live.waits == round
+                && live.t.state == TransferState::Waiting(reason)
+                && Self::blocked_reason(&st, live).is_none()
+        });
+        if !due {
+            return;
+        }
+        if let Err(e) = self.set_state(&mut st, id, TransferState::Queued) {
+            log::debug!("try again {id}: {e}");
+        }
+        self.pump(&mut st);
     }
 
     fn note_attempt(&self, pick: ItemRef, attempts: u32) {
@@ -1321,7 +1395,7 @@ impl Inner {
         }
         live.t.set_item_state(seq, ItemState::Pending);
         self.write_item(live, seq);
-        let barrier = is_barrier(op, live.t.items[seq as usize].plan.kind);
+        let barrier = is_barrier(op, live.t.items[seq as usize].plan.kind, live.t.options.trash);
         st.sched.requeue(id, [(seq, barrier)]);
     }
 
@@ -1425,6 +1499,16 @@ mod tests {
     use crate::provider::StaticResolver;
     use crate::vpath::VPath;
 
+    #[test]
+    fn files_going_to_the_trash_may_run_side_by_side_but_deletes_and_folders_wait_their_turn() {
+        assert!(!is_barrier(OperationKind::Delete, Kind::File, true));
+        assert!(is_barrier(OperationKind::Delete, Kind::Dir, true));
+        assert!(is_barrier(OperationKind::Delete, Kind::File, false));
+        assert!(!is_barrier(OperationKind::Copy, Kind::File, false));
+        assert!(is_barrier(OperationKind::Copy, Kind::Dir, false));
+        assert!(is_barrier(OperationKind::Move, Kind::Dir, true));
+    }
+
     fn file_item(src: &str, dst: &str) -> PlanItem {
         PlanItem {
             src: Uri::new("a", VPath::parse(src.as_bytes()).unwrap()),
@@ -1438,6 +1522,7 @@ mod tests {
             proposed_name: None,
             resolution: None,
             keep_source: false,
+            failure: None,
         }
     }
 

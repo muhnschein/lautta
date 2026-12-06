@@ -36,13 +36,15 @@ pub enum ErrorKind {
     PasswordRequired,
     WrongPassword,
     TooMuchMemory,
+    LinkLoop,
+    LinkOutside,
     SourceChanged,
     Io,
     Internal,
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 34] = [
+    pub const ALL: [ErrorKind; 36] = [
         ErrorKind::NotFound,
         ErrorKind::AlreadyExists,
         ErrorKind::PermissionDenied,
@@ -74,6 +76,8 @@ impl ErrorKind {
         ErrorKind::PasswordRequired,
         ErrorKind::WrongPassword,
         ErrorKind::TooMuchMemory,
+        ErrorKind::LinkLoop,
+        ErrorKind::LinkOutside,
         ErrorKind::SourceChanged,
         ErrorKind::Io,
         ErrorKind::Internal,
@@ -112,6 +116,8 @@ impl ErrorKind {
             ErrorKind::PasswordRequired => "PasswordRequired",
             ErrorKind::WrongPassword => "WrongPassword",
             ErrorKind::TooMuchMemory => "TooMuchMemory",
+            ErrorKind::LinkLoop => "LinkLoop",
+            ErrorKind::LinkOutside => "LinkOutside",
             ErrorKind::SourceChanged => "SourceChanged",
             ErrorKind::Io => "Io",
             ErrorKind::Internal => "Internal",
@@ -221,7 +227,14 @@ impl From<rustix::io::Errno> for Error {
 
 impl From<rusqlite::Error> for Error {
     fn from(err: rusqlite::Error) -> Error {
-        Error::new(ErrorKind::Internal, err.to_string())
+        use rusqlite::ErrorCode as C;
+        let kind = match err.sqlite_error_code() {
+            Some(C::DiskFull) => ErrorKind::NoSpace,
+            Some(C::ReadOnly) => ErrorKind::ReadOnlyFilesystem,
+            Some(C::SystemIoFailure) => ErrorKind::Io,
+            _ => ErrorKind::Internal,
+        };
+        Error::new(kind, err.to_string())
     }
 }
 
@@ -349,5 +362,40 @@ mod tests {
         assert!(ErrorKind::ConnectionLost.is_transient());
         assert!(!ErrorKind::NotFound.is_transient());
         assert!(!ErrorKind::AuthFailed.is_transient());
+    }
+
+    #[test]
+    fn database_errors_keep_what_the_storage_said() {
+        let sqlite = |code: i32| {
+            Error::from(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(code),
+                None,
+            ))
+            .kind
+        };
+        assert_eq!(sqlite(rusqlite::ffi::SQLITE_FULL), ErrorKind::NoSpace);
+        assert_eq!(
+            sqlite(rusqlite::ffi::SQLITE_READONLY),
+            ErrorKind::ReadOnlyFilesystem
+        );
+        assert_eq!(sqlite(rusqlite::ffi::SQLITE_IOERR), ErrorKind::Io);
+        assert_eq!(sqlite(rusqlite::ffi::SQLITE_CORRUPT), ErrorKind::Internal);
+        assert_eq!(
+            Error::from(rusqlite::Error::QueryReturnedNoRows).kind,
+            ErrorKind::Internal
+        );
+    }
+
+    #[test]
+    fn a_database_that_can_grow_no_more_is_no_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = rusqlite::Connection::open(dir.path().join("t.db")).unwrap();
+        conn.execute_batch("CREATE TABLE t(x BLOB); PRAGMA max_page_count = 2;")
+            .unwrap();
+        let err = conn
+            .execute("INSERT INTO t VALUES (zeroblob(65536))", [])
+            .map_err(Error::from)
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NoSpace, "{err}");
     }
 }

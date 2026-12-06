@@ -35,6 +35,8 @@ use tokio::task::AbortHandle;
 
 const BATCH_EVERY: std::time::Duration = std::time::Duration::from_millis(120);
 const SUGGEST_SAMPLE: usize = 64;
+const QUIET_AFTER_LISTINGS_OF: std::time::Duration = std::time::Duration::from_secs(1);
+const REST_PER_LISTING: u32 = 3;
 const ROLE_BASE: i32 = 0x0100;
 const ROLES: [&str; 26] = [
     "name",
@@ -212,6 +214,9 @@ pub struct DirectoryModel {
     task: Option<AbortHandle>,
     pending: Option<Vec<Entry>>,
     dirty: bool,
+    listing_started: Option<std::time::Instant>,
+    quiet_until: Option<std::time::Instant>,
+    refresh_queued: Option<u64>,
     archive: bool,
     location_offline: bool,
     connection: ConnectionState,
@@ -291,6 +296,7 @@ impl DirectoryModel {
         self.watcher = None;
         self.pending = None;
         self.dirty = false;
+        self.quiet_until = None;
     }
 
     fn reset_state(&mut self) {
@@ -319,6 +325,7 @@ impl DirectoryModel {
         let me = QPointer::from(&*self);
         let generation = self.generation;
         let listing = self.next_listing();
+        self.listing_started = Some(std::time::Instant::now());
         let cb = queued_callback(move |ev: ListEvent| {
             if let Some(m) = me.as_pinned() {
                 m.borrow_mut().on_event(generation, listing, ev);
@@ -489,7 +496,32 @@ impl DirectoryModel {
         if self.loading {
             self.dirty = true;
         } else {
+            self.refresh_when_quiet();
+        }
+    }
+
+    fn refresh_when_quiet(&mut self) {
+        let now = std::time::Instant::now();
+        let Some(wait) = self.quiet_until.and_then(|t| t.checked_duration_since(now)) else {
             self.refresh();
+            return;
+        };
+        let generation = self.generation;
+        if self.refresh_queued.replace(generation) == Some(generation) {
+            return;
+        }
+        let me = QPointer::from(&*self);
+        crate::timer::single_shot(wait, move || {
+            if let Some(m) = me.as_pinned() {
+                m.borrow_mut().quiet_over(generation);
+            }
+        });
+    }
+
+    fn quiet_over(&mut self, generation: u64) {
+        if self.refresh_queued == Some(generation) {
+            self.refresh_queued = None;
+            self.on_watch(generation);
         }
     }
 
@@ -571,8 +603,13 @@ impl DirectoryModel {
         self.errorMessage = QString::default();
         self.unreachable = false;
         self.maybe_suggest_grid();
+        self.quiet_until = self
+            .listing_started
+            .map(|started| started.elapsed())
+            .filter(|took| *took >= QUIET_AFTER_LISTINGS_OF)
+            .map(|took| std::time::Instant::now() + took * REST_PER_LISTING);
         if std::mem::take(&mut self.dirty) {
-            self.refresh();
+            self.refresh_when_quiet();
         }
     }
 
@@ -1415,6 +1452,65 @@ mod tests {
             Some(1),
             "the running listing goes on with the rows it has"
         );
+    }
+
+    fn listed_in(m: &mut DirectoryModel, took: std::time::Duration) {
+        let listing = relist(m);
+        m.listing_started = std::time::Instant::now().checked_sub(took);
+        m.on_event(m.generation, listing, ListEvent::Done(Ok(())));
+        assert!(!m.loading);
+    }
+
+    #[test]
+    fn a_change_after_a_quick_listing_lists_again_at_once() {
+        let mut m = on_server();
+        listed_in(&mut m, std::time::Duration::ZERO);
+        m.on_watch(m.generation);
+        assert!(m.loading && m.refresh_queued.is_none());
+    }
+
+    #[test]
+    fn a_change_soon_after_a_slow_listing_waits_three_times_as_long_as_that_listing_took() {
+        let mut m = on_server();
+        listed_in(&mut m, std::time::Duration::from_secs(60));
+        let wait = m.quiet_until.map(|t| t - std::time::Instant::now());
+        assert!(
+            wait.is_some_and(
+                |w| w > std::time::Duration::from_secs(179) && w < std::time::Duration::from_secs(181)
+            ),
+            "{wait:?}"
+        );
+        m.on_watch(m.generation);
+        m.on_watch(m.generation);
+        assert!(!m.loading, "no listing while the folder rests");
+        assert_eq!(m.refresh_queued, Some(m.generation), "one listing queued");
+        m.quiet_over(m.generation + 1);
+        assert!(!m.loading, "an older folder's wait ends nothing");
+        m.quiet_until = Some(std::time::Instant::now());
+        m.quiet_over(m.generation);
+        assert!(
+            m.loading && m.refresh_queued.is_none(),
+            "the rest is over: list again"
+        );
+    }
+
+    #[test]
+    fn changes_during_a_slow_listing_wait_for_the_rest_after_it() {
+        let mut m = on_server();
+        let listing = relist(&mut m);
+        m.listing_started = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
+        m.on_watch(m.generation);
+        m.on_event(m.generation, listing, ListEvent::Done(Ok(())));
+        assert!(!m.loading && !m.dirty);
+        assert_eq!(m.refresh_queued, Some(m.generation));
+    }
+
+    #[test]
+    fn opening_another_folder_forgets_the_rest() {
+        let mut m = on_server();
+        listed_in(&mut m, std::time::Duration::from_secs(60));
+        m.stop_tasks();
+        assert!(m.quiet_until.is_none());
     }
 
     fn relist(m: &mut DirectoryModel) -> u64 {

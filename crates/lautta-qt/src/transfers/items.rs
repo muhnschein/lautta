@@ -3,17 +3,19 @@
 use super::events;
 use crate::json::to_json;
 use crate::runtime::core;
-use lautta_core::app_transfers::{direction_of, split_error, state_name, wait_reason_name, ProgressBook};
+use lautta_core::app_transfers::{
+    direction_of, shown_kind, split_error, state_name, wait_reason_name, ProgressBook,
+};
 use lautta_core::bridge::Level;
 use lautta_core::ops::OperationKind;
-use lautta_core::transfer::model::{kind_name, operation_name};
-use lautta_core::transfer::{TransferEvent, TransferItem, TransferState};
+use lautta_core::transfer::model::kind_name;
+use lautta_core::transfer::{ItemState, TransferEvent, TransferItem, TransferState};
 use lautta_core::vpath::display_name;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use std::collections::HashMap;
 
-const ROLES: [&str; 11] = [
+const ROLES: [&str; 12] = [
     "seq",
     "name",
     "src",
@@ -25,6 +27,7 @@ const ROLES: [&str; 11] = [
     "errorKind",
     "errorMessage",
     "progress",
+    "retryable",
 ];
 const FIRST_ROLE: i32 = 257;
 
@@ -40,6 +43,7 @@ struct ItemData {
     state: &'static str,
     error_kind: String,
     error_message: String,
+    retryable: bool,
 }
 
 impl ItemData {
@@ -57,6 +61,7 @@ impl ItemData {
             state: i.state.name(),
             error_kind,
             error_message,
+            retryable: i.state == ItemState::Failed && i.plan.failure.is_none(),
         }
     }
 
@@ -82,6 +87,7 @@ impl ItemData {
             "errorKind" => s(&self.error_kind),
             "errorMessage" => s(&self.error_message),
             "progress" => QVariant::from(self.progress()),
+            "retryable" => QVariant::from(self.retryable),
             _ => QVariant::default(),
         }
     }
@@ -230,7 +236,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
     };
     Some(to_json(&serde_json::json!({
         "id": s.id,
-        "kind": operation_name(s.kind),
+        "kind": shown_kind(&s),
         "title": s.title,
         "state": state_name(s.state),
         "waitReason": wait_reason_name(s.state),
@@ -273,7 +279,6 @@ mod tests {
     use super::*;
     use lautta_core::entry::Kind;
     use lautta_core::ops::PlanItem;
-    use lautta_core::transfer::ItemState;
     use lautta_core::{Uri, VPath};
 
     fn item(state: ItemState, error: Option<&str>, size: u64, committed: u64) -> TransferItem {
@@ -292,6 +297,7 @@ mod tests {
                 proposed_name: None,
                 resolution: None,
                 keep_source: false,
+                failure: None,
             },
             state,
             committed,
@@ -324,12 +330,29 @@ mod tests {
     }
 
     #[test]
+    fn only_items_that_failed_while_running_can_be_retried() {
+        let mut planned = item(ItemState::Failed, Some("LinkLoop: loop"), 0, 0);
+        planned.plan.failure = Some("LinkLoop: loop".into());
+        let cases = [
+            (item(ItemState::Failed, Some("Io: x"), 1, 0), true),
+            (planned, false),
+            (item(ItemState::Done, None, 1, 1), false),
+            (item(ItemState::Pending, None, 1, 0), false),
+        ];
+        for (i, want) in cases {
+            let d = ItemData::of(&i, false);
+            assert_eq!(d.retryable, want, "{}", d.state);
+            assert_eq!(d.value("retryable").to_bool(), want);
+        }
+    }
+
+    #[test]
     fn every_role_has_a_value() {
         let d = ItemData::default();
         for r in ROLES {
             assert!(d.value(r).is_valid(), "{r}");
         }
-        assert_eq!(ROLES.len(), 11);
+        assert_eq!(ROLES.len(), 12);
     }
 
     #[test]

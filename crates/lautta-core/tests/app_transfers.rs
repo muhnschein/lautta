@@ -334,7 +334,7 @@ fn with_nas(h: &Home) -> MemoryProvider {
 }
 
 #[tokio::test]
-async fn moving_a_folder_to_a_server_copies_what_a_link_shows_and_leaves_it() {
+async fn moving_a_folder_to_a_server_skips_a_link_that_leads_outside_it() {
     let h = home().await;
     let nas = with_nas(&h);
     linked_project(&h);
@@ -346,39 +346,32 @@ async fn moving_a_folder_to_a_server_copies_what_a_link_shows_and_leaves_it() {
         uri("lautta://nv-nas/"),
     )
     .await;
-    assert_eq!(state, TransferState::Completed);
+    assert_eq!(state, TransferState::Failed, "the skipped link counts as failed");
     assert_eq!(nas.read_file("proj/notes.txt").as_deref(), Some(&b"notes"[..]));
-    assert_eq!(
-        nas.read_file("proj/shared/song.txt").as_deref(),
-        Some(&b"keep me"[..]),
-        "the server gets what the link showed"
+    assert!(
+        !nas.paths().iter().any(|p| p.starts_with("proj/shared")),
+        "nothing the link points at leaves the phone: {:?}",
+        nas.paths()
     );
     assert_eq!(
         std::fs::read(h.root.join("Pictures/Album/song.txt"))
             .ok()
             .as_deref(),
-        Some(&b"keep me"[..]),
-        "the folder the link points at stays"
+        Some(&b"keep me"[..])
     );
-    assert!(
-        h.root.join("Pictures/Album/Empty").is_dir(),
-        "folders inside the linked folder stay"
-    );
+    assert!(h.root.join("Pictures/Album/Empty").is_dir());
     assert_eq!(
         std::fs::read(h.root.join("Pictures/Album/Sub/deep.txt"))
             .ok()
             .as_deref(),
-        Some(&b"deep"[..]),
-        "files deeper inside the linked folder stay"
-    );
-    assert_eq!(
-        nas.read_file("proj/shared/Sub/deep.txt").as_deref(),
         Some(&b"deep"[..])
     );
-    assert!(
-        !h.root.join("Downloads/proj").exists(),
-        "the link and its folder are gone from where they were"
+    assert_eq!(
+        std::fs::read_link(h.root.join("Downloads/proj/shared")).ok(),
+        Some(h.root.join("Pictures/Album")),
+        "the skipped link stays where it was"
     );
+    assert!(!h.root.join("Downloads/proj/notes.txt").exists());
 }
 
 #[tokio::test]
@@ -435,4 +428,43 @@ async fn copying_a_folder_between_phone_folders_copies_what_a_link_shows() {
         std::fs::read(copied.join("song.txt")).ok().as_deref(),
         Some(&b"keep me"[..])
     );
+}
+
+#[tokio::test]
+async fn getting_ready_to_quit_stops_copies_and_waits_until_local_files_are_let_go() {
+    let h = home().await;
+    let nas = with_nas(&h);
+    nas.add_file("a.txt", b"hello", 1);
+    let hold = nas.hold_next("download_into", "a.txt");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://nv-nas/a.txt")],
+            uri("lautta://user-documents/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), hold.reached)
+        .await
+        .expect("copy reaches the server")
+        .unwrap();
+    let busy = h.core.locations.io_semaphore().acquire_owned().await.unwrap();
+    let mut exit = Box::pin(h.core.prepare_exit());
+    assert!(futures::poll!(exit.as_mut()).is_pending());
+    let mut release = hold.release;
+    tokio::time::timeout(std::time::Duration::from_secs(10), release.closed())
+        .await
+        .expect("running copy is dropped");
+    h.core.engine.flush().await;
+    assert!(futures::poll!(exit.as_mut()).is_pending());
+    drop(busy);
+    tokio::time::timeout(std::time::Duration::from_secs(10), exit)
+        .await
+        .expect("ready once local files are let go");
+    assert_eq!(h.core.engine.get(id).unwrap().state, TransferState::Running);
+    assert!(!h.root.join("Documents/a.txt").exists());
 }

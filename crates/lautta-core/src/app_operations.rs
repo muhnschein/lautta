@@ -358,6 +358,34 @@ pub struct SharePlaces {
 
 const SHARE_FIRST_PLACE: &str = "user-downloads";
 
+fn left_out_items(root: &Uri, dest: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
+    let shown = |part: &[u8]| -> Vec<u8> { part.iter().map(|b| if *b == 0 { b'_' } else { *b }).collect() };
+    let mut items = Vec::with_capacity(names.len());
+    for raw in names {
+        let (mut src, mut dst) = (root.clone(), dest.clone());
+        for part in raw.split(|b| *b == b'/').map(shown) {
+            if let (Ok(s), Ok(d)) = (src.join(&part), dst.join(&part)) {
+                (src, dst) = (s, d);
+            }
+        }
+        items.push(PlanItem {
+            src,
+            dst,
+            kind: Kind::File,
+            size: None,
+            mtime_ms: None,
+            mode: None,
+            link_target: None,
+            conflict: None,
+            proposed_name: None,
+            resolution: None,
+            keep_source: false,
+            failure: Some(Error::kind(ErrorKind::InvalidName).to_string()),
+        });
+    }
+    items
+}
+
 impl Core {
     pub fn display_path(&self, uri: &Uri) -> String {
         let mut parts = vec![self
@@ -574,6 +602,9 @@ impl Core {
         }
         self.invalidate(&folder);
         let mut plan = planned?;
+        let left_out = left_out_items(&root, &dest, &source.left_out());
+        plan.totals.files += left_out.len() as u64;
+        plan.items.extend(left_out);
         if dest == folder && plan.items.first().is_some_and(|it| it.conflict.is_some()) {
             conflict_ops::resolve(&mut plan, 0, ConflictChoice::KeepBoth, false, &self.locations).await?;
             plan.totals.conflicts = conflict_ops::unresolved(&plan).len() as u64;

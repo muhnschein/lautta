@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>সেটিংস › অ্যাকাউন্ট-এ যোগ করা সার্ভার এখানে দেখা যাবে।</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>এই ফোল্ডারটি এমন একটি ফোল্ডারে ফিরে যায় যার ভিতরে এটি আছে, তাই Lautta এটি বাদ দিয়েছে।</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>এটি আপনার বেছে নেওয়া জিনিসের বাইরের কিছুর লিঙ্ক, তাই Lautta এটি বাদ দিয়েছে।</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta কপি করার সময় %1 বদলে গেছে। অন্য কোনো অ্যাপ এটি না বদলালে আবার চেষ্টা করুন।</translation>
@@ -2745,6 +2753,43 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta কপি করার সময় ফাইলটি বদলে গেছে। অন্য কোনো অ্যাপ এটি না বদলালে আবার চেষ্টা করুন।</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ট্র্যাশে সরানো</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ট্র্যাশে সরানো হচ্ছে</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ট্র্যাশে সরানো হয়েছে</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হচ্ছে</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হচ্ছে</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হয়েছে</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানো হয়েছে</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>ট্র্যাশে সরানো হচ্ছে</translation>
     </message>
 </context>
 </TS>

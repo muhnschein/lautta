@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Os servidores que você adicionar em Configurações › Contas aparecem aqui.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Esta pasta leva de volta a uma pasta que a contém, então o Lautta a ignorou.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Este é um link para algo fora do que você escolheu, então o Lautta o ignorou.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 mudou enquanto o Lautta o copiava. Tente novamente quando nenhum outro app o estiver alterando.</translation>
@@ -2745,6 +2753,43 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>O arquivo mudou enquanto o Lautta o copiava. Tente novamente quando nenhum outro app o estiver alterando.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Mover %1 para a lixeira</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Movendo %1 para a lixeira</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 movido para a lixeira</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Mover %n item para a lixeira</numerusform>
+            <numerusform>Mover %n itens para a lixeira</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Movendo %n item para a lixeira</numerusform>
+            <numerusform>Movendo %n itens para a lixeira</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n item movido para a lixeira</numerusform>
+            <numerusform>%n itens movidos para a lixeira</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Movendo para a lixeira</translation>
     </message>
 </context>
 </TS>

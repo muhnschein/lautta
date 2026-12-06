@@ -2794,6 +2794,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Čia rodomi serveriai, kuriuos pridedi skiltyje Nustatymai › Paskyros.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Šis aplankas veda atgal į jį turintį aplanką, todėl Lautta jį praleido.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Tai nuoroda į kažką už jūsų pasirinkimo ribų, todėl Lautta ją praleido.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 pasikeitė, kol Lautta jį kopijavo. Bandykite dar kartą, kai jo nekeis jokia kita programa.</translation>
@@ -2801,6 +2809,46 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Failas pasikeitė, kol Lautta jį kopijavo. Bandykite dar kartą, kai jo nekeis jokia kita programa.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Perkelti %1 į šiukšlinę</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 perkeliama į šiukšlinę</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 perkelta į šiukšlinę</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Perkelti %n elementą į šiukšlinę</numerusform>
+            <numerusform>Perkelti %n elementus į šiukšlinę</numerusform>
+            <numerusform>Perkelti %n elementų į šiukšlinę</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Į šiukšlinę perkeliamas %n elementas</numerusform>
+            <numerusform>Į šiukšlinę perkeliami %n elementai</numerusform>
+            <numerusform>Į šiukšlinę perkeliama %n elementų</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Į šiukšlinę perkeltas %n elementas</numerusform>
+            <numerusform>Į šiukšlinę perkelti %n elementai</numerusform>
+            <numerusform>Į šiukšlinę perkelta %n elementų</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Perkeliama į šiukšlinę</translation>
     </message>
 </context>
 </TS>

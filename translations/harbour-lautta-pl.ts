@@ -2794,6 +2794,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Tu pojawią się serwery dodane w Ustawienia › Konta.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Ten folder prowadzi z powrotem do folderu, który go zawiera, więc Lautta go pominęła.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>To dowiązanie do czegoś spoza wybranych elementów, więc Lautta je pominęła.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 zmienił się, gdy Lautta go kopiowała. Spróbuj ponownie, gdy żadna inna aplikacja go nie zmienia.</translation>
@@ -2801,6 +2809,46 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Plik zmienił się, gdy Lautta go kopiowała. Spróbuj ponownie, gdy żadna inna aplikacja go nie zmienia.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Przenieś %1 do Kosza</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Przenoszenie %1 do Kosza</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>Przeniesiono %1 do Kosza</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Przenieś %n element do Kosza</numerusform>
+            <numerusform>Przenieś %n elementy do Kosza</numerusform>
+            <numerusform>Przenieś %n elementów do Kosza</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Przenoszenie %n elementu do Kosza</numerusform>
+            <numerusform>Przenoszenie %n elementów do Kosza</numerusform>
+            <numerusform>Przenoszenie %n elementów do Kosza</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>Przeniesiono %n element do Kosza</numerusform>
+            <numerusform>Przeniesiono %n elementy do Kosza</numerusform>
+            <numerusform>Przeniesiono %n elementów do Kosza</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Przenoszenie do Kosza</translation>
     </message>
 </context>
 </TS>

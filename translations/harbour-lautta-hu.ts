@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Itt jelennek meg a Beállítások › Fiókok oldalon hozzáadott kiszolgálók.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Ez a mappa visszavezet egy őt tartalmazó mappába, ezért a Lautta kihagyta.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Ez egy hivatkozás a kijelölésen kívüli elemre, ezért a Lautta kihagyta.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 megváltozott, miközben a Lautta másolta. Próbáld újra, amikor egyetlen másik alkalmazás sem módosítja.</translation>
@@ -2689,6 +2697,40 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>A fájl megváltozott, miközben a Lautta másolta. Próbáld újra, amikor egyetlen másik alkalmazás sem módosítja.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 áthelyezése a Kukába</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 áthelyezése a Kukába folyamatban</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 áthelyezve a Kukába</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n elem áthelyezése a Kukába</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n elem áthelyezése a Kukába</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n elem áthelyezve a Kukába</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Áthelyezés a Kukába</translation>
     </message>
 </context>
 </TS>

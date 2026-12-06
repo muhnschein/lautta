@@ -35,6 +35,7 @@ pub const MEMORY_LIMIT: u64 = 16 * 1024 * 1024;
 const LIST_BATCH: usize = 256;
 const MAX_HOPS: usize = 8;
 const IMPLICIT_DIR_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_SKIPPED_NAMES: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Compression {
@@ -223,6 +224,7 @@ struct Index {
     nodes: BTreeMap<VPath, Node>,
     children: HashMap<VPath, Vec<Vec<u8>>>,
     skipped: usize,
+    skipped_names: Vec<Vec<u8>>,
     implicit_left: usize,
 }
 
@@ -234,6 +236,7 @@ impl Index {
             nodes,
             children: HashMap::new(),
             skipped: 0,
+            skipped_names: Vec::new(),
             implicit_left: IMPLICIT_DIR_BYTES,
         };
         for raw in entries {
@@ -247,7 +250,7 @@ impl Index {
 
     fn add_raw(&mut self, raw: RawEntry) {
         let Some(path) = sanitize(&raw.name) else {
-            self.skipped += 1;
+            self.skip(raw.name);
             return;
         };
         if path.is_root() {
@@ -263,7 +266,7 @@ impl Index {
         };
         if node.kind == Kind::File && node.link.is_some() {
             let Some(target) = self.hard_link_target(node.link.as_deref().unwrap_or_default()) else {
-                self.skipped += 1;
+                self.skip(raw.name);
                 return;
             };
             node.size = target.size;
@@ -271,7 +274,14 @@ impl Index {
             node.link = None;
         }
         if !self.insert(path, node) {
-            self.skipped += 1;
+            self.skip(raw.name);
+        }
+    }
+
+    fn skip(&mut self, name: Vec<u8>) {
+        self.skipped += 1;
+        if self.skipped_names.len() < MAX_SKIPPED_NAMES {
+            self.skipped_names.push(name);
         }
     }
 
@@ -607,6 +617,10 @@ impl ArchiveProvider {
 
     pub fn skipped_entries(&self) -> usize {
         self.inner.index.skipped
+    }
+
+    pub fn skipped_names(&self) -> &[Vec<u8>] {
+        &self.inner.index.skipped_names
     }
 
     pub fn source_reads(&self) -> u64 {
@@ -972,6 +986,10 @@ fn extract_to_temp(inner: &Inner, node: &Node) -> Result<File> {
 impl Provider for ArchiveProvider {
     fn capabilities(&self) -> Capabilities {
         Capabilities::with(&[cap::READ_ONLY, cap::RANDOM_READ])
+    }
+
+    fn left_out(&self) -> Vec<Vec<u8>> {
+        self.skipped_names().to_vec()
     }
 
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {

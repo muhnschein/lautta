@@ -2682,6 +2682,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>在“设置 › 账户”中添加的服务器会显示在这里。</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>此文件夹会绕回包含它的文件夹，因此 Lautta 已跳过它。</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>这是指向你所选内容之外的链接，因此 Lautta 已跳过它。</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta 复制 %1 时它发生了变化。请在没有其他应用更改它时重试。</translation>
@@ -2689,6 +2697,40 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta 复制此文件时它发生了变化。请在没有其他应用更改它时重试。</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>将 %1 移到回收站</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>正在将 %1 移到回收站</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>已将 %1 移到回收站</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>将 %n 个项目移到回收站</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>正在将 %n 个项目移到回收站</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>已将 %n 个项目移到回收站</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>正在移到回收站</translation>
     </message>
 </context>
 </TS>

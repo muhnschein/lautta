@@ -92,6 +92,22 @@ function forms(r) {
             qsTrId("lautta-xfr-title-deleting-many", n),
             //% "Deleted %n items"
             qsTrId("lautta-xfr-title-deleted-many", n)]
+    case "trash":
+        if (one)
+            return withArgs([
+                //% "Move %1 to trash"
+                qsTrId("lautta-xfr-title-trash-one"),
+                //% "Moving %1 to trash"
+                qsTrId("lautta-xfr-title-trashing-one"),
+                //% "Moved %1 to trash"
+                qsTrId("lautta-xfr-title-trashed-one")], r.title)
+        return [
+            //% "Move %n items to trash"
+            qsTrId("lautta-xfr-title-trash-many", n),
+            //% "Moving %n items to trash"
+            qsTrId("lautta-xfr-title-trashing-many", n),
+            //% "Moved %n items to trash"
+            qsTrId("lautta-xfr-title-trashed-many", n)]
     case "compress":
         if (one)
             return withArgs([
@@ -165,6 +181,19 @@ function progressLine(done, total, rate, eta) {
     return text
 }
 
+function amountLine(r, rate, eta) {
+    if (r.bytesTotal > 0)
+        return progressLine(r.bytesDone, r.bytesTotal, rate, eta)
+    //% "%1 of %2 items"
+    return Args.fill(qsTrId("lautta-xfr-items-progress"), r.itemsDone, r.itemsTotal)
+}
+
+function doneFraction(r) {
+    if (r.bytesTotal > 0)
+        return Math.min(1, r.bytesDone / r.bytesTotal)
+    return r.itemsTotal > 0 ? Math.min(1, r.itemsDone / r.itemsTotal) : 0
+}
+
 function etaLine(rate, eta) {
     if (rate <= 0)
         return ""
@@ -206,12 +235,12 @@ function status(r, restored) {
         if (r.state === "queued" && r.bytesDone === 0)
             //% "Queued"
             return qsTrId("lautta-xfr-queued")
-        return progressLine(r.bytesDone, r.bytesTotal, r.rate, r.eta)
+        return amountLine(r, r.rate, r.eta)
     case "waiting":
         return waitReason(r.waitReason)
     case "paused":
         //% "Paused at %1%"
-        var paused = qsTrId("lautta-xfr-paused-at").arg(percent(r.bytesDone, r.bytesTotal))
+        var paused = qsTrId("lautta-xfr-paused-at").arg(Math.floor(doneFraction(r) * 100))
         //% "resumes from where it stopped"
         return restored ? paused + " · " + qsTrId("lautta-xfr-resumes") : paused
     default:
@@ -225,7 +254,7 @@ function rowLine(r, restored) {
     if (r.group === "history")
         return outcome(r)
     if (r.group === "active" && r.state === "running") {
-        var text = Args.fill(qsTrId("lautta-xfr-progress"), size(r.bytesDone), size(r.bytesTotal))
+        var text = amountLine(r, 0, -1)
         return r.rate > 0 && r.eta >= 0 ? text + " · " + qsTrId("lautta-xfr-eta-left").arg(duration(r.eta)) : text
     }
     return status(r, restored)
@@ -349,6 +378,9 @@ function itemRunning(op, direction) {
     case "delete":
         //% "Deleting"
         return qsTrId("lautta-xfr-item-deleting")
+    case "trash":
+        //% "Moving to trash"
+        return qsTrId("lautta-xfr-item-trashing")
     case "compress":
         //% "Compressing"
         return qsTrId("lautta-xfr-item-compressing")
@@ -409,16 +441,13 @@ function barDetail(mode, s, others, questions) {
         text = waitReason(s.waitReason)
         break
     case "paused":
-        text = qsTrId("lautta-xfr-paused-at").arg(percent(s.bytesDone, s.bytesTotal))
+        text = qsTrId("lautta-xfr-paused-at").arg(Math.floor(doneFraction(s) * 100))
         break
     case "running":
         if (s.state === "scanning")
             text = qsTrId("lautta-xfr-scanning", s.itemsTotal)
-        else if (s.bytesTotal > 0)
-            text = progressLine(s.bytesDone, s.bytesTotal, s.rate, s.eta)
         else
-            //% "%1 of %2 items"
-            text = Args.fill(qsTrId("lautta-xfr-items-progress"), s.itemsDone, s.itemsTotal)
+            text = amountLine(s, s.rate, s.eta)
         break
     default:
         if (mode === "failed" && s.refusedLevel)

@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Kohdassa Asetukset › Tilit lisäämäsi palvelimet näkyvät tässä.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Tämä kansio johtaa takaisin kansioon, jonka sisällä se on, joten Lautta ohitti sen.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Tämä on linkki johonkin valintasi ulkopuolelle, joten Lautta ohitti sen.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 muuttui, kun Lautta kopioi sitä. Yritä uudelleen, kun mikään muu sovellus ei muuta sitä.</translation>
@@ -2745,6 +2753,43 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Tiedosto muuttui, kun Lautta kopioi sitä. Yritä uudelleen, kun mikään muu sovellus ei muuta sitä.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Siirrä %1 roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Siirretään %1 roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 siirretty roskakoriin</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Siirrä %n kohde roskakoriin</numerusform>
+            <numerusform>Siirrä %n kohdetta roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Siirretään %n kohde roskakoriin</numerusform>
+            <numerusform>Siirretään %n kohdetta roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n kohde siirretty roskakoriin</numerusform>
+            <numerusform>%n kohdetta siirretty roskakoriin</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Siirretään roskakoriin</translation>
     </message>
 </context>
 </TS>

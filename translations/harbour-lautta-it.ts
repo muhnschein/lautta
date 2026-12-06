@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Qui compaiono i server che aggiungi in Impostazioni › Account.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Questa cartella riporta in una cartella che la contiene, quindi Lautta l&apos;ha saltata.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Questo è un collegamento a qualcosa al di fuori della tua selezione, quindi Lautta l&apos;ha saltato.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 è cambiato mentre Lautta lo copiava. Riprova quando nessun&apos;altra app lo sta modificando.</translation>
@@ -2745,6 +2753,43 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Il file è cambiato mentre Lautta lo copiava. Riprova quando nessun&apos;altra app lo sta modificando.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Sposta %1 nel Cestino</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Spostamento di %1 nel Cestino</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 spostato nel Cestino</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Sposta %n elemento nel Cestino</numerusform>
+            <numerusform>Sposta %n elementi nel Cestino</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Spostamento di %n elemento nel Cestino</numerusform>
+            <numerusform>Spostamento di %n elementi nel Cestino</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n elemento spostato nel Cestino</numerusform>
+            <numerusform>%n elementi spostati nel Cestino</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Spostamento nel Cestino</translation>
     </message>
 </context>
 </TS>

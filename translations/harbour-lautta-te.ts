@@ -2738,6 +2738,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>సెట్టింగ్‌లు › ఖాతాలు లో జోడించిన సర్వర్‌లు ఇక్కడ కనిపిస్తాయి.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>ఈ ఫోల్డర్ దాన్ని కలిగి ఉన్న ఫోల్డర్‌లోకే తిరిగి తీసుకెళ్తుంది, అందుకే Lautta దీన్ని దాటవేసింది.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>ఇది మీరు ఎంచుకున్న దానికి బయట ఉన్న దేనికో లంకె, అందుకే Lautta దీన్ని దాటవేసింది.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta కాపీ చేస్తుండగా %1 మారింది. వేరే ఏ యాప్ దాన్ని మార్చనప్పుడు మళ్లీ ప్రయత్నించండి.</translation>
@@ -2745,6 +2753,43 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Lautta కాపీ చేస్తుండగా ఫైల్ మారింది. వేరే ఏ యాప్ దాన్ని మార్చనప్పుడు మళ్లీ ప్రయత్నించండి.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>%1 ను ట్రాష్‌కు తరలించు</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>%1 ను ట్రాష్‌కు తరలిస్తోంది</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>%1 ట్రాష్‌కు తరలించబడింది</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>%n అంశాన్ని ట్రాష్‌కు తరలించు</numerusform>
+            <numerusform>%n అంశాలను ట్రాష్‌కు తరలించు</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>%n అంశాన్ని ట్రాష్‌కు తరలిస్తోంది</numerusform>
+            <numerusform>%n అంశాలను ట్రాష్‌కు తరలిస్తోంది</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>%n అంశం ట్రాష్‌కు తరలించబడింది</numerusform>
+            <numerusform>%n అంశాలు ట్రాష్‌కు తరలించబడ్డాయి</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>ట్రాష్‌కు తరలిస్తోంది</translation>
     </message>
 </context>
 </TS>

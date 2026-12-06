@@ -2794,6 +2794,14 @@
         <source>Servers you add in Settings › Accounts show up here.</source>
         <translation>Aici apar serverele pe care le adaugi în Setări › Conturi.</translation>
     </message>
+    <message id="lautta-err-link-loop">
+        <source>This folder leads back into a folder that contains it, so Lautta skipped it.</source>
+        <translation>Acest dosar duce înapoi într-un dosar care îl conține, așa că Lautta l-a sărit.</translation>
+    </message>
+    <message id="lautta-err-link-outside">
+        <source>This is a link to something outside what you chose, so Lautta skipped it.</source>
+        <translation>Acesta este un link către ceva din afara selecției tale, așa că Lautta l-a sărit.</translation>
+    </message>
     <message id="lautta-err-source-changed">
         <source>%1 changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>%1 s-a schimbat în timp ce Lautta îl copia. Încearcă din nou când nicio altă aplicație nu îl modifică.</translation>
@@ -2801,6 +2809,46 @@
     <message id="lautta-err-source-changed-unnamed">
         <source>The file changed while Lautta was copying it. Try again when no other app is changing it.</source>
         <translation>Fișierul s-a schimbat în timp ce Lautta îl copia. Încearcă din nou când nicio altă aplicație nu îl modifică.</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-one">
+        <source>Move %1 to trash</source>
+        <translation>Mutare %1 în coșul de gunoi</translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-one">
+        <source>Moving %1 to trash</source>
+        <translation>Se mută %1 în coșul de gunoi</translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-one">
+        <source>Moved %1 to trash</source>
+        <translation>S-a mutat %1 în coșul de gunoi</translation>
+    </message>
+    <message id="lautta-xfr-title-trash-many" numerus="yes">
+        <source>Move %n items to trash</source>
+        <translation>
+            <numerusform>Mutare %n element în coșul de gunoi</numerusform>
+            <numerusform>Mutare %n elemente în coșul de gunoi</numerusform>
+            <numerusform>Mutare %n de elemente în coșul de gunoi</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashing-many" numerus="yes">
+        <source>Moving %n items to trash</source>
+        <translation>
+            <numerusform>Se mută %n element în coșul de gunoi</numerusform>
+            <numerusform>Se mută %n elemente în coșul de gunoi</numerusform>
+            <numerusform>Se mută %n de elemente în coșul de gunoi</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-title-trashed-many" numerus="yes">
+        <source>Moved %n items to trash</source>
+        <translation>
+            <numerusform>S-a mutat %n element în coșul de gunoi</numerusform>
+            <numerusform>S-au mutat %n elemente în coșul de gunoi</numerusform>
+            <numerusform>S-au mutat %n de elemente în coșul de gunoi</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-item-trashing">
+        <source>Moving to trash</source>
+        <translation>Se mută în coșul de gunoi</translation>
     </message>
 </context>
 </TS>

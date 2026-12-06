@@ -8,7 +8,7 @@ use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
 use crate::room::Room;
-use crate::uri::Uri;
+use crate::uri::{LocationId, Uri};
 use crate::vpath::{validate_name, VPath};
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -380,9 +380,16 @@ struct Walker<'a> {
 
 struct Item {
     provider: Arc<dyn Provider>,
+    location: LocationId,
     path: VPath,
     name: Vec<u8>,
     entry: Entry,
+}
+
+impl Item {
+    fn uri(&self) -> Uri {
+        Uri::new(self.location.clone(), self.path.clone())
+    }
 }
 
 fn writer_gone() -> Error {
@@ -404,9 +411,13 @@ impl Walker<'_> {
 
     async fn add_source(&mut self, uri: &Uri, name: Vec<u8>) -> Result<()> {
         let provider = self.resolver.provider(&uri.location)?;
-        let entry = provider.stat(&uri.path, false, Lane::Bulk).await?;
+        let entry = provider
+            .stat(&uri.path, false, Lane::Bulk)
+            .await
+            .map_err(|e| e.about(uri))?;
         let mut stack = vec![Item {
             provider,
+            location: uri.location.clone(),
             path: uri.path.clone(),
             name,
             entry,
@@ -437,7 +448,9 @@ impl Walker<'_> {
     async fn add_dir(&mut self, item: Item, stack: &mut Vec<Item>) -> Result<()> {
         self.send(Msg::Entry(Self::meta(&item))).await?;
         self.stats.dirs += 1;
-        let mut children = crate::provider::list_all(item.provider.as_ref(), &item.path, Lane::Bulk).await?;
+        let mut children = crate::provider::list_all(item.provider.as_ref(), &item.path, Lane::Bulk)
+            .await
+            .map_err(|e| e.about(&item.uri()))?;
         children.sort_by(|a, b| b.name.cmp(&a.name));
         for child in children {
             validate_name(&child.name)?;
@@ -446,6 +459,7 @@ impl Walker<'_> {
             name.extend_from_slice(&child.name);
             stack.push(Item {
                 provider: Arc::clone(&item.provider),
+                location: item.location.clone(),
                 path: item.path.join(&child.name)?,
                 name,
                 entry: child,
@@ -457,19 +471,31 @@ impl Walker<'_> {
     async fn add_link(&mut self, item: &Item) -> Result<()> {
         let mut meta = Self::meta(item);
         meta.size = None;
-        meta.link = Some(item.provider.read_link(&item.path).await?);
+        meta.link = Some(
+            item.provider
+                .read_link(&item.path)
+                .await
+                .map_err(|e| e.about(&item.uri()))?,
+        );
         self.send(Msg::Entry(meta)).await?;
         self.stats.symlinks += 1;
         Ok(())
     }
 
     async fn add_file(&mut self, item: &Item) -> Result<()> {
-        let handle = item.provider.open_read(&item.path, Lane::Bulk).await?;
+        let at = item.uri();
+        let handle = item
+            .provider
+            .open_read(&item.path, Lane::Bulk)
+            .await
+            .map_err(|e| e.about(&at))?;
         let mut meta = Self::meta(item);
         meta.size = item.entry.size.or_else(|| handle.size());
         let mut spool = None;
         if meta.size.is_none() && self.opts.kind.needs_size() {
-            let data = crate::provider::read_all(handle.as_ref(), SPOOL_LIMIT + 1).await?;
+            let data = crate::provider::read_all(handle.as_ref(), SPOOL_LIMIT + 1)
+                .await
+                .map_err(|e| e.about(&at))?;
             if data.len() as u64 > SPOOL_LIMIT {
                 return Err(Error::new(
                     ErrorKind::Unsupported,
@@ -483,7 +509,7 @@ impl Walker<'_> {
         self.send(Msg::Entry(meta)).await?;
         match spool {
             Some(data) => self.send_data(data).await?,
-            None => self.stream_file(handle.as_ref(), size).await?,
+            None => self.stream_file(handle.as_ref(), size, &at).await?,
         }
         self.send(Msg::EndData).await?;
         self.stats.files += 1;
@@ -500,6 +526,7 @@ impl Walker<'_> {
         &mut self,
         handle: &dyn crate::provider::ReadHandle,
         size: Option<u64>,
+        at: &Uri,
     ) -> Result<()> {
         let mut offset = 0u64;
         loop {
@@ -510,10 +537,11 @@ impl Walker<'_> {
             }
             let mut chunk = handle
                 .read_at(offset, usize::try_from(want).unwrap_or(CHUNK))
-                .await?;
+                .await
+                .map_err(|e| e.about(at))?;
             if chunk.is_empty() {
                 return match size {
-                    Some(_) => Err(Error::new(ErrorKind::Io, "file changed while compressing")),
+                    Some(_) => Err(Error::new(ErrorKind::Io, "file changed while compressing").about(at)),
                     None => Ok(()),
                 };
             }

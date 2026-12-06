@@ -302,3 +302,29 @@ async fn coalesced_batches_reach_the_view_at_most_once_per_window() {
         "first batch at once, then one per window; Done flushes what is held"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_window_widens_once_many_entries_have_reached_the_view() {
+    use lautta_core::app_directory::{forward_coalesced, WINDOW_GROWS_EVERY};
+    use std::time::Duration;
+    let (tx, rx) = unbounded_channel();
+    let (out_tx, mut out) = unbounded_channel();
+    let every = Duration::from_millis(100);
+    let forward = tokio::spawn(forward_coalesced(rx, every, move |ev| {
+        let _ = out_tx.send((tokio::time::Instant::now(), shape(&ev).len()));
+    }));
+    let start = tokio::time::Instant::now();
+    let many: Vec<String> = (0..WINDOW_GROWS_EVERY).map(|i| i.to_string()).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    tx.send(batch(&many)).unwrap();
+    tx.send(batch(&["a"])).unwrap();
+    let (first, _) = out.recv().await.unwrap();
+    let (second, _) = out.recv().await.unwrap();
+    drop(tx);
+    forward.await.unwrap();
+    assert_eq!(
+        ((first - start).as_millis(), (second - start).as_millis()),
+        (0, 200),
+        "after {WINDOW_GROWS_EVERY} entries the next batch waits two windows"
+    );
+}

@@ -58,6 +58,8 @@ pub struct PlanItem {
     pub resolution: Option<ConflictChoice>,
     #[serde(default)]
     pub keep_source: bool,
+    #[serde(default)]
+    pub failure: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

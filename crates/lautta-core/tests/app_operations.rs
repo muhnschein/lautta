@@ -4,7 +4,7 @@ use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::*;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
-use lautta_core::entry::{cap, Capabilities};
+use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::password::Password;
@@ -467,6 +467,71 @@ async fn the_trash_at_start_loses_the_expired_and_the_half_made_copies() {
     assert_eq!(h.core.trash.list().unwrap().len(), 2);
     assert_eq!(h.core.tidy_trash(now + 41 * 86_400).unwrap(), 2);
     assert!(h.core.trash.list().unwrap().is_empty());
+}
+
+fn trash_in_background_from(h: &Home, items: u64) {
+    let mut settings = h.core.settings();
+    settings.large_op_items = items;
+    h.core.apply_settings(settings);
+}
+
+#[tokio::test]
+async fn a_large_move_to_trash_runs_as_one_transfer_that_trashes_each_item_once() {
+    let h = home().await;
+    trash_in_background_from(&h, 3);
+    write(&h.root.join("Documents/big/a.txt"), b"1");
+    write(&h.root.join("Documents/big/b.txt"), b"22");
+    write(&h.root.join("Documents/big/sub/c.txt"), b"333");
+    let items = ["a.txt", "b.txt", "sub"].map(|n| uri(&format!("lautta://user-documents/big/{n}")));
+    let id = h
+        .core
+        .delete(&items)
+        .await
+        .unwrap()
+        .expect("a transfer shown in Activity");
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Completed, "{s:?}");
+    assert_eq!(s.items_total, 3, "only the chosen items, not what is inside sub");
+    let mut names: Vec<String> = h
+        .core
+        .trash
+        .list()
+        .unwrap()
+        .iter()
+        .map(|i| i.original_uri.to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, items.iter().map(Uri::to_string).collect::<Vec<_>>());
+    assert_eq!(
+        std::fs::read_dir(h.root.join("Documents/big")).unwrap().count(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_move_to_trash_below_the_large_size_is_done_before_delete_returns() {
+    let h = home().await;
+    trash_in_background_from(&h, 3);
+    write(&h.root.join("Documents/a.txt"), b"1");
+    write(&h.root.join("Documents/b.txt"), b"2");
+    let items = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
+    assert_eq!(h.core.delete(&items).await.unwrap(), None);
+    assert_eq!(h.core.trash.list().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_large_move_to_trash_of_a_vanished_item_fails_and_names_it() {
+    let h = home().await;
+    trash_in_background_from(&h, 1);
+    let gone = uri("lautta://user-documents/gone.txt");
+    let e = h.core.delete(std::slice::from_ref(&gone)).await.unwrap_err();
+    assert_eq!(e.kind, ErrorKind::NotFound);
+    assert_eq!(e.subject, Some(gone));
 }
 
 async fn trashed(h: &Home, names: &[&str]) -> std::collections::HashMap<String, TrashEntry> {
@@ -1296,4 +1361,96 @@ async fn an_archive_that_needs_too_much_memory_is_refused_by_name() {
     };
     assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{err:?}");
     assert_eq!(err.subject, Some(archive));
+}
+
+#[tokio::test]
+async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_names_a_vanished_item() {
+    let h = home().await;
+    trash_in_background_from(&h, 1);
+    let mut items = Vec::new();
+    for i in 0..100 {
+        write(&h.root.join(format!("Documents/big/f{i:03}")), b"x");
+        items.push(uri(&format!("lautta://user-documents/big/f{i:03}")));
+    }
+    std::fs::create_dir(h.root.join("Documents/big/sub")).unwrap();
+    items.push(uri("lautta://user-documents/big/sub"));
+    let gone = uri("lautta://user-documents/big/gone");
+    let mut with_gone = items.clone();
+    with_gone.push(gone.clone());
+    let e = h.core.delete(&with_gone).await.unwrap_err();
+    assert_eq!(e.kind, ErrorKind::NotFound);
+    assert_eq!(e.subject, Some(gone));
+    let id = h.core.delete(&items).await.unwrap().expect("a transfer");
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Completed, "{s:?}");
+    let kinds: Vec<Kind> = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .iter()
+        .map(|i| i.plan.kind)
+        .collect();
+    assert_eq!(kinds.iter().filter(|k| **k == Kind::Dir).count(), 1);
+    assert_eq!(kinds.iter().filter(|k| **k == Kind::File).count(), 100);
+    assert_eq!(h.core.trash.list().unwrap().len(), 101);
+}
+
+#[tokio::test]
+async fn an_archive_entry_lautta_cannot_unpack_is_reported_as_a_failed_item() {
+    let h = home().await;
+    write(&h.root.join("Documents/bs/ok.txt"), b"ok");
+    write(&h.root.join("Documents/bs/..\\..\\up.txt"), b"up");
+    let zip = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/bs")],
+            &uri("lautta://user-downloads/"),
+            "bs",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = h.core.extract(&zip, None).await.unwrap() else {
+        panic!("a small extract starts at once");
+    };
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!((s.items_total, s.items_failed), (3, 1), "{s:?}");
+    assert_eq!(std::fs::read(h.root.join("Downloads/bs/ok.txt")).unwrap(), b"ok");
+    let items = h.core.engine.items(id).unwrap();
+    let failed: Vec<_> = items
+        .iter()
+        .filter(|i| i.plan.failure.is_some())
+        .map(|i| (i.plan.dst.to_string(), i.error.clone()))
+        .collect();
+    assert_eq!(
+        failed,
+        [(
+            uri("lautta://user-downloads/bs/..\\..\\up.txt").to_string(),
+            Some("InvalidName".to_owned())
+        )]
+    );
+
+    h.core.apply_settings(Settings {
+        large_op_items: 1,
+        ..Settings::default()
+    });
+    let Started::NeedsSummary(plan) = h.core.extract(&zip, None).await.unwrap() else {
+        panic!("a large extract needs the summary");
+    };
+    assert_eq!(
+        (plan.totals.dirs, plan.totals.files),
+        (1, 2),
+        "the summary counts the entry left out"
+    );
 }
