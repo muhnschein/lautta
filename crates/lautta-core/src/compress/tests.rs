@@ -886,3 +886,42 @@ async fn tar_streams_files_of_known_size_in_chunks() {
 }
 
 mod passwords;
+
+#[tokio::test]
+async fn a_member_that_cannot_be_read_is_named_in_the_error() {
+    for (op, path) in [
+        ("open_read", "proj/src/main.rs"),
+        ("list", "proj/src"),
+        ("read_link", "proj/link"),
+    ] {
+        let f = fixture();
+        f.mem
+            .fail_next(op, path, Error::new(ErrorKind::PermissionDenied, "denied"));
+        let err = compress(
+            &f.resolver,
+            &[uri("mem", "proj")],
+            SharedBuf::default(),
+            &CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::PermissionDenied, "{op}");
+        assert_eq!(err.subject, Some(uri("mem", path)), "{op}");
+    }
+}
+
+#[tokio::test]
+async fn a_source_that_cannot_be_reached_is_named_in_the_error() {
+    let f = fixture();
+    f.mem
+        .fail_next("stat", "single.txt", Error::kind(ErrorKind::ConnectionLost));
+    let err = compress(
+        &f.resolver,
+        &[uri("mem", "single.txt")],
+        SharedBuf::default(),
+        &CompressOptions::new(ArchiveKind::TarGz),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.subject, Some(uri("mem", "single.txt")));
+}

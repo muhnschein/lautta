@@ -59,7 +59,7 @@ pub const FLUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 pub fn flush_transfers() {
     if let Some(core) = core() {
         runtime().block_on(async move {
-            let _ = tokio::time::timeout(FLUSH_LIMIT, core.engine.flush()).await;
+            let _ = tokio::time::timeout(FLUSH_LIMIT, core.prepare_exit()).await;
         });
     }
 }

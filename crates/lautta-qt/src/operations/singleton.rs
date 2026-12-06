@@ -67,7 +67,7 @@ pub struct Operations {
 
     needsSummary: qt_signal!(planId: i32, summaryJson: QString),
     started: qt_signal!(transferId: i64),
-    failed: qt_signal!(kind: QString, message: QString, subject: QString),
+    failed: qt_signal!(kind: QString, message: QString, subject: QString, reading: bool),
     removed: qt_signal!(trashedCount: i32, transferId: i64),
     conflictResolved: qt_signal!(planId: i32, remaining: i32),
     jobStarted: qt_signal!(jobId: i32),
@@ -156,9 +156,13 @@ impl Operations {
     }
 
     fn emit_failed(&self, e: &Error) {
+        self.report_failure(e, false);
+    }
+
+    fn report_failure(&self, e: &Error, reading: bool) {
         let (kind, message) = error_parts(e);
         let subject = e.subject.as_ref().map(Uri::to_string).unwrap_or_default();
-        self.failed(kind, message, QString::from(subject.as_str()));
+        self.failed(kind, message, QString::from(subject.as_str()), reading);
     }
 
     fn change_jobs(&self, delta: i32) {
@@ -346,6 +350,7 @@ impl Operations {
             ..CompressOptions::new(kind)
         };
         let name = name.to_string();
+        let read_from = sources.clone();
         spawn_then(
             async move { core.compress_to(&sources, &dest, &name, opts).await },
             move |res| {
@@ -358,7 +363,7 @@ impl Operations {
                     Err(e) => {
                         this.jobFinished(job, false, QString::default());
                         if e.kind != ErrorKind::Canceled {
-                            this.emit_failed(&e);
+                            this.report_failure(&e, came_from(&e, &read_from));
                         }
                     }
                 }
@@ -530,9 +535,34 @@ impl Operations {
     }
 }
 
+fn came_from(e: &Error, sources: &[Uri]) -> bool {
+    e.subject
+        .as_ref()
+        .is_some_and(|s| sources.iter().any(|src| s.is_inside(src)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compress_failure_is_about_reading_only_when_it_names_a_chosen_item_or_something_inside_one() {
+        let uri = |s: &str| Uri::parse(s).unwrap();
+        let sources = [
+            uri("lautta://user-documents/c471"),
+            uri("lautta://user-documents/x.txt"),
+        ];
+        let about = |subject: Option<&str>| {
+            let mut e = Error::new(ErrorKind::PermissionDenied, "denied");
+            e.subject = subject.map(uri);
+            came_from(&e, &sources)
+        };
+        assert!(about(Some("lautta://user-documents/c471/b.txt")));
+        assert!(about(Some("lautta://user-documents/x.txt")));
+        assert!(!about(Some("lautta://user-documents/c471.zip")));
+        assert!(!about(Some("lautta://user-downloads/c471/b.txt")));
+        assert!(!about(None));
+    }
 
     #[test]
     fn plan_ids_fit_signals() {

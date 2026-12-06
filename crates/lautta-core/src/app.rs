@@ -56,6 +56,8 @@ fn parents_worth_listing(items: &[Uri]) -> Vec<Uri> {
     parents
 }
 
+pub const EXIT_IO_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub struct Core {
     pub paths: AppPaths,
     pub db: Db,
@@ -140,6 +142,12 @@ async fn trash_one(locations: &LocationRegistry, trash: &Trash, uri: &Uri) -> Re
 }
 
 impl Core {
+    pub async fn prepare_exit(&self) {
+        self.engine.halt();
+        let _ = tokio::time::timeout(EXIT_IO_LIMIT, self.locations.local_io_idle()).await;
+        self.engine.flush().await;
+    }
+
     pub async fn open(paths: AppPaths) -> Result<Arc<Core>> {
         let bridge = BridgeConfig::for_app(&paths);
         Core::open_full(paths.clone(), LocationRegistry::new(paths), Some(bridge)).await

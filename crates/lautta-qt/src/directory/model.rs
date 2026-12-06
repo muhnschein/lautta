@@ -511,7 +511,7 @@ impl DirectoryModel {
             return;
         }
         let me = QPointer::from(&*self);
-        qmetaobject::single_shot(wait, move || {
+        crate::timer::single_shot(wait, move || {
             if let Some(m) = me.as_pinned() {
                 m.borrow_mut().quiet_over(generation);
             }
