@@ -1047,7 +1047,7 @@ dependencies = [
 
 [[package]]
 name = "harbour-lautta"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "lautta-qt",
 ]
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "lautta-bridge-proto"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -1434,7 +1434,7 @@ dependencies = [
 
 [[package]]
 name = "lautta-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "aes",
  "async-trait",
@@ -1490,14 +1490,14 @@ dependencies = [
 
 [[package]]
 name = "lautta-pdf"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "hayro",
 ]
 
 [[package]]
 name = "lautta-qt"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "async-trait",
  "bzip2 0.4.4",
