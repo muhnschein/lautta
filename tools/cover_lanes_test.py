@@ -96,6 +96,22 @@ class Drawing(unittest.TestCase):
             self.assertTrue(text.startswith("<!-- SPDX-License-Identifier: LGPL-2.1-or-later AND Apache-2.0 -->"))
 
 
+class Parsing(unittest.TestCase):
+    def test_tag_broken_across_lines_keeps_its_attributes_apart(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cl, "ICONS", pathlib.Path(tmp)):
+            (pathlib.Path(tmp) / "split.svg").write_text(
+                '<svg viewBox="0 0 16 16" fill="none">\n<path\nd="M1 1L2 2"\n  fill="#ffffff"/>\n  <rect x="1"/>\n</svg>\n')
+            box, keep, body = cl.parse("split")
+        self.assertEqual(box, [0, 0, 16, 16])
+        self.assertEqual(keep, {"fill": "none"})
+        self.assertEqual(body, '<path d="M1 1L2 2" fill="#ffffff"/><rect x="1"/>')
+
+    def test_drawn_files_use_only_shapes_qt_svg_draws(self):
+        shapes = {"svg", "g", "path", "circle", "ellipse", "rect", "polygon", "polyline", "line"}
+        for name, text in ((p.name, t) for p, t in cl.files().items()):
+            self.assertLessEqual(set(re.findall(r"<([A-Za-z][\w-]*)", text)), shapes, name)
+
+
 class Command(unittest.TestCase):
     def test_writes_then_checks_clean_and_finds_stale(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cl, "OUT", pathlib.Path(tmp)), \

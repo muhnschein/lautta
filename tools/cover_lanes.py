@@ -64,7 +64,7 @@ def parse(name):
     head, body = re.search(r"<svg([^>]*)>(.*)</svg>", text, re.S).groups()
     box = [float(v) for v in re.search(r'viewBox="([^"]*)"', head).group(1).split()]
     keep = dict(re.findall(r'\b(fill|stroke|stroke-linecap|stroke-linejoin)="([^"]*)"', head))
-    return box, keep, "".join(line.strip() for line in body.splitlines())
+    return box, keep, re.sub(r">\s+<", "><", re.sub(r"\s+", " ", body)).strip()
 
 
 def glyph(name, x, y):
