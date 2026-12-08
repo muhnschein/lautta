@@ -491,7 +491,7 @@ ApplicationWindow {
         expect(list.enabled, "Home's cover has its actions")
         var light = String(cover.homeIcon(Theme.DarkOnLight))
         var dark = String(cover.homeIcon(Theme.LightOnDark))
-        expect(light.match(/^file:\/\/\/.*\/qml\/cover\/home-black\.svg$/) !== null && dark.match(/^file:\/\/\/.*\/qml\/cover\/home-white\.svg$/) !== null,
+        expect(light.match(/^file:\/\/\/.*\/qml\/cover\/home-filled-black\.svg$/) !== null && dark.match(/^file:\/\/\/.*\/qml\/cover\/home-filled-white\.svg$/) !== null,
                "the home screen draws the house from a whole file URL as it is: black on a light ambience, white on a dark one: " + light + " " + dark)
         expect(String(homeAction.iconSource) === String(cover.homeIcon(Theme.colorScheme))
                && String(searchAction.iconSource) === "image://theme/icon-cover-search",

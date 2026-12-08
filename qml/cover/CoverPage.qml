@@ -36,7 +36,7 @@ CoverBackground {
     }
 
     function homeIcon(scheme) {
-        return Qt.resolvedUrl(scheme === Theme.DarkOnLight ? "home-black.svg" : "home-white.svg")
+        return Qt.resolvedUrl(scheme === Theme.DarkOnLight ? "home-filled-black.svg" : "home-filled-white.svg")
     }
 
     function home() {
