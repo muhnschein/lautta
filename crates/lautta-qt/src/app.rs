@@ -163,7 +163,7 @@ impl App {
 
     fn setAppActive(&self, active: bool) {
         if let Some(core) = core() {
-            core.index_set_conditions(|c| c.app_active = active);
+            core.set_app_active(active);
         }
     }
 

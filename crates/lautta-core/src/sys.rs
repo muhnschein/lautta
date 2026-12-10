@@ -252,6 +252,19 @@ pub fn effective_ids() -> (u32, u32) {
     )
 }
 
+pub fn cap_malloc_arenas(arenas: i32) -> io::Result<()> {
+    let ok = unsafe { libc::mallopt(libc::M_ARENA_MAX, arenas) };
+    if ok == 1 {
+        Ok(())
+    } else {
+        Err(io::Error::other("glibc refused M_ARENA_MAX"))
+    }
+}
+
+pub fn trim_heap() {
+    unsafe { libc::malloc_trim(0) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

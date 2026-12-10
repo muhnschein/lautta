@@ -27,7 +27,7 @@ use crate::workcopy::WorkingCopies;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -79,6 +79,8 @@ pub struct Core {
     _volume_watch: Option<VolumeWatcher>,
     dir_watcher: Mutex<Option<DirWatcher>>,
     power_save: AtomicBool,
+    app_active: AtomicBool,
+    heap_trims: AtomicU64,
     pub(crate) shown_images: crate::app_viewers::ShownImages,
     pub(crate) locked_archives: crate::app_archives::LockedArchives,
 }
@@ -213,6 +215,8 @@ impl Core {
             _volume_watch: volume_watch,
             dir_watcher: Mutex::default(),
             power_save: AtomicBool::new(false),
+            app_active: AtomicBool::new(true),
+            heap_trims: AtomicU64::new(0),
             shown_images: Default::default(),
             locked_archives: Default::default(),
             paths,
@@ -233,6 +237,18 @@ impl Core {
 
     pub fn power_save(&self) -> bool {
         self.power_save.load(Ordering::Relaxed)
+    }
+
+    pub fn set_app_active(self: &Arc<Self>, active: bool) {
+        self.index_set_conditions(|c| c.app_active = active);
+        if self.app_active.swap(active, Ordering::Relaxed) && !active {
+            crate::sys::trim_heap();
+            self.heap_trims.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn heap_trims(&self) -> u64 {
+        self.heap_trims.load(Ordering::Relaxed)
     }
 
     pub fn set_power_save(&self, on: bool) {
