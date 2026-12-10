@@ -598,6 +598,18 @@ mod tests {
         (err.to_string(), w, h)
     }
 
+    fn test_core() -> Arc<lautta_core::app::Core> {
+        static CORE: std::sync::OnceLock<(tempfile::TempDir, Arc<lautta_core::app::Core>)> =
+            std::sync::OnceLock::new();
+        let (_, core) = CORE.get_or_init(|| {
+            std::env::set_var("QT_QPA_PLATFORM", "offscreen");
+            let home = tempfile::tempdir().unwrap();
+            let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+            (home, core)
+        });
+        core.clone()
+    }
+
     fn canceled_finishes(provider: &str, id: &str) -> bool {
         let provider = std::ffi::CString::new(provider).unwrap();
         let p = provider.as_ptr();
@@ -662,9 +674,7 @@ mod tests {
 
     #[test]
     fn a_canceled_image_request_still_finishes_so_qt_can_delete_it() {
-        std::env::set_var("QT_QPA_PLATFORM", "offscreen");
-        let home = tempfile::tempdir().unwrap();
-        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/photo.jpg", &test_jpeg(800, 600), 1);
         let loc = Location::remote(
@@ -686,10 +696,7 @@ mod tests {
 
     #[test]
     fn providers_serve_remote_images() {
-        std::env::set_var("QT_QPA_PLATFORM", "offscreen");
-        let home = tempfile::tempdir().unwrap();
-        let paths = lautta_core::paths::AppPaths::new(home.path());
-        let core = crate::runtime::init(paths).unwrap();
+        let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/a.jpg", &test_jpeg(200, 100), 1);
         nas.add_file("p/rot.jpg", &with_orientation(&test_jpeg(40, 20), 6), 1);
