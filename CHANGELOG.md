@@ -4,9 +4,11 @@
 
 - While Lautta is on its Home page, its cover in the app switcher shows many more of its icons: every kind of file and folder, and the code badges. ([#509])
 - The Home button under Lautta's cover is a bigger, filled house, as large as the other cover buttons and the same as Piirit's. ([#511])
+- Lautta no longer holds on to memory each time you touch a photo in a grid without opening it, and gives memory back when it goes to the background. ([#515])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
+[#515]: https://github.com/muhnschein/lautta/pull/515
 
 ## 1.1.2
 
