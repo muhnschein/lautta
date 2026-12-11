@@ -26,10 +26,13 @@ CoverBackground {
     readonly property alias tasks: transferCover
     readonly property bool transferring: transferCover.active
     readonly property string kind: transferring ? "tasks" : (source ? source.coverKind : "")
+    readonly property bool atHome: source !== null && source.coverKind === "home" && pageStack.currentPage === source
     readonly property alias actions: actionList
+    readonly property alias homeActions: homeActionList
     readonly property alias homeAction: homeAction
     readonly property alias searchAction: searchAction
-    readonly property real actionRoom: actionList.enabled && coverActionArea ? coverActionArea.height : 0
+    readonly property alias homeSearchAction: homeSearchAction
+    readonly property real actionRoom: (actionList.enabled || homeActionList.enabled) && coverActionArea ? coverActionArea.height : 0
 
     function told(name, fallback) {
         return source && source[name] !== undefined ? source[name] : fallback
@@ -70,7 +73,7 @@ CoverBackground {
     CoverActionList {
         id: actionList
 
-        enabled: !cover.transferring && cover.source !== null
+        enabled: !cover.transferring && cover.source !== null && !cover.atHome
 
         CoverAction {
             id: homeAction
@@ -80,6 +83,19 @@ CoverBackground {
         }
         CoverAction {
             id: searchAction
+
+            iconSource: "image://theme/icon-cover-search"
+            onTriggered: cover.openSearch()
+        }
+    }
+
+    CoverActionList {
+        id: homeActionList
+
+        enabled: !cover.transferring && cover.atHome
+
+        CoverAction {
+            id: homeSearchAction
 
             iconSource: "image://theme/icon-cover-search"
             onTriggered: cover.openSearch()

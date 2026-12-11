@@ -488,7 +488,11 @@ ApplicationWindow {
         expect(room > 0 && cover.actionRoom === room, "the actions take the cover's action area: " + cover.actionRoom + " of " + room)
         var homeAction = cover.homeAction
         var searchAction = cover.searchAction
-        expect(list.enabled, "Home's cover has its actions")
+        var homeList = cover.homeActions
+        expect(pageStack.currentPage === win.home && homeList.enabled && !list.enabled,
+               "on Home the cover offers Search alone, no Home: " + homeList.enabled + " " + list.enabled)
+        expect(String(cover.homeSearchAction.iconSource) === "image://theme/icon-cover-search",
+               "its one action is the theme's search icon: " + cover.homeSearchAction.iconSource)
         var light = String(cover.homeIcon(Theme.DarkOnLight))
         var dark = String(cover.homeIcon(Theme.LightOnDark))
         expect(light.match(/^file:\/\/\/.*\/qml\/cover\/home-filled-black\.svg$/) !== null && dark.match(/^file:\/\/\/.*\/qml\/cover\/home-filled-white\.svg$/) !== null,
@@ -513,22 +517,32 @@ ApplicationWindow {
         }
 
         cover.tasks.activeCount = 1
-        expect(!list.enabled && cover.actionRoom === 0, "a running task's cover keeps its own two actions")
+        expect(!list.enabled && !homeList.enabled && cover.actionRoom === 0, "a running task's cover keeps its own two actions")
         cover.tasks.activeCount = 0
-        expect(list.enabled, "back once it ends")
+        expect(homeList.enabled && !list.enabled, "back once it ends")
+
+        push(plainPage, {})
+        expect(cover.kind === "home" && list.enabled && !homeList.enabled && cover.actionRoom === room,
+               "a page over Home shows Home's cover, with Home to go back: " + cover.kind + " " + list.enabled)
+        popTo(1)
+        expect(homeList.enabled && !list.enabled, "back on Home, Search alone again")
 
         push(folderPage, { "uri": base })
         if (waitFor(function () { return named(frame, "coverTile").length >= 3 }, "the folder's tiles")) {
             var grid = named(frame, "coverGrid")[0]
-            expect(list.enabled && Math.round(grid.mapToItem(frame, 0, grid.height).y) === Math.round(frame.height - room),
+            expect(list.enabled && !homeList.enabled && Math.round(grid.mapToItem(frame, 0, grid.height).y) === Math.round(frame.height - room),
                    "a folder's cover has the actions too, its tiles end above them: " + grid.height)
         }
         push(folderPage, { "uri": base + "Other/" })
         homeAction.triggered()
         if (waitFor(function () { return !pageStack.busy }, "the pages to settle"))
-            expect(pageStack.currentPage === win.home && pageStack.depth === 1, "Home goes straight back to Home: " + pageStack.depth)
-        homeAction.triggered()
-        expect(pageStack.currentPage === win.home && pageStack.depth === 1, "and stays there when on it")
+            expect(pageStack.currentPage === win.home && pageStack.depth === 1 && homeList.enabled && !list.enabled,
+                   "Home goes straight back to Home, where Home leaves the cover: " + pageStack.depth)
+        cover.homeSearchAction.triggered()
+        if (waitFor(function () { return pageStack.currentPage.objectName === "searchPage" && !pageStack.busy }, "the search page from Home"))
+            expect(pageStack.currentPage.rootUri === "" && pageStack.depth === 2 && list.enabled && !homeList.enabled,
+                   "Search alone on Home's cover opens the search of all locations, then Home is back: " + pageStack.depth)
+        popTo(1)
 
         push(folderPage, { "uri": base })
         searchAction.triggered()
