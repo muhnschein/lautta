@@ -61,7 +61,6 @@ pub struct Operations {
     releaseArchive: qt_method!(fn(&self, uri: QString)),
     isArchive: qt_method!(fn(&self, uri: QString) -> bool),
     archiveSource: qt_method!(fn(&self, uri: QString) -> QString),
-    displayPath: qt_method!(fn(&self, uri: QString) -> QString),
     probeShared: qt_method!(fn(&self, paths_json: QString) -> QString),
     sharePlacesJson: qt_method!(fn(&self) -> QString),
 
@@ -513,13 +512,6 @@ impl Operations {
     fn archive_location(&self, uri: &QString) -> Option<lautta_core::locations::Location> {
         let location = core()?.location(&parse_uri(uri)?.location)?;
         matches!(location.kind, lautta_core::locations::LocationKind::Archive).then_some(location)
-    }
-
-    fn displayPath(&self, uri: QString) -> QString {
-        match (core(), parse_uri(&uri)) {
-            (Some(core), Some(u)) => QString::from(core.display_path(&u).as_str()),
-            _ => QString::default(),
-        }
     }
 
     fn probeShared(&self, paths_json: QString) -> QString {
