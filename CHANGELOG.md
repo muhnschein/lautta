@@ -7,12 +7,14 @@
 - While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
 - Lautta no longer holds on to memory each time you touch a photo in a grid without opening it, and gives memory back when it goes to the background. ([#515])
 - In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#520])
+- Opening .tar.bz2, .tar.xz and .tar.zst files, and making .tar.xz files, no longer runs C code on what is inside them. 7z files packed with zstd, which only a few unofficial 7-Zip versions make, list their contents but can no longer be extracted. ([#530])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
 [#515]: https://github.com/muhnschein/lautta/pull/515
 [#516]: https://github.com/muhnschein/lautta/pull/516
 [#520]: https://github.com/muhnschein/lautta/pull/520
+[#530]: https://github.com/muhnschein/lautta/pull/530
 
 ## 1.1.2
 
