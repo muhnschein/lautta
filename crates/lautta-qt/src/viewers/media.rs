@@ -763,7 +763,8 @@ impl MediaSource {
     }
 
     fn should_poll(&self) -> bool {
-        let busy = self.loading || self.downloading || self.seek_once_playing.is_some();
+        let busy =
+            self.loading || self.downloading || self.seek_once_playing.is_some() || self.unanswered_polls > 0;
         let waits_to_play = self.want_play && !self.opened && self.errorKind.is_empty();
         self.media != 0
             && !self.player_hung()
@@ -1431,6 +1432,30 @@ mod tests {
         drop(source);
         finish_players();
         drop(gate);
+    }
+
+    #[test]
+    fn a_player_that_stops_answering_before_it_ever_plays_is_still_given_up() {
+        let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
+        let mut source = source_of(m);
+        source.opened = true;
+        source.want_play = true;
+        let gate = Gate::shut(m);
+        source.polls_left = POLLS_AFTER_WAKE;
+        source.ask_player();
+        let mut polls = 0;
+        while source.should_poll() && polls < 100 {
+            source.poll();
+            polls += 1;
+        }
+        assert!(
+            source.player_hung(),
+            "watched until the limit, after {polls} polls"
+        );
+        assert_eq!(source.errorKind.to_string(), "NotPlayable");
+        drop(gate);
+        drop(source);
     }
 
     #[test]
