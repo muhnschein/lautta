@@ -6,6 +6,7 @@ mod tarfmt;
 #[cfg(test)]
 mod tests;
 mod zipdir;
+mod zstdfmt;
 
 use crate::entry::{cap, Capabilities, Entry, EntryFlags, Kind};
 use crate::error::{Error, ErrorKind, Result};

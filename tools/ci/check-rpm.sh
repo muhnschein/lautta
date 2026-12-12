@@ -51,7 +51,7 @@ if readelf -d "$bin" | grep -E 'RPATH|RUNPATH'; then
 fi
 allowed="libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 libgcc_s.so.1 libstdc++.so.6 \
 libQt5Core.so.5 libQt5Gui.so.5 libQt5Qml.so.5 libQt5Quick.so.5 libQt5Multimedia.so.5 \
-libsailfishapp.so.1 libsqlite3.so.0 libz.so.1 liblzma.so.5 libbz2.so.1 ld-linux-aarch64.so.1"
+libsailfishapp.so.1 libsqlite3.so.0 libz.so.1 ld-linux-aarch64.so.1"
 for needed in $(readelf -d "$bin" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
     case " $allowed " in
         *" $needed "*) echo "  needs $needed" ;;

@@ -64,7 +64,7 @@ netvfs-bridge (not part of this app) -> SFTP / SMB / WebDAV / FTPS servers
 - Sailfish OS 5.2+, aarch64, Qt 5.6, Silica. Rust 1.95, cross-built against 5.2 SDK.
 - Harbour validator is authority; CI runs it on every RPM. Rules the design leans on:
   - Files only under `/usr/bin/harbour-lautta`, `/usr/share/harbour-lautta/`, desktop file, icons.
-  - Links only: libc, libm, libpthread, libdl, librt, libgcc_s, libstdc++, Qt5 Core/Gui/Qml/Quick/Multimedia, libsailfishapp, libsqlite3, libz, liblzma, libbz2. Rest static Rust, no RPATH.
+  - Links only: libc, libm, libpthread, libdl, librt, libgcc_s, libstdc++, Qt5 Core/Gui/Qml/Quick/Multimedia, libsailfishapp, libsqlite3, libz. Rest static Rust, no RPATH.
   - QML imports only from Harbour's allowed list; private modules `Lautta.*`.
   - `X-Nemo-Application-Type=no-invoker`: bridge serves only peer running registered `/usr/bin/harbour-lautta`, booster would be another binary. Validator warning accepted in `harbour-warnings.md`.
 

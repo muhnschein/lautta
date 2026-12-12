@@ -339,7 +339,10 @@ fn new_writer<W: Sink>(opts: &CompressOptions, sink: W) -> io::Result<Box<dyn Me
         ArchiveKind::Zip => Box::new(zipstream::ZipStream::new(sink, level, opts.password.clone())),
         ArchiveKind::SevenZ => Box::new(SevenZ::new(sink, level, opts)?),
         ArchiveKind::TarXz => Box::new(Tar {
-            builder: tar::Builder::new(xz2::write::XzEncoder::new(sink, level)),
+            builder: tar::Builder::new(lzma_rust2::XzWriter::new(
+                sink,
+                lzma_rust2::XzOptions::with_preset(level),
+            )?),
             close: |e| e.finish()?.flush(),
         }),
         ArchiveKind::TarGz => Box::new(Tar {

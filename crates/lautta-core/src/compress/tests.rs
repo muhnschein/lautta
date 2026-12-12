@@ -656,7 +656,7 @@ async fn tar_xz_is_readable_by_the_tar_and_xz_crates() {
     let (bytes, stats) = run(&f, &[uri("mem", "proj")], ArchiveKind::TarXz).await;
     assert_eq!((stats.files, stats.dirs, stats.symlinks), (5, 4, 1));
     assert_eq!(&bytes[..6], b"\xfd7zXZ\0", "xz stream");
-    let members = tar_members_of(xz2::read::XzDecoder::new(&bytes[..]));
+    let members = tar_members_of(lzma_rust2::XzReader::new(&bytes[..], false));
     let paths: Vec<&str> = members.iter().map(|m| m.0.trim_end_matches('/')).collect();
     assert_eq!(paths, EXPECTED_ORDER);
     let find = |p: &str| members.iter().find(|m| m.0.trim_end_matches('/') == p).unwrap();

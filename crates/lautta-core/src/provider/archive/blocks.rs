@@ -20,10 +20,7 @@ pub fn from_io(err: io::Error) -> Error {
         .get_ref()
         .and_then(<dyn std::error::Error + Send + Sync>::downcast_ref::<Error>)
         .cloned();
-    let over_memory = err
-        .get_ref()
-        .and_then(<dyn std::error::Error + Send + Sync>::downcast_ref::<xz2::stream::Error>)
-        .is_some_and(|e| matches!(e, xz2::stream::Error::MemLimit));
+    let over_memory = err.kind() == io::ErrorKind::OutOfMemory;
     match inner {
         Some(e) => e,
         None if over_memory => Error::new(
