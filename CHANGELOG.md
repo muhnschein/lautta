@@ -5,10 +5,12 @@
 - While Lautta is on its Home page, its cover in the app switcher shows many more of its icons: every kind of file and folder, and the code badges. ([#509])
 - The Home button under Lautta's cover is a bigger, filled house, as large as the other cover buttons and the same as Piirit's. ([#511])
 - While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
+- In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#517])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
 [#516]: https://github.com/muhnschein/lautta/pull/516
+[#517]: https://github.com/muhnschein/lautta/issues/517
 
 ## 1.1.2
 
