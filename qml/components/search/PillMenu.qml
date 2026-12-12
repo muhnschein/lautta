@@ -16,8 +16,9 @@ ContextMenu {
         MenuItem {
             objectName: "pillChoice"
             readonly property string value: modelData.value
+            readonly property bool current: value === menu.current
             text: modelData.label
-            highlighted: modelData.value === menu.current
+            color: current || down ? palette.highlightColor : palette.primaryColor
             onClicked: menu.chosen(modelData.value)
         }
     }
