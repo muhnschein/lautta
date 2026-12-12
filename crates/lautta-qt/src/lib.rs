@@ -253,6 +253,9 @@ cpp! {{
 /// `argc`/`argv` must be the process arguments as passed to `main`.
 pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     lautta_core::panics::abort_outside_catch();
+    if let Err(e) = lautta_core::sys::cap_malloc_arenas(MALLOC_ARENAS) {
+        log::warn!("{e}");
+    }
     *lock_opening() = Some(std::thread::spawn(open_core));
     register_types();
     cpp!([argc as "int", argv as "char**"] -> c_int as "int" {
@@ -293,6 +296,8 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
 }
 
 pub const QML_URI: &str = "Lautta";
+
+pub const MALLOC_ARENAS: i32 = 2;
 
 static OPENING: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 

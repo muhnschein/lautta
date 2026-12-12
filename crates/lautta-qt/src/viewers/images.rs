@@ -173,6 +173,7 @@ cpp! {{
         {
             detach();
             lauttaImageCancelRequest(state->id);
+            QMetaObject::invokeMethod(this, "finished", Qt::QueuedConnection);
         }
 
         std::shared_ptr<LauttaImageState> state;
@@ -522,13 +523,18 @@ mod tests {
         #include <QtCore/QEventLoop>
         #include <QtCore/QTimer>
 
-        static QString lauttaProbe(const char *provider, const QString &id, int rw, int rh, int *w, int *h)
+        static void lauttaTestApp()
         {
             static int argc = 1;
             static char arg0[] = "test";
             static char *argv[] = {arg0, nullptr};
             static QGuiApplication *app = new QGuiApplication(argc, argv);
             Q_UNUSED(app);
+        }
+
+        static QString lauttaProbe(const char *provider, const QString &id, int rw, int rh, int *w, int *h)
+        {
+            lauttaTestApp();
             QQmlEngine engine;
             lauttaRegisterImageProviders(&engine);
             auto *p = static_cast<LauttaImageProvider *>(engine.imageProvider(QString::fromLatin1(provider)));
@@ -545,6 +551,23 @@ mod tests {
             *w = size.width();
             *h = size.height();
             return error.isEmpty() && size.isEmpty() ? QStringLiteral("timeout") : error;
+        }
+
+        static bool lauttaCanceledFinishes(const char *provider, const QString &id)
+        {
+            lauttaTestApp();
+            QQmlEngine engine;
+            lauttaRegisterImageProviders(&engine);
+            auto *p = static_cast<LauttaImageProvider *>(engine.imageProvider(QString::fromLatin1(provider)));
+            QQuickImageResponse *r = p->requestImageResponse(id, QSize(0, 0));
+            bool finished = false;
+            QEventLoop loop;
+            QObject::connect(r, &QQuickImageResponse::finished, &loop, [&] { finished = true; loop.quit(); });
+            r->cancel();
+            QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+            loop.exec();
+            delete r;
+            return finished;
         }
 
         static QByteArray lauttaTestImage(int w, int h, const char *format)
@@ -573,6 +596,29 @@ mod tests {
             })
         };
         (err.to_string(), w, h)
+    }
+
+    fn test_core() -> Arc<lautta_core::app::Core> {
+        static CORE: std::sync::OnceLock<(tempfile::TempDir, Arc<lautta_core::app::Core>)> =
+            std::sync::OnceLock::new();
+        let (_, core) = CORE.get_or_init(|| {
+            std::env::set_var("QT_QPA_PLATFORM", "offscreen");
+            let home = tempfile::tempdir().unwrap();
+            let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+            (home, core)
+        });
+        core.clone()
+    }
+
+    fn canceled_finishes(provider: &str, id: &str) -> bool {
+        let provider = std::ffi::CString::new(provider).unwrap();
+        let p = provider.as_ptr();
+        let id = QString::from(id);
+        unsafe {
+            cpp!([p as "const char*", id as "QString"] -> bool as "bool" {
+                return lauttaCanceledFinishes(p, id);
+            })
+        }
     }
 
     fn test_image(w: i32, h: i32, format: &str) -> Vec<u8> {
@@ -627,11 +673,30 @@ mod tests {
     }
 
     #[test]
+    fn a_canceled_image_request_still_finishes_so_qt_can_delete_it() {
+        let core = test_core();
+        let nas = MemoryProvider::default();
+        nas.add_file("p/photo.jpg", &test_jpeg(800, 600), 1);
+        let loc = Location::remote(
+            "nv-qt-cancel",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "NAS",
+            None,
+        );
+        core.locations.register(loc, Arc::new(nas));
+        for provider in ["lautta-file", "lautta-thumb"] {
+            assert!(
+                canceled_finishes(provider, "lautta://nv-qt-cancel/p/photo.jpg?size=64"),
+                "{provider}: no finished() after cancel, Qt never deletes the response"
+            );
+        }
+    }
+
+    #[test]
     fn providers_serve_remote_images() {
-        std::env::set_var("QT_QPA_PLATFORM", "offscreen");
-        let home = tempfile::tempdir().unwrap();
-        let paths = lautta_core::paths::AppPaths::new(home.path());
-        let core = crate::runtime::init(paths).unwrap();
+        let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/a.jpg", &test_jpeg(200, 100), 1);
         nas.add_file("p/rot.jpg", &with_orientation(&test_jpeg(40, 20), 6), 1);
