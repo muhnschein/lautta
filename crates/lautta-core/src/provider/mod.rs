@@ -14,9 +14,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 use tokio::sync::mpsc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Lane {
     Interactive,
+    #[default]
     Bulk,
     Stream,
 }
@@ -58,6 +59,7 @@ pub struct WriteOptions {
     pub size: Option<u64>,
     pub modified: Option<SystemTime>,
     pub mode: Option<u32>,
+    pub lane: Lane,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

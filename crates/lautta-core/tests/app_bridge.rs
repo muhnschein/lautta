@@ -6,6 +6,7 @@ use bridge_support::{config, eventually};
 use lautta_bridge_proto::fake::FakeBridge;
 use lautta_core::app::{Core, Started};
 use lautta_core::bridge::Level;
+use lautta_core::compress::{ArchiveKind, CompressOptions};
 use lautta_core::error::ErrorKind;
 use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus};
 use lautta_core::ops::OperationKind;
@@ -81,6 +82,51 @@ async fn download_from_a_server() {
         std::fs::read(home.path().join("Documents/a.jpg")).unwrap(),
         b"jpeg bytes"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compress_on_a_server_uploads_on_a_lane_its_own_reads_never_wait_on() {
+    let fake = fake_with_files().await;
+    fake.put_file("account:1", b"photos/trip/b.jpg", b"more jpeg bytes");
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    fake.clear_calls();
+    let target = core
+        .compress_to(
+            &[Uri::parse("lautta://nv-account:1/photos").unwrap()],
+            &Uri::parse("lautta://nv-account:1/").unwrap(),
+            "photos",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    assert_eq!(target, Uri::parse("lautta://nv-account:1/photos.zip").unwrap());
+    assert!(fake
+        .file("account:1", b"photos.zip")
+        .is_some_and(|z| z.starts_with(b"PK")));
+    let calls = fake.calls();
+    let lanes_of = |method: &str| -> Vec<String> {
+        calls
+            .iter()
+            .filter(|c| c.method == method)
+            .map(|c| c.lane.clone())
+            .collect()
+    };
+    assert_eq!(lanes_of("Upload"), ["stream"]);
+    let walk: Vec<String> = ["List", "Stat", "OpenRead"]
+        .into_iter()
+        .flat_map(lanes_of)
+        .collect();
+    assert!(
+        lanes_of("List").len() >= 2,
+        "the walk lists both folders: {calls:?}"
+    );
+    assert_eq!(
+        lanes_of("OpenRead").len(),
+        2,
+        "the walk reads both files: {calls:?}"
+    );
+    assert!(walk.iter().all(|lane| lane != "stream"), "{calls:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
