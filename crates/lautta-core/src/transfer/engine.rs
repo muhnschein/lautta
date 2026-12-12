@@ -788,6 +788,7 @@ impl Inner {
             stopped.push(r.task);
             live.item_bytes.remove(&seq);
             live.t.set_item_state(seq, ItemState::Pending);
+            self.write_item(live, seq);
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
         let leftovers: Vec<TransferItem> = live

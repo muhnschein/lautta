@@ -1593,10 +1593,8 @@ async fn cancel_mid_copy_stops_the_copy_and_leaves_no_temporary() {
         removed: removed_tx,
     };
     let resolver = StaticResolver::default().with(LOCAL, Arc::new(folder));
-    let engine = Engine::new(
-        EngineDeps::new(Db::open_in_memory().unwrap(), Arc::new(resolver)),
-        config(),
-    );
+    let db = Db::open_in_memory().unwrap();
+    let engine = Engine::new(EngineDeps::new(db.clone(), Arc::new(resolver)), config());
     let copy = plan(
         OperationKind::Copy,
         LOCAL,
@@ -1622,6 +1620,16 @@ async fn cancel_mid_copy_stops_the_copy_and_leaves_no_temporary() {
     assert_eq!(s.state, TransferState::Canceled);
     assert_eq!(s.bytes_done, 0, "progress after cancel counts no dropped bytes");
     assert_eq!(engine.items(id).unwrap()[0].state, ItemState::Pending);
+    engine.flush().await;
+    let stored: String = db
+        .lock()
+        .query_row(
+            "SELECT state FROM transfer_items WHERE transfer_id=?",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, "pending", "the stored item stops running with the cancel");
 }
 
 #[tokio::test]
