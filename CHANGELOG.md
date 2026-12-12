@@ -5,10 +5,12 @@
 - While Lautta is on its Home page, its cover in the app switcher shows many more of its icons: every kind of file and folder, and the code badges. ([#509])
 - The Home button under Lautta's cover is a bigger, filled house, as large as the other cover buttons and the same as Piirit's. ([#511])
 - While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
+- When an action fails on a file deep inside folders, the message names just that file, so the reason is no longer cut off. ([#522])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
 [#516]: https://github.com/muhnschein/lautta/pull/516
+[#522]: https://github.com/muhnschein/lautta/pull/522
 
 ## 1.1.2
 
