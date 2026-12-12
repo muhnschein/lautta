@@ -126,6 +126,12 @@ cpp! {{
         {
             if (QMediaService *s = service())
                 follow(s->requestControl<QMediaPlayerControl *>());
+            failed = unplayable();
+            connect(this, static_cast<void (QMediaPlayer::*)(QMediaPlayer::Error)>(&QMediaPlayer::error), this,
+                    [this](QMediaPlayer::Error e) {
+                        failed = e;
+                        failText = errorString();
+                    });
         }
         ~LauttaPlayer() override
         {
@@ -147,7 +153,15 @@ cpp! {{
                     setMedia(QMediaContent());
             });
         }
-        int failure() const { return refused != NoError ? refused : int(error()); }
+        int failure() const { return refused != NoError ? refused : failed; }
+        int unplayable() const { return service() ? NoError : ServiceMissingError; }
+
+        void start()
+        {
+            failed = NoError;
+            failText.clear();
+            play();
+        }
 
         void dropDevice()
         {
@@ -193,24 +207,30 @@ cpp! {{
             s.status = int(mediaStatus());
             {
                 QMutexLocker locker(&s.lock);
-                s.error = errorString();
+                s.error = failText;
             }
             s.answered = ask;
         }
 
         bool stuckLoading() const { return mediaStatus() == LoadingMedia; }
 
-        void finish()
+        bool recycle()
         {
             stop();
-            if (!stuckLoading()) {
-                delete this;
-                return;
-            }
-            connect(this, &QMediaPlayer::mediaStatusChanged, this, &QObject::deleteLater);
+            if (stuckLoading())
+                return false;
+            setMedia(QMediaContent());
+            delete device;
+            device = nullptr;
+            refused = NoError;
+            failed = unplayable();
+            failText.clear();
+            return true;
         }
 
         int refused = NoError;
+        int failed = NoError;
+        QString failText;
         LauttaMediaDevice *device = nullptr;
     };
 
@@ -231,6 +251,9 @@ cpp! {{
     class LauttaWorker : public QObject {
     public:
         std::atomic<bool> hung{false};
+        QList<LauttaPlayer *> spare;
+
+        LauttaPlayer *take() { return spare.isEmpty() ? new LauttaPlayer : spare.takeLast(); }
 
     protected:
         bool event(QEvent *e) override
@@ -271,7 +294,11 @@ cpp! {{
         if (!worker || worker->hung)
             return false;
         QThread *thread = worker->thread();
-        QCoreApplication::postEvent(worker, new LauttaCall([thread]() { thread->quit(); }));
+        QCoreApplication::postEvent(worker, new LauttaCall([worker, thread]() {
+            qDeleteAll(worker->spare);
+            worker->spare.clear();
+            thread->quit();
+        }));
         if (thread->wait(waitMs))
             return true;
         worker->hung = true;
@@ -383,7 +410,7 @@ cpp! {{
         m->state = std::make_shared<LauttaPlayerState>();
         m->waitMs = waitMs;
         LauttaSlot *slot = m->slot;
-        m->call([slot]() { slot->player = new LauttaPlayer; });
+        m->call([slot, worker]() { slot->player = worker->take(); });
         m->service = new LauttaVideoService(m);
         m->source = new LauttaVideoSource(m->service);
         return m;
@@ -398,9 +425,10 @@ cpp! {{
         });
         delete m->source;
         delete m->service;
-        m->call([slot]() {
-            if (slot->player)
-                slot->player->finish();
+        LauttaWorker *worker = m->worker;
+        m->call([slot, worker]() {
+            if (slot->player && slot->player->recycle())
+                worker->spare << slot->player;
             delete slot;
         });
         delete m;
@@ -709,7 +737,7 @@ impl MediaSource {
         cpp!(unsafe [m as "LauttaMedia*", what as "int", ms as "qint64"] {
             lauttaMediaDo(m, [what, ms](LauttaPlayer *p) {
                 switch (what) {
-                case 0: p->play(); break;
+                case 0: p->start(); break;
                 case 1: p->pause(); break;
                 case 2: p->stop(); break;
                 default: p->seekTo(ms); break;
@@ -1454,6 +1482,77 @@ mod tests {
         });
         assert!(finished && ended, "the thread ran out");
         assert!(freed, "after the player was freed");
+    }
+
+    #[test]
+    fn a_freed_player_serves_the_next_file_on_its_thread() {
+        let m = own_media(ANSWER_LIMIT);
+        assert!(settled(m));
+        let (worker, first) = cpp!(unsafe [m as "LauttaMedia*"] -> (*mut c_void, *mut c_void) as "std::pair<LauttaWorker *, QPointer<QObject> *>" {
+            return std::make_pair(m->worker, new QPointer<QObject>(m->slot->player));
+        });
+        drop(source_of(m));
+        let wait_ms = i32::try_from(ANSWER_LIMIT.as_millis()).unwrap();
+        let next = cpp!(unsafe [wait_ms as "int", worker as "LauttaWorker*"] -> *mut c_void as "LauttaMedia*" {
+            return lauttaMediaNew(wait_ms, worker);
+        });
+        let _end = Ending::of(next);
+        assert!(settled(next));
+        let (kept, again) = cpp!(unsafe [next as "LauttaMedia*", first as "QPointer<QObject>*"] -> (bool, bool) as "std::pair<bool, bool>" {
+            const bool kept = !first->isNull();
+            const bool again = first->data() == next->slot->player;
+            delete first;
+            return std::make_pair(kept, again);
+        });
+        assert!(kept, "a freed player is never destroyed while the app runs");
+        assert!(again, "it is handed out for the next file");
+        drop(source_of(next));
+    }
+
+    #[test]
+    fn a_player_handed_back_forgets_the_last_files_stream_and_failure() {
+        let ctx = reader_ptr(memory_reader("a.mov", &[0u8; 1000]));
+        app();
+        let steps = cpp!(unsafe [ctx as "void*"] -> QString as "QString" {
+            QStringList steps;
+            LauttaPlayer *p = new LauttaPlayer;
+            p->stream(ctx, 1000);
+            emit p->error(QMediaPlayer::FormatError);
+            steps << QString::number(p->failure());
+            steps << QString::number(p->recycle());
+            steps << QString::number(p->failure()) << QString::number(p->device != nullptr);
+            p->controlFailed(QMediaPlayer::MediaIsPlaylist);
+            steps << QString::number(p->failure());
+            p->recycle();
+            steps << QString::number(p->failure());
+            delete p;
+            return steps.join(QLatin1Char(' '));
+        });
+        assert_eq!(
+            steps.to_string(),
+            "2 1 5 0 6 5",
+            "no backend here: a fresh player cannot play"
+        );
+    }
+
+    #[test]
+    fn a_tap_on_play_clears_the_last_failure_before_the_next_answer() {
+        let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
+        cpp!(unsafe [m as "LauttaMedia*"] {
+            lauttaMediaDo(m, [](LauttaPlayer *p) { emit p->error(QMediaPlayer::FormatError); });
+        });
+        let mut source = source_of(m);
+        let gate = Gate::shut(m);
+        source.player_do(0, 0);
+        source.ask_player();
+        drop(gate);
+        assert!(settled(m));
+        assert_eq!(
+            source.player_info(3),
+            0,
+            "the tap's own answer comes after this one"
+        );
     }
 
     #[test]
