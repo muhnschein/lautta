@@ -9,6 +9,7 @@
 - In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#520])
 - A pipe or socket on a server lists without a size, like one on the phone, and opening it says it's a pipe or a device, not a file, instead of saying the server can't do this. ([#525])
 - Compressing a folder on a server into the same server no longer stalls for good and leaves an empty archive behind. ([#519])
+- When an action fails on a file deep inside folders, the message names just that file, so the reason is no longer cut off. ([#522])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -16,6 +17,7 @@
 [#516]: https://github.com/muhnschein/lautta/pull/516
 [#519]: https://github.com/muhnschein/lautta/pull/519
 [#520]: https://github.com/muhnschein/lautta/pull/520
+[#522]: https://github.com/muhnschein/lautta/pull/522
 [#525]: https://github.com/muhnschein/lautta/pull/525
 
 ## 1.1.2

@@ -20,8 +20,7 @@ Item {
         if (!subject)
             return {}
         return {
-            "item": Operations.displayPath(subject),
-            "name": App.nameOf(subject),
+            "item": App.nameOf(subject),
             "location": App.locationName(subject),
             "open": reading === true
         }

@@ -977,8 +977,8 @@ fn names_with_placeholders_stay_as_they_are_in_english() {
 }
 
 #[test]
-fn a_memory_error_names_the_file_not_its_path() {
-    in_own_process("a_memory_error_names_the_file_not_its_path", "C", || {
+fn a_memory_error_names_its_file() {
+    in_own_process("a_memory_error_names_its_file", "C", || {
         let dir = tempfile::tempdir().unwrap();
         release(&catalogue(), dir.path(), "harbour-lautta");
         let qml = root().join("tests/translations/tst_error_text_names.qml");
