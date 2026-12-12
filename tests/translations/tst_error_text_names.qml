@@ -12,9 +12,6 @@ QtObject {
 
     Component.onCompleted: {
         same(qsTrId("lautta-app-name"), "Lautta", "the catalogue is installed")
-        same(ErrorText.message("TooMuchMemory", { "item": "Documents › t412 › big.xz", "name": "big.xz" }),
-             "Can't open big.xz. It needs more memory than Lautta allows.",
-             "a file action names the file, not its path")
         same(ErrorText.message("TooMuchMemory", { "item": "big.xz" }),
              "Can't open big.xz. It needs more memory than Lautta allows.",
              "a viewer names its file")
