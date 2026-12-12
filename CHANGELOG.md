@@ -6,12 +6,14 @@
 - The Home button under Lautta's cover is a bigger, filled house, as large as the other cover buttons and the same as Piirit's. ([#511])
 - While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
 - Lautta no longer holds on to memory each time you touch a photo in a grid without opening it, and gives memory back when it goes to the background. ([#515])
+- In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#520])
 - When an action fails on a file deep inside folders, the message names just that file, so the reason is no longer cut off. ([#522])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
 [#515]: https://github.com/muhnschein/lautta/pull/515
 [#516]: https://github.com/muhnschein/lautta/pull/516
+[#520]: https://github.com/muhnschein/lautta/pull/520
 [#522]: https://github.com/muhnschein/lautta/pull/522
 
 ## 1.1.2
