@@ -244,6 +244,7 @@ cpp! {{
             if (!problems.isEmpty())
                 ++failures;
         }
+        rust!(LauttaFinishPlayersCheck [] { viewers::media::finish_players() });
         std::printf("%d of %d files failed\n", failures, static_cast<int>(files.size()));
         return failures ? 1 : 0;
     }
@@ -289,6 +290,7 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     #endif
             int rc = app->exec();
             delete view;
+            rust!(LauttaFinishPlayers [] { viewers::media::finish_players() });
             rust!(LauttaFlushTransfers [] { runtime::flush_transfers() });
             delete app;
             return rc;

@@ -94,7 +94,6 @@ Item {
             MediaPlayback {
                 id: playback
                 uri: root.uri
-                output: output
             }
         }
     }

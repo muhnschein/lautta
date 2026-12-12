@@ -7,7 +7,6 @@ Item {
     id: playback
 
     property string uri
-    property Item output
 
     readonly property bool local: player.local
     readonly property QtObject videoSource: player
@@ -42,21 +41,11 @@ Item {
         player.seek(Math.max(0, Math.min(duration > 0 ? duration : ms, ms)))
     }
 
-    function keepPipelineIfStuck() {
-        if (output)
-            tools.keepWhileLoading(player.mediaObject, output)
-    }
-
     MediaSource {
         id: player
         uri: playback.uri
         Component.onCompleted: play()
     }
 
-    ViewerTools { id: tools }
-
-    Component.onDestruction: {
-        player.stop()
-        keepPipelineIfStuck()
-    }
+    Component.onDestruction: player.stop()
 }
