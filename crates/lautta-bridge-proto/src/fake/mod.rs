@@ -287,6 +287,10 @@ impl FakeBridge {
         self.shared.with(|s| s.tree_mut(loc).put_symlink(path, target));
     }
 
+    pub fn put_special(&self, loc: &str, path: &[u8]) {
+        self.shared.with(|s| s.tree_mut(loc).put_special(path));
+    }
+
     pub fn file(&self, loc: &str, path: &[u8]) -> Option<Vec<u8>> {
         self.shared.with(|s| {
             s.trees
