@@ -1268,6 +1268,25 @@ mod tests {
         }
     }
 
+    struct Ending(*mut c_void);
+
+    impl Ending {
+        fn of(m: *mut c_void) -> Ending {
+            Ending(cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "LauttaWorker*" { return m->worker; }))
+        }
+    }
+
+    impl Drop for Ending {
+        fn drop(&mut self) {
+            let worker = self.0;
+            let ended = cpp!(unsafe [worker as "LauttaWorker*"] -> bool as "bool" {
+                worker->hung = false;
+                return lauttaMediaFinish(worker, 10000);
+            });
+            assert!(ended, "the media thread ran out before the test ends");
+        }
+    }
+
     fn source_of(m: *mut c_void) -> MediaSource {
         let mut source = MediaSource::default();
         source.media = m as usize;
@@ -1329,6 +1348,7 @@ mod tests {
     #[test]
     fn a_source_reads_the_playlist_guess_as_its_player_error() {
         let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
         cpp!(unsafe [m as "LauttaMedia*"] {
             lauttaMediaDo(m, [](LauttaPlayer *p) { p->controlFailed(QMediaPlayer::MediaIsPlaylist); });
         });
@@ -1342,6 +1362,7 @@ mod tests {
     #[test]
     fn the_player_lives_on_the_media_thread_not_the_callers() {
         let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
         assert!(settled(m));
         let (own, caller) = cpp!(unsafe [m as "LauttaMedia*"] -> (bool, bool) as "std::pair<bool, bool>" {
             QThread *home = m->slot->player->thread();
@@ -1355,6 +1376,7 @@ mod tests {
     #[test]
     fn a_player_that_stops_answering_is_given_up_and_the_next_file_gets_a_new_one() {
         let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
         let mut source = source_of(m);
         source.opened = true;
         source.want_play = true;
@@ -1378,12 +1400,32 @@ mod tests {
         assert_ne!(source.media, m as usize, "a hung player is replaced");
         assert!(!source.player_hung());
         assert!(settled(source.player_ptr()), "the new player answers");
+        drop(source);
+        finish_players();
         drop(gate);
+    }
+
+    #[test]
+    fn a_tap_on_a_player_found_hung_elsewhere_shows_it_cannot_play() {
+        let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
+        let mut source = source_of(m);
+        source.opened = true;
+        source.state = qstr("playing");
+        source.playing = true;
+        cpp!(unsafe [m as "LauttaMedia*"] { m->worker->hung = true; });
+        source.play();
+        assert_eq!(source.errorKind.to_string(), "NotPlayable");
+        assert_eq!(source.state.to_string(), "stopped");
+        assert!(!source.playing && !source.want_play);
+        assert!(!source.polling, "nothing is scheduled");
+        assert!(!source.should_poll(), "even right after a tap");
     }
 
     #[test]
     fn a_video_output_gets_nothing_from_a_player_that_does_not_answer() {
         let m = own_media(Duration::from_millis(50));
+        let _end = Ending::of(m);
         let gate = Gate::shut(m);
         let (got, hung) = cpp!(unsafe [m as "LauttaMedia*"] -> (bool, bool) as "std::pair<bool, bool>" {
             QMediaControl *c = m->source->service()->requestControl("org.qt-project.qt.videorenderercontrol/5.0");
@@ -1418,15 +1460,18 @@ mod tests {
     fn at_exit_a_media_thread_that_does_not_answer_is_left_behind() {
         let m = own_media(ANSWER_LIMIT);
         let gate = Gate::shut(m);
-        let (finished, hung, again) = cpp!(unsafe [m as "LauttaMedia*"] -> (bool, bool, bool) as "std::tuple<bool, bool, bool>" {
+        let (finished, hung) = cpp!(unsafe [m as "LauttaMedia*"] -> (bool, bool) as "std::pair<bool, bool>" {
             const bool finished = lauttaMediaFinish(m->worker, 50);
-            const bool hung = m->hung();
-            return std::make_tuple(finished, hung, lauttaMediaFinish(m->worker, 10000));
+            return std::make_pair(finished, m->hung());
         });
         assert!(!finished, "the thread is still stuck");
         assert!(hung, "and marked so");
-        assert!(!again, "a stuck thread is not waited for again");
         drop(gate);
+        let again = cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" {
+            m->worker->thread()->wait(10000);
+            return lauttaMediaFinish(m->worker, 10000);
+        });
+        assert!(!again, "a thread once stuck is not counted as finished");
     }
 
     #[test]
@@ -1461,9 +1506,14 @@ mod tests {
         }
         let reader = Arc::new(ReadAhead::new(Arc::new(Lost)).unwrap());
         let m = own_media(ANSWER_LIMIT);
+        let _end = Ending::of(m);
         let mut source = source_of(m);
         source.attach(Arc::clone(&reader));
         assert!(settled(m));
+        let streams = cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" {
+            return m->slot->player->device != nullptr;
+        });
+        assert!(streams, "the player on the media thread got the stream");
         source.poll();
         assert_eq!(source.errorKind.to_string(), "NotPlayable", "no backend here");
         let device = new_device(reader_ptr(reader), 10_000);
