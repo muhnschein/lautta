@@ -27,6 +27,10 @@ impl Conditions {
         self.index_on_charger && self.charging && self.battery.is_some_and(|b| b > CHARGE_THRESHOLD)
     }
 
+    pub fn charging_in_background(&self) -> bool {
+        !self.app_active && self.on_charger()
+    }
+
     pub fn mode(&self) -> Mode {
         if self.search_open && self.app_active {
             Mode::Normal
@@ -116,6 +120,18 @@ mod tests {
             Mode::Paused,
             "off by default"
         );
+    }
+
+    #[test]
+    fn charging_in_background_needs_the_app_behind_and_the_charger_rule() {
+        assert!(c(false, false, true, Some(51), true).charging_in_background());
+        assert!(
+            !c(true, false, true, Some(51), true).charging_in_background(),
+            "the app in front"
+        );
+        assert!(!c(false, false, true, Some(50), true).charging_in_background());
+        assert!(!c(false, false, false, Some(90), true).charging_in_background());
+        assert!(!c(false, false, true, Some(90), false).charging_in_background());
     }
 
     #[test]
