@@ -1457,6 +1457,7 @@ dependencies = [
  "kamadak-exif",
  "lautta-bridge-proto",
  "lautta-pdf",
+ "libc",
  "lofty",
  "log",
  "md-5",

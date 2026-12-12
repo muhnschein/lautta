@@ -21,6 +21,7 @@ log = "0.4"
 thiserror = "1"
 bitflags = "2"
 rustix = { version = "0.38", features = ["fs", "process", "pipe", "net", "thread"] }
+libc = "0.2"
 rusqlite = { version = "0.31", features = ["blob"] }
 unicode-normalization = "0.1"
 percent-encoding = "2"
