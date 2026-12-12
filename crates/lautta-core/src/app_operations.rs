@@ -827,6 +827,7 @@ async fn compress_remote(
     let sink = std::fs::File::from(write_end);
     let write_opts = WriteOptions {
         disposition: Disposition::Create,
+        lane: Lane::Stream,
         ..WriteOptions::default()
     };
     let (packed, uploaded) = tokio::join!(

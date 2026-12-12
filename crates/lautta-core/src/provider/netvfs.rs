@@ -92,7 +92,7 @@ fn upload_opts(opts: &WriteOptions) -> Opts {
         Disposition::Resume => "truncate",
     };
     let mut b = OptsBuilder::new()
-        .str("lane", Lane::Bulk.wire())
+        .str("lane", opts.lane.wire())
         .str("disposition", disposition);
     if resume {
         b = b.int("offset", to_i64(opts.offset));
@@ -658,6 +658,15 @@ mod tests {
             (Some(10), Some(0o600), Some(1234))
         );
         assert!(!o.contains_key("offset"));
+    }
+
+    #[test]
+    fn an_upload_asks_for_the_lane_it_is_given() {
+        let o = upload_opts(&WriteOptions {
+            lane: Lane::Stream,
+            ..WriteOptions::default()
+        });
+        assert_eq!(o.get("lane").and_then(value_str).as_deref(), Some("stream"));
     }
 
     #[test]

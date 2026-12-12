@@ -396,6 +396,7 @@ async fn stream_to(
         size: total,
         modified: wanted_mtime(env, plan, src_entry),
         mode: wanted_mode(env, src_entry),
+        lane: Lane::Bulk,
     };
     if let Some(fd) = env.dst.open_local_write(write_path, &opts).await? {
         return download_direct(env, plan, offset, total, File::from(fd)).await;
@@ -425,6 +426,7 @@ async fn stream_to(
         size: Some(len),
         modified: wanted_mtime(env, plan, src_entry),
         mode: wanted_mode(env, src_entry),
+        lane: Lane::Bulk,
     };
     env.dst
         .upload_from(OwnedFd::from(scratch), write_path, opts, up)
@@ -477,6 +479,7 @@ async fn upload_direct(
         size: Some(len),
         modified: wanted_mtime(env, &job.plan, src_entry),
         mode: wanted_mode(env, src_entry),
+        lane: Lane::Bulk,
     };
     env.dst
         .upload_from(OwnedFd::from(file), write_path, opts, env.progress.clone())
