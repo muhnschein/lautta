@@ -7,6 +7,7 @@
 - While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
 - Lautta no longer holds on to memory each time you touch a photo in a grid without opening it, and gives memory back when it goes to the background. ([#515])
 - In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#520])
+- A pipe or socket on a server lists without a size, like one on the phone, and opening it says it's a pipe or a device, not a file, instead of saying the server can't do this. ([#525])
 - Compressing a folder on a server into the same server no longer stalls for good and leaves an empty archive behind. ([#519])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
@@ -15,6 +16,7 @@
 [#516]: https://github.com/muhnschein/lautta/pull/516
 [#519]: https://github.com/muhnschein/lautta/pull/519
 [#520]: https://github.com/muhnschein/lautta/pull/520
+[#525]: https://github.com/muhnschein/lautta/pull/525
 
 ## 1.1.2
 

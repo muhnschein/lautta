@@ -330,10 +330,14 @@ impl Provider for NetvfsProvider {
             return self.open_ranged(path, lane).await;
         }
         let link = self.link()?;
-        let (handle, size) = rpc(link
+        let opened = rpc(link
             .proxy()
             .open_read(&self.loc, path.as_bytes(), lane.wire())
-            .await)?;
+            .await);
+        let (handle, size) = match opened {
+            Ok(opened) => opened,
+            Err(e) => return Err(self.special_is_not_a_file(path, lane, e).await),
+        };
         Ok(Box::new(NetvfsReadHandle {
             link,
             loc: self.loc.clone(),
@@ -373,13 +377,16 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = download_opts(&opts);
-        let (proxy, loc, src) = (link.proxy().clone(), self.loc.clone(), src.as_bytes().to_vec());
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), src.as_bytes().to_vec());
         let start = async move {
-            let started = proxy.download(&loc, &src, Fd::from(&dst), &wire).await;
+            let started = proxy.download(&loc, &path, Fd::from(&dst), &wire).await;
             drop(dst);
             started
         };
-        link.run_job(start, &progress).await.map(|_| ())
+        match link.run_job(start, &progress).await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(self.special_is_not_a_file(src, Lane::Bulk, e).await),
+        }
     }
 
     async fn server_copy(
@@ -398,11 +405,15 @@ impl Provider for NetvfsProvider {
     }
 
     async fn checksum(&self, path: &VPath, algorithm: &str) -> Result<Vec<u8>> {
-        rpc(self
+        let sum = rpc(self
             .link()?
             .proxy()
             .checksum(&self.loc, path.as_bytes(), algorithm)
-            .await)
+            .await);
+        match sum {
+            Ok(sum) => Ok(sum),
+            Err(e) => Err(self.special_is_not_a_file(path, Lane::Interactive, e).await),
+        }
     }
 
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo> {
@@ -417,10 +428,26 @@ impl Provider for NetvfsProvider {
 }
 
 impl NetvfsProvider {
+    async fn special_is_not_a_file(&self, path: &VPath, lane: Lane, e: Error) -> Error {
+        if e.kind != ErrorKind::Unsupported {
+            return e;
+        }
+        match self.stat(path, true, lane).await {
+            Ok(entry) if entry.is_special() => Error {
+                kind: ErrorKind::NotAFile,
+                ..e
+            },
+            _ => e,
+        }
+    }
+
     async fn open_ranged(&self, path: &VPath, lane: Lane) -> Result<Box<dyn ReadHandle>> {
         let entry = self.stat(path, true, lane).await?;
         if entry.is_dir() {
             return Err(Error::kind(ErrorKind::IsADirectory));
+        }
+        if entry.is_special() {
+            return Err(Error::new(ErrorKind::NotAFile, "not a regular file"));
         }
         Ok(Box::new(RangedReadHandle {
             link: self.link()?,
