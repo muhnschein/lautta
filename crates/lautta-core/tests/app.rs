@@ -835,3 +835,26 @@ async fn recents_follow_moves() {
         [recent("a.txt", "lautta://user-documents/sub/a.txt")]
     );
 }
+
+#[tokio::test]
+async fn heap_is_trimmed_once_each_time_the_app_goes_to_the_background() {
+    let h = home().await;
+    let active = || h.core.index.as_ref().unwrap().conditions().app_active;
+    h.core.set_app_active(true);
+    assert_eq!(h.core.heap_trims(), 0, "trimmed while in front");
+    assert!(active());
+    h.core.set_app_active(false);
+    assert_eq!(h.core.heap_trims(), 1);
+    assert!(!active());
+    h.core.set_app_active(false);
+    assert_eq!(
+        h.core.heap_trims(),
+        1,
+        "trimmed again while still in the background"
+    );
+    h.core.set_app_active(true);
+    assert_eq!(h.core.heap_trims(), 1, "trimmed on coming back");
+    assert!(active());
+    h.core.set_app_active(false);
+    assert_eq!(h.core.heap_trims(), 2);
+}
