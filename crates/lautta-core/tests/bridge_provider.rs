@@ -3,6 +3,7 @@
 mod bridge_support;
 
 use bridge_support::{eventually, Rig};
+use lautta_bridge_proto::fake::Failure;
 use lautta_core::bridge::Network;
 use lautta_core::entry::{cap, EntryFlags, Kind};
 use lautta_core::error::ErrorKind;
@@ -569,6 +570,107 @@ async fn opening_a_missing_file_or_a_folder_fails_cleanly() {
     );
 }
 
+fn with_special_files(rig: &Rig) {
+    rig.fake.put_special("account:1", b"sp/fifo");
+    rig.fake.put_symlink("account:1", b"sp/ln", b"fifo");
+    rig.fake.put_file("account:1", b"sp/plain", b"");
+}
+
+#[tokio::test]
+async fn a_special_file_on_a_server_lists_without_a_size_like_a_local_one() {
+    let rig = Rig::ready().await;
+    with_special_files(&rig);
+    let provider = rig.provider();
+    let mut listed = list_all(&provider, &p("sp"), Lane::Interactive).await.unwrap();
+    listed.sort_by(|a, b| a.name.cmp(&b.name));
+    let seen: Vec<_> = listed
+        .iter()
+        .map(|e| (e.name.as_slice(), e.kind, e.is_special(), e.size))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (&b"fifo"[..], Kind::Special, true, None),
+            (&b"ln"[..], Kind::Symlink, true, Some(4)),
+            (&b"plain"[..], Kind::File, false, Some(0)),
+        ]
+    );
+    let stat = provider.stat(&p("sp/ln"), true, Lane::Interactive).await.unwrap();
+    assert_eq!((stat.kind, stat.size), (Kind::Special, None));
+}
+
+async fn refusals(provider: &dyn Provider, path: &str) -> [ErrorKind; 3] {
+    let dst = tempfile::tempfile().unwrap();
+    let open = provider.open_read(&p(path), Lane::Stream).await.err().unwrap();
+    let download = provider
+        .download_into(&p(path), dst.into(), Default::default(), no_progress())
+        .await
+        .unwrap_err();
+    let checksum = provider.checksum(&p(path), "sha256").await.unwrap_err();
+    [open.kind, download.kind, checksum.kind]
+}
+
+#[tokio::test]
+async fn a_special_file_on_a_server_is_not_a_file_when_opened_downloaded_or_checked() {
+    let rig = Rig::ready().await;
+    with_special_files(&rig);
+    let provider = rig.provider();
+    for path in ["sp/fifo", "sp/ln"] {
+        assert_eq!(
+            refusals(&provider, path).await,
+            [ErrorKind::NotAFile; 3],
+            "{path}"
+        );
+    }
+    let e = provider
+        .open_read(&p("sp/fifo"), Lane::Stream)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.message, "A special file, which can't be opened");
+}
+
+#[tokio::test]
+async fn a_special_file_on_a_server_without_read_handles_is_not_a_file() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    with_special_files(&rig);
+    let provider = rig.provider();
+    let e = provider
+        .open_read(&p("sp/fifo"), Lane::Stream)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.kind, ErrorKind::NotAFile);
+    assert!(
+        rig.fake.calls_of("Download").is_empty(),
+        "refused before any read"
+    );
+}
+
+#[tokio::test]
+async fn a_plain_file_the_server_cannot_open_stays_unsupported() {
+    let rig = Rig::ready().await;
+    with_special_files(&rig);
+    for method in ["OpenRead", "Download", "Checksum"] {
+        rig.fake.fail(Failure::new(method, "Unsupported", "no"));
+    }
+    let provider = rig.provider();
+    assert_eq!(refusals(&provider, "sp/plain").await, [ErrorKind::Unsupported; 3]);
+    rig.fake.clear_failures();
+    rig.fake.fail(Failure::new("OpenRead", "PermissionDenied", "no"));
+    let e = provider
+        .open_read(&p("sp/fifo"), Lane::Stream)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        e.kind,
+        ErrorKind::PermissionDenied,
+        "only a refusal to open is explained"
+    );
+}
+
 #[tokio::test]
 async fn too_many_open_handles_report_a_retry_hint() {
     let rig = Rig::ready().await;
@@ -597,7 +699,7 @@ async fn bridge_errors_keep_their_name_message_detail_and_retry_hint() {
     );
 
     rig.fake.fail(
-        lautta_bridge_proto::fake::Failure::new("Stat", "Locked", "busy")
+        Failure::new("Stat", "Locked", "busy")
             .detail("sharing violation")
             .retry_after(2500)
             .times(1),

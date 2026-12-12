@@ -49,7 +49,7 @@ pub fn entry_from_wire(w: &WireEntry) -> Entry {
         Kind::Unknown => kind,
         t => t,
     };
-    e.size = u64::try_from(w.size).ok();
+    e.size = u64::try_from(w.size).ok().filter(|_| kind != Kind::Special);
     e.modified = opt_time(w.mtime_ms);
     e.created = opt_time(w.ctime_ms);
     e.mode = u32::try_from(w.mode).ok();
