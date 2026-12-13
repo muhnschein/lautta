@@ -469,7 +469,7 @@ struct Pending {
 
 #[derive(Default)]
 struct LocationJobs {
-    running: HashMap<String, futures::future::AbortHandle>,
+    running: HashMap<String, futures_util::future::AbortHandle>,
     pending: VecDeque<Pending>,
 }
 
@@ -525,7 +525,7 @@ fn pump(st: &mut JobState, shared: &SharedJobs, rt: &tokio::runtime::Handle, loc
             key: next.key.clone(),
             started: false,
         };
-        let (job, abort) = futures::future::abortable(next.job);
+        let (job, abort) = futures_util::future::abortable(next.job);
         rt.spawn(async move {
             guard.started = true;
             let _slot = guard;

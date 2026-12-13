@@ -12,7 +12,7 @@ use crate::search::{
 use crate::settings::LocationPrefs;
 use crate::uri::{LocationId, Uri};
 use crate::vpath::display_name;
-use chrono::{DateTime, Datelike, Duration, Local, TimeZone};
+use jiff::{SignedDuration, ZonedDateTime};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -48,17 +48,16 @@ pub fn size_bounds(preset: &str) -> (Option<u64>, Option<u64>) {
     }
 }
 
-pub fn date_lower_bound(preset: &str, now: DateTime<Local>) -> Option<SystemTime> {
-    let midnight =
-        |date: chrono::NaiveDate| Local.from_local_datetime(&date.and_hms_opt(0, 0, 0)?).earliest();
+pub fn date_lower_bound(preset: &str, now: &ZonedDateTime) -> Option<SystemTime> {
+    let days_back = |days: i64| now.checked_sub(SignedDuration::from_hours(24 * days)).ok();
     let bound = match preset {
-        "today" => midnight(now.date_naive())?,
-        "week" => now - Duration::days(7),
-        "month" => now - Duration::days(30),
-        "year" => midnight(chrono::NaiveDate::from_ymd_opt(now.year(), 1, 1)?)?,
+        "today" => now.start_of_day().ok()?,
+        "week" => days_back(7)?,
+        "month" => days_back(30)?,
+        "year" => now.first_of_year().ok()?.start_of_day().ok()?,
         _ => return None,
     };
-    Some(SystemTime::from(bound))
+    SystemTime::try_from(bound.timestamp()).ok()
 }
 
 impl SearchRequest {
@@ -66,7 +65,7 @@ impl SearchRequest {
         !self.text.trim().is_empty()
             || !self.types.is_empty()
             || size_bounds(&self.size_preset) != (None, None)
-            || date_lower_bound(&self.date_preset, Local::now()).is_some()
+            || date_lower_bound(&self.date_preset, &ZonedDateTime::now()).is_some()
     }
 
     pub fn narrows(&self, prior: &SearchRequest) -> bool {
@@ -87,10 +86,15 @@ impl SearchRequest {
     }
 
     pub fn narrow<T>(&self, items: Vec<T>, hit: impl Fn(&T) -> &SearchHit) -> Result<Vec<T>> {
-        search::filter_hits(items, hit, &self.to_query(Local::now()), &classify_by_extension)
+        search::filter_hits(
+            items,
+            hit,
+            &self.to_query(&ZonedDateTime::now()),
+            &classify_by_extension,
+        )
     }
 
-    pub fn to_query(&self, now: DateTime<Local>) -> SearchQuery {
+    pub fn to_query(&self, now: &ZonedDateTime) -> SearchQuery {
         let (min_size, max_size) = size_bounds(&self.size_preset);
         SearchQuery {
             text: self.text.trim().to_owned(),
@@ -369,7 +373,7 @@ impl Core {
         cancel: Arc<AtomicBool>,
         out: mpsc::Sender<Vec<SearchHit>>,
     ) -> Result<SearchSummary> {
-        let query = request.to_query(Local::now());
+        let query = request.to_query(&ZonedDateTime::now());
         let options = SearchOptions::new(self.search_depth(&root), cancel);
         if !query.text.is_empty() {
             let (searches, location, text) = (
@@ -437,12 +441,12 @@ impl Core {
         cancel: Arc<AtomicBool>,
         out: mpsc::Sender<ScopeEvent>,
     ) {
-        let query = request.to_query(Local::now());
+        let query = request.to_query(&ZonedDateTime::now());
         let runs = groups
             .iter()
             .enumerate()
             .map(|(index, group)| self.search_group(index, group, &query, cancel.clone(), out.clone()));
-        futures::future::join_all(runs).await;
+        futures_util::future::join_all(runs).await;
     }
 
     async fn indexed_hits(
@@ -1053,8 +1057,15 @@ mod tests {
         assert_eq!(names, vec!["folder", "device", "volume", "server"]);
     }
 
-    fn at(y: i32, m: u32, d: u32, h: u32) -> DateTime<Local> {
-        Local.with_ymd_and_hms(y, m, d, h, 30, 0).earliest().unwrap()
+    fn at(y: i16, m: i8, d: i8, h: i8) -> ZonedDateTime {
+        jiff::civil::date(y, m, d)
+            .at(h, 30, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::system())
+            .unwrap()
+    }
+
+    fn system_time(z: &ZonedDateTime) -> SystemTime {
+        SystemTime::try_from(z.timestamp()).unwrap()
     }
 
     #[test]
@@ -1074,19 +1085,20 @@ mod tests {
     #[test]
     fn date_presets_are_relative_to_now() {
         let now = at(2026, 10, 3, 15);
-        assert_eq!(date_lower_bound("any", now), None);
-        let day = SystemTime::from(Local.with_ymd_and_hms(2026, 10, 3, 0, 0, 0).earliest().unwrap());
-        assert_eq!(date_lower_bound("today", now), Some(day));
+        assert_eq!(date_lower_bound("any", &now), None);
+        let day = system_time(&at(2026, 10, 3, 0)) - std::time::Duration::from_secs(30 * 60);
+        assert_eq!(date_lower_bound("today", &now), Some(day));
+        let hours = |h: u64| std::time::Duration::from_secs(h * 3600);
         assert_eq!(
-            date_lower_bound("week", now),
-            Some(SystemTime::from(now - Duration::days(7)))
+            date_lower_bound("week", &now),
+            Some(system_time(&now) - hours(7 * 24))
         );
         assert_eq!(
-            date_lower_bound("month", now),
-            Some(SystemTime::from(now - Duration::days(30)))
+            date_lower_bound("month", &now),
+            Some(system_time(&now) - hours(30 * 24))
         );
-        let jan = Local.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).earliest().unwrap();
-        assert_eq!(date_lower_bound("year", now), Some(SystemTime::from(jan)));
+        let jan = system_time(&at(2026, 1, 1, 0)) - std::time::Duration::from_secs(30 * 60);
+        assert_eq!(date_lower_bound("year", &now), Some(jan));
     }
 
     #[test]
@@ -1100,7 +1112,7 @@ mod tests {
             date_preset: "year".to_owned(),
             include_hidden: true,
         };
-        let q = req.to_query(now);
+        let q = req.to_query(&now);
         assert_eq!(q.text, "thesis*");
         assert_eq!(q.mode, MatchMode::Glob);
         assert_eq!(q.types.iter().collect::<Vec<_>>(), ["image"]);

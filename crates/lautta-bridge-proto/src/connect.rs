@@ -3,7 +3,7 @@
 use crate::errors::BridgeError;
 use crate::proxy::Bridge1Proxy;
 use crate::signals::{decode_signal, Signal};
-use futures::stream::{Stream, StreamExt};
+use futures_util::stream::{Stream, StreamExt};
 use std::path::Path;
 use std::pin::Pin;
 use std::task::{Context, Poll};

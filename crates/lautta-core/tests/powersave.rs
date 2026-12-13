@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use futures::StreamExt;
+use futures_util::StreamExt;
 use lautta_core::app::Core;
 use lautta_core::locations::LocationRegistry;
 use lautta_core::paths::AppPaths;

@@ -396,7 +396,7 @@ impl Drop for Listener {
 mod tests {
     use super::*;
     use crate::signals::Signal;
-    use futures::StreamExt;
+    use futures_util::StreamExt;
 
     #[tokio::test]
     async fn locations_files_and_scripts_are_visible_to_the_test() {

@@ -303,7 +303,7 @@ mod tests {
         let link = Link::new(fake.connect().await.unwrap());
         let (reply, id) = oneshot::channel::<u32>();
         let mut start = Box::pin(link.start(Kind::Job, async move { ProxyResult::Ok(id.await.unwrap()) }));
-        assert!(futures::poll!(&mut start).is_pending());
+        assert!(futures_util::FutureExt::now_or_never(&mut start).is_none());
         drop(start);
         reply.send(9).unwrap();
         for _ in 0..3000 {

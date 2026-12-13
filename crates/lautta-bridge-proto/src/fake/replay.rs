@@ -4,7 +4,7 @@ use super::{Consent, FakeBridge};
 use crate::connect::Connection;
 use crate::errors::BridgeError;
 use crate::wire::{INTERFACE, OBJECT_PATH};
-use futures::StreamExt;
+use futures_util::StreamExt;
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;

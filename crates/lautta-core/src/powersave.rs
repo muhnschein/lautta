@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app::Core;
-use futures::StreamExt;
+use futures_util::StreamExt;
 use std::future::Future;
 use std::sync::{Arc, Weak};
 use zbus::message::Type;

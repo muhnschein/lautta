@@ -542,7 +542,8 @@ mod tests {
             for sql in &MIGRATIONS[..DEVICE_SCHEMA] {
                 c.execute_batch(sql).unwrap();
             }
-            c.pragma_update(None, "user_version", DEVICE_SCHEMA).unwrap();
+            c.pragma_update(None, "user_version", DEVICE_SCHEMA as i64)
+                .unwrap();
             c.execute(
                 "INSERT INTO trash_items(original_uri, trashed_at, stored_name, bin) \
                  VALUES ('lautta://user-documents/a', 7, 's', X'2f442f2e6c61757474612d7472617368')",
