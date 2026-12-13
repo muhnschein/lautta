@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::highlight::{self, ColouredText, Palette};
-use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -139,7 +139,7 @@ fn task_lists(events: &[Event<'_>]) -> HashSet<usize> {
     for (i, event) in events.iter().enumerate() {
         match event {
             Event::Start(Tag::List(_)) => open.push(i),
-            Event::End(Tag::List(_)) => {
+            Event::End(TagEnd::List(_)) => {
                 open.pop();
             }
             Event::TaskListMarker(_) => tasks.extend(open.last().copied()),
@@ -377,8 +377,8 @@ impl<'s> Renderer<'s> {
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => self.start_paragraph(),
-            Tag::Heading(level, _, _) => self.start_heading(level),
-            Tag::BlockQuote => self.start_quote(),
+            Tag::Heading { level, .. } => self.start_heading(level),
+            Tag::BlockQuote(_) => self.start_quote(),
             Tag::CodeBlock(kind) => self.start_code(&kind),
             Tag::List(first) => self.start_list(first, false),
             Tag::Item => self.start_item(),
@@ -391,6 +391,7 @@ impl<'s> Renderer<'s> {
             Tag::TableRow => self.start_row(),
             Tag::TableCell => self.start_cell(),
             Tag::FootnoteDefinition(_) => self.start_paragraph(),
+            Tag::HtmlBlock => {}
             inline => self.start_inline(inline),
         }
     }
@@ -401,8 +402,8 @@ impl<'s> Renderer<'s> {
             Tag::Emphasis => self.out.push_str("<em>"),
             Tag::Strong => self.out.push_str("<strong>"),
             Tag::Strikethrough => self.out.push_str("<s>"),
-            Tag::Link(_, url, _) => self.start_link(&url),
-            Tag::Image(..) => self.image_alt = Some(String::new()),
+            Tag::Link { dest_url, .. } => self.start_link(&dest_url),
+            Tag::Image { .. } => self.image_alt = Some(String::new()),
             _ => {}
         }
     }
@@ -663,23 +664,24 @@ impl<'s> Renderer<'s> {
         }
     }
 
-    fn end(&mut self, tag: Tag<'_>) {
+    fn end(&mut self, tag: TagEnd) {
         match tag {
-            Tag::Paragraph | Tag::FootnoteDefinition(_) => self.end_paragraph(),
-            Tag::Heading(level, _, _) => self.out.push_str(&format!("</h{}>", heading_number(level))),
-            Tag::BlockQuote => self.unnest(),
-            Tag::Table(_) => self.pop_open(),
-            Tag::CodeBlock(_) => self.end_code(),
-            Tag::List(_) => self.end_list(),
-            Tag::Item => self.end_item(),
-            Tag::TableHead => {
+            TagEnd::Paragraph | TagEnd::FootnoteDefinition => self.end_paragraph(),
+            TagEnd::Heading(level) => self.out.push_str(&format!("</h{}>", heading_number(level))),
+            TagEnd::BlockQuote(_) => self.unnest(),
+            TagEnd::Table => self.pop_open(),
+            TagEnd::CodeBlock => self.end_code(),
+            TagEnd::List(_) => self.end_list(),
+            TagEnd::Item => self.end_item(),
+            TagEnd::HtmlBlock => {}
+            TagEnd::TableHead => {
                 self.in_head = false;
                 self.out.push_str("</tr>");
                 let rule = self.style.rule.clone();
                 self.rule_row(&rule);
             }
-            Tag::TableRow => self.out.push_str("</tr>"),
-            Tag::TableCell => {
+            TagEnd::TableRow => self.out.push_str("</tr>"),
+            TagEnd::TableCell => {
                 self.out.push_str(if self.in_head { "</th>" } else { "</td>" });
                 return;
             }
@@ -699,14 +701,14 @@ impl<'s> Renderer<'s> {
         }
     }
 
-    fn end_inline(&mut self, tag: Tag<'_>) {
+    fn end_inline(&mut self, tag: TagEnd) {
         self.inline = self.inline.saturating_sub(1);
         match tag {
-            Tag::Emphasis => self.out.push_str("</em>"),
-            Tag::Strong => self.out.push_str("</strong>"),
-            Tag::Strikethrough => self.out.push_str("</s>"),
-            Tag::Link(..) if self.refused_links.pop() == Some(false) => self.out.push_str("</a>"),
-            Tag::Image(..) => self.end_image(),
+            TagEnd::Emphasis => self.out.push_str("</em>"),
+            TagEnd::Strong => self.out.push_str("</strong>"),
+            TagEnd::Strikethrough => self.out.push_str("</s>"),
+            TagEnd::Link if self.refused_links.pop() == Some(false) => self.out.push_str("</a>"),
+            TagEnd::Image => self.end_image(),
             _ => {}
         }
     }
@@ -770,7 +772,8 @@ impl<'s> Renderer<'s> {
             Event::End(tag) => self.end(tag),
             Event::Text(t) => self.text(&t),
             Event::Code(c) => self.inline_code(&c),
-            Event::Html(h) => self.text(&h),
+            Event::Html(h) | Event::InlineHtml(h) => self.text(&h),
+            Event::InlineMath(m) | Event::DisplayMath(m) => self.text(&m),
             Event::FootnoteReference(name) => self.text(&format!("[{name}]")),
             Event::SoftBreak => self.text(" "),
             Event::HardBreak => self.out.push_str("<br/>"),
@@ -804,8 +807,8 @@ fn push_coloured(out: &mut String, doc: &ColouredText, index: usize, palette: &P
 
 fn kind_of(tag: &Tag<'_>) -> BlockKind {
     match tag {
-        Tag::Heading(..) => BlockKind::Heading,
-        Tag::BlockQuote => BlockKind::Quote,
+        Tag::Heading { .. } => BlockKind::Heading,
+        Tag::BlockQuote(_) => BlockKind::Quote,
         Tag::CodeBlock(_) => BlockKind::Code,
         _ => BlockKind::Text,
     }

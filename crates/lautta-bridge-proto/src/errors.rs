@@ -2,8 +2,8 @@
 
 use crate::wire::{value_i64, value_str};
 use std::collections::HashMap;
-use zbus::zvariant::OwnedValue;
 use zbus::DBusError;
+use zbus::OwnedVariant as OwnedValue;
 
 pub const NETVFS_ERROR_PREFIX: &str = "org.netvfs.Error.";
 const INVALID_ARGS: &str = "org.freedesktop.DBus.Error.InvalidArgs";
@@ -91,7 +91,7 @@ impl From<zbus::Error> for BridgeError {
             zbus::Error::MethodError(name, desc, msg) => {
                 let extra = msg
                     .body()
-                    .deserialize_unchecked::<(String, HashMap<String, OwnedValue>)>()
+                    .deserialize_ignore_signature::<(String, HashMap<String, OwnedValue>)>()
                     .map(|(_, extra)| extra)
                     .unwrap_or_default();
                 BridgeError::from_method_error(name.as_str(), desc, &extra)
@@ -100,9 +100,18 @@ impl From<zbus::Error> for BridgeError {
                 let desc = e.description().map(str::to_owned);
                 BridgeError::from_method_error(e.name().as_str(), desc, &HashMap::new())
             }
-            zbus::Error::Variant(_) | zbus::Error::InvalidReply | zbus::Error::ExcessData => {
-                BridgeError::Protocol(err.to_string())
-            }
+            zbus::Error::IncorrectType
+            | zbus::Error::Utf8(_)
+            | zbus::Error::PaddingNot0(_)
+            | zbus::Error::UnknownFd
+            | zbus::Error::SignatureMismatch(..)
+            | zbus::Error::OutOfBounds
+            | zbus::Error::MaxDepthExceeded(_)
+            | zbus::Error::SignatureParse(_)
+            | zbus::Error::EmptyStructure
+            | zbus::Error::InvalidObjectPath
+            | zbus::Error::InvalidReply
+            | zbus::Error::ExcessData => BridgeError::Protocol(err.to_string()),
             other => BridgeError::Disconnected(other.to_string()),
         }
     }
@@ -117,7 +126,7 @@ impl From<std::io::Error> for BridgeError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zbus::zvariant::Value;
+    use zbus::Variant as Value;
 
     fn extra(pairs: Vec<(&str, Value<'static>)>) -> HashMap<String, OwnedValue> {
         pairs

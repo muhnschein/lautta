@@ -32,13 +32,44 @@ impl fmt::Debug for Password {
 }
 
 const WEIGH_CHARS: usize = 64;
+const STRONG_BITS: f64 = 70.0;
+
+fn alphabet(chars: &[char]) -> u32 {
+    let has = |test: fn(&char) -> bool| chars.iter().any(test);
+    let mut size = 0;
+    if has(char::is_ascii_lowercase) {
+        size += 26;
+    }
+    if has(char::is_ascii_uppercase) {
+        size += 26;
+    }
+    if has(char::is_ascii_digit) {
+        size += 10;
+    }
+    if has(|c| c.is_ascii_punctuation() || *c == ' ') {
+        size += 33;
+    }
+    if has(|c| !c.is_ascii()) {
+        size += 100;
+    }
+    size
+}
+
+fn fresh(chars: &[char]) -> usize {
+    let follows = |before: char, c: char| (i64::from(u32::from(c)) - i64::from(u32::from(before))).abs() <= 1;
+    1 + chars.windows(2).filter(|w| !follows(w[0], w[1])).count()
+}
+
+pub fn strength_bits(text: &str) -> f64 {
+    let chars: Vec<char> = text.chars().take(WEIGH_CHARS).collect();
+    if chars.is_empty() {
+        return 0.0;
+    }
+    fresh(&chars) as f64 * f64::from(alphabet(&chars).max(1)).log2()
+}
 
 pub fn is_weak(text: &str) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    let cut: String = text.chars().take(WEIGH_CHARS).collect();
-    u8::from(zxcvbn::zxcvbn(&cut, &[]).score()) < 3
+    !text.is_empty() && strength_bits(text) < STRONG_BITS
 }
 
 #[cfg(test)]
@@ -68,6 +99,44 @@ mod tests {
         assert!(!is_weak("correct horse battery staple"));
         assert!(!is_weak("Vq7#pL2!xZ9@"));
         assert!(!is_weak(""), "no password is not a weak one");
+    }
+
+    #[test]
+    fn repeats_and_runs_add_nothing() {
+        assert!(is_weak("Vq7#"));
+        assert!(is_weak(&"x".repeat(64)));
+        assert!(is_weak("abcdefghijklmnopqrstuvwxyz"));
+        assert!(is_weak("zyxwvutsrqponmlkjihgfedcba"));
+        assert!(is_weak("12345678901234567890"));
+        assert_eq!(strength_bits("aaaa"), strength_bits("a"));
+        assert_eq!(strength_bits("abcd"), strength_bits("a"));
+        assert_eq!(strength_bits("dcba"), strength_bits("d"));
+        assert_eq!(strength_bits("acac"), 4.0 * 26f64.log2());
+    }
+
+    #[test]
+    fn each_kind_of_character_widens_the_alphabet() {
+        assert_eq!(strength_bits("q"), 26f64.log2());
+        assert_eq!(strength_bits("Q"), 26f64.log2());
+        assert_eq!(strength_bits("7"), 10f64.log2());
+        assert_eq!(strength_bits("#"), 33f64.log2());
+        assert_eq!(strength_bits(" "), 33f64.log2());
+        assert_eq!(strength_bits("ä"), 100f64.log2());
+        assert_eq!(strength_bits("qQ7#ä"), 5.0 * 195f64.log2());
+        assert_eq!(strength_bits(""), 0.0);
+    }
+
+    #[test]
+    fn strong_starts_at_seventy_bits() {
+        let lower_15 = "qwhtzmqwhtzmqwh";
+        assert!(strength_bits(lower_15) >= STRONG_BITS);
+        assert!(!is_weak(lower_15));
+        let lower_14 = &lower_15[..14];
+        assert!(strength_bits(lower_14) < STRONG_BITS);
+        assert!(is_weak(lower_14));
+        assert!(!is_weak("Vq7#pL2!xZ9"));
+        assert!(is_weak("Vq7#pL2!xZ"));
+        assert!(!is_weak("ääöüßéèêñçåøæœ"));
     }
 
     #[test]

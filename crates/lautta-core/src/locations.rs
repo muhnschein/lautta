@@ -874,7 +874,7 @@ mod tests {
         let e = env_with(&[]);
         let busy = e.reg.io_semaphore().acquire_owned().await.unwrap();
         let mut idle = Box::pin(e.reg.local_io_idle());
-        assert!(futures::poll!(idle.as_mut()).is_pending());
+        assert!(futures_util::FutureExt::now_or_never(idle.as_mut()).is_none());
         drop(busy);
         tokio::time::timeout(Duration::from_secs(10), idle)
             .await

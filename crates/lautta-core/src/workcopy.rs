@@ -632,7 +632,7 @@ mod tests {
         let u = uri("clip.mp4");
         let mut second = std::pin::pin!(r.wc.open_for_view(&r.remote, &u));
         assert!(
-            futures::poll!(second.as_mut()).is_pending(),
+            futures_util::FutureExt::now_or_never(second.as_mut()).is_none(),
             "queued behind first"
         );
         hold.release.send(()).unwrap();
@@ -667,7 +667,7 @@ mod tests {
         let u = uri("f");
         let mut second = std::pin::pin!(r.wc.open_for_view(&r.remote, &u));
         assert!(
-            futures::poll!(second.as_mut()).is_pending(),
+            futures_util::FutureExt::now_or_never(second.as_mut()).is_none(),
             "queued behind first"
         );
         let second_hold = r.remote.hold_next("stat", "f");
@@ -685,7 +685,7 @@ mod tests {
         .await;
         let mut third = std::pin::pin!(r.wc.open_for_view(&r.remote, &u));
         assert!(
-            futures::poll!(third.as_mut()).is_pending(),
+            futures_util::FutureExt::now_or_never(third.as_mut()).is_none(),
             "queued behind second"
         );
         second_hold.release.send(()).unwrap();
@@ -707,7 +707,7 @@ mod tests {
         let u = uri("f");
         let mut second = std::pin::pin!(r.wc.open_for_view(&r.remote, &u));
         assert!(
-            futures::poll!(second.as_mut()).is_pending(),
+            futures_util::FutureExt::now_or_never(second.as_mut()).is_none(),
             "queued behind first"
         );
         first.abort();

@@ -53,7 +53,7 @@ async fn thumbnail(h: &Home, uri: &str, size: u32) -> Result<image::RgbImage, la
         .map(|b| image::load_from_memory(&b).unwrap().to_rgb8())
 }
 
-fn picture(w: u32, h: u32, colour: [u8; 3], format: image::ImageOutputFormat) -> Vec<u8> {
+fn picture(w: u32, h: u32, colour: [u8; 3], format: image::ImageFormat) -> Vec<u8> {
     let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(colour)));
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, format).unwrap();
@@ -61,7 +61,7 @@ fn picture(w: u32, h: u32, colour: [u8; 3], format: image::ImageOutputFormat) ->
 }
 
 fn jpeg(w: u32, h: u32, colour: [u8; 3]) -> Vec<u8> {
-    picture(w, h, colour, image::ImageOutputFormat::Jpeg(90))
+    picture(w, h, colour, image::ImageFormat::Jpeg)
 }
 
 fn be32(n: usize) -> [u8; 4] {
@@ -170,7 +170,7 @@ async fn a_photoshop_file_without_a_saved_picture_keeps_its_glyph() {
 #[tokio::test]
 async fn an_ebook_shows_its_cover() {
     let h = home().await;
-    let cover = picture(60, 90, [30, 60, 200], image::ImageOutputFormat::Png);
+    let cover = picture(60, 90, [30, 60, 200], image::ImageFormat::Png);
     std::fs::write(h.root.join("Documents/b.epub"), book(&cover)).unwrap();
     let img = thumbnail(&h, "lautta://user-documents/b.epub", 128)
         .await
@@ -214,7 +214,7 @@ async fn an_ebook_without_a_readable_cover_keeps_its_glyph() {
 #[tokio::test]
 async fn server_files_are_not_read_for_previews_in_battery_saving_or_with_the_switch_off() {
     let h = home().await;
-    let cover = picture(8, 8, [1, 2, 3], image::ImageOutputFormat::Png);
+    let cover = picture(8, 8, [1, 2, 3], image::ImageFormat::Png);
     h.nas.add_file("b.epub", &book(&cover), 0);
     h.nas
         .add_file("a.psd", &photoshop(0, &jpeg(16, 16, [9, 9, 9])), 0);
@@ -243,7 +243,7 @@ async fn server_files_are_not_read_for_previews_in_battery_saving_or_with_the_sw
 }
 
 fn png(colour: [u8; 3]) -> Vec<u8> {
-    picture(40, 30, colour, image::ImageOutputFormat::Png)
+    picture(40, 30, colour, image::ImageFormat::Png)
 }
 
 async fn colour_of(h: &Home, name: &str, data: &[u8]) -> Result<[u8; 3], lautta_core::Error> {

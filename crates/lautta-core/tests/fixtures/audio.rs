@@ -104,7 +104,7 @@ pub fn jpeg(side: u32, rgb: [u8; 3]) -> Vec<u8> {
     let img = image::RgbImage::from_pixel(side, side, image::Rgb(rgb));
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgb8(img)
-        .write_to(&mut out, image::ImageOutputFormat::Jpeg(90))
+        .write_to(&mut out, image::ImageFormat::Jpeg)
         .unwrap();
     out.into_inner()
 }

@@ -3,7 +3,7 @@
 use crate::errors::BridgeError;
 use crate::proxy::Bridge1Proxy;
 use crate::signals::{decode_signal, Signal};
-use futures::stream::{Stream, StreamExt};
+use futures_util::stream::{Stream, StreamExt};
 use std::path::Path;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -28,7 +28,7 @@ pub async fn connect(socket_path: &Path) -> Result<Connection, BridgeError> {
 
 impl Connection {
     pub async fn from_stream(stream: UnixStream) -> Result<Connection, BridgeError> {
-        let conn = zbus::connection::Builder::unix_stream(stream)
+        let conn = zbus::connection::Builder::unix_stream(stream.into_std()?)
             .p2p()
             .build()
             .await?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app::Core;
-use futures::StreamExt;
+use futures_util::StreamExt;
 use std::future::Future;
 use std::sync::{Arc, Weak};
 use zbus::message::Type;
@@ -29,9 +29,9 @@ pub async fn follow_owned(conn: Connection, core: Weak<Core>) -> zbus::Result<()
     let conn = &conn;
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface("com.nokia.mce.signal")?
-        .member("psm_state_ind")?
-        .build();
+        .interface("com.nokia.mce.signal")
+        .member("psm_state_ind")
+        .build()?;
     let mut changes = MessageStream::for_match_rule(rule, conn, None).await?;
     let reply = conn
         .call_method(
@@ -70,7 +70,7 @@ where
     });
 }
 
-async fn ask<T: serde::de::DeserializeOwned + zbus::zvariant::Type>(
+async fn ask<T: serde::de::DeserializeOwned + zbus::Type>(
     conn: &Connection,
     member: &str,
 ) -> zbus::Result<T> {
@@ -94,8 +94,8 @@ pub async fn follow_charger(conn: Connection, core: Weak<Core>) -> zbus::Result<
     let conn = &conn;
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface("com.nokia.mce.signal")?
-        .build();
+        .interface("com.nokia.mce.signal")
+        .build()?;
     let mut signals = MessageStream::for_match_rule(rule, conn, None).await?;
     let charging = ask::<String>(conn, "get_charger_state").await? == "on";
     let level = battery_percent(ask::<i32>(conn, "get_battery_level").await?);

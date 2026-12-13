@@ -50,8 +50,7 @@ fn uri(s: &str) -> Uri {
 fn jpeg(w: u32, h: u32) -> Vec<u8> {
     let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([200, 30, 30])));
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageOutputFormat::Jpeg(80))
-        .unwrap();
+    img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
     out.into_inner()
 }
 
@@ -283,7 +282,7 @@ async fn camera_thumbnails_come_upright_and_at_most_the_size_asked() {
 fn png(w: u32, h: u32) -> Vec<u8> {
     let img = image::DynamicImage::ImageRgba8(image::RgbaImage::new(w, h));
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageOutputFormat::Png).unwrap();
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
 }
 

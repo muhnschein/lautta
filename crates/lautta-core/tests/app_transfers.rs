@@ -456,13 +456,13 @@ async fn getting_ready_to_quit_stops_copies_and_waits_until_local_files_are_let_
         .unwrap();
     let busy = h.core.locations.io_semaphore().acquire_owned().await.unwrap();
     let mut exit = Box::pin(h.core.prepare_exit());
-    assert!(futures::poll!(exit.as_mut()).is_pending());
+    assert!(futures_util::FutureExt::now_or_never(exit.as_mut()).is_none());
     let mut release = hold.release;
     tokio::time::timeout(std::time::Duration::from_secs(10), release.closed())
         .await
         .expect("running copy is dropped");
     h.core.engine.flush().await;
-    assert!(futures::poll!(exit.as_mut()).is_pending());
+    assert!(futures_util::FutureExt::now_or_never(exit.as_mut()).is_none());
     drop(busy);
     tokio::time::timeout(std::time::Duration::from_secs(10), exit)
         .await

@@ -242,7 +242,7 @@ pub fn set_mtime(path: &Path, mtime: SystemTime) -> io::Result<()> {
 }
 
 pub fn advise_willneed(file: &File, offset: u64, len: u64) {
-    let _ = fadvise(file, offset, len, Advice::WillNeed);
+    let _ = fadvise(file, offset, std::num::NonZeroU64::new(len), Advice::WillNeed);
 }
 
 pub fn effective_ids() -> (u32, u32) {

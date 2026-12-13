@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![cfg(feature = "fake")]
 
-use futures::StreamExt;
+use futures_util::StreamExt;
 use lautta_bridge_proto::fake::{Failure, FakeBridge};
 use lautta_bridge_proto::{connect, BridgeError, OptsBuilder, Signal, SignalStream};
 use std::time::Duration;

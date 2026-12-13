@@ -3,7 +3,7 @@
 use super::client::Inner;
 use super::link::{rpc, Link};
 use super::types::{BridgeStatus, Consent, Drive, NearbyServer, Network, RemoteLocation};
-use futures::{FutureExt, StreamExt};
+use futures_util::{FutureExt, StreamExt};
 use lautta_bridge_proto::{feature, BridgeError, Signal, SignalStream};
 use std::future::Future;
 use std::os::unix::fs::FileTypeExt;

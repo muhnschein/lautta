@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use chrono::{Local, TimeZone};
+use jiff::tz::TimeZone;
+use jiff::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DateGroup {
@@ -34,10 +35,16 @@ impl DateGroup {
         }
     }
 
-    pub fn at_in<Tz: TimeZone>(tz: &Tz, at_ms: i64, now_ms: i64) -> DateGroup {
-        let day = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|t| t.date_naive());
+    pub fn at_in(tz: &TimeZone, at_ms: i64, now_ms: i64) -> DateGroup {
+        let day = |ms: i64| {
+            Timestamp::from_millisecond(ms)
+                .ok()
+                .map(|t| tz.to_datetime(t).date())
+        };
         let days_ago = match (day(at_ms), day(now_ms)) {
-            (Some(at), Some(today)) => today.signed_duration_since(at).num_days(),
+            (Some(at), Some(today)) => today
+                .since(at)
+                .map_or(i64::MAX, |span| i64::from(span.get_days())),
             _ if at_ms > now_ms => 0,
             _ => i64::MAX,
         };
@@ -45,23 +52,26 @@ impl DateGroup {
     }
 
     pub fn at(at_ms: i64, now_ms: i64) -> DateGroup {
-        DateGroup::at_in(&Local, at_ms, now_ms)
+        DateGroup::at_in(&TimeZone::system(), at_ms, now_ms)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{FixedOffset, NaiveDate, Utc};
+    use jiff::civil::date;
+    use jiff::tz::offset;
 
     const HOUR: i64 = 3_600_000;
     const DAY: i64 = 24 * HOUR;
 
-    fn ms<Tz: TimeZone>(tz: &Tz, (y, m, d): (i32, u32, u32), (h, min): (u32, u32)) -> i64 {
-        let wall = NaiveDate::from_ymd_opt(y, m, d)
-            .and_then(|date| date.and_hms_opt(h, min, 0))
-            .unwrap();
-        tz.from_local_datetime(&wall).single().unwrap().timestamp_millis()
+    fn ms(tz: &TimeZone, (y, m, d): (i16, i8, i8), (h, min): (i8, i8)) -> i64 {
+        date(y, m, d)
+            .at(h, min, 0, 0)
+            .to_zoned_datetime(tz.clone())
+            .unwrap()
+            .timestamp()
+            .as_millisecond()
     }
 
     #[test]
@@ -111,7 +121,7 @@ mod tests {
 
     #[test]
     fn local_midnight_starts_a_new_day() {
-        let utc = Utc;
+        let utc = TimeZone::UTC;
         let now = ms(&utc, (2026, 10, 19), (0, 30));
         let before_midnight = ms(&utc, (2026, 10, 18), (23, 59));
         let at_midnight = ms(&utc, (2026, 10, 19), (0, 0));
@@ -133,10 +143,10 @@ mod tests {
 
     #[test]
     fn calendar_days_back_reach_each_boundary() {
-        let utc = Utc;
+        let utc = TimeZone::UTC;
         let now = ms(&utc, (2026, 10, 19), (9, 0));
-        let first = |m: u32, d: u32| ms(&utc, (2026, m, d), (0, 0));
-        let last = |m: u32, d: u32| ms(&utc, (2026, m, d), (23, 59));
+        let first = |m: i8, d: i8| ms(&utc, (2026, m, d), (0, 0));
+        let last = |m: i8, d: i8| ms(&utc, (2026, m, d), (23, 59));
         let expect = [
             (first(10, 18), DateGroup::Yesterday),
             (last(10, 17), DateGroup::LastSevenDays),
@@ -157,7 +167,7 @@ mod tests {
 
     #[test]
     fn later_than_now_is_today() {
-        let utc = Utc;
+        let utc = TimeZone::UTC;
         let now = ms(&utc, (2026, 10, 19), (9, 0));
         assert_eq!(DateGroup::at_in(&utc, now + HOUR, now), DateGroup::Today);
         assert_eq!(DateGroup::at_in(&utc, now + 40 * DAY, now), DateGroup::Today);
@@ -167,10 +177,10 @@ mod tests {
 
     #[test]
     fn the_utc_offset_moves_midnight() {
-        let helsinki = FixedOffset::east_opt(3 * 3600).unwrap();
-        let now = ms(&Utc, (2026, 10, 19), (6, 0));
-        let at = ms(&Utc, (2026, 10, 18), (23, 30));
-        assert_eq!(DateGroup::at_in(&Utc, at, now), DateGroup::Yesterday);
+        let helsinki = TimeZone::fixed(offset(3));
+        let now = ms(&TimeZone::UTC, (2026, 10, 19), (6, 0));
+        let at = ms(&TimeZone::UTC, (2026, 10, 18), (23, 30));
+        assert_eq!(DateGroup::at_in(&TimeZone::UTC, at, now), DateGroup::Yesterday);
         assert_eq!(DateGroup::at_in(&helsinki, at, now), DateGroup::Today);
         let local_midnight = ms(&helsinki, (2026, 10, 19), (0, 0));
         assert_eq!(DateGroup::at_in(&helsinki, local_midnight, now), DateGroup::Today);
@@ -179,20 +189,20 @@ mod tests {
             DateGroup::Yesterday
         );
         assert_eq!(
-            DateGroup::at_in(&Utc, local_midnight, now),
+            DateGroup::at_in(&TimeZone::UTC, local_midnight, now),
             DateGroup::Yesterday,
             "21:00 UTC on the 18th"
         );
-        let new_york = FixedOffset::west_opt(4 * 3600).unwrap();
-        let night = ms(&Utc, (2026, 10, 19), (2, 0));
-        let noon = ms(&Utc, (2026, 10, 19), (12, 0));
-        assert_eq!(DateGroup::at_in(&Utc, night, noon), DateGroup::Today);
+        let new_york = TimeZone::fixed(offset(-4));
+        let night = ms(&TimeZone::UTC, (2026, 10, 19), (2, 0));
+        let noon = ms(&TimeZone::UTC, (2026, 10, 19), (12, 0));
+        assert_eq!(DateGroup::at_in(&TimeZone::UTC, night, noon), DateGroup::Today);
         assert_eq!(DateGroup::at_in(&new_york, night, noon), DateGroup::Yesterday);
     }
 
     #[test]
     fn the_device_zone_agrees_on_the_obvious() {
-        let now = ms(&Utc, (2026, 10, 19), (12, 0));
+        let now = ms(&TimeZone::UTC, (2026, 10, 19), (12, 0));
         assert_eq!(DateGroup::at(now, now), DateGroup::Today);
         assert_eq!(DateGroup::at(now - 45 * DAY, now), DateGroup::Older);
         assert_eq!(DateGroup::at(now - 10 * DAY, now), DateGroup::LastThirtyDays);

@@ -31,7 +31,7 @@ pub fn page_points(width: u32, height: u32) -> (f32, f32) {
 }
 
 pub fn created_now() -> String {
-    chrono::Utc::now().format("D:%Y%m%d%H%M%SZ").to_string()
+    jiff::Timestamp::now().strftime("D:%Y%m%d%H%M%SZ").to_string()
 }
 
 fn text_string(text: &str) -> String {

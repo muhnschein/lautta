@@ -4,8 +4,8 @@ use super::tree::TreeError;
 use std::collections::HashMap;
 use zbus::message::{Header, Message};
 use zbus::names::ErrorName;
-use zbus::zvariant::Value;
 use zbus::DBusError;
+use zbus::Variant as Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fail {
@@ -77,8 +77,7 @@ impl From<TreeError> for Fail {
 
 impl DBusError for Fail {
     fn create_reply(&self, msg: &Header<'_>) -> zbus::Result<Message> {
-        #[allow(deprecated)]
-        let builder = zbus::message::Builder::error(msg, self.name())?;
+        let builder = Message::error(msg, self.name());
         let extra = self.extra();
         if extra.is_empty() {
             builder.build(&(self.message.as_str(),))
