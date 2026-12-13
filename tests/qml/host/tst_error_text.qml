@@ -15,6 +15,10 @@ Item {
         check(named === "lautta-err-too-much-memory", "names the file and says why: " + named)
         var unnamed = ErrorText.message("TooMuchMemory", {})
         check(unnamed === "lautta-err-too-much-memory-unnamed", "says why without a name: " + unnamed)
+        var packed = ErrorText.message("UnknownPacking", { "item": "a.txt", "location": "Documents" })
+        check(packed === "lautta-err-unknown-packing", "names the file, not the folder it goes to: " + packed)
+        packed = ErrorText.message("UnknownPacking", { "location": "Documents" })
+        check(packed === "lautta-err-unknown-packing-unnamed", "never blames the folder it goes to: " + packed)
         var server = { "location": "NAS", "open": true, "relists": true }
         var back = ErrorText.message("TimedOut", server)
         check(back === "lautta-dir-err-unreachable-hint", "server folder that timed out says it opens by itself: " + back)

@@ -36,6 +36,7 @@ pub enum ErrorKind {
     PasswordRequired,
     WrongPassword,
     TooMuchMemory,
+    UnknownPacking,
     LinkLoop,
     LinkOutside,
     SourceChanged,
@@ -44,7 +45,7 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 36] = [
+    pub const ALL: [ErrorKind; 37] = [
         ErrorKind::NotFound,
         ErrorKind::AlreadyExists,
         ErrorKind::PermissionDenied,
@@ -76,6 +77,7 @@ impl ErrorKind {
         ErrorKind::PasswordRequired,
         ErrorKind::WrongPassword,
         ErrorKind::TooMuchMemory,
+        ErrorKind::UnknownPacking,
         ErrorKind::LinkLoop,
         ErrorKind::LinkOutside,
         ErrorKind::SourceChanged,
@@ -116,6 +118,7 @@ impl ErrorKind {
             ErrorKind::PasswordRequired => "PasswordRequired",
             ErrorKind::WrongPassword => "WrongPassword",
             ErrorKind::TooMuchMemory => "TooMuchMemory",
+            ErrorKind::UnknownPacking => "UnknownPacking",
             ErrorKind::LinkLoop => "LinkLoop",
             ErrorKind::LinkOutside => "LinkOutside",
             ErrorKind::SourceChanged => "SourceChanged",

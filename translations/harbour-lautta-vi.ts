@@ -2732,5 +2732,13 @@
         <source>Moving to trash</source>
         <translation>Đang chuyển vào Thùng rác</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Không thể mở %1. Tệp được nén theo cách Lautta không đọc được.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Không thể mở tệp này. Tệp được nén theo cách Lautta không đọc được.</translation>
+    </message>
 </context>
 </TS>

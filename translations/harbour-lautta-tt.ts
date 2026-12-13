@@ -2732,5 +2732,13 @@
         <source>Moving to trash</source>
         <translation>Кәрзингә күчерелә</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>%1: ачып булмый. Ул Lautta укый алмый торган ысул белән төрелгән.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Бу файлны ачып булмый. Ул Lautta укый алмый торган ысул белән төрелгән.</translation>
+    </message>
 </context>
 </TS>

@@ -2909,5 +2909,13 @@
         <source>Moving to trash</source>
         <translation>Premikanje v Smeti</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Datoteke %1 ni mogoče odpreti. Stisnjena je na način, ki ga Lautta ne zna prebrati.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Te datoteke ni mogoče odpreti. Stisnjena je na način, ki ga Lautta ne zna prebrati.</translation>
+    </message>
 </context>
 </TS>

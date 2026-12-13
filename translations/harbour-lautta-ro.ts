@@ -2850,5 +2850,13 @@
         <source>Moving to trash</source>
         <translation>Se mută în coșul de gunoi</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Nu se poate deschide %1. Este comprimat într-un mod pe care Lautta nu îl poate citi.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Nu se poate deschide acest fișier. Este comprimat într-un mod pe care Lautta nu îl poate citi.</translation>
+    </message>
 </context>
 </TS>

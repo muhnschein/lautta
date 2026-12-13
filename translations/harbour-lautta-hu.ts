@@ -2732,5 +2732,13 @@
         <source>Moving to trash</source>
         <translation>Áthelyezés a Kukába</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>%1 nem nyitható meg. Olyan módon van tömörítve, amelyet a Lautta nem tud olvasni.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Ez a fájl nem nyitható meg. Olyan módon van tömörítve, amelyet a Lautta nem tud olvasni.</translation>
+    </message>
 </context>
 </TS>

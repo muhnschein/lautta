@@ -2732,5 +2732,13 @@
         <source>Moving to trash</source>
         <translation>Çöp kutusuna taşınıyor</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>%1 açılamıyor. Lautta&apos;nın okuyamadığı bir biçimde paketlenmiş.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Bu dosya açılamıyor. Lautta&apos;nın okuyamadığı bir biçimde paketlenmiş.</translation>
+    </message>
 </context>
 </TS>

@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>Μετακίνηση στον κάδο απορριμμάτων</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Δεν είναι δυνατό το άνοιγμα του «%1». Είναι συμπιεσμένο με τρόπο που το Lautta δεν μπορεί να διαβάσει.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Δεν είναι δυνατό το άνοιγμα αυτού του αρχείου. Είναι συμπιεσμένο με τρόπο που το Lautta δεν μπορεί να διαβάσει.</translation>
+    </message>
 </context>
 </TS>

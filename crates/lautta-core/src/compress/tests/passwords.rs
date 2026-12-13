@@ -164,7 +164,7 @@ async fn an_aes_entry_without_the_encrypted_flag_is_not_decrypted() {
     let p = open("b.zip", &bytes, tmp.path(), Some("pass")).await.unwrap();
     assert_eq!(
         kind_of(read(&p, "proj/readme.txt").await),
-        Some(ErrorKind::Unsupported)
+        Some(ErrorKind::UnknownPacking)
     );
 }
 
@@ -432,7 +432,7 @@ async fn a_changed_byte_in_a_zipcrypto_entry_fails_its_read() {
 }
 
 #[tokio::test]
-async fn zip_entries_with_pkware_strong_encryption_stay_unsupported() {
+async fn zip_entries_with_pkware_strong_encryption_are_unknown_packing() {
     let tmp = tempfile::tempdir().unwrap();
     let mut w = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
     w.start_file("old.txt", SimpleFileOptions::default()).unwrap();
@@ -443,7 +443,10 @@ async fn zip_entries_with_pkware_strong_encryption_stay_unsupported() {
     bytes[local + 6] |= 0x41;
     bytes[central + 8] |= 0x41;
     let p = open("old.zip", &bytes, tmp.path(), Some("pw")).await.unwrap();
-    assert_eq!(kind_of(read(&p, "old.txt").await), Some(ErrorKind::Unsupported));
+    assert_eq!(
+        kind_of(read(&p, "old.txt").await),
+        Some(ErrorKind::UnknownPacking)
+    );
 }
 
 #[tokio::test]

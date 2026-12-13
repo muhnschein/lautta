@@ -18,6 +18,12 @@ QtObject {
         same(ErrorText.message("TooMuchMemory", {}),
              "Can't open this file. It needs more memory than Lautta allows.",
              "without a name")
+        same(ErrorText.message("UnknownPacking", { "item": "a.txt", "location": "Documents" }),
+             "Can't open a.txt. It's packed in a way Lautta can't read.",
+             "an extract names the file it could not read")
+        same(ErrorText.message("UnknownPacking", {}),
+             "Can't open this file. It's packed in a way Lautta can't read.",
+             "without a name")
         reachedEnd = true
     }
 }

@@ -121,7 +121,7 @@ async fn tars_packed_by_bzip2_xz_and_libzstd_read_every_entry() {
 }
 
 #[tokio::test]
-async fn zstd_packed_7z_lists_its_entry_and_says_reading_it_is_unsupported() {
+async fn zstd_packed_7z_lists_its_entry_and_says_its_packing_is_unknown() {
     let tmp = tempfile::tempdir().unwrap();
     let p = open_fixture("zstd.7z", include_bytes!("fixtures/zstd.7z"), tmp.path()).await;
     let listed: Vec<String> = p.entries().iter().map(|e| e.path.display()).collect();
@@ -130,5 +130,5 @@ async fn zstd_packed_7z_lists_its_entry_and_says_reading_it_is_unsupported() {
         Ok(h) => read_all(h.as_ref(), 1 << 20).await,
         Err(e) => Err(e),
     };
-    assert_eq!(read.map_err(|e| e.kind), Err(ErrorKind::Unsupported));
+    assert_eq!(read.map_err(|e| e.kind), Err(ErrorKind::UnknownPacking));
 }

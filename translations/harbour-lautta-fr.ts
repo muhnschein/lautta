@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>Mise à la corbeille</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Impossible d&apos;ouvrir %1. Il est compressé d&apos;une manière que Lautta ne sait pas lire.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Impossible d&apos;ouvrir ce fichier. Il est compressé d&apos;une manière que Lautta ne sait pas lire.</translation>
+    </message>
 </context>
 </TS>
