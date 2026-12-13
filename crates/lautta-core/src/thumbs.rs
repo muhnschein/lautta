@@ -969,7 +969,7 @@ mod tests {
     }
 
     const GREY16_LOSSLESS: &[u8] = include_bytes!("../tests/fixtures/grey16-16x8-lossless.jpg");
-    const CMYK_RED_CYAN: &[u8] = include_bytes!("../tests/fixtures/cmyk-red-cyan-16x8.jpg");
+    const CMYK_RED_CYAN_GREY: &[u8] = include_bytes!("../tests/fixtures/cmyk-red-cyan-grey-24x8.jpg");
 
     fn near(got: &[u8], want: [u8; 3]) -> bool {
         got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 8)
@@ -998,9 +998,14 @@ mod tests {
 
     #[test]
     fn cmyk_jpegs_decode_to_their_rgb_colours() {
-        let img = decode_jpeg_scaled(CMYK_RED_CYAN, 64).unwrap();
+        let img = decode_jpeg_scaled(CMYK_RED_CYAN_GREY, 64).unwrap();
         let rgb = img.as_rgb8().expect("RGB");
-        assert_eq!((rgb.width(), rgb.height()), (16, 8));
+        assert_eq!((rgb.width(), rgb.height()), (24, 8));
+        assert!(
+            near(&rgb.get_pixel(21, 4).0, [127, 127, 127]),
+            "half black: {:?}",
+            rgb.get_pixel(21, 4)
+        );
         assert!(
             near(&rgb.get_pixel(2, 4).0, [255, 0, 0]),
             "{:?}",
