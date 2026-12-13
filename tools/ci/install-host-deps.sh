@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-packages="qtbase5-dev qttools5-dev-tools qtdeclarative5-dev qtmultimedia5-dev qml-module-qtquick2 qml-module-qtqml-models2 qml-module-qtmultimedia libqt5svg5 libsqlite3-dev liblzma-dev libbz2-dev pkg-config"
+packages="qtbase5-dev qttools5-dev-tools qtdeclarative5-dev qtmultimedia5-dev qml-module-qtquick2 qml-module-qtqml-models2 qml-module-qtmultimedia libqt5svg5 libsqlite3-dev pkg-config"
 for tool in "$@"; do
     case $tool in
         nextest | mutants) ;;

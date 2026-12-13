@@ -75,11 +75,13 @@ fn compressed(comp: Compression, data: &[u8]) -> Vec<u8> {
             e.finish().unwrap()
         }
         Compression::Xz => {
-            let mut e = xz2::write::XzEncoder::new(Vec::new(), 1);
+            let mut e = lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(1)).unwrap();
             e.write_all(data).unwrap();
             e.finish().unwrap()
         }
-        Compression::Zstd => zstd::stream::encode_all(data, 1).unwrap(),
+        Compression::Zstd => {
+            ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest)
+        }
     }
 }
 
@@ -336,28 +338,6 @@ async fn sevenz_lists_and_reads() {
     assert_eq!(read_entry(&p, "docs/readme.md").await, b"# hello");
     assert_eq!(read_entry(&p, "top.txt").await, b"top level");
     assert!(read_entry(&p, "empty.txt").await.is_empty());
-}
-
-#[tokio::test]
-async fn solid_zstd_7z_reads_every_entry() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
-    w.set_content_methods(vec![sevenz_rust2::encoder_options::ZstandardOptions::from_level(
-        1,
-    )
-    .into()]);
-    let files: [(&str, &[u8]); 3] = [("one", b"first"), ("two", b"second"), ("three", b"third")];
-    let entries = files
-        .iter()
-        .map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n))
-        .collect();
-    let readers = files.iter().map(|(_, d)| (*d).into()).collect();
-    w.push_archive_entries(entries, readers).unwrap();
-    let data = w.finish().unwrap().into_inner();
-    let p = open_named("z.7z", &data, tmp.path()).await.unwrap();
-    for (name, want) in files.iter().rev() {
-        assert_eq!(read_entry(&p, name).await, *want, "{name}");
-    }
 }
 
 fn hostile_entries() -> Vec<(&'static str, &'static [u8])> {
@@ -1097,10 +1077,9 @@ fn measured_in_own_process(test: &str) -> bool {
 
 fn solid_7z(blobs: &[Vec<u8>], names: &[String]) -> Vec<u8> {
     let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
-    w.set_content_methods(vec![sevenz_rust2::encoder_options::ZstandardOptions::from_level(
-        1,
-    )
-    .into()]);
+    w.set_content_methods(vec![
+        sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into()
+    ]);
     let entries = names
         .iter()
         .map(|n| sevenz_rust2::ArchiveEntry::new_file(n))
@@ -1404,6 +1383,27 @@ async fn xz_that_needs_more_memory_than_allowed_is_refused() {
         read_entry(&p, "fine.txt").await,
         text,
         "a 32 MiB dictionary is fine"
+    );
+}
+
+#[tokio::test]
+async fn zstd_that_needs_more_memory_than_allowed_is_refused() {
+    let two_gib_window = [0x28, 0xb5, 0x2f, 0xfd, 0x00, 0xa8, 0x01, 0x00, 0x00];
+    for name in ["big.txt.zst", "big.tar.zst"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let Err(err) = open_named(name, &two_gib_window, tmp.path()).await else {
+            panic!("{name}: opened although its window is 2 GiB");
+        };
+        assert_eq!(err.kind, ErrorKind::TooMuchMemory, "{name}: {err:?}");
+    }
+    let one_kib_window = [0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x01, 0x00, 0x00];
+    let tmp = tempfile::tempdir().unwrap();
+    let p = open_named("fine.txt.zst", &one_kib_window, tmp.path())
+        .await
+        .unwrap();
+    assert!(
+        read_entry(&p, "fine.txt").await.is_empty(),
+        "a 1 KiB window is fine"
     );
 }
 

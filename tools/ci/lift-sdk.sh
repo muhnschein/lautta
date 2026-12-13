@@ -51,5 +51,4 @@ Cflags:
 PC
 }
 link libsqlite3 libsqlite3.so.0 sqlite3
-link libbz2 libbz2.so.1 bzip2
 "$dir/bin/$triple-gcc" --version | head -n 1

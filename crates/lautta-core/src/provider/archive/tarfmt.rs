@@ -18,6 +18,7 @@ use std::time::{Duration, SystemTime};
 
 pub const SPILL_CAP: u64 = 256 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 300_000;
+const XZ_MEMORY_KIB: u32 = (super::sevenz::DECODER_MEMORY / 1024) as u32;
 
 pub fn decoder<'a, R: Read + Send + 'a>(
     comp: Compression,
@@ -27,12 +28,8 @@ pub fn decoder<'a, R: Read + Send + 'a>(
         Compression::None => Box::new(input),
         Compression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(input)),
         Compression::Bzip2 => Box::new(bzip2::read::BzDecoder::new(input)),
-        Compression::Xz => Box::new(xz2::read::XzDecoder::new_stream(
-            input,
-            xz2::stream::Stream::new_stream_decoder(super::sevenz::DECODER_MEMORY, 0)
-                .map_err(io::Error::from)?,
-        )),
-        Compression::Zstd => Box::new(zstd::stream::read::Decoder::new(input)?),
+        Compression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, false, XZ_MEMORY_KIB)),
+        Compression::Zstd => Box::new(super::zstdfmt::ZstdReader::new(input)),
     })
 }
 

@@ -11,6 +11,7 @@
 - Compressing a folder on a server into the same server no longer stalls for good and leaves an empty archive behind. ([#519])
 - When an action fails on a file deep inside folders, the message names just that file, so the reason is no longer cut off. ([#522])
 - With Search's "While charging" on, Lautta now also checks your phone's folders for new and removed files each time the phone starts charging, so search shows them right away. ([#526])
+- Opening .tar.bz2, .tar.xz and .tar.zst files, and making .tar.xz files, no longer runs C code on what is inside them. 7z files packed with zstd, which only a few unofficial 7-Zip versions make, list their contents but can no longer be extracted. ([#530])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -21,6 +22,7 @@
 [#522]: https://github.com/muhnschein/lautta/pull/522
 [#525]: https://github.com/muhnschein/lautta/pull/525
 [#526]: https://github.com/muhnschein/lautta/pull/526
+[#530]: https://github.com/muhnschein/lautta/pull/530
 
 ## 1.1.2
 

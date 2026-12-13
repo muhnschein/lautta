@@ -20,7 +20,6 @@ export TARGET_PKG_CONFIG_LIBDIR="$sdk/linklib/pkgconfig"
 export SQLITE3_LIB_DIR="$sdk/linklib"
 export SQLITE3_STATIC=0
 export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
-export LZMA_API_STATIC=0
 rust_maps=""
 c_maps=""
 map() {
