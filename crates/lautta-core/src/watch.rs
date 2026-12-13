@@ -484,11 +484,36 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (inotify, raw) = Inotify::start().unwrap();
         inotify.watch(d.path()).unwrap();
+        one_change(&d.path().join("sub"));
+        assert_eq!(
+            raw.recv_timeout(Duration::from_secs(30)),
+            Ok(RawEvent::Changed(d.path().to_path_buf())),
+            "the thread has read a batch of events"
+        );
         drop(inotify);
         assert_eq!(
             raw.recv_timeout(Duration::from_secs(30)),
             Err(RecvTimeoutError::Disconnected),
             "the reader thread closes its channel"
+        );
+    }
+
+    #[test]
+    fn an_unwatched_folder_reports_nothing_more() {
+        let d = tempfile::tempdir().unwrap();
+        let (gone, kept) = (d.path().join("gone"), d.path().join("kept"));
+        std::fs::create_dir(&gone).unwrap();
+        std::fs::create_dir(&kept).unwrap();
+        let (inotify, raw) = Inotify::start().unwrap();
+        inotify.watch(&gone).unwrap();
+        inotify.watch(&kept).unwrap();
+        inotify.unwatch(&gone);
+        one_change(&gone.join("sub"));
+        one_change(&kept.join("sub"));
+        assert_eq!(
+            raw.recv_timeout(Duration::from_secs(30)),
+            Ok(RawEvent::Changed(kept)),
+            "the change in the unwatched folder came first but is not reported"
         );
     }
 
