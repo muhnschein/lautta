@@ -13,6 +13,7 @@
 - With Search's "While charging" on, Lautta now also checks your phone's folders for new and removed files each time the phone starts charging, so search shows them right away. ([#526])
 - Opening .tar.bz2, .tar.xz and .tar.zst files, and making .tar.xz files, no longer runs C code on what is inside them. 7z files packed with zstd, which only a few unofficial 7-Zip versions make, list their contents but can no longer be extracted. ([#530])
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
+- The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -25,6 +26,7 @@
 [#526]: https://github.com/muhnschein/lautta/pull/526
 [#530]: https://github.com/muhnschein/lautta/pull/530
 [#533]: https://github.com/muhnschein/lautta/pull/533
+[#534]: https://github.com/muhnschein/lautta/pull/534
 
 ## 1.1.2
 
