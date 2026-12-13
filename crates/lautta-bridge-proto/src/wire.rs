@@ -13,7 +13,7 @@ pub const MAX_LIST_BATCH: u32 = 512;
 pub struct Bytes(pub Vec<u8>);
 
 impl Type for Bytes {
-    const SIGNATURE: &'static zbus::Signature = <Vec<u8>>::SIGNATURE;
+    const SIGNATURE: &zbus::Signature = <Vec<u8>>::SIGNATURE;
 }
 
 impl<'de> Deserialize<'de> for Bytes {
