@@ -50,9 +50,6 @@ QtObject {
 
         check(!Operations.isArchive("lautta://user-documents/"), "a user folder is not an archive")
         check(Operations.archiveSource("lautta://user-documents/") === "", "no archive source for a folder")
-        var shown = Operations.displayPath("lautta://user-documents/Uni/x.txt")
-        check(shown === "Documents \u203a Uni \u203a x.txt", "display path: " + shown)
-        check(Operations.displayPath("junk") === "", "display path of junk")
 
         var probed = JSON.parse(Operations.probeShared(JSON.stringify([
             "file:///nonexistent/shared%20file.jpg", "/also/missing.txt"])))

@@ -2137,6 +2137,46 @@ mod entry_failure_tests {
     }
 
     #[tokio::test]
+    async fn a_move_leaves_the_source_of_everything_reached_through_a_link() {
+        let src = MemoryProvider::default();
+        src.add_file("s/own.txt", b"1", 1);
+        src.add_file("s/real/x", b"1", 1);
+        src.add_file("s/real/sub/y", b"1", 1);
+        src.add_symlink("s/l", "real");
+        let (_, r) = two(src);
+        let p = run(
+            OperationKind::Move,
+            &["s"],
+            uri("d", "d"),
+            &r,
+            &PlanOptions::default(),
+        )
+        .await
+        .unwrap();
+        let kept: Vec<(String, bool)> = p
+            .items
+            .iter()
+            .map(|i| (i.dst.path.display(), i.keep_source))
+            .collect();
+        let expected: Vec<(String, bool)> = [
+            ("d/s", false),
+            ("d/s/l", false),
+            ("d/s/l/sub", true),
+            ("d/s/l/sub/y", true),
+            ("d/s/l/x", true),
+            ("d/s/own.txt", false),
+            ("d/s/real", false),
+            ("d/s/real/sub", false),
+            ("d/s/real/sub/y", false),
+            ("d/s/real/x", false),
+        ]
+        .into_iter()
+        .map(|(d, k)| (d.to_owned(), k))
+        .collect();
+        assert_eq!(kept, expected);
+    }
+
+    #[tokio::test]
     async fn a_chosen_link_is_followed_and_links_inside_its_target_stay_in_bounds() {
         let src = links();
         src.add_symlink("Pictures/back", "../Documents");

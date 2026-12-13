@@ -1249,12 +1249,13 @@ async fn a_locked_archive_stays_open_until_a_transfer_from_it_ends() {
     drop(hold);
     assert!(h.core.location(&id).is_some(), "the waiting copy still reads it");
     h.core.answer_question(t, 0, "Replace", false).unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(t, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let s = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        h.core.engine.wait_for(t, |s| s.state.is_finished()),
+    )
+    .await
+    .expect("the answered copy finishes")
+    .unwrap();
     assert_eq!(s.state, TransferState::Completed);
     assert_eq!(std::fs::read(h.root.join("Downloads/a.txt")).unwrap(), b"alpha");
     until_closed(&h, &id, changed).await;
