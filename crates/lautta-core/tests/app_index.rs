@@ -871,3 +871,136 @@ async fn past_its_limit_the_index_keeps_the_best_matches_and_says_the_list_is_cu
     assert!(dropped > 3);
     assert_eq!(kept.len(), QUERY_LIMIT + 3 - dropped);
 }
+
+fn charger(c: &mut lautta_core::index::sched::Conditions) {
+    c.index_on_charger = true;
+    c.charging = true;
+    c.battery = Some(80);
+}
+
+async fn until_idle(h: &Home) {
+    let index = h.core.index.as_ref().unwrap();
+    let mut changes = index.subscribe();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while index.running().is_some() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the worker ends");
+}
+
+async fn until_indexed(h: &Home, location: &str, text: &str) {
+    let index = h.core.index.as_ref().unwrap();
+    let mut changes = index.subscribe();
+    let root = index.store.root(location, &VPath::root()).unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while indexed(h, &root, text).is_empty() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{text} indexed in {location}"));
+}
+
+async fn device_index_built_in_front(h: &Home) {
+    h.core.index_set_conditions(|c| c.app_active = true);
+    until_idle(h).await;
+    assert!(h
+        .core
+        .index_status()
+        .iter()
+        .filter(|s| s.local)
+        .all(|s| s.state == RootState::Ready));
+}
+
+#[tokio::test]
+async fn plugging_in_behind_rechecks_the_device_folders() {
+    let h = home().await;
+    device_index_built_in_front(&h).await;
+    h.core.index_set_conditions(|c| c.app_active = false);
+    write(&h.root.join("Documents/late/plugged-note.txt"));
+    h.core.index_set_conditions(charger);
+    until_indexed(&h, "user-documents", "plugged-note").await;
+}
+
+#[tokio::test]
+async fn going_behind_while_charging_rechecks_the_device_folders() {
+    let h = home().await;
+    h.core.index_set_conditions(charger);
+    device_index_built_in_front(&h).await;
+    write(&h.root.join("Pictures/late/behind-photo.jpg"));
+    h.core.index_set_conditions(|c| c.app_active = false);
+    until_indexed(&h, "user-pictures", "behind-photo").await;
+}
+
+#[tokio::test]
+async fn turning_the_setting_on_while_charging_behind_rechecks_the_device_folders() {
+    let h = home().await;
+    device_index_built_in_front(&h).await;
+    h.core.index_set_conditions(|c| {
+        c.app_active = false;
+        c.charging = true;
+        c.battery = Some(80);
+    });
+    write(&h.root.join("Downloads/late/setting-note.txt"));
+    let mut settings = h.core.settings();
+    settings.index_on_charger = true;
+    h.core.apply_settings(settings);
+    h.core.index_kick();
+    until_indexed(&h, "user-downloads", "setting-note").await;
+}
+
+#[tokio::test]
+async fn battery_ticks_while_charging_behind_recheck_nothing() {
+    let h = home().await;
+    device_index_built_in_front(&h).await;
+    h.core.index_set_conditions(|c| {
+        c.app_active = false;
+        charger(c);
+    });
+    until_idle(&h).await;
+    write(&h.root.join("Documents/late/tick-note.txt"));
+    h.core.index_set_conditions(|c| c.battery = Some(81));
+    h.core.index_set_conditions(|c| c.charging = true);
+    until_idle(&h).await;
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    assert!(indexed(&h, &docs, "tick-note").is_empty());
+}
+
+#[tokio::test]
+async fn a_crawl_running_when_charging_starts_behind_is_checked_once_more() {
+    let h = home().await;
+    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[])));
+    mem.add_file("/docs/inner/early.txt", b"x", 1_000);
+    mem.set_mtime("/docs", 1_000);
+    mem.set_mtime("/docs/inner", 1_000);
+    let location = Location::local("mem-docs", LocationKind::UserFolder, "Mem", h.root.join("mem"));
+    h.core.locations.register(location, mem.clone());
+    let hold = mem.hold_next("stat", "/docs/inner");
+    h.core.index_set_conditions(|c| c.app_active = true);
+    hold.reached.await.unwrap();
+    mem.add_file("/docs/late-note.txt", b"x", 2_000);
+    mem.set_mtime("/docs", 2_000);
+    h.core.index_set_conditions(|c| {
+        c.app_active = false;
+        charger(c);
+    });
+    let _ = hold.release.send(());
+    until_indexed(&h, "mem-docs", "late-note").await;
+    until_idle(&h).await;
+}
+
+#[tokio::test]
+async fn opening_search_in_front_rechecks_nothing() {
+    let h = home().await;
+    device_index_built_in_front(&h).await;
+    write(&h.root.join("Documents/late/front-note.txt"));
+    h.core.index_set_conditions(|c| c.search_open = true);
+    assert!(h.core.index.as_ref().unwrap().running().is_some());
+    until_idle(&h).await;
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    assert!(indexed(&h, &docs, "front-note").is_empty());
+}
