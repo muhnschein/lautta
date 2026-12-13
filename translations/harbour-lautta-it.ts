@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>Spostamento nel Cestino</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Impossibile aprire %1. È compresso in un modo che Lautta non riesce a leggere.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Impossibile aprire questo file. È compresso in un modo che Lautta non riesce a leggere.</translation>
+    </message>
 </context>
 </TS>

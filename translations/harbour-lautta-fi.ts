@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>Siirretään roskakoriin</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Kohdetta %1 ei voi avata. Se on pakattu tavalla, jota Lautta ei osaa lukea.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Tätä tiedostoa ei voi avata. Se on pakattu tavalla, jota Lautta ei osaa lukea.</translation>
+    </message>
 </context>
 </TS>

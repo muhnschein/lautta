@@ -129,6 +129,12 @@ function message(kind, context) {
                      qsTrId("lautta-err-too-much-memory"),
                      //% "Can't open this file. It needs more memory than Lautta allows."
                      qsTrId("lautta-err-too-much-memory-unnamed"))
+    case "UnknownPacking":
+        return _pick(item,
+                     //% "Can't open %1. It's packed in a way Lautta can't read."
+                     qsTrId("lautta-err-unknown-packing"),
+                     //% "Can't open this file. It's packed in a way Lautta can't read."
+                     qsTrId("lautta-err-unknown-packing-unnamed"))
     case "LinkLoop":
         //% "This folder leads back into a folder that contains it, so Lautta skipped it."
         return qsTrId("lautta-err-link-loop")

@@ -3,6 +3,7 @@
 use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::*;
+use lautta_core::app_transfers::split_error;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
 use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
@@ -1454,4 +1455,37 @@ async fn an_archive_entry_lautta_cannot_unpack_is_reported_as_a_failed_item() {
         (1, 2),
         "the summary counts the entry left out"
     );
+}
+
+#[tokio::test]
+async fn extracting_an_entry_packed_in_an_unknown_way_fails_that_entry_as_unknown_packing() {
+    let h = home().await;
+    write(
+        &h.root.join("Documents/zstd.7z"),
+        include_bytes!("fixtures/zstd.7z"),
+    );
+    let Started::Transfer(id) = h
+        .core
+        .extract(&uri("lautta://user-documents/zstd.7z"), None)
+        .await
+        .unwrap()
+    else {
+        panic!("a small extract starts at once");
+    };
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Failed, "{s:?}");
+    let failed: Vec<(String, String)> = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .iter()
+        .filter_map(|i| Some((i.plan.src.path.display(), split_error(i.error.as_deref()?).0)))
+        .collect();
+    assert_eq!(failed, [("a.txt".to_owned(), "UnknownPacking".to_owned())]);
 }

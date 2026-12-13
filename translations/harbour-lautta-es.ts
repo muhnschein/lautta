@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>Moviendo a la papelera</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>No se puede abrir %1. Está comprimido de una forma que Lautta no puede leer.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>No se puede abrir este archivo. Está comprimido de una forma que Lautta no puede leer.</translation>
+    </message>
 </context>
 </TS>

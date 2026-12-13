@@ -130,6 +130,7 @@ fn text_for_other(kind: ErrorKind, ctx: &MessageContext) -> String {
         ErrorKind::PasswordRequired => format!("{it} is locked. Open it and enter its password."),
         ErrorKind::WrongPassword => format!("Wrong password for {it}."),
         ErrorKind::TooMuchMemory => format!("Can't open {it}. It needs more memory than Lautta allows."),
+        ErrorKind::UnknownPacking => format!("Can't open {it}. It's packed in a way Lautta can't read."),
         ErrorKind::LinkLoop => {
             "This folder leads back into a folder that contains it, so Lautta skipped it.".to_owned()
         }
@@ -303,6 +304,11 @@ mod tests {
         assert_eq!(
             m.text,
             "Can't open big.xz. It needs more memory than Lautta allows."
+        );
+        let m = message_for(ErrorKind::UnknownPacking, &MessageContext::item("zstd.7z"));
+        assert_eq!(
+            m.text,
+            "Can't open zstd.7z. It's packed in a way Lautta can't read."
         );
     }
 

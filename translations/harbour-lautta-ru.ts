@@ -2850,5 +2850,13 @@
         <source>Moving to trash</source>
         <translation>Перемещение в Корзину</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Не удаётся открыть %1. Он упакован способом, который Lautta не может прочитать.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Не удаётся открыть этот файл. Он упакован способом, который Lautta не может прочитать.</translation>
+    </message>
 </context>
 </TS>

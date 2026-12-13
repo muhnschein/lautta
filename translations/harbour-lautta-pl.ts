@@ -2850,5 +2850,13 @@
         <source>Moving to trash</source>
         <translation>Przenoszenie do Kosza</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Nie można otworzyć %1. Jest spakowany w sposób, którego Lautta nie potrafi odczytać.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Nie można otworzyć tego pliku. Jest spakowany w sposób, którego Lautta nie potrafi odczytać.</translation>
+    </message>
 </context>
 </TS>

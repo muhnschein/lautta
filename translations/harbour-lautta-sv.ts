@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>Flyttar till papperskorgen</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Kan inte öppna %1. Den är packad på ett sätt som Lautta inte kan läsa.</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>Kan inte öppna den här filen. Den är packad på ett sätt som Lautta inte kan läsa.</translation>
+    </message>
 </context>
 </TS>

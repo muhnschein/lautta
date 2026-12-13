@@ -2791,5 +2791,13 @@
         <source>Moving to trash</source>
         <translation>ट्रैश में ले जाया जा रहा है</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>%1 नहीं खोला जा सकता। यह ऐसे तरीके से पैक है जिसे Lautta नहीं पढ़ सकता।</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>यह फ़ाइल नहीं खोली जा सकती। यह ऐसे तरीके से पैक है जिसे Lautta नहीं पढ़ सकता।</translation>
+    </message>
 </context>
 </TS>

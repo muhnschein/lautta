@@ -33,7 +33,7 @@ fn map_err(err: sevenz_rust2::Error) -> Error {
         sevenz_rust2::Error::PasswordRequired => Error::kind(ErrorKind::PasswordRequired),
         sevenz_rust2::Error::MaybeBadPassword(_) => Error::kind(ErrorKind::WrongPassword),
         sevenz_rust2::Error::UnsupportedCompressionMethod(method) => {
-            Error::new(ErrorKind::Unsupported, format!("7z method {method}"))
+            Error::new(ErrorKind::UnknownPacking, format!("7z method {method}"))
         }
         other => Error::new(ErrorKind::ProtocolError, format!("7z: {other}")),
     }

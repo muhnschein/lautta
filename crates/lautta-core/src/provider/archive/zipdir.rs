@@ -389,7 +389,7 @@ fn decode(method: u16, data: Box<dyn Read + Send>) -> Result<Box<dyn Read + Send
     match method {
         0 => Ok(data),
         8 => Ok(Box::new(flate2::read::DeflateDecoder::new(data))),
-        m => Err(Error::new(ErrorKind::Unsupported, format!("zip method {m}"))),
+        m => Err(Error::new(ErrorKind::UnknownPacking, format!("zip method {m}"))),
     }
 }
 
@@ -425,7 +425,7 @@ pub fn open_entry(
         }
         Lock::Strong => {
             return Err(Error::new(
-                ErrorKind::Unsupported,
+                ErrorKind::UnknownPacking,
                 "zip entry uses PKWARE strong encryption",
             ))
         }

@@ -2732,5 +2732,13 @@
         <source>Moving to trash</source>
         <translation>正在移到回收站</translation>
     </message>
+    <message id="lautta-err-unknown-packing">
+        <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>无法打开 %1。它的压缩方式 Lautta 无法读取。</translation>
+    </message>
+    <message id="lautta-err-unknown-packing-unnamed">
+        <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
+        <translation>无法打开此文件。它的压缩方式 Lautta 无法读取。</translation>
+    </message>
 </context>
 </TS>
