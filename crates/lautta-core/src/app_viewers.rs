@@ -97,7 +97,7 @@ pub struct FullImage {
 }
 
 pub fn viewer_decode_size(bytes: &[u8], screen: (u32, u32)) -> Option<(u32, u32)> {
-    let reader = image::io::Reader::new(std::io::Cursor::new(bytes))
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
     let jpeg = reader.format() == Some(image::ImageFormat::Jpeg);
@@ -142,7 +142,7 @@ fn clear_shape((w, h): (u32, u32), side: u32) -> image::DynamicImage {
 
 async fn image_dimensions(handle: &dyn ReadHandle, head: &[u8]) -> Option<(u32, u32)> {
     if !head.starts_with(&[0xff, 0xd8]) {
-        let reader = image::io::Reader::new(std::io::Cursor::new(head))
+        let reader = image::ImageReader::new(std::io::Cursor::new(head))
             .with_guessed_format()
             .ok()?;
         return reader.into_dimensions().ok();
@@ -1699,7 +1699,7 @@ mod tests {
         assert_eq!(decode_size((800, 600), (1080, 0), true), None);
     }
 
-    fn encoded(w: u32, h: u32, format: image::ImageOutputFormat) -> Vec<u8> {
+    fn encoded(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
         let img = image::DynamicImage::ImageRgb8(image::RgbImage::new(w, h));
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, format).unwrap();
@@ -1709,9 +1709,9 @@ mod tests {
     #[test]
     fn viewer_decode_size_reads_dimensions_and_format_from_the_file() {
         let screen = (108, 228);
-        let jpeg = encoded(800, 600, image::ImageOutputFormat::Jpeg(80));
+        let jpeg = encoded(800, 600, image::ImageFormat::Jpeg);
         assert_eq!(viewer_decode_size(&jpeg, screen), Some((200, 150)));
-        let png = encoded(800, 600, image::ImageOutputFormat::Png);
+        let png = encoded(800, 600, image::ImageFormat::Png);
         assert_eq!(viewer_decode_size(&png, screen), Some((144, 108)));
         assert_eq!(viewer_decode_size(b"not an image", screen), None);
     }

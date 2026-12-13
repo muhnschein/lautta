@@ -8,9 +8,9 @@ use crate::provider::{read_all, ReadHandle};
 use crate::settings::Settings;
 use crate::thumbs_embedded::embedded_preview;
 use crate::uri::Uri;
-use image::codecs::jpeg::JpegDecoder;
+use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, ImageOutputFormat, RgbImage, RgbaImage};
+use image::{DynamicImage, GrayImage, ImageFormat, ImageReader, RgbImage, RgbaImage};
 use image_webp::WebPDecoder;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -136,9 +136,10 @@ pub fn apply_orientation(img: DynamicImage, orientation: u8) -> DynamicImage {
 pub(crate) fn encode(img: &DynamicImage) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     let result = if img.color().has_alpha() {
-        img.write_to(&mut out, ImageOutputFormat::Png)
+        img.write_to(&mut out, ImageFormat::Png)
     } else {
-        DynamicImage::ImageRgb8(img.to_rgb8()).write_to(&mut out, ImageOutputFormat::Jpeg(JPEG_QUALITY))
+        img.to_rgb8()
+            .write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
     };
     result.map_err(|e| thumb_error(&format!("cannot encode thumbnail: {e}")))?;
     Ok(out.into_inner())
@@ -220,7 +221,7 @@ fn decode_webp(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
 }
 
 fn dimensions(bytes: &[u8]) -> image::ImageResult<(u32, u32)> {
-    let reader = image::io::Reader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     if reader.format() == Some(ImageFormat::WebP) {
         return WebPDecoder::new(Cursor::new(bytes))
             .map(|d| d.dimensions())
@@ -236,10 +237,53 @@ fn decode_at_least(bytes: &[u8], target: u32) -> image::ImageResult<DynamicImage
         ImageFormat::WebP => return decode_webp(bytes),
         _ => return image::load_from_memory(bytes),
     }
-    let mut decoder = JpegDecoder::new(Cursor::new(bytes))?;
+    decode_jpeg_scaled(bytes, target)
+}
+
+fn jpeg_error(e: jpeg_decoder::Error) -> image::ImageError {
+    image::ImageError::Decoding(image::error::DecodingError::new(ImageFormat::Jpeg.into(), e))
+}
+
+fn cmyk_to_rgb(cmyk: &[u8]) -> Vec<u8> {
+    cmyk.chunks_exact(4)
+        .flat_map(|p| {
+            let k = 255 - u16::from(p[3]);
+            [p[0], p[1], p[2]].map(|c| u8::try_from((255 - u16::from(c)) * k / 255).unwrap_or(u8::MAX))
+        })
+        .collect()
+}
+
+pub(crate) fn decode_jpeg_scaled(bytes: &[u8], target: u32) -> image::ImageResult<DynamicImage> {
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
     let side = u16::try_from(target).unwrap_or(u16::MAX);
-    decoder.scale(side, side)?;
-    DynamicImage::from_decoder(decoder)
+    let (width, height) = decoder.scale(side, side).map_err(jpeg_error)?;
+    let pixels = decoder.decode().map_err(jpeg_error)?;
+    let format = decoder.info().map(|info| info.pixel_format);
+    let (width, height) = (u32::from(width), u32::from(height));
+    let image = match format {
+        Some(jpeg_decoder::PixelFormat::L8) => {
+            GrayImage::from_raw(width, height, pixels).map(DynamicImage::ImageLuma8)
+        }
+        Some(jpeg_decoder::PixelFormat::L16) => {
+            let luma = pixels
+                .chunks_exact(2)
+                .map(|p| u16::from_ne_bytes([p[0], p[1]]))
+                .collect();
+            image::ImageBuffer::from_raw(width, height, luma).map(DynamicImage::ImageLuma16)
+        }
+        Some(jpeg_decoder::PixelFormat::RGB24) => {
+            RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8)
+        }
+        Some(jpeg_decoder::PixelFormat::CMYK32) => {
+            RgbImage::from_raw(width, height, cmyk_to_rgb(&pixels)).map(DynamicImage::ImageRgb8)
+        }
+        None => None,
+    };
+    image.ok_or_else(|| {
+        jpeg_error(jpeg_decoder::Error::Format(
+            "pixels do not fill the picture".into(),
+        ))
+    })
 }
 
 pub fn render_thumbnail(bytes: &[u8], target: u32, orientation: u8) -> Result<Vec<u8>> {
@@ -625,14 +669,14 @@ mod tests {
     fn jpeg_of(w: u32, h: u32, color: [u8; 3]) -> Vec<u8> {
         let img = DynamicImage::ImageRgb8(RgbImage::from_pixel(w, h, Rgb(color)));
         let mut out = Cursor::new(Vec::new());
-        img.write_to(&mut out, ImageOutputFormat::Jpeg(90)).unwrap();
+        img.write_to(&mut out, ImageFormat::Jpeg).unwrap();
         out.into_inner()
     }
 
     fn png_of(w: u32, h: u32) -> Vec<u8> {
         let img = DynamicImage::ImageRgba8(RgbaImage::from_pixel(w, h, Rgba([10, 20, 30, 128])));
         let mut out = Cursor::new(Vec::new());
-        img.write_to(&mut out, ImageOutputFormat::Png).unwrap();
+        img.write_to(&mut out, ImageFormat::Png).unwrap();
         out.into_inner()
     }
 
@@ -816,7 +860,7 @@ mod tests {
     fn decompression_bomb_dimensions_are_refused() {
         let mut img = Cursor::new(Vec::new());
         DynamicImage::ImageLuma8(image::GrayImage::new(1, 1))
-            .write_to(&mut img, ImageOutputFormat::Png)
+            .write_to(&mut img, ImageFormat::Png)
             .unwrap();
         let mut png = img.into_inner();
         png[16..20].copy_from_slice(&20_000u32.to_be_bytes());
@@ -882,7 +926,7 @@ mod tests {
         });
         let mut gif = Vec::new();
         image::codecs::gif::GifEncoder::new(&mut gif)
-            .encode(img.as_raw(), 7, 5, image::ColorType::Rgba8)
+            .encode(img.as_raw(), 7, 5, image::ExtendedColorType::Rgba8)
             .unwrap();
         let ours = decode_at_least(&gif, 64).unwrap().to_rgba8();
         let theirs = image::load_from_memory(&gif).unwrap().to_rgba8();
@@ -922,6 +966,51 @@ mod tests {
         let img = decode_at_least(&png, 10).unwrap();
         assert_eq!((img.width(), img.height()), (300, 100), "other formats whole");
         assert_eq!(dims(&render_thumbnail(&photo, 200, 1).unwrap()), (200, 100));
+    }
+
+    const GREY16_LOSSLESS: &[u8] = include_bytes!("../tests/fixtures/grey16-16x8-lossless.jpg");
+    const CMYK_RED_CYAN: &[u8] = include_bytes!("../tests/fixtures/cmyk-red-cyan-16x8.jpg");
+
+    fn near(got: &[u8], want: [u8; 3]) -> bool {
+        got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 8)
+    }
+
+    #[test]
+    fn grey_jpegs_stay_grey_at_their_depth() {
+        let mut grey8 = Vec::new();
+        GrayImage::from_pixel(40, 20, image::Luma([77]))
+            .write_with_encoder(JpegEncoder::new_with_quality(&mut grey8, 95))
+            .unwrap();
+        let img = decode_jpeg_scaled(&grey8, 10).unwrap();
+        assert_eq!((img.width(), img.height()), (10, 5), "scaled to 1/4");
+        let luma = img.as_luma8().expect("8-bit grey");
+        assert!(
+            luma.get_pixel(5, 2)[0].abs_diff(77) <= 2,
+            "{:?}",
+            luma.get_pixel(5, 2)
+        );
+
+        let img = decode_jpeg_scaled(GREY16_LOSSLESS, 64).unwrap();
+        let luma = img.as_luma16().expect("16-bit grey");
+        assert_eq!((luma.width(), luma.height()), (16, 8));
+        assert_eq!((luma.get_pixel(2, 4)[0], luma.get_pixel(13, 4)[0]), (1000, 60000));
+    }
+
+    #[test]
+    fn cmyk_jpegs_decode_to_their_rgb_colours() {
+        let img = decode_jpeg_scaled(CMYK_RED_CYAN, 64).unwrap();
+        let rgb = img.as_rgb8().expect("RGB");
+        assert_eq!((rgb.width(), rgb.height()), (16, 8));
+        assert!(
+            near(&rgb.get_pixel(2, 4).0, [255, 0, 0]),
+            "{:?}",
+            rgb.get_pixel(2, 4)
+        );
+        assert!(
+            near(&rgb.get_pixel(13, 4).0, [0, 255, 255]),
+            "{:?}",
+            rgb.get_pixel(13, 4)
+        );
     }
 
     #[test]
@@ -1364,7 +1453,7 @@ mod tests {
     fn the_glow_is_small_and_keeps_the_colour() {
         let mut cover = std::io::Cursor::new(Vec::new());
         DynamicImage::ImageRgb8(image::RgbImage::from_pixel(128, 128, image::Rgb([30, 200, 60])))
-            .write_to(&mut cover, ImageOutputFormat::Png)
+            .write_to(&mut cover, ImageFormat::Png)
             .unwrap();
         let glow = image::load_from_memory(&render_glow(cover.get_ref()).unwrap())
             .unwrap()
@@ -1386,7 +1475,7 @@ mod tests {
         });
         let mut cover = std::io::Cursor::new(Vec::new());
         DynamicImage::ImageRgb8(img)
-            .write_to(&mut cover, ImageOutputFormat::Png)
+            .write_to(&mut cover, ImageFormat::Png)
             .unwrap();
         let glow = image::load_from_memory(&render_glow(cover.get_ref()).unwrap())
             .unwrap()

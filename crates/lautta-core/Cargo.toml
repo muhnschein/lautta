@@ -40,9 +40,10 @@ pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 getrandom = "0.4"
 zeroize = "1"
 hex = "0.4"
-image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 image-webp = "0.2"
-gif = "0.13"
+jpeg-decoder = { version = "0.3", default-features = false }
+gif = "0.14"
 kamadak-exif = "0.5"
 lofty = "0.25"
 pulldown-cmark = { version = "0.13.6", default-features = false }

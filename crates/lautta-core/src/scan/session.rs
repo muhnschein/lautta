@@ -8,9 +8,9 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::paths::AppPaths;
 use crate::preview::exif;
 use crate::thumbs::apply_orientation;
-use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
+use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, GrayImage, ImageFormat, RgbImage};
+use image::{DynamicImage, GrayImage, ImageFormat, ImageReader, RgbImage};
 use serde::Serialize;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ fn no_page() -> Error {
 
 fn load_upright(path: &Path) -> Result<RgbImage> {
     let bytes = std::fs::read(path)?;
-    let reader = image::io::Reader::new(Cursor::new(&bytes))
+    let reader = ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(bad_picture)?;
     let jpeg = reader.format() == Some(ImageFormat::Jpeg);
@@ -42,10 +42,7 @@ fn load_upright(path: &Path) -> Result<RgbImage> {
         return Err(bad_picture("too large"));
     }
     let img = if jpeg {
-        let mut decoder = JpegDecoder::new(Cursor::new(&bytes)).map_err(bad_picture)?;
-        let side = u16::try_from(DECODE_SIDE).unwrap_or(u16::MAX);
-        decoder.scale(side, side).map_err(bad_picture)?;
-        DynamicImage::from_decoder(decoder)
+        crate::thumbs::decode_jpeg_scaled(&bytes, DECODE_SIDE)
     } else {
         image::load_from_memory(&bytes)
     }
