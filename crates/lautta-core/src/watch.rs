@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::{Error, ErrorKind, Result};
-use notify::event::{AccessKind, AccessMode};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use rustix::event::{poll, PollFd, PollFlags};
+use rustix::fd::OwnedFd;
+use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+use rustix::io::Errno;
+use rustix::pipe::{pipe_with, PipeFlags};
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -65,22 +69,135 @@ impl<K: Eq + Hash + Clone> Debouncer<K> {
     }
 }
 
-pub(crate) fn map_notify_error(e: notify::Error) -> Error {
-    match e.kind {
-        notify::ErrorKind::PathNotFound => Error::new(ErrorKind::NotFound, "path to watch does not exist"),
-        notify::ErrorKind::Io(io) => Error::from_io(&io),
-        notify::ErrorKind::MaxFilesWatch => Error::new(ErrorKind::Io, "inotify watch limit reached"),
-        other => Error::new(ErrorKind::Io, format!("watch failed: {other:?}")),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RawEvent {
+    Changed(PathBuf),
+    Overflow,
+}
+
+const WATCH_MASK: WatchFlags = WatchFlags::ATTRIB
+    .union(WatchFlags::CREATE)
+    .union(WatchFlags::DELETE)
+    .union(WatchFlags::CLOSE_WRITE)
+    .union(WatchFlags::MODIFY)
+    .union(WatchFlags::MOVED_FROM)
+    .union(WatchFlags::MOVED_TO)
+    .union(WatchFlags::DELETE_SELF)
+    .union(WatchFlags::MOVE_SELF);
+
+fn watch_error(e: Errno) -> Error {
+    match e {
+        Errno::NOENT => Error::new(ErrorKind::NotFound, "path to watch does not exist"),
+        Errno::NOSPC => Error::new(ErrorKind::Io, "inotify watch limit reached"),
+        Errno::MFILE => Error::new(ErrorKind::Io, "inotify instance limit reached"),
+        other => Error::from(other),
     }
 }
 
-pub(crate) fn raw_watcher() -> Result<(RecommendedWatcher, mpsc::Receiver<notify::Result<Event>>)> {
-    let (tx, rx) = mpsc::channel();
-    let watcher = notify::recommended_watcher(move |res| {
-        let _ = tx.send(res);
-    })
-    .map_err(map_notify_error)?;
-    Ok((watcher, rx))
+type Watched = Arc<Mutex<HashMap<i32, Vec<PathBuf>>>>;
+
+pub(crate) struct Inotify {
+    fd: Arc<OwnedFd>,
+    watched: Watched,
+    _stop: OwnedFd,
+}
+
+impl Inotify {
+    pub(crate) fn start() -> Result<(Inotify, mpsc::Receiver<RawEvent>)> {
+        let fd = Arc::new(inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).map_err(watch_error)?);
+        let (stop_read, stop_write) = pipe_with(PipeFlags::CLOEXEC)?;
+        let watched: Watched = Arc::default();
+        let (tx, rx) = mpsc::channel();
+        let (reader_fd, reader_watched) = (fd.clone(), watched.clone());
+        std::thread::Builder::new()
+            .name("lautta-inotify".into())
+            .spawn(move || read_events(&reader_fd, &stop_read, &reader_watched, &tx))
+            .map_err(|e| {
+                Error::new(
+                    ErrorKind::Internal,
+                    format!("cannot start the inotify thread: {e}"),
+                )
+            })?;
+        Ok((
+            Inotify {
+                fd,
+                watched,
+                _stop: stop_write,
+            },
+            rx,
+        ))
+    }
+
+    pub(crate) fn watch(&self, dir: &Path) -> Result<()> {
+        let mut watched = lock(&self.watched);
+        let wd = inotify::add_watch(&*self.fd, dir, WATCH_MASK).map_err(watch_error)?;
+        let dirs = watched.entry(wd).or_default();
+        if !dirs.iter().any(|d| d == dir) {
+            dirs.push(dir.to_path_buf());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unwatch(&self, dir: &Path) {
+        let mut watched = lock(&self.watched);
+        for dirs in watched.values_mut() {
+            dirs.retain(|d| d != dir);
+        }
+        let unused: Vec<i32> = watched
+            .iter()
+            .filter(|(_, dirs)| dirs.is_empty())
+            .map(|(wd, _)| *wd)
+            .collect();
+        for wd in unused {
+            watched.remove(&wd);
+            let _ = inotify::remove_watch(&*self.fd, wd);
+        }
+    }
+}
+
+fn raw_events(flags: ReadFlags, wd: i32, watched: &HashMap<i32, Vec<PathBuf>>) -> Vec<RawEvent> {
+    if flags.contains(ReadFlags::QUEUE_OVERFLOW) {
+        vec![RawEvent::Overflow]
+    } else if flags.contains(ReadFlags::IGNORED) {
+        Vec::new()
+    } else {
+        let dirs = watched.get(&wd).cloned().unwrap_or_default();
+        dirs.into_iter().map(RawEvent::Changed).collect()
+    }
+}
+
+fn read_events(fd: &OwnedFd, stop: &OwnedFd, watched: &Watched, tx: &mpsc::Sender<RawEvent>) {
+    let mut buf = [MaybeUninit::<u8>::uninit(); 4096];
+    loop {
+        let mut fds = [PollFd::new(fd, PollFlags::IN), PollFd::new(stop, PollFlags::IN)];
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(Errno::INTR) => continue,
+            Err(e) => {
+                log::warn!("file watch error: {e}");
+                return;
+            }
+        }
+        if !fds[1].revents().is_empty() {
+            return;
+        }
+        let mut reader = inotify::Reader::new(fd, &mut buf);
+        loop {
+            let event = match reader.next() {
+                Ok(event) => event,
+                Err(Errno::AGAIN) => break,
+                Err(Errno::INTR) => continue,
+                Err(e) => {
+                    log::warn!("file watch error: {e}");
+                    return;
+                }
+            };
+            let raws = raw_events(event.events(), event.wd(), &lock(watched));
+            if raws.into_iter().any(|raw| tx.send(raw).is_err()) {
+                return;
+            }
+        }
+    }
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -90,14 +207,10 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
-pub(crate) fn spawn_worker<K, C, E>(
-    raw: mpsc::Receiver<notify::Result<Event>>,
-    delay: Duration,
-    classify: C,
-    mut emit: E,
-) where
+pub(crate) fn spawn_worker<K, C, E>(raw: mpsc::Receiver<RawEvent>, delay: Duration, classify: C, mut emit: E)
+where
     K: Eq + Hash + Clone + Send + 'static,
-    C: Fn(&Event) -> Vec<K> + Send + 'static,
+    C: Fn(&RawEvent) -> Vec<K> + Send + 'static,
     E: FnMut(K) -> bool + Send + 'static,
 {
     let spawned = std::thread::Builder::new()
@@ -110,13 +223,12 @@ pub(crate) fn spawn_worker<K, C, E>(
                     Some(d) => raw.recv_timeout(d.saturating_duration_since(Instant::now())),
                 };
                 match got {
-                    Ok(Ok(event)) => {
+                    Ok(event) => {
                         let now = Instant::now();
                         for key in classify(&event) {
                             debounce.push(key, now);
                         }
                     }
-                    Ok(Err(e)) => log::warn!("file watch error: {e}"),
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
@@ -132,14 +244,6 @@ pub(crate) fn spawn_worker<K, C, E>(
     }
 }
 
-fn changes_listing(kind: &EventKind) -> bool {
-    match kind {
-        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(_) | EventKind::Any => true,
-        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
-        EventKind::Access(_) | EventKind::Other => false,
-    }
-}
-
 type Subscribers = HashMap<PathBuf, Vec<(u64, UnboundedSender<WatchEvent>)>>;
 
 #[derive(Clone)]
@@ -148,7 +252,7 @@ pub struct DirWatcher {
 }
 
 struct Shared {
-    watcher: Mutex<RecommendedWatcher>,
+    watcher: Inotify,
     subs: Arc<Mutex<Subscribers>>,
     next_id: AtomicU64,
 }
@@ -161,7 +265,7 @@ pub struct DirWatch {
 
 impl DirWatcher {
     pub fn new(debounce: Duration) -> Result<DirWatcher> {
-        let (watcher, raw) = raw_watcher()?;
+        let (watcher, raw) = Inotify::start()?;
         let subs: Arc<Mutex<Subscribers>> = Arc::default();
         let classify_subs = subs.clone();
         let emit_subs = subs.clone();
@@ -180,7 +284,7 @@ impl DirWatcher {
         );
         Ok(DirWatcher {
             shared: Arc::new(Shared {
-                watcher: Mutex::new(watcher),
+                watcher,
                 subs,
                 next_id: AtomicU64::new(0),
             }),
@@ -190,9 +294,7 @@ impl DirWatcher {
     pub fn watch(&self, dir: &Path) -> Result<(DirWatch, UnboundedReceiver<WatchEvent>)> {
         let mut subs = lock(&self.shared.subs);
         if !subs.contains_key(dir) {
-            lock(&self.shared.watcher)
-                .watch(dir, RecursiveMode::NonRecursive)
-                .map_err(map_notify_error)?;
+            self.shared.watcher.watch(dir)?;
         }
         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = unbounded_channel();
@@ -223,36 +325,21 @@ impl Drop for DirWatch {
             return;
         }
         subs.remove(&self.dir);
-        let _ = lock(&self.shared.watcher).unwatch(&self.dir);
+        self.shared.watcher.unwatch(&self.dir);
     }
 }
 
-fn dirs_touched<V>(watched: &HashMap<PathBuf, V>, ev: &Event) -> Vec<PathBuf> {
-    if ev.need_rescan() {
-        return watched.keys().cloned().collect();
+fn dirs_touched<V>(watched: &HashMap<PathBuf, V>, ev: &RawEvent) -> Vec<PathBuf> {
+    match ev {
+        RawEvent::Overflow => watched.keys().cloned().collect(),
+        RawEvent::Changed(dir) if watched.contains_key(dir) => vec![dir.clone()],
+        RawEvent::Changed(_) => Vec::new(),
     }
-    if !changes_listing(&ev.kind) {
-        return Vec::new();
-    }
-    let mut out: Vec<PathBuf> = Vec::new();
-    for path in &ev.paths {
-        let dir = path
-            .parent()
-            .filter(|p| watched.contains_key(*p))
-            .or_else(|| watched.get_key_value(path).map(|(k, _)| k.as_path()));
-        if let Some(dir) = dir {
-            if !out.iter().any(|d| d == dir) {
-                out.push(dir.to_path_buf());
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notify::event::{CreateKind, DataChange, ModifyKind, RemoveKind, RenameMode};
     use std::io::Write;
 
     const SHORT: Duration = Duration::from_millis(80);
@@ -329,66 +416,95 @@ mod tests {
         assert_eq!(d.take_due(t0 + Duration::from_millis(160)), [2]);
     }
 
-    fn ev(kind: EventKind, paths: &[&str]) -> Event {
-        let mut e = Event::new(kind);
-        for p in paths {
-            e = e.add_path(PathBuf::from(p));
-        }
-        e
-    }
-
     #[test]
-    fn dir_events_map_to_the_watched_parent() {
+    fn raw_events_map_to_their_watched_folder() {
         let watched: HashMap<PathBuf, ()> = [(PathBuf::from("/w/a"), ()), (PathBuf::from("/w/b"), ())].into();
-        let touched = |e: Event| dirs_touched(&watched, &e);
+        let touched = |e: RawEvent| dirs_touched(&watched, &e);
         assert_eq!(
-            touched(ev(EventKind::Create(CreateKind::File), &["/w/a/x"])),
+            touched(RawEvent::Changed(PathBuf::from("/w/a"))),
             [PathBuf::from("/w/a")]
         );
         assert_eq!(
-            touched(ev(EventKind::Remove(RemoveKind::File), &["/w/b/x"])),
+            touched(RawEvent::Changed(PathBuf::from("/w/b"))),
             [PathBuf::from("/w/b")]
         );
-        assert_eq!(
-            touched(ev(
-                EventKind::Modify(ModifyKind::Data(DataChange::Any)),
-                &["/w/a/x"]
-            )),
-            [PathBuf::from("/w/a")]
-        );
-        assert_eq!(
-            touched(ev(
-                EventKind::Access(AccessKind::Close(AccessMode::Write)),
-                &["/w/a/x"]
-            )),
-            [PathBuf::from("/w/a")]
-        );
-        assert_eq!(
-            touched(ev(EventKind::Remove(RemoveKind::Folder), &["/w/a"])),
-            [PathBuf::from("/w/a")]
-        );
-        let both = touched(ev(
-            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
-            &["/w/a/x", "/w/b/x"],
-        ));
-        assert_eq!(both.len(), 2);
-        assert!(touched(ev(EventKind::Create(CreateKind::File), &["/w/c/x"])).is_empty());
-        assert!(touched(ev(EventKind::Create(CreateKind::File), &["/w/a/sub/x"])).is_empty());
-        assert!(touched(ev(EventKind::Access(AccessKind::Read), &["/w/a/x"])).is_empty());
-        assert!(touched(ev(
-            EventKind::Access(AccessKind::Close(AccessMode::Read)),
-            &["/w/a/x"]
-        ))
-        .is_empty());
+        assert!(touched(RawEvent::Changed(PathBuf::from("/w/c"))).is_empty());
+        assert!(touched(RawEvent::Changed(PathBuf::from("/w/a/sub"))).is_empty());
     }
 
     #[test]
     fn overflow_marks_every_folder_changed() {
         let watched: HashMap<PathBuf, ()> = [(PathBuf::from("/w/a"), ()), (PathBuf::from("/w/b"), ())].into();
-        let e = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
-        let mut got = dirs_touched(&watched, &e);
+        let mut got = dirs_touched(&watched, &RawEvent::Overflow);
         got.sort();
         assert_eq!(got, [PathBuf::from("/w/a"), PathBuf::from("/w/b")]);
+    }
+
+    #[test]
+    fn kernel_events_name_every_path_of_their_folder() {
+        let a = PathBuf::from("/w/a");
+        let link = PathBuf::from("/w/link-to-a");
+        let watched: HashMap<i32, Vec<PathBuf>> = [(1, vec![a.clone(), link.clone()]), (2, vec![])].into();
+        assert_eq!(
+            raw_events(ReadFlags::CREATE, 1, &watched),
+            [RawEvent::Changed(a), RawEvent::Changed(link)]
+        );
+        assert!(
+            raw_events(ReadFlags::CREATE, 3, &watched).is_empty(),
+            "unknown watch"
+        );
+        assert!(
+            raw_events(ReadFlags::IGNORED, 1, &watched).is_empty(),
+            "watch went away"
+        );
+        assert_eq!(
+            raw_events(ReadFlags::QUEUE_OVERFLOW, -1, &watched),
+            [RawEvent::Overflow]
+        );
+    }
+
+    #[test]
+    fn watch_failures_say_what_ran_out() {
+        assert_eq!(watch_error(Errno::NOENT).kind, ErrorKind::NotFound);
+        let full = watch_error(Errno::NOSPC);
+        assert_eq!(
+            (full.kind, full.message.as_str()),
+            (ErrorKind::Io, "inotify watch limit reached")
+        );
+        let instances = watch_error(Errno::MFILE);
+        assert_eq!(
+            (instances.kind, instances.message.as_str()),
+            (ErrorKind::Io, "inotify instance limit reached")
+        );
+        assert_eq!(watch_error(Errno::ACCESS).kind, ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn the_inotify_thread_ends_once_its_handle_is_dropped() {
+        let d = tempfile::tempdir().unwrap();
+        let (inotify, raw) = Inotify::start().unwrap();
+        inotify.watch(d.path()).unwrap();
+        drop(inotify);
+        assert_eq!(
+            raw.recv_timeout(Duration::from_secs(30)),
+            Err(RecvTimeoutError::Disconnected),
+            "the reader thread closes its channel"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_folder_seen_through_a_link_keeps_its_other_watch() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        let link = d.path().join("link");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let w = DirWatcher::new(SHORT).unwrap();
+        let (through_link, _rx_link) = w.watch(&link).unwrap();
+        let (_direct, mut rx) = w.watch(&real).unwrap();
+        drop(through_link);
+        std::fs::write(real.join("x"), "x").unwrap();
+        assert_eq!(next(&mut rx, 30).await, Some(WatchEvent::Changed(real.clone())));
     }
 
     fn one_change(path: &Path) {
@@ -552,13 +668,13 @@ mod tests {
         spawn_worker(
             raw,
             Duration::ZERO,
-            |_: &Event| vec![()],
+            |_: &RawEvent| vec![()],
             move |()| {
                 let _ = &guard;
                 false
             },
         );
-        raw_tx.send(Ok(Event::new(EventKind::Any))).unwrap();
+        raw_tx.send(RawEvent::Overflow).unwrap();
         ended
             .recv_timeout(Duration::from_secs(30))
             .expect("worker thread returns once emit reports no consumer");
@@ -568,11 +684,11 @@ mod tests {
     #[test]
     fn the_worker_ends_once_its_watcher_is_gone() {
         let (ended_tx, ended) = mpsc::channel::<()>();
-        let (raw_tx, raw) = mpsc::channel::<notify::Result<Event>>();
+        let (raw_tx, raw) = mpsc::channel::<RawEvent>();
         spawn_worker(
             raw,
             Duration::ZERO,
-            |_: &Event| Vec::<()>::new(),
+            |_: &RawEvent| Vec::<()>::new(),
             move |()| {
                 let _ = &ended_tx;
                 true

@@ -3,8 +3,7 @@
 use crate::bridge::DriveKind;
 use crate::error::Result;
 use crate::paths::AppPaths;
-use crate::watch::{lock, map_notify_error, raw_watcher, spawn_worker};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use crate::watch::{lock, spawn_worker, Inotify};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -204,14 +203,14 @@ fn nearest_existing(path: &Path) -> PathBuf {
 
 pub struct VolumeWatcher {
     known: Arc<Mutex<Vec<Volume>>>,
-    _watcher: Arc<Mutex<RecommendedWatcher>>,
+    _watcher: Arc<Inotify>,
 }
 
 struct Rescanner {
     root: PathBuf,
     known: Arc<Mutex<Vec<Volume>>>,
     tx: UnboundedSender<VolumeEvent>,
-    watcher: Weak<Mutex<RecommendedWatcher>>,
+    watcher: Weak<Inotify>,
     watching: PathBuf,
 }
 
@@ -224,9 +223,8 @@ impl Rescanner {
         let Some(watcher) = self.watcher.upgrade() else {
             return;
         };
-        let mut w = lock(&watcher);
-        let _ = w.unwatch(&self.watching);
-        if w.watch(&want, RecursiveMode::NonRecursive).is_ok() {
+        watcher.unwatch(&self.watching);
+        if watcher.watch(&want).is_ok() {
             self.watching = want;
         }
     }
@@ -249,12 +247,10 @@ impl VolumeWatcher {
         root: PathBuf,
         debounce: Duration,
     ) -> Result<(VolumeWatcher, UnboundedReceiver<VolumeEvent>)> {
-        let (mut watcher, raw) = raw_watcher()?;
+        let (watcher, raw) = Inotify::start()?;
         let watching = nearest_existing(&root);
-        watcher
-            .watch(&watching, RecursiveMode::NonRecursive)
-            .map_err(map_notify_error)?;
-        let watcher = Arc::new(Mutex::new(watcher));
+        watcher.watch(&watching)?;
+        let watcher = Arc::new(watcher);
         let known = Arc::new(Mutex::new(scan(&root)));
         let (tx, rx) = unbounded_channel();
         let mut rescanner = Rescanner {
@@ -264,18 +260,7 @@ impl VolumeWatcher {
             watcher: Arc::downgrade(&watcher),
             watching,
         };
-        spawn_worker(
-            raw,
-            debounce,
-            |ev| {
-                if matches!(ev.kind, EventKind::Access(_)) {
-                    Vec::new()
-                } else {
-                    vec![()]
-                }
-            },
-            move |()| rescanner.rescan(),
-        );
+        spawn_worker(raw, debounce, |_| vec![()], move |()| rescanner.rescan());
         Ok((
             VolumeWatcher {
                 known,
