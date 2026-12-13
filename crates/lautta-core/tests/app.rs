@@ -223,12 +223,13 @@ async fn a_move_kept_beside_another_takes_its_favourite_to_the_new_name() {
         .engine
         .answer(id, 0, ConflictChoice::KeepBoth, false)
         .unwrap();
-    let done = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        h.core.engine.wait_for(id, |s| s.state.is_finished()),
+    )
+    .await
+    .expect("the answered move finishes")
+    .unwrap();
     assert_eq!(done.state, TransferState::Completed);
     let mut names: Vec<String> = std::fs::read_dir(h.root.join("Documents/sub"))
         .unwrap()
