@@ -7,13 +7,19 @@
 - While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
 - Lautta no longer holds on to memory each time you touch a photo in a grid without opening it, and gives memory back when it goes to the background. ([#515])
 - In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#520])
+- A pipe or socket on a server lists without a size, like one on the phone, and opening it says it's a pipe or a device, not a file, instead of saying the server can't do this. ([#525])
+- Compressing a folder on a server into the same server no longer stalls for good and leaves an empty archive behind. ([#519])
+- When an action fails on a file deep inside folders, the message names just that file, so the reason is no longer cut off. ([#522])
 - With Search's "While charging" on, Lautta now also checks your phone's folders for new and removed files each time the phone starts charging, so search shows them right away. ([#526])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
 [#515]: https://github.com/muhnschein/lautta/pull/515
 [#516]: https://github.com/muhnschein/lautta/pull/516
+[#519]: https://github.com/muhnschein/lautta/pull/519
 [#520]: https://github.com/muhnschein/lautta/pull/520
+[#522]: https://github.com/muhnschein/lautta/pull/522
+[#525]: https://github.com/muhnschein/lautta/pull/525
 [#526]: https://github.com/muhnschein/lautta/pull/526
 
 ## 1.1.2
