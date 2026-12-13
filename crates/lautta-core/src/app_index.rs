@@ -37,6 +37,12 @@ pub struct IndexStatus {
     pub no_space: bool,
 }
 
+#[derive(Default)]
+struct Refreshed {
+    round: u64,
+    roots: HashSet<i64>,
+}
+
 struct Worker {
     stop: Arc<AtomicBool>,
     mode: Mode,
@@ -47,7 +53,7 @@ pub struct NameIndex {
     conditions: Mutex<Conditions>,
     worker: Mutex<Option<Worker>>,
     servers: Mutex<Option<Arc<AtomicBool>>>,
-    refreshed: Mutex<HashSet<i64>>,
+    refreshed: Mutex<Refreshed>,
     failures: Mutex<HashMap<LocationId, ErrorKind>>,
     changed: watch::Sender<u64>,
 }
@@ -92,10 +98,27 @@ impl NameIndex {
         self.changed.send_modify(|n| *n = n.wrapping_add(1));
     }
 
-    pub fn set_settings(&self, on_charger: bool, on_mobile: bool) {
+    fn change_conditions(&self, change: impl FnOnce(&mut Conditions)) -> Conditions {
         let mut conditions = lock(&self.conditions);
-        conditions.index_on_charger = on_charger;
-        conditions.index_on_mobile = on_mobile;
+        let before = *conditions;
+        change(&mut conditions);
+        if conditions.charging_in_background() && !before.charging_in_background() {
+            let mut refreshed = lock(&self.refreshed);
+            refreshed.round += 1;
+            refreshed.roots.clear();
+        }
+        before
+    }
+
+    fn round(&self) -> u64 {
+        lock(&self.refreshed).round
+    }
+
+    pub fn set_settings(&self, on_charger: bool, on_mobile: bool) {
+        self.change_conditions(|c| {
+            c.index_on_charger = on_charger;
+            c.index_on_mobile = on_mobile;
+        });
     }
 
     pub fn conditions(&self) -> Conditions {
@@ -273,6 +296,7 @@ impl Core {
             return Ok(CrawlOutcome::Done);
         };
         let provider = self.provider(&root.location)?;
+        let round = index.round();
         let now = now_ms;
         let out = Crawl {
             store: &index.store,
@@ -285,7 +309,11 @@ impl Core {
         .await;
         match &out {
             Ok(CrawlOutcome::Done) => {
-                lock(&index.refreshed).insert(root.id);
+                let mut refreshed = lock(&index.refreshed);
+                if refreshed.round == round {
+                    refreshed.roots.insert(root.id);
+                }
+                drop(refreshed);
                 index.record(&root.location, None);
             }
             Ok(CrawlOutcome::Stopped) => {}
@@ -297,8 +325,7 @@ impl Core {
 
     pub fn index_set_conditions(self: &Arc<Self>, change: impl FnOnce(&mut Conditions)) {
         let Some(index) = &self.index else { return };
-        let waited = index.conditions().waits_for_wifi();
-        change(&mut lock(&index.conditions));
+        let waited = index.change_conditions(change).waits_for_wifi();
         if index.conditions().waits_for_wifi() != waited {
             index.notify();
         }
@@ -383,7 +410,7 @@ impl Core {
         let Some(index) = &self.index else { return false };
         match root.state {
             RootState::Pending | RootState::Crawling | RootState::Failed => true,
-            RootState::Ready if local => !lock(&index.refreshed).contains(&root.id),
+            RootState::Ready if local => !lock(&index.refreshed).roots.contains(&root.id),
             RootState::Ready => root.checked_ms.is_none_or(|t| now_ms() - t > SERVER_REFRESH_MS),
         }
     }
@@ -447,16 +474,28 @@ async fn run_servers(core: Weak<Core>, stop: Arc<AtomicBool>) {
 }
 
 async fn run_worker(core: Weak<Core>, stop: Arc<AtomicBool>) {
-    refresh_due(&core, &stop, true).await;
-    if let Some(c) = core.upgrade() {
-        if let Some(index) = &c.index {
-            let mut worker = lock(&index.worker);
-            if worker.as_ref().is_some_and(|w| Arc::ptr_eq(&w.stop, &stop)) {
-                *worker = None;
-            }
-            drop(worker);
-            index.notify();
+    let Some(mut round) = core
+        .upgrade()
+        .and_then(|c| c.index.as_ref().map(NameIndex::round))
+    else {
+        return;
+    };
+    loop {
+        refresh_due(&core, &stop, true).await;
+        let Some(c) = core.upgrade() else { return };
+        let Some(index) = &c.index else { return };
+        let mut worker = lock(&index.worker);
+        let now = index.round();
+        if now != round {
+            round = now;
+            continue;
         }
+        if worker.as_ref().is_some_and(|w| Arc::ptr_eq(&w.stop, &stop)) {
+            *worker = None;
+        }
+        drop(worker);
+        index.notify();
+        return;
     }
 }
 
