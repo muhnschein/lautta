@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use zbus::zvariant::{OwnedValue, Type, Value};
+use zbus::{OwnedVariant as OwnedValue, Type, Variant as Value};
 
 pub const OBJECT_PATH: &str = "/org/netvfs/Bridge";
 pub const INTERFACE: &str = "org.netvfs.Bridge1";
@@ -13,9 +13,7 @@ pub const MAX_LIST_BATCH: u32 = 512;
 pub struct Bytes(pub Vec<u8>);
 
 impl Type for Bytes {
-    fn signature() -> zbus::zvariant::Signature<'static> {
-        <Vec<u8>>::signature()
-    }
+    const SIGNATURE: &'static zbus::Signature = <Vec<u8>>::SIGNATURE;
 }
 
 impl<'de> Deserialize<'de> for Bytes {
@@ -277,20 +275,19 @@ mod tests {
 
     #[test]
     fn signatures_match_the_contract() {
-        assert_eq!(WireEntry::signature().as_str(), "(ayyyxxxxixxssqays)");
-        assert_eq!(WireCapabilities::signature().as_str(), "(asasx)");
-        assert_eq!(WireLocation::signature().as_str(), "(sssa{sv})");
-        assert_eq!(WireNearby::signature().as_str(), "(sssq)");
-        assert_eq!(WireWalkItem::signature().as_str(), "(ay(ayyyxxxxixxssqays))");
-        assert_eq!(WireDrive::signature().as_str(), "(ssaya{sv})");
+        assert_eq!(WireEntry::SIGNATURE.to_string(), "(ayyyxxxxixxssqays)");
+        assert_eq!(WireCapabilities::SIGNATURE.to_string(), "(asasx)");
+        assert_eq!(WireLocation::SIGNATURE.to_string(), "(sssa{sv})");
+        assert_eq!(WireNearby::SIGNATURE.to_string(), "(sssq)");
+        assert_eq!(WireWalkItem::SIGNATURE.to_string(), "(ay(ayyyxxxxixxssqays))");
+        assert_eq!(WireDrive::SIGNATURE.to_string(), "(ssaya{sv})");
     }
 
     #[test]
     fn read_bytes_decode_from_an_ay_reply() {
-        assert_eq!(Bytes::signature().as_str(), "ay");
+        assert_eq!(Bytes::SIGNATURE.to_string(), "ay");
         for data in [Vec::new(), (0..=255u8).cycle().take(70_000).collect::<Vec<u8>>()] {
-            let msg = zbus::Message::method("/a", "Read")
-                .unwrap()
+            let msg = zbus::Message::method_call("/a", "Read")
                 .build(&(7u32, data.clone()))
                 .unwrap();
             let (n, got): (u32, Bytes) = msg.body().deserialize().unwrap();

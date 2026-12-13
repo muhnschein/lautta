@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 lautta-bridge-proto = { path = "../lautta-bridge-proto" }
 lautta-pdf = { path = "../lautta-pdf" }
-zbus = { version = "4", default-features = false, features = ["tokio"] }
+zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy"] }
 async-trait = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "io-util", "net"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -47,7 +47,7 @@ image-webp = "0.2"
 gif = "0.13"
 kamadak-exif = "0.5"
 lofty = "0.25"
-pulldown-cmark = { version = "0.9", default-features = false }
+pulldown-cmark = { version = "0.13.6", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = "0.4"

@@ -13,8 +13,8 @@ use std::io::Read;
 use std::os::unix::fs::{FileExt, FileTypeExt};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use zbus::object_server::SignalContext;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::object_server::SignalEmitter;
+use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 const EBADF: i32 = 9;
 const WALK_BATCH: usize = 64;
@@ -24,7 +24,7 @@ type Extra = HashMap<String, Value<'static>>;
 pub(super) struct Env {
     pub shared: Arc<Shared>,
     pub session: Arc<Session>,
-    pub ctx: SignalContext<'static>,
+    pub ctx: SignalEmitter<'static>,
 }
 
 impl Env {

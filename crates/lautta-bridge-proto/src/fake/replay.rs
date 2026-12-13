@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
 use zbus::message::Type as MessageType;
-use zbus::zvariant::{Array, Dict, Signature, Structure, StructureBuilder, Value};
+use zbus::wire::StructureBuilder;
+use zbus::{Array, Dict, Signature, Structure, Variant as Value};
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 pub const ACCOUNT: &str = "account:1";
@@ -191,7 +192,7 @@ fn encode(t: &str, v: &Json) -> Result<Value<'static>, String> {
             for (ft, item) in fields.iter().zip(items) {
                 b = b.append_field(encode(ft, item)?);
             }
-            Value::Structure(b.build())
+            Value::Structure(b.build().map_err(|e| e.to_string())?)
         }
         _ => return Err(format!("unsupported type {t}")),
     })
@@ -207,8 +208,8 @@ fn encode_array(elem: &str, v: &Json) -> Result<Value<'static>, String> {
         }
         return Err(format!("unsupported dictionary {elem}"));
     }
-    let sig = Signature::try_from(elem.to_owned()).map_err(|e| e.to_string())?;
-    let mut arr = Array::new(sig);
+    let sig = Signature::try_from(elem).map_err(|e| e.to_string())?;
+    let mut arr = Array::new(&sig);
     for item in v
         .as_array()
         .ok_or_else(|| format!("expected an array, got {v}"))?
@@ -222,10 +223,7 @@ fn encode_dict(v: &Json) -> Result<Value<'static>, String> {
     let obj = v
         .as_object()
         .ok_or_else(|| format!("expected an object, got {v}"))?;
-    let mut dict = Dict::new(
-        Signature::try_from("s").map_err(|e| e.to_string())?,
-        Signature::try_from("v").map_err(|e| e.to_string())?,
-    );
+    let mut dict = Dict::new(&Signature::Str, &Signature::Variant);
     for (k, item) in obj {
         let inner = match item {
             Json::Bool(_) => encode("b", item)?,
@@ -233,7 +231,7 @@ fn encode_dict(v: &Json) -> Result<Value<'static>, String> {
             Json::String(_) => encode("s", item)?,
             other => return Err(format!("unsupported option value {other}")),
         };
-        dict.append(Value::from(k.clone()), Value::Value(Box::new(inner)))
+        dict.append(Value::from(k.clone()), Value::Variant(Box::new(inner)))
             .map_err(|e| e.to_string())?;
     }
     Ok(Value::Dict(dict))
@@ -258,12 +256,12 @@ fn decode(v: &Value<'_>) -> Json {
         Value::U64(n) => json!(n),
         Value::F64(n) => json!(n),
         Value::Str(s) => json!(s.as_str()),
-        Value::Signature(s) => json!(s.as_str()),
+        Value::Signature(s) => json!(s.to_string()),
         Value::ObjectPath(p) => json!(p.as_str()),
-        Value::Value(inner) => decode(inner),
+        Value::Variant(inner) => decode(inner),
         Value::Array(a) => {
             let items: Vec<Json> = a.iter().map(decode).collect();
-            if a.element_signature().as_str() == "y" {
+            if *a.element_signature() == Signature::U8 {
                 let bytes: Vec<u8> = items
                     .iter()
                     .filter_map(|j| j.as_u64().and_then(|n| u8::try_from(n).ok()))
@@ -291,21 +289,11 @@ fn decode(v: &Value<'_>) -> Json {
 
 fn body_fields(msg: &zbus::Message) -> Result<Vec<Json>, String> {
     let body = msg.body();
-    let Some(sig) = body
-        .signature()
-        .map(|s| s.as_str().to_owned())
-        .filter(|s| !s.is_empty())
-    else {
+    if *body.signature() == Signature::Unit {
         return Ok(Vec::new());
-    };
+    }
     let s: Structure = body.deserialize().map_err(|e| e.to_string())?;
-    let fields: Vec<Json> = s.fields().iter().map(decode).collect();
-    let one_struct = sig.starts_with('(') && split_types(&sig).is_ok_and(|t| t.len() == 1);
-    Ok(if one_struct {
-        vec![Json::Array(fields)]
-    } else {
-        fields
-    })
+    Ok(s.fields().iter().map(decode).collect())
 }
 
 fn normalise(v: &Json) -> Json {
@@ -449,14 +437,33 @@ async fn call_step(
     if types.len() != args.len() {
         return Err(format!("{} arguments for signature \"{sig}\"", args.len()));
     }
-    let mut builder = StructureBuilder::new();
+    let mut fields = Vec::with_capacity(types.len());
     for (t, a) in types.iter().zip(args) {
-        builder = builder.append_field(encode(t, &substitute(a, binds)?)?);
+        fields.push(encode(t, &substitute(a, binds)?)?);
     }
-    let body = builder.build();
-    let sent = conn
-        .zbus()
-        .call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), call, &body);
+    let body = match fields.is_empty() {
+        true => None,
+        false => Some(
+            fields
+                .into_iter()
+                .fold(StructureBuilder::new(), StructureBuilder::append_field)
+                .build()
+                .map_err(|e| format!("{call}: {e}"))?,
+        ),
+    };
+    let zbus = conn.zbus();
+    let sent = async {
+        match &body {
+            None => {
+                zbus.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), call, &())
+                    .await
+            }
+            Some(b) => {
+                zbus.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), call, b)
+                    .await
+            }
+        }
+    };
     let reply = tokio::time::timeout(STEP_TIMEOUT, sent)
         .await
         .map_err(|_| format!("{call}: no reply"))?;

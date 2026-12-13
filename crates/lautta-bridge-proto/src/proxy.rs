@@ -4,13 +4,12 @@ use crate::wire::{
     Bytes, Opts, WireCapabilities, WireCheckItem, WireCheckResult, WireDrive, WireEntry, WireLocation,
     WireNearby, WireWalkItem,
 };
-use zbus::zvariant::{Fd, OwnedValue};
+use zbus::{Fd, OwnedVariant as OwnedValue};
 
 #[zbus::proxy(
     interface = "org.netvfs.Bridge1",
     default_path = "/org/netvfs/Bridge",
-    default_service = "org.netvfs.Bridge",
-    gen_blocking = false
+    default_service = "org.netvfs.Bridge"
 )]
 pub trait Bridge1 {
     fn hello(&self, client: &str) -> zbus::Result<String>;

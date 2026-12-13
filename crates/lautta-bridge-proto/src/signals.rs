@@ -4,8 +4,8 @@ use crate::errors::BridgeError;
 use crate::wire::{WireCheckResult, WireEntry, WireNearby, WireWalkItem, INTERFACE};
 use std::collections::HashMap;
 use zbus::message::Type as MessageType;
-use zbus::zvariant::OwnedValue;
 use zbus::Message;
+use zbus::OwnedVariant as OwnedValue;
 
 #[derive(Debug)]
 pub enum Signal {
@@ -46,7 +46,7 @@ pub enum Signal {
 
 fn body<T>(msg: &Message) -> Result<T, BridgeError>
 where
-    T: serde::de::DeserializeOwned + zbus::zvariant::Type,
+    T: serde::de::DeserializeOwned + zbus::Type,
 {
     msg.body()
         .deserialize::<T>()

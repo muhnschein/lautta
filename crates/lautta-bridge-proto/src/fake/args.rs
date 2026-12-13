@@ -7,7 +7,7 @@ use crate::wire::{
     MAX_READ_BYTES, MAX_SEARCH_RESULTS,
 };
 use std::collections::HashMap;
-use zbus::zvariant::OwnedValue;
+use zbus::OwnedVariant as OwnedValue;
 
 pub const MAX_OFFSET: i64 = 1 << 62;
 const MAX_TIME_MS: i64 = 1 << 53;

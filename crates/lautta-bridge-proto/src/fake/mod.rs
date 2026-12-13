@@ -75,10 +75,10 @@ impl FakeBridge {
         session: Arc<state::Session>,
     ) -> Result<zbus::Connection, BridgeError> {
         let guid = zbus::Guid::generate();
-        let conn = zbus::connection::Builder::unix_stream(stream)
-            .server(guid)?
+        let conn = zbus::connection::Builder::unix_stream(stream.into_std()?)
+            .server(guid)
             .p2p()
-            .serve_at(OBJECT_PATH, iface::Checked::new(self.shared.clone(), session))?
+            .serve_at(OBJECT_PATH, iface::Checked::new(self.shared.clone(), session))
             .build()
             .await?;
         Ok(conn)

@@ -29,7 +29,7 @@ pub fn map_error(e: BridgeError) -> Error {
 pub fn finished_error(
     name: &str,
     message: &str,
-    extra: &HashMap<String, lautta_bridge_proto::zvariant::OwnedValue>,
+    extra: &HashMap<String, lautta_bridge_proto::OwnedVariant>,
 ) -> Option<Error> {
     BridgeError::from_bare(name, message, extra).map(map_error)
 }

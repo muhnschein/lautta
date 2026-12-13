@@ -13,7 +13,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::uri::LocationId;
 use crate::vpath::VPath;
 use async_trait::async_trait;
-use lautta_bridge_proto::zvariant::Fd;
+use lautta_bridge_proto::Fd;
 use lautta_bridge_proto::{
     Opts, OptsBuilder, WireCheckItem, WireCheckResult, WireWalkItem, MAX_CHECK_ITEMS, MAX_READ_BYTES,
 };

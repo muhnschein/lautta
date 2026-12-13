@@ -11,10 +11,10 @@ publish.workspace = true
 workspace = true
 
 [features]
-fake = ["dep:sha2", "dep:serde_json", "dep:async-trait"]
+fake = ["dep:sha2", "dep:serde_json", "dep:async-trait", "zbus/service"]
 
 [dependencies]
-zbus = { version = "4", default-features = false, features = ["tokio", "p2p"] }
+zbus = { version = "6.6", default-features = false, features = ["tokio", "p2p", "proxy"] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "net", "sync", "time", "macros"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

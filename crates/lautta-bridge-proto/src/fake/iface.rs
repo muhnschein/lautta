@@ -16,9 +16,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use zbus::fdo;
 use zbus::names::{InterfaceName, MemberName};
-use zbus::object_server::{DispatchResult, Interface, SignalContext};
-use zbus::zvariant::{OwnedFd, OwnedValue};
+use zbus::object_server::{DispatchResult, Interface, SignalEmitter};
 use zbus::ObjectServer;
+use zbus::{OwnedFd, OwnedVariant as OwnedValue};
 
 const MAX_HANDLES: usize = 16;
 
@@ -75,21 +75,41 @@ impl Interface for Checked {
         Iface::name()
     }
 
-    async fn get(&self, property_name: &str) -> Option<fdo::Result<OwnedValue>> {
-        self.0.get(property_name).await
+    async fn get(
+        &self,
+        property_name: &str,
+        server: &ObjectServer,
+        connection: &zbus::Connection,
+        header: Option<&zbus::message::Header<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> Option<Result<OwnedValue, zbus::BoxDBusError>> {
+        self.0
+            .get(property_name, server, connection, header, emitter)
+            .await
     }
 
-    async fn get_all(&self) -> fdo::Result<HashMap<String, OwnedValue>> {
-        self.0.get_all().await
+    async fn get_all(
+        &self,
+        server: &ObjectServer,
+        connection: &zbus::Connection,
+        header: Option<&zbus::message::Header<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> fdo::Result<HashMap<String, OwnedValue>> {
+        self.0.get_all(server, connection, header, emitter).await
     }
 
     async fn set_mut(
         &mut self,
         property_name: &str,
-        value: &zbus::zvariant::Value<'_>,
-        ctxt: &SignalContext<'_>,
-    ) -> Option<fdo::Result<()>> {
-        self.0.set_mut(property_name, value, ctxt).await
+        value: &zbus::Variant<'_>,
+        server: &ObjectServer,
+        connection: &zbus::Connection,
+        header: Option<&zbus::message::Header<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> Option<Result<(), zbus::BoxDBusError>> {
+        self.0
+            .set_mut(property_name, value, server, connection, header, emitter)
+            .await
     }
 
     fn call<'call>(
@@ -102,9 +122,8 @@ impl Interface for Checked {
         self.0.session.attach(connection);
         let wanted = contract_methods().get(name.as_str());
         let body = msg.body();
-        let given = body.signature();
-        let given = given.as_ref().map_or("", |s| s.as_str());
-        if wanted.is_some_and(|w| w != given) {
+        let given = body.signature().to_string_no_parens();
+        if wanted.is_some_and(|w| *w != given) {
             let message = format!("{} takes ({})", name.as_str(), wanted.map_or("", String::as_str));
             return DispatchResult::new_async(connection, msg, async move {
                 Err::<(), Fail>(Fail::args(&message))
@@ -253,7 +272,7 @@ impl Iface {
         self.shared.with(|s| f(s.tree_mut(loc))).map_err(Fail::from)
     }
 
-    fn env(&self, ctxt: &SignalContext<'_>) -> Env {
+    fn env(&self, ctxt: &SignalEmitter<'_>) -> Env {
         if self.session.conn().is_none() {
             self.session.set_conn(ctxt.connection().clone());
         }
@@ -275,7 +294,7 @@ impl Iface {
         }
     }
 
-    fn start_job<F, Fut>(&self, ctxt: &SignalContext<'_>, work: F) -> u32
+    fn start_job<F, Fut>(&self, ctxt: &SignalEmitter<'_>, work: F) -> u32
     where
         F: FnOnce(Env, u32, Arc<std::sync::atomic::AtomicBool>) -> Fut,
         Fut: std::future::Future<Output = ()> + Send + 'static,
@@ -383,7 +402,7 @@ impl Iface {
         Ok(())
     }
 
-    async fn discover(&self, on: bool, #[zbus(signal_context)] ctxt: SignalContext<'_>) -> Result<(), Fail> {
+    async fn discover(&self, on: bool, #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>) -> Result<(), Fail> {
         self.begin("Discover", "interactive", "", true).await?;
         self.env(&ctxt);
         self.session.with(|s| s.discovering = on);
@@ -402,7 +421,7 @@ impl Iface {
         dir: Vec<u8>,
         lane: String,
         batch: u32,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let dir = args::path(&dir)?;
@@ -615,7 +634,7 @@ impl Iface {
         path: Vec<u8>,
         fd: OwnedFd,
         opts: Dict,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let path = args::path(&path)?;
@@ -639,7 +658,7 @@ impl Iface {
         path: Vec<u8>,
         fd: OwnedFd,
         opts: Dict,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let path = args::path(&path)?;
@@ -660,7 +679,7 @@ impl Iface {
         dst_loc: String,
         dst: Vec<u8>,
         opts: Dict,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let src_loc = args::location(&src_loc)?;
         let src = args::path(&src)?;
@@ -679,7 +698,7 @@ impl Iface {
         &self,
         loc: String,
         path: Vec<u8>,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let path = args::path(&path)?;
@@ -696,7 +715,7 @@ impl Iface {
         loc: String,
         root: Vec<u8>,
         opts: Dict,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let root = args::path(&root)?;
@@ -714,7 +733,7 @@ impl Iface {
         loc: String,
         items: Vec<WireCheckItem>,
         lane: String,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let items = args::check_items(items)?;
@@ -736,7 +755,7 @@ impl Iface {
         root: Vec<u8>,
         text: String,
         opts: Dict,
-        #[zbus(signal_context)] ctxt: SignalContext<'_>,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
     ) -> Result<u32, Fail> {
         let loc = args::location(&loc)?;
         let root = args::path(&root)?;
@@ -764,10 +783,10 @@ impl Iface {
     }
 
     #[zbus(signal)]
-    pub async fn network_changed(ctxt: &SignalContext<'_>, network: String) -> zbus::Result<()>;
+    pub async fn network_changed(ctxt: &SignalEmitter<'_>, network: String) -> zbus::Result<()>;
     #[zbus(signal)]
     pub async fn check_batch(
-        ctxt: &SignalContext<'_>,
+        ctxt: &SignalEmitter<'_>,
         job: u32,
         results: Vec<WireCheckResult>,
     ) -> zbus::Result<()>;
@@ -834,33 +853,33 @@ impl Iface {
     }
 
     #[zbus(signal)]
-    pub async fn drives_changed(ctxt: &SignalContext<'_>) -> zbus::Result<()>;
+    pub async fn drives_changed(ctxt: &SignalEmitter<'_>) -> zbus::Result<()>;
     #[zbus(signal)]
-    pub async fn consent_changed(ctxt: &SignalContext<'_>, consent: String) -> zbus::Result<()>;
+    pub async fn consent_changed(ctxt: &SignalEmitter<'_>, consent: String) -> zbus::Result<()>;
     #[zbus(signal)]
-    pub async fn locations_changed(ctxt: &SignalContext<'_>) -> zbus::Result<()>;
+    pub async fn locations_changed(ctxt: &SignalEmitter<'_>) -> zbus::Result<()>;
     #[zbus(signal)]
-    pub async fn nearby_changed(ctxt: &SignalContext<'_>, nearby: Vec<WireNearby>) -> zbus::Result<()>;
+    pub async fn nearby_changed(ctxt: &SignalEmitter<'_>, nearby: Vec<WireNearby>) -> zbus::Result<()>;
     #[zbus(signal)]
-    pub async fn list_batch(ctxt: &SignalContext<'_>, req: u32, entries: Vec<WireEntry>) -> zbus::Result<()>;
+    pub async fn list_batch(ctxt: &SignalEmitter<'_>, req: u32, entries: Vec<WireEntry>) -> zbus::Result<()>;
     #[zbus(signal)]
     pub async fn list_done(
-        ctxt: &SignalContext<'_>,
+        ctxt: &SignalEmitter<'_>,
         req: u32,
         error: String,
         message: String,
     ) -> zbus::Result<()>;
     #[zbus(signal)]
-    pub async fn job_progress(ctxt: &SignalContext<'_>, job: u32, done: i64, total: i64) -> zbus::Result<()>;
+    pub async fn job_progress(ctxt: &SignalEmitter<'_>, job: u32, done: i64, total: i64) -> zbus::Result<()>;
     #[zbus(signal)]
     pub async fn walk_batch(
-        ctxt: &SignalContext<'_>,
+        ctxt: &SignalEmitter<'_>,
         job: u32,
         entries: Vec<WireWalkItem>,
     ) -> zbus::Result<()>;
     #[zbus(signal)]
     pub async fn job_finished(
-        ctxt: &SignalContext<'_>,
+        ctxt: &SignalEmitter<'_>,
         job: u32,
         error: String,
         message: String,
@@ -884,9 +903,9 @@ impl Iface {
     }
 }
 
-pub(super) fn context(session: &Session) -> Option<SignalContext<'static>> {
+pub(super) fn context(session: &Session) -> Option<SignalEmitter<'static>> {
     let conn = session.conn()?;
-    SignalContext::new(&conn, OBJECT_PATH).ok()
+    SignalEmitter::new(&conn, OBJECT_PATH).ok()
 }
 
 impl Shared {

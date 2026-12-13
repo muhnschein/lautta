@@ -11,12 +11,11 @@ use zbus::{Connection, Guid, MessageStream};
 
 async fn fake_mce(start: bool) -> (Connection, Connection) {
     let (a, b) = tokio::net::UnixStream::pair().unwrap();
-    let server = Builder::unix_stream(a)
+    let server = Builder::unix_stream(a.into_std().unwrap())
         .server(Guid::generate())
-        .unwrap()
         .p2p()
         .build();
-    let client = Builder::unix_stream(b).p2p().build();
+    let client = Builder::unix_stream(b.into_std().unwrap()).p2p().build();
     let (server, client) = tokio::join!(server, client);
     let (server, client) = (server.unwrap(), client.unwrap());
     let calls = server.clone();
@@ -28,7 +27,7 @@ async fn fake_mce(start: bool) -> (Connection, Connection) {
                 && h.interface()
                     .is_some_and(|i| i.as_str() == "com.nokia.mce.request")
             {
-                calls.reply(&msg, &start).await.unwrap();
+                calls.reply(&msg.header(), &start).await.unwrap();
             }
         }
     });
@@ -86,12 +85,11 @@ async fn without_mce_battery_saving_stays_off() {
         .await
         .unwrap();
     let (a, b) = tokio::net::UnixStream::pair().unwrap();
-    let server = Builder::unix_stream(a)
+    let server = Builder::unix_stream(a.into_std().unwrap())
         .server(Guid::generate())
-        .unwrap()
         .p2p()
         .build();
-    let client = Builder::unix_stream(b).p2p().build();
+    let client = Builder::unix_stream(b.into_std().unwrap()).p2p().build();
     let (server, client) = tokio::join!(server, client);
     let server = server.unwrap();
     drop(server);
