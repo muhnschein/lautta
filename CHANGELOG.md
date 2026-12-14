@@ -15,6 +15,7 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- Some errors that only said "Something went wrong." now say what happened and name the file or server, for example that something isn't a folder or that a server sent an answer Lautta couldn't understand. ([#617])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -29,6 +30,7 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#617]: https://github.com/muhnschein/lautta/pull/617
 
 ## 1.1.2
 
