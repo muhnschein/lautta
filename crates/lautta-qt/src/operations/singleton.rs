@@ -439,7 +439,9 @@ impl Operations {
             move |res| {
                 let Some(p) = me.as_pinned() else { return };
                 let this = p.borrow();
-                this.state.borrow_mut().opening.remove(&id);
+                if this.state.borrow_mut().opening.remove(&id).is_none() {
+                    return;
+                }
                 match res {
                     Ok((location, hold)) => {
                         let root = Uri::root(location.clone()).to_string();

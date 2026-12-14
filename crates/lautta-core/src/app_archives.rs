@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::runtime::Handle;
 
 #[derive(Clone, Default)]
-pub(crate) struct LockedArchives(Arc<Mutex<HashMap<String, usize>>>);
+pub(crate) struct OpenArchives(Arc<Mutex<HashMap<String, usize>>>);
 
-impl LockedArchives {
+impl OpenArchives {
     fn with<R>(&self, f: impl FnOnce(&mut HashMap<String, usize>) -> R) -> R {
         f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -51,7 +51,7 @@ impl Eq for ArchiveHold {}
 
 struct Held {
     id: String,
-    locked: LockedArchives,
+    open: OpenArchives,
     engine: Engine,
     locations: LocationRegistry,
     runtime: Handle,
@@ -59,13 +59,13 @@ struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.locked.with(|m| {
+        self.open.with(|m| {
             if let Some(holds) = m.get_mut(&self.id) {
                 *holds = holds.saturating_sub(1);
             }
         });
         let _runtime = self.runtime.enter();
-        close_idle(&self.locked, &self.engine, &self.locations);
+        close_idle(&self.open, &self.engine, &self.locations);
     }
 }
 
@@ -79,8 +79,8 @@ fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
         .collect()
 }
 
-fn close_idle(locked: &LockedArchives, engine: &Engine, locations: &LocationRegistry) {
-    let idle: Vec<String> = locked.with(|m| {
+fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry) {
+    let idle: Vec<String> = open.with(|m| {
         m.iter()
             .filter(|(_, holds)| **holds == 0)
             .map(|(id, _)| id.clone())
@@ -89,7 +89,7 @@ fn close_idle(locked: &LockedArchives, engine: &Engine, locations: &LocationRegi
     for id in idle {
         let busy = readers(engine, &id);
         if busy.is_empty() {
-            locked.with(|m| {
+            open.with(|m| {
                 if m.get(&id) == Some(&0) {
                     m.remove(&id);
                     locations.unregister(&id);
@@ -97,12 +97,12 @@ fn close_idle(locked: &LockedArchives, engine: &Engine, locations: &LocationRegi
             });
             continue;
         }
-        let (locked, engine, locations) = (locked.clone(), engine.clone(), locations.clone());
+        let (open, engine, locations) = (open.clone(), engine.clone(), locations.clone());
         tokio::spawn(async move {
             for t in busy {
                 let _ = engine.wait_for(t, |s| s.state.is_finished()).await;
             }
-            close_idle(&locked, &engine, &locations);
+            close_idle(&open, &engine, &locations);
         });
     }
 }
@@ -125,13 +125,9 @@ impl Core {
             .map(crate::vpath::display_name)
             .unwrap_or_default();
         let location = Location::remote(id.clone(), LocationKind::Archive, name, Some(uri.to_string()));
-        let hold = if provider.locked() {
-            self.locked_archives
-                .with(|m| *m.entry(id.clone()).or_insert(0) += 1);
-            self.held(&id)
-        } else {
-            ArchiveHold::default()
-        };
+        self.open_archives
+            .with(|m| *m.entry(id.clone()).or_insert(0) += 1);
+        let hold = self.held(&id);
         self.locations.register(location, Arc::new(provider));
         Ok((id, hold))
     }
@@ -141,19 +137,15 @@ impl Core {
     }
 
     fn hold_if_open(&self, id: &str) -> Option<ArchiveHold> {
-        let locked = self
-            .locked_archives
-            .with(|m| m.get_mut(id).map(|holds| *holds += 1).is_some());
-        if locked {
-            return Some(self.held(id));
-        }
-        self.locations.get(id).map(|_| ArchiveHold::default())
+        self.open_archives
+            .with(|m| m.get_mut(id).map(|holds| *holds += 1))
+            .map(|()| self.held(id))
     }
 
     fn held(&self, id: &str) -> ArchiveHold {
         ArchiveHold(Some(Arc::new(Held {
             id: id.to_owned(),
-            locked: self.locked_archives.clone(),
+            open: self.open_archives.clone(),
             engine: self.engine.clone(),
             locations: self.locations.clone(),
             runtime: Handle::current(),

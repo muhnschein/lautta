@@ -1462,3 +1462,144 @@ async fn only_so_many_skipped_names_are_kept() {
     assert_eq!(p.skipped_entries(), MAX_SKIPPED_NAMES + 5);
     assert_eq!(p.skipped_names().len(), MAX_SKIPPED_NAMES);
 }
+
+#[tokio::test]
+async fn listing_through_a_zip_folder_link_away_from_cached_blocks_lists_its_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o640);
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("dir/a.txt", opts).unwrap();
+    w.write_all(b"in the folder").unwrap();
+    for i in 0..40 {
+        if i == 20 {
+            w.add_symlink("ln", "dir", opts).unwrap();
+        }
+        w.start_file(format!("pad{i:02}.bin"), opts).unwrap();
+        w.write_all(&noise(100_000, 3 + i)).unwrap();
+    }
+    let data = w.finish().unwrap().into_inner();
+    let p = open_named("links.zip", &data, tmp.path()).await.unwrap();
+    let through = list_all(&p, &vp("ln"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&through), ["a.txt"]);
+    let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+    let ln = root.iter().find(|e| e.name == b"ln").unwrap();
+    assert_eq!((ln.kind, ln.target_kind), (Kind::Symlink, Kind::Dir));
+    assert!(!ln.flags.contains(EntryFlags::TARGET_UNKNOWN));
+}
+
+#[tokio::test]
+async fn a_7z_folder_link_shows_and_lists_as_a_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    w.push_archive_entry(
+        sevenz_rust2::ArchiveEntry::new_file("dir/a.txt"),
+        Some(&b"alpha"[..]),
+    )
+    .unwrap();
+    let mut link = sevenz_rust2::ArchiveEntry::new_file("ln");
+    link.has_windows_attributes = true;
+    link.windows_attributes = (0o120_777 << 16) | 0x8000;
+    w.push_archive_entry(link, Some(&b"dir"[..])).unwrap();
+    let data = w.finish().unwrap().into_inner();
+    let p = open_named("links.7z", &data, tmp.path()).await.unwrap();
+    let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+    let ln = root.iter().find(|e| e.name == b"ln").unwrap();
+    assert_eq!((ln.kind, ln.target_kind), (Kind::Symlink, Kind::Dir));
+    let through = list_all(&p, &vp("ln"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&through), ["a.txt"]);
+    let stat = p.stat(&vp("ln"), false, Lane::Interactive).await.unwrap();
+    assert_eq!(stat.target_kind, Kind::Dir);
+}
+
+fn zip_declaring(count: u64) -> Vec<u8> {
+    let mut data = b"PK\x03\x04".to_vec();
+    data.resize(30, 0);
+    let record = data.len() as u64;
+    data.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
+    data.extend_from_slice(&44u64.to_le_bytes());
+    data.extend_from_slice(&[45, 0, 45, 0]);
+    data.extend_from_slice(&[0; 8]);
+    data.extend_from_slice(&count.to_le_bytes());
+    data.extend_from_slice(&count.to_le_bytes());
+    data.extend_from_slice(&0u64.to_le_bytes());
+    data.extend_from_slice(&0u64.to_le_bytes());
+    data.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.extend_from_slice(&record.to_le_bytes());
+    data.extend_from_slice(&1u32.to_le_bytes());
+    data.extend_from_slice(b"PK\x05\x06");
+    data.extend_from_slice(&[0; 4]);
+    data.extend_from_slice(&[0xff; 4]);
+    data.extend_from_slice(&[0xff; 8]);
+    data.extend_from_slice(&[0; 2]);
+    data
+}
+
+#[tokio::test]
+async fn a_zip_declaring_more_entries_than_a_tar_may_hold_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let open = |count: u64| {
+        let data = zip_declaring(count);
+        let cache = tmp.path().to_path_buf();
+        async move { open_named("many.zip", &data, &cache).await.err().map(|e| e.kind) }
+    };
+    let over = tarfmt::MAX_ENTRIES as u64 + 1;
+    assert_eq!(open(over).await, Some(ErrorKind::TooMuchMemory));
+    assert_eq!(
+        open(over - 1).await,
+        Some(ErrorKind::ProtocolError),
+        "at the limit the directory is read, and this one holds no entries"
+    );
+}
+
+#[tokio::test]
+async fn an_aborted_download_into_stops_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let payload = noise(8 << 20, 5);
+    let p = Arc::new(
+        open_in_room(
+            "big.tar",
+            &tar_bytes(&[("big.bin", &payload)]),
+            tmp.path(),
+            room_with(|_| u64::MAX),
+        )
+        .await
+        .unwrap(),
+    );
+    let (mut reader, writer) = io::pipe().unwrap();
+    let task = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move {
+            p.download_into(
+                &vp("big.bin"),
+                writer.into(),
+                ReadOptions::default(),
+                no_progress(),
+            )
+            .await
+        }
+    });
+    let first = tokio::task::spawn_blocking(move || {
+        let mut byte = [0u8; 1];
+        reader.read_exact(&mut byte).unwrap();
+        reader
+    });
+    let mut reader = tokio::time::timeout(Duration::from_secs(10), first)
+        .await
+        .expect("writing starts")
+        .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let drained = tokio::task::spawn_blocking(move || io::copy(&mut reader, &mut io::sink()).unwrap());
+    let got = tokio::time::timeout(Duration::from_secs(10), drained)
+        .await
+        .expect("the write end closes once stopped")
+        .unwrap();
+    assert!(
+        got < payload.len() as u64 / 4,
+        "{got} of {} bytes written after the abort",
+        payload.len()
+    );
+}

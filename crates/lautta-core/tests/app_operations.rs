@@ -1204,7 +1204,7 @@ async fn a_hold_prints_and_compares_without_its_archive() {
 }
 
 #[tokio::test]
-async fn an_unlocked_archive_stays_open_for_the_session() {
+async fn an_unlocked_archive_closes_with_its_last_hold() {
     let h = home().await;
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
     let zip = h
@@ -1217,10 +1217,70 @@ async fn an_unlocked_archive_stays_open_for_the_session() {
         )
         .await
         .unwrap();
-    let (id, hold) = h.core.open_archive(&zip, pw("unused")).await.unwrap();
-    assert!(hold.is_empty());
+    let (id, first) = h.core.open_archive(&zip, pw("unused")).await.unwrap();
+    assert!(!first.is_empty());
+    let second = h.core.hold_archive(&id);
+    drop(first);
+    assert!(h.core.location(&id).is_some(), "one hold left");
+    drop(second);
+    assert!(h.core.location(&id).is_none(), "last hold gone: closed");
+    assert!(h.core.hold_archive(&id).is_empty(), "nothing to hold once closed");
+}
+
+fn gz(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(data).unwrap();
+    gz.finish().unwrap()
+}
+
+fn archive_copies(h: &Home) -> usize {
+    std::fs::read_dir(h.core.paths.cache_dir().join("archives"))
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .as_encoded_bytes()
+                .starts_with(b"archive-")
+        })
+        .count()
+}
+
+#[tokio::test]
+async fn an_idle_compressed_archive_releases_its_cache_copy() {
+    let h = home().await;
+    write(&h.root.join("Documents/notes.txt.gz"), &gz(b"some notes"));
+    let (id, hold) = h
+        .core
+        .open_archive(&uri("lautta://user-documents/notes.txt.gz"), None)
+        .await
+        .unwrap();
+    assert_eq!(archive_copies(&h), 1, "opened through a cache copy");
     drop(hold);
-    assert!(h.core.location(&id).is_some());
+    assert!(h.core.location(&id).is_none());
+    assert_eq!(archive_copies(&h), 0, "copy deleted with its archive");
+}
+
+#[tokio::test]
+async fn reopening_a_replaced_archive_shows_its_new_contents() {
+    let h = home().await;
+    let path = h.root.join("Documents/notes.txt.gz");
+    let archive = uri("lautta://user-documents/notes.txt.gz");
+    let read = |id: String| {
+        let core = Arc::clone(&h.core);
+        async move {
+            let inner = Uri::root(id).join(b"notes.txt").unwrap();
+            core.stat(&inner).await.unwrap().size
+        }
+    };
+    write(&path, &gz(b"old"));
+    let (id, hold) = h.core.open_archive(&archive, None).await.unwrap();
+    assert_eq!(read(id).await, Some(3));
+    drop(hold);
+    write(&path, &gz(b"the new text"));
+    let (id, _hold) = h.core.open_archive(&archive, None).await.unwrap();
+    assert_eq!(read(id).await, Some(12));
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 
 use super::blocks::from_io;
 use super::tarfmt::{spill_file, SPILL_CAP};
-use super::{Loc, RawEntry};
+use super::{Loc, RawEntry, StopWriter};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::password::Password;
@@ -14,6 +14,7 @@ use std::io::{self, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -124,8 +125,11 @@ fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
     Ok(())
 }
 
-pub fn index(file: File, password: Option<&Password>) -> Result<(Vec<RawEntry>, bool)> {
+pub fn index(file: File, password: Option<&Password>, limit: usize) -> Result<(Vec<RawEntry>, bool)> {
     let mut reader = open(file, password)?;
+    if reader.archive().files.len() > limit {
+        return Err(super::tarfmt::too_many_entries());
+    }
     check_memory(&reader.archive().blocks)?;
     let locked = locked(&reader);
     if locked {
@@ -175,6 +179,7 @@ fn copy_member(
     index: usize,
     out: &mut dyn Write,
     password: Option<&Password>,
+    stop: &AtomicBool,
 ) -> Result<()> {
     let key = key(password);
     let Some(block) = archive.stream_map.file_block_index[index] else {
@@ -188,7 +193,7 @@ fn copy_member(
             let copied = if target {
                 io::copy(data, out)
             } else {
-                io::copy(data, &mut io::sink())
+                io::copy(data, &mut StopWriter::new(&mut io::sink(), stop))
             };
             if let Err(e) = copied {
                 failure = Some(e);
@@ -211,6 +216,13 @@ struct SpilledBlock {
     members: HashMap<String, (u64, u64)>,
 }
 
+pub struct Unpacking<'a> {
+    pub dir: &'a Path,
+    pub room: &'a Room,
+    pub password: Option<&'a Password>,
+    pub stop: &'a AtomicBool,
+}
+
 pub struct Solid {
     archive: Archive,
     spilled: Option<SpilledBlock>,
@@ -230,20 +242,19 @@ impl Solid {
         name: &str,
         out: &mut dyn Write,
         archive_file: impl Fn() -> Result<File>,
-        spill_dir: &Path,
-        room: &Room,
-        password: Option<&Password>,
+        how: &Unpacking<'_>,
     ) -> Result<()> {
+        let (password, stop) = (how.password, how.stop);
         let index = position(&self.archive, name)?;
         let Some(block) = self.archive.stream_map.file_block_index[index] else {
             return Ok(());
         };
         if !self.worth_spilling(block) {
-            return copy_member(archive_file()?, &self.archive, index, out, password);
+            return copy_member(archive_file()?, &self.archive, index, out, password, stop);
         }
         if self.spilled.as_ref().is_none_or(|s| s.index != block) {
             self.spilled = None;
-            self.spilled = Some(self.spill(block, archive_file()?, spill_dir, room, password)?);
+            self.spilled = Some(self.spill(block, archive_file()?, how)?);
         }
         let spilled = self.spilled.as_ref().expect("block just spilled");
         match spilled.members.get(name) {
@@ -252,7 +263,7 @@ impl Solid {
                 io::copy(&mut range, out).map_err(from_io)?;
                 Ok(())
             }
-            None => copy_member(archive_file()?, &self.archive, index, out, password),
+            None => copy_member(archive_file()?, &self.archive, index, out, password, stop),
         }
     }
 
@@ -267,16 +278,10 @@ impl Solid {
         members > 1 && self.archive.blocks[block].get_unpack_size() <= SPILL_CAP
     }
 
-    fn spill(
-        &self,
-        block: usize,
-        mut archive_file: File,
-        dir: &Path,
-        room: &Room,
-        password: Option<&Password>,
-    ) -> Result<SpilledBlock> {
-        let file = spill_file(dir)?;
-        let mut meter = room.meter();
+    fn spill(&self, block: usize, mut archive_file: File, how: &Unpacking<'_>) -> Result<SpilledBlock> {
+        let (password, stop) = (how.password, how.stop);
+        let file = spill_file(how.dir)?;
+        let mut meter = how.room.meter();
         let mut members = HashMap::new();
         let mut at = 0u64;
         let mut buf = vec![0u8; 256 * 1024];
@@ -284,6 +289,9 @@ impl Solid {
             .for_each_entries(&mut |entry, data| {
                 let start = at;
                 loop {
+                    if stop.load(Ordering::Relaxed) {
+                        return Ok(false);
+                    }
                     let n = match data.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => n,
@@ -301,6 +309,9 @@ impl Solid {
                     .or_insert((start, at - start));
                 Ok(true)
             });
+        if stop.load(Ordering::Relaxed) {
+            return Err(Error::kind(ErrorKind::Canceled));
+        }
         Ok(SpilledBlock {
             index: block,
             file: Arc::new(file),
@@ -321,7 +332,7 @@ mod tests {
     ) -> Result<()> {
         let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
         let index = position(&archive, name)?;
-        copy_member(file, &archive, index, out, password)
+        copy_member(file, &archive, index, out, password, &AtomicBool::new(false))
     }
 
     #[test]
@@ -386,5 +397,107 @@ mod tests {
             kind(None, io::ErrorKind::InvalidData),
             itself(io::ErrorKind::InvalidData)
         );
+    }
+    fn solid(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("solid.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        w.set_content_methods(vec![
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into()
+        ]);
+        let entries = vec![
+            sevenz_rust2::ArchiveEntry::new_file("a"),
+            sevenz_rust2::ArchiveEntry::new_file("b"),
+        ];
+        let readers = vec![(&b"alpha"[..]).into(), (&b"beta"[..]).into()];
+        w.push_archive_entries(entries, readers).unwrap();
+        w.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn a_stopped_solid_read_keeps_no_spill_and_the_next_read_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = solid(dir.path());
+        let mut solid = Solid::open(File::open(&path).unwrap(), None).unwrap();
+        let copy = |solid: &mut Solid, stop: bool| {
+            let mut out = Vec::new();
+            let stop = AtomicBool::new(stop);
+            let how = Unpacking {
+                dir: dir.path(),
+                room: &Room::default(),
+                password: None,
+                stop: &stop,
+            };
+            let res = solid.copy("b", &mut out, || Ok(File::open(&path)?), &how);
+            res.map(|()| out).map_err(|e| e.kind)
+        };
+        assert_eq!(copy(&mut solid, true), Err(ErrorKind::Canceled));
+        assert!(solid.spilled.is_none(), "a stopped spill is not kept");
+        assert_eq!(copy(&mut solid, false), Ok(b"beta".to_vec()));
+        assert!(solid.spilled.is_some());
+    }
+
+    #[test]
+    fn a_solid_read_stopped_before_it_starts_unpacks_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = solid(dir.path());
+        let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let room = {
+            let probes = Arc::clone(&probes);
+            Room::new(
+                0,
+                Arc::new(move |_| {
+                    probes.fetch_add(1, Ordering::SeqCst);
+                    Ok(crate::sys::VfsInfo {
+                        free: 1 << 40,
+                        total: 1 << 40,
+                        used: 0,
+                        read_only: false,
+                        name_max: 255,
+                    })
+                }),
+            )
+        };
+        let mut solid = Solid::open(File::open(&path).unwrap(), None).unwrap();
+        let how = Unpacking {
+            dir: dir.path(),
+            room: &room,
+            password: None,
+            stop: &AtomicBool::new(true),
+        };
+        let res = solid.copy("b", &mut Vec::new(), || Ok(File::open(&path)?), &how);
+        assert_eq!(res.err().map(|e| e.kind), Some(ErrorKind::Canceled));
+        assert_eq!(probes.load(Ordering::SeqCst), 0, "nothing written to the spill");
+    }
+
+    #[test]
+    fn skipping_the_members_before_the_wanted_one_stops_when_told_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = solid(dir.path());
+        let mut file = File::open(&path).unwrap();
+        let archive = Archive::read(&mut file, &key(None)).unwrap();
+        let index = position(&archive, "b").unwrap();
+        let res = copy_member(
+            file,
+            &archive,
+            index,
+            &mut Vec::new(),
+            None,
+            &AtomicBool::new(true),
+        );
+        assert_eq!(res.err().map(|e| e.kind), Some(ErrorKind::Canceled));
+    }
+
+    #[test]
+    fn a_7z_with_more_entries_than_the_limit_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = solid(dir.path());
+        let kind = |limit| {
+            index(File::open(&path).unwrap(), None, limit)
+                .err()
+                .map(|e| e.kind)
+        };
+        assert_eq!(kind(1), Some(ErrorKind::TooMuchMemory));
+        assert_eq!(kind(2), None);
     }
 }

@@ -15,6 +15,10 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- Compressed files you open no longer stay open and take up space after you leave them, and opening one again after it changed shows what is in it now. ([#PRNUM])
+- Leaving a compressed file while a big file inside it is being unpacked stops the unpacking at once, so the next file opens right away. ([#PRNUM])
+- Zip and 7z files with more than 300,000 files inside are refused with a message, as tar files already were, instead of filling the phone's memory. ([#PRNUM])
+- Links to folders inside Zip and 7z files now show and open as folders, and Lautta no longer quits when it lists a folder through one. ([#PRNUM])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
