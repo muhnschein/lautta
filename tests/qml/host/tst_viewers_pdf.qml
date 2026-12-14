@@ -172,8 +172,33 @@ Item {
         tools.pump(200)
         check(linked.got[0] === undefined, "links of the file before are dropped")
 
+        closingTests()
         searchTests()
         reachedEnd = true
+    }
+
+    function closingTests() {
+        var closing = "lautta://user-documents/closing.pdf"
+        check(tools.installFixture(Qt.resolvedUrl("fixtures/two-pages.pdf"), closing), "closing fixture")
+        var viewer = Qt.createQmlObject("import Lautta 1.0; PdfDocument {}", root)
+        viewer.uri = closing
+        loaded(viewer)
+        check(viewer.loaded, "open while its viewer is")
+        var page = "image://lautta-pdf/" + closing + "?page=0"
+        var shown = Qt.createQmlObject("import QtQuick 2.6; Image { asynchronous: true; cache: false }",
+                                       root, "closed-page")
+        shown.source = page
+        settle(shown)
+        check(shown.status === Image.Ready, "a page of the open PDF: " + shown.status)
+        viewer.destroy()
+        for (var i = 0; i < 100 && shown.status !== Image.Error; ++i) {
+            tools.pump(50)
+            shown.source = ""
+            shown.source = page
+            settle(shown)
+        }
+        check(shown.status === Image.Error, "a closed PDF is let go: " + shown.status)
+        shown.destroy()
     }
 
     function searchTests() {
