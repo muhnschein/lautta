@@ -1159,6 +1159,14 @@ impl Core {
         lock(&self.shown_images.0).clear();
     }
 
+    pub(crate) fn forget_thumbnails(&self) {
+        let dir = self.paths.thumbs_dir();
+        let list = lock(PREVIEWS.get_or_init(Mutex::default));
+        if let Some((_, p)) = list.iter().find(|(d, _)| *d == dir) {
+            p.cache.clear();
+        }
+    }
+
     pub fn previews(&self, rt: &Handle) -> Result<Arc<Previews>> {
         let dir = self.paths.thumbs_dir();
         let mut list = lock(PREVIEWS.get_or_init(Mutex::default));

@@ -203,6 +203,67 @@ fn range_reader_stops_at_an_early_end() {
 }
 
 #[test]
+fn a_block_past_a_short_end_reads_as_end_of_file() {
+    let data = vec![7u8; 10];
+    let mut r = RangeReader::new(2 * BLOCK, u64::MAX, |off, max| {
+        let s = (off as usize).min(data.len());
+        Ok(data[s..(s + max).min(data.len())].to_vec())
+    });
+    r.seek(SeekFrom::Start(BLOCK + 100)).unwrap();
+    assert_eq!(r.read(&mut [0u8; 4]).unwrap(), 0);
+    r.seek(SeekFrom::Start(5)).unwrap();
+    assert_eq!(r.read(&mut [0u8; 4]).unwrap(), 4);
+}
+
+#[test]
+fn a_server_that_claims_a_bigger_size_still_gives_tags_and_cover() {
+    let art = jpeg(8, [200, 80, 40]);
+    for frames in [8, 800] {
+        let mut file = mp3(&[("TIT2", "Harbour Lights")], Some(&art), frames);
+        let mut id3v1 = b"TAG".to_vec();
+        id3v1.resize(33, 0);
+        id3v1.extend_from_slice(b"The Ferry Pilots");
+        id3v1.resize(128, 0);
+        file.extend_from_slice(&id3v1);
+        let claimed = file.len() as u64 + 30_000;
+        let reader = RangeReader::new(claimed, READ_BUDGET, |off, max| {
+            let start = (off as usize).min(file.len());
+            Ok(file[start..(start + max).min(file.len())].to_vec())
+        });
+        let read = read_audio(reader, true).expect("parsed");
+        assert_eq!(
+            read.tags.title.as_deref(),
+            Some("Harbour Lights"),
+            "{frames} frames"
+        );
+        assert_eq!(
+            read.tags.artist.as_deref(),
+            Some("The Ferry Pilots"),
+            "{frames} frames"
+        );
+        assert_eq!(read.cover.as_deref(), Some(&art[..]), "{frames} frames");
+    }
+}
+
+#[test]
+fn the_true_end_of_a_short_file_is_found_from_its_last_blocks() {
+    let data = vec![3u8; 3 * BLOCK as usize + 10];
+    let mut probes = Vec::new();
+    let mut r = RangeReader::new(5 * BLOCK - 7, u64::MAX, |off, max| {
+        probes.push(off / BLOCK);
+        let s = (off as usize).min(data.len());
+        Ok(data[s..(s + max).min(data.len())].to_vec())
+    });
+    assert_eq!(r.seek(SeekFrom::End(-4)).unwrap(), 3 * BLOCK + 6);
+    let mut tail = Vec::new();
+    r.read_to_end(&mut tail).unwrap();
+    assert_eq!(tail, [3u8; 4]);
+    drop(r);
+    probes.dedup();
+    assert_eq!(probes, [4, 3], "blocks fetched");
+}
+
+#[test]
 fn range_reader_passes_fetch_errors_on() {
     let mut r = RangeReader::new(100, u64::MAX, |_, _| Err(io::Error::other("gone")));
     assert!(r.read(&mut [0u8; 4]).is_err());

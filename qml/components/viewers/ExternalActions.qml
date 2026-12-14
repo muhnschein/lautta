@@ -8,7 +8,8 @@ Item {
     id: root
 
     property string uri
-    property bool busy
+    readonly property bool busy: asked !== 0
+    property int asked
     property string pending
 
     signal failed(string kind, string message)
@@ -25,11 +26,20 @@ Item {
         if (App.isLocal(uri)) {
             deliver(what, App.localUrl(uri))
         } else if (!busy) {
-            busy = true
             pending = what
-            App.prepareExternal(uri)
+            asked = App.prepareExternal(uri)
         }
     }
+
+    function stop() {
+        if (asked !== 0) {
+            App.cancelExternal(asked)
+            asked = 0
+        }
+    }
+
+    onUriChanged: stop()
+    Component.onDestruction: stop()
 
     function deliver(what, fileUrl) {
         if (what === "share") {
@@ -58,14 +68,14 @@ Item {
     Connections {
         target: App
         onExternalReady: {
-            if (root.busy && uri === root.uri) {
-                root.busy = false
+            if (id !== 0 && id === root.asked) {
+                root.asked = 0
                 root.deliver(root.pending, fileUrl)
             }
         }
         onExternalFailed: {
-            if (root.busy && uri === root.uri) {
-                root.busy = false
+            if (id !== 0 && id === root.asked) {
+                root.asked = 0
                 root.failed(kind, message)
             }
         }
