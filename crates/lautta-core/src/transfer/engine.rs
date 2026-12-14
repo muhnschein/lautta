@@ -1104,9 +1104,10 @@ impl Inner {
             live.waits = 0;
         }
         self.write_item(live, pick.seq);
-        let folder_moved_later =
-            live.t.kind == OperationKind::Move && live.t.items[pick.seq as usize].plan.kind == Kind::Dir;
-        if state == ItemState::Done && !folder_moved_later {
+        let plan = &live.t.items[pick.seq as usize].plan;
+        let not_moved_yet =
+            live.t.kind == OperationKind::Move && (plan.kind == Kind::Dir || plan.keep_source);
+        if state == ItemState::Done && !not_moved_yet {
             self.report_move(live, pick.seq);
         }
         if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {

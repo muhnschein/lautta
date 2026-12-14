@@ -326,6 +326,45 @@ async fn a_folder_move_with_a_file_that_failed_reports_only_what_moved() {
     );
 }
 
+fn reported(seen: &MovesSeen) -> Vec<String> {
+    seen.0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(from, to)| format!("{from} -> {to}"))
+        .collect()
+}
+
+fn across(p: &str) -> String {
+    format!("{} -> {}", Uri::new(LOCAL, vp(p)), Uri::new(REMOTE, vp(p)))
+}
+
+#[tokio::test]
+async fn a_file_a_move_only_copies_is_not_reported_as_moved() {
+    let (r, seen) = rig_seeing_moves();
+    let mut plan = folder_move_across(&r, &["a", "kept"]);
+    plan.items[2].keep_source = true;
+    let id = r.engine.add(plan, "", TransferOptions::default()).await.unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert!(r.local.exists("d/kept"));
+    assert_eq!(r.remote.read_file("d/kept").unwrap(), b"12345");
+    assert_eq!(reported(&seen), [across("d/a")]);
+}
+
+#[tokio::test]
+async fn a_folder_move_retried_after_a_failed_file_reports_the_folder_last() {
+    let (r, seen) = rig_seeing_moves();
+    let plan = folder_move_across(&r, &["a", "b"]);
+    r.local
+        .fail_next("stat", "d/b", Error::kind(ErrorKind::PermissionDenied));
+    let id = r.engine.add(plan, "", TransferOptions::default()).await.unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    r.engine.retry_failed(id).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert!(r.local.paths().is_empty());
+    assert_eq!(reported(&seen), [across("d/a"), across("d/b"), across("d")]);
+}
+
 #[tokio::test]
 async fn a_move_keeps_a_folder_that_still_holds_something() {
     let r = rig();

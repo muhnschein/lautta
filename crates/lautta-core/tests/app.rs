@@ -192,11 +192,20 @@ async fn a_file_kept_beside_another_in_a_merged_folder_takes_its_favourite_to_th
         panic!("small plans start at once")
     };
     for choice in [ConflictChoice::Merge, ConflictChoice::KeepBoth] {
-        h.core
-            .engine
-            .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
-            .await
-            .unwrap();
+        let asked = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            h.core.engine.wait_for(id, |s| {
+                matches!(s.state, TransferState::Waiting(_)) || s.state.is_finished()
+            }),
+        )
+        .await
+        .expect("the move asks or finishes")
+        .unwrap();
+        assert_eq!(
+            asked.state,
+            TransferState::Waiting(WaitReason::Question),
+            "{choice:?}"
+        );
         let (seq, _) = h.core.engine.questions(id).unwrap()[0].clone();
         h.core.engine.answer(id, seq, choice, false).unwrap();
     }
