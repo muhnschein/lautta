@@ -14,8 +14,8 @@ use crate::provider::{list_all, read_all, Lane, ProgressSink, Provider, ReadHand
 use crate::sort::sort_permutation;
 use crate::thumbs::{
     is_svg, remote_thumb, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
-    ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES, MAX_SVG_THUMB_BYTES,
-    THUMB_CACHE_BYTES, THUMB_SIZES,
+    RemoteThumb, ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES,
+    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES, THUMB_SIZES,
 };
 use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
 use crate::thumbs_pdf::PdfThumbs;
@@ -761,27 +761,47 @@ impl Previews {
             }
             return Ok(Arc::new(bytes));
         } else {
-            let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
-            if pdf {
-                let dir = self.cache.dir();
-                self.pdf
-                    .make(dir, &version, handle.as_ref(), size, MAX_REMOTE_THUMB_BYTES)
-                    .await?
-            } else {
-                let max = if core.power_save() {
-                    0
-                } else {
-                    MAX_REMOTE_THUMB_BYTES
-                };
-                let made = remote_thumb(handle.as_ref(), size, max).await?;
-                if made.stand_in {
-                    return Ok(Arc::new(made.bytes));
-                }
-                made.bytes
+            let made = self.read_file(core, &file, &version, size, pdf).await?;
+            if made.stand_in {
+                return Ok(Arc::new(made.bytes));
             }
+            made.bytes
         };
         self.put(&key, &bytes);
         Ok(Arc::new(bytes))
+    }
+
+    async fn read_file(
+        &self,
+        core: &Core,
+        file: &ThumbFile,
+        version: &str,
+        size: u32,
+        pdf: bool,
+    ) -> Result<RemoteThumb> {
+        let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
+        if pdf {
+            let bytes = self
+                .pdf
+                .make(
+                    self.cache.dir(),
+                    version,
+                    handle.as_ref(),
+                    size,
+                    MAX_REMOTE_THUMB_BYTES,
+                )
+                .await?;
+            return Ok(RemoteThumb {
+                bytes,
+                stand_in: false,
+            });
+        }
+        let max = if core.power_save() {
+            0
+        } else {
+            MAX_REMOTE_THUMB_BYTES
+        };
+        remote_thumb(handle.as_ref(), size, max).await
     }
 
     fn put(&self, key: &str, bytes: &[u8]) {

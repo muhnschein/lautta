@@ -68,10 +68,10 @@ ApplicationWindow {
             return
         }
         pageStack.pop(page, PageStackAction.Immediate)
-        page.follow("setup.apk")
+        page.follow("backup.rar")
         if (!waitFor(function () { return settled() && pageStack.depth === 2 }, "the folder of a file Lautta can't show"))
             return
-        if (pageStack.currentPage.uri !== App.parentUri("lautta://user-documents/setup.apk")) {
+        if (pageStack.currentPage.uri !== App.parentUri("lautta://user-documents/backup.rar")) {
             console.error("FAILED: a file Lautta can't show opens its folder, not another app: " + pageStack.currentPage.uri)
             return
         }

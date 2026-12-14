@@ -15,13 +15,13 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
-- A song on a server shows its title, artist and cover even when the server gives a wrong file size. ([#PRNUM])
-- Text files saved as UTF-16, as some Windows tools do, read properly instead of showing a symbol between every letter. ([#PRNUM])
-- In Markdown files, a link to a heading in the same file scrolls there, and a link to a file or folder next to it opens it in Lautta. A link to a website first shows its address and asks, as in PDFs. ([#PRNUM])
-- In the photo viewer, Share and Open with keep working for server photos after you swipe to another photo while one is being fetched. ([#PRNUM])
-- Going back from "Getting …" now stops fetching the server file, and leaves no partial copy behind. ([#PRNUM])
-- Server photo thumbnails are sharp at every size: the camera's small preview inside a photo is used only where it is big enough, or while battery saving is on. ([#PRNUM])
-- Thumbnails get saved again after the phone ran out of space, and Clear cache really starts the thumbnail store afresh. ([#PRNUM])
+- A song on a server shows its title, artist and cover even when the server gives a wrong file size. ([#611])
+- Text files saved as UTF-16, as some Windows tools do, read properly instead of showing a symbol between every letter. ([#611])
+- In Markdown files, a link to a heading in the same file scrolls there, and a link to a file or folder next to it opens it in Lautta. A link to a website first shows its address and asks, as in PDFs. ([#611])
+- In the photo viewer, Share and Open with keep working for server photos after you swipe to another photo while one is being fetched. ([#611])
+- Going back from "Getting …" now stops fetching the server file, and leaves no partial copy behind. ([#611])
+- Server photo thumbnails are sharp at every size: the camera's small preview inside a photo is used only where it is big enough, or while battery saving is on. ([#611])
+- Thumbnails get saved again after the phone ran out of space, and Clear cache really starts the thumbnail store afresh. ([#611])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -36,6 +36,7 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#611]: https://github.com/muhnschein/lautta/pull/611
 
 ## 1.1.2
 
