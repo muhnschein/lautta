@@ -308,7 +308,9 @@ mod tests {
         assert_eq!(read_size(5).unwrap(), 5);
         assert!(token("sha256", 32).is_ok());
         assert!(token("SHA", 32).is_err());
-        assert_eq!(path(b"a/./b").unwrap(), b"a/b");
+        assert_eq!(path(b"/docs//a/").unwrap(), b"/docs/a");
+        assert_eq!(path(b"docs/a").unwrap(), b"docs/a");
+        assert_eq!(path(b"a/./b").unwrap_err().bare(), "InvalidName");
         assert_eq!(path(b"a/../b").unwrap_err().bare(), "InvalidName");
     }
 

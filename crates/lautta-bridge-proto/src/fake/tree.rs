@@ -47,15 +47,18 @@ pub fn normalize(raw: &[u8]) -> TResult<Vec<u8>> {
     if raw.len() > 4096 {
         return err("InvalidName", "Path too long");
     }
+    if raw.contains(&0) {
+        return err("InvalidName", "Path contains NUL");
+    }
     let mut out: Vec<u8> = Vec::new();
-    for comp in raw.split(|b| *b == b'/') {
-        if comp.is_empty() || comp == b"." {
-            continue;
+    if raw.first() == Some(&b'/') {
+        out.push(b'/');
+    }
+    for comp in raw.split(|b| *b == b'/').filter(|c| !c.is_empty()) {
+        if comp == b"." || comp == b".." {
+            return err("InvalidName", "Path components \".\" and \"..\" are not allowed");
         }
-        if comp == b".." || comp.contains(&0) {
-            return err("InvalidName", "Path component not allowed");
-        }
-        if !out.is_empty() {
+        if !is_root(&out) {
             out.push(b'/');
         }
         out.extend_from_slice(comp);
@@ -63,8 +66,13 @@ pub fn normalize(raw: &[u8]) -> TResult<Vec<u8>> {
     Ok(out)
 }
 
+fn is_root(path: &[u8]) -> bool {
+    path.is_empty() || path == b"/"
+}
+
 fn parent_of(path: &[u8]) -> Vec<u8> {
     match path.iter().rposition(|b| *b == b'/') {
+        Some(0) if path.len() > 1 => b"/".to_vec(),
         Some(i) => path[..i].to_vec(),
         None => Vec::new(),
     }
@@ -78,8 +86,41 @@ fn name_of(path: &[u8]) -> &[u8] {
 }
 
 fn is_under(path: &[u8], dir: &[u8]) -> bool {
-    (dir.is_empty() && !path.is_empty())
-        || (path.len() > dir.len() && path.starts_with(dir) && path[dir.len()] == b'/')
+    match dir {
+        b"" => !path.is_empty() && path.first() != Some(&b'/'),
+        b"/" => path.len() > 1 && path.first() == Some(&b'/'),
+        _ => path.len() > dir.len() && path.starts_with(dir) && path[dir.len()] == b'/',
+    }
+}
+
+pub fn below(path: &[u8], dir: &[u8]) -> Vec<u8> {
+    let skip = match dir {
+        b"" => 0,
+        b"/" => 1,
+        _ => dir.len() + 1,
+    };
+    path.get(skip..).unwrap_or_default().to_vec()
+}
+
+fn join_target(base: &[u8], target: &[u8]) -> TResult<Vec<u8>> {
+    let mut out = if target.first() == Some(&b'/') {
+        b"/".to_vec()
+    } else {
+        base.to_vec()
+    };
+    for comp in target
+        .split(|b| *b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+    {
+        if comp == b".." {
+            return err("InvalidName", "Path component not allowed");
+        }
+        if !is_root(&out) {
+            out.push(b'/');
+        }
+        out.extend_from_slice(comp);
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone)]
@@ -92,13 +133,15 @@ pub struct Tree {
 impl Default for Tree {
     fn default() -> Tree {
         let mut nodes = BTreeMap::new();
-        nodes.insert(
-            Vec::new(),
-            Node::Dir {
-                mtime_ms: 1_700_000_000_000,
-                mode: 0o755,
-            },
-        );
+        for root in [Vec::new(), b"/".to_vec()] {
+            nodes.insert(
+                root,
+                Node::Dir {
+                    mtime_ms: 1_700_000_000_000,
+                    mode: 0o755,
+                },
+            );
+        }
         Tree {
             nodes,
             now_ms: 1_700_000_000_000,
@@ -135,9 +178,13 @@ impl Tree {
     }
 
     pub fn put_dirs(&mut self, path: &[u8]) {
-        let mut cur: Vec<u8> = Vec::new();
+        let mut cur: Vec<u8> = if path.first() == Some(&b'/') {
+            b"/".to_vec()
+        } else {
+            Vec::new()
+        };
         for comp in path.split(|b| *b == b'/').filter(|c| !c.is_empty()) {
-            if !cur.is_empty() {
+            if !is_root(&cur) {
                 cur.push(b'/');
             }
             cur.extend_from_slice(comp);
@@ -173,17 +220,7 @@ impl Tree {
         let mut cur = path.to_vec();
         for _ in 0..16 {
             match self.nodes.get(&cur) {
-                Some(Node::Link { target }) => {
-                    let base = if target.starts_with(b"/") {
-                        Vec::new()
-                    } else {
-                        parent_of(&cur)
-                    };
-                    let mut joined = base;
-                    joined.push(b'/');
-                    joined.extend_from_slice(target);
-                    cur = normalize(&joined)?;
-                }
+                Some(Node::Link { target }) => cur = join_target(&parent_of(&cur), target)?,
                 Some(_) => return Ok(cur),
                 None => return err("NotFound", "No such file or directory"),
             }
@@ -271,13 +308,13 @@ impl Tree {
         Ok(self
             .nodes
             .iter()
-            .filter(|(p, _)| !p.is_empty() && parent_of(p) == real)
+            .filter(|(p, _)| !is_root(p) && parent_of(p) == real)
             .map(|(p, n)| self.entry_of(p, n))
             .collect())
     }
 
     fn require_parent_dir(&self, path: &[u8]) -> TResult<()> {
-        if path.is_empty() {
+        if is_root(path) {
             return err("InvalidName", "The root cannot be changed");
         }
         match self.nodes.get(&parent_of(path)) {
@@ -288,7 +325,7 @@ impl Tree {
     }
 
     pub fn make_dir(&mut self, path: &[u8], exclusive: bool) -> TResult<()> {
-        if path.is_empty() {
+        if is_root(path) {
             return if exclusive {
                 err("AlreadyExists", "Exists")
             } else {
@@ -326,7 +363,7 @@ impl Tree {
     pub fn remove_dir(&mut self, path: &[u8]) -> TResult<()> {
         match self.nodes.get(path) {
             None => err("NotFound", "No such folder"),
-            Some(Node::Dir { .. }) if path.is_empty() => err("InvalidName", "The root cannot be removed"),
+            Some(Node::Dir { .. }) if is_root(path) => err("InvalidName", "The root cannot be removed"),
             Some(Node::Dir { .. }) => {
                 if self.nodes.keys().any(|p| is_under(p, path)) {
                     return err("DirectoryNotEmpty", "Folder is not empty");
@@ -342,7 +379,7 @@ impl Tree {
         if !self.nodes.contains_key(path) {
             return err("NotFound", "No such file or folder");
         }
-        if path.is_empty() {
+        if is_root(path) {
             return err("InvalidName", "The root cannot be removed");
         }
         let doomed: Vec<Vec<u8>> = self
@@ -502,12 +539,7 @@ impl Tree {
         if recursive {
             for (p, n) in &self.nodes {
                 if is_under(p, path) {
-                    let rel = if path.is_empty() {
-                        p.clone()
-                    } else {
-                        p[path.len() + 1..].to_vec()
-                    };
-                    items.push((rel, n.clone()));
+                    items.push((below(p, path), n.clone()));
                 }
             }
         }
@@ -522,7 +554,9 @@ impl Tree {
         for (rel, node) in items {
             let mut dst = to.to_vec();
             if !rel.is_empty() {
-                dst.push(b'/');
+                if !is_root(&dst) {
+                    dst.push(b'/');
+                }
                 dst.extend_from_slice(&rel);
             }
             self.nodes.insert(dst, node);
@@ -541,7 +575,7 @@ impl Tree {
             .iter()
             .filter(|(p, _)| is_under(p, root))
             .filter(|(p, _)| {
-                let depth = p[root.len()..]
+                let depth = below(p, root)
                     .split(|b| *b == b'/')
                     .filter(|c| !c.is_empty())
                     .count();
@@ -628,11 +662,55 @@ mod tests {
 
     #[test]
     fn normalize_rules() {
-        assert_eq!(normalize(b"/a//b/./c/").unwrap(), b"a/b/c");
+        assert_eq!(normalize(b"/a//b/c/").unwrap(), b"/a/b/c");
+        assert_eq!(normalize(b"a//b/").unwrap(), b"a/b");
+        assert_eq!(normalize(b"//").unwrap(), b"/");
         assert_eq!(normalize(b"").unwrap(), b"");
+        assert_eq!(normalize(b"a/./b").unwrap_err().name, "InvalidName");
+        assert_eq!(normalize(b"./a").unwrap_err().name, "InvalidName");
         assert_eq!(normalize(b"a/../b").unwrap_err().name, "InvalidName");
         assert_eq!(normalize(b"a\0b").unwrap_err().name, "InvalidName");
         assert_eq!(normalize(&vec![b'a'; 5000]).unwrap_err().name, "InvalidName");
+    }
+
+    #[test]
+    fn absolute_and_relative_paths_are_different_places() {
+        let mut t = sample();
+        t.put_file(b"/srv/media/a", b"abs");
+        assert_eq!(t.stat(b"srv/media/a", true).unwrap_err().name, "NotFound");
+        assert_eq!(t.stat(b"/docs/a.txt", true).unwrap_err().name, "NotFound");
+        assert_eq!(t.file_data(b"/srv/media/a").unwrap(), b"abs");
+        let names =
+            |dir: &[u8]| -> Vec<Vec<u8>> { t.list(dir).unwrap().into_iter().map(|e| e.name).collect() };
+        assert_eq!(names(b"/"), [b"srv".to_vec()]);
+        assert!(!names(b"").contains(&b"srv".to_vec()));
+        assert!(!names(b"").contains(&Vec::new()));
+        assert_eq!(names(b"/srv/media"), [b"a".to_vec()]);
+        let walked: Vec<Vec<u8>> = t
+            .walk(b"", -1, false)
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert!(walked.iter().all(|p| !p.starts_with(b"/")), "{walked:?}");
+        let walked: Vec<Vec<u8>> = t
+            .walk(b"/", -1, false)
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(
+            walked,
+            [b"/srv".to_vec(), b"/srv/media".to_vec(), b"/srv/media/a".to_vec()]
+        );
+        t.put_symlink(b"to-abs", b"/srv/media/a");
+        t.put_symlink(b"/srv/up", b"media/a");
+        assert_eq!(t.file_data(b"to-abs").unwrap(), b"abs");
+        assert_eq!(t.file_data(b"/srv/up").unwrap(), b"abs");
+        assert_eq!(t.file_data(b"ln").unwrap(), b"hello");
+        assert_eq!(t.remove_dir(b"/").unwrap_err().name, "InvalidName");
+        assert_eq!(t.remove_tree(b"/").unwrap_err().name, "InvalidName");
+        assert_eq!(t.export(b"/srv", true).unwrap().len(), 4);
     }
 
     #[test]
