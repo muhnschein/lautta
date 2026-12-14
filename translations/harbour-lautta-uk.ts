@@ -2858,5 +2858,57 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Не вдається відкрити цей файл. Його запаковано у спосіб, який Lautta не може прочитати.</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta не може виконати цю дію з елементом %1.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta не може виконати цю дію.</translation>
+    </message>
+    <message id="lautta-err-protocol">
+        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>Сервер %1 надіслав відповідь, яку Lautta не може зрозуміти.</translation>
+    </message>
+    <message id="lautta-err-protocol-unnamed">
+        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>Сервер надіслав відповідь, яку Lautta не може зрозуміти.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 — це не тека.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>Це не тека.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 — це тека, а не файл.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>Це тека, а не файл.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>Не вдається перемістити %1 туди напряму.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>Не вдається перемістити цей елемент туди напряму.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>Щось пішло не так під час читання або запису %1.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>Щось пішло не так під час читання або запису.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Щось пішло не так усередині Lautta.</translation>
+    </message>
 </context>
 </TS>

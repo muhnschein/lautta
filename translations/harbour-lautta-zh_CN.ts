@@ -2740,5 +2740,57 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>无法打开此文件。它的压缩方式 Lautta 无法读取。</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta 无法对 %1 执行此操作。</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta 无法执行此操作。</translation>
+    </message>
+    <message id="lautta-err-protocol">
+        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>%1 发送了 Lautta 无法理解的响应。</translation>
+    </message>
+    <message id="lautta-err-protocol-unnamed">
+        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>服务器发送了 Lautta 无法理解的响应。</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 不是文件夹。</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>这不是文件夹。</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 是文件夹，不是文件。</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>这是文件夹，不是文件。</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>无法将 %1 直接移动到那里。</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>无法将此项目直接移动到那里。</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>读取或写入 %1 时出错。</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>读取或写入时出错。</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta 内部出错。</translation>
+    </message>
 </context>
 </TS>

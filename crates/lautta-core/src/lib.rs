@@ -64,7 +64,6 @@ pub mod org;
 pub mod search;
 
 pub mod date_group;
-pub mod messages;
 pub mod panics;
 pub mod powersave;
 pub mod settings;

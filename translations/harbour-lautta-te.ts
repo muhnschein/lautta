@@ -2799,5 +2799,57 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>ఈ ఫైల్‌ను తెరవలేము. ఇది Lautta చదవలేని విధానంలో ప్యాక్ చేయబడింది.</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta %1 తో దీన్ని చేయలేదు.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta దీన్ని చేయలేదు.</translation>
+    </message>
+    <message id="lautta-err-protocol">
+        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>%1, Lautta అర్థం చేసుకోలేని సమాధానాన్ని పంపింది.</translation>
+    </message>
+    <message id="lautta-err-protocol-unnamed">
+        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>సర్వర్ Lautta అర్థం చేసుకోలేని సమాధానాన్ని పంపింది.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 ఫోల్డర్ కాదు.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>ఇది ఫోల్డర్ కాదు.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 ఒక ఫోల్డర్, ఫైల్ కాదు.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>ఇది ఒక ఫోల్డర్, ఫైల్ కాదు.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 ను నేరుగా అక్కడికి తరలించలేము.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>దీన్ని నేరుగా అక్కడికి తరలించలేము.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>%1 ను చదువుతున్నప్పుడు లేదా రాస్తున్నప్పుడు ఏదో తప్పు జరిగింది.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>చదువుతున్నప్పుడు లేదా రాస్తున్నప్పుడు ఏదో తప్పు జరిగింది.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta లోపల ఏదో తప్పు జరిగింది.</translation>
+    </message>
 </context>
 </TS>

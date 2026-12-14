@@ -2799,5 +2799,57 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Kan dit bestand niet openen. Het is ingepakt op een manier die Lautta niet kan lezen.</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta kan dit niet doen met %1.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta kan dit niet doen.</translation>
+    </message>
+    <message id="lautta-err-protocol">
+        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>%1 stuurde een antwoord dat Lautta niet begreep.</translation>
+    </message>
+    <message id="lautta-err-protocol-unnamed">
+        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>De server stuurde een antwoord dat Lautta niet begreep.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 is geen map.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>Dit is geen map.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 is een map, geen bestand.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>Dit is een map, geen bestand.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 kan niet rechtstreeks daarheen worden verplaatst.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>Dit kan niet rechtstreeks daarheen worden verplaatst.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>Er is iets misgegaan bij het lezen of schrijven van %1.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>Er is iets misgegaan bij het lezen of schrijven.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Er is iets misgegaan in Lautta.</translation>
+    </message>
 </context>
 </TS>

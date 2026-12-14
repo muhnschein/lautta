@@ -2799,5 +2799,57 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>এই ফাইলটি খোলা যাচ্ছে না। এটি এমনভাবে প্যাক করা যা Lautta পড়তে পারে না।</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta %1-এর সাথে এটি করতে পারে না।</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta এটি করতে পারে না।</translation>
+    </message>
+    <message id="lautta-err-protocol">
+        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>%1 এমন একটি উত্তর পাঠিয়েছে যা Lautta বুঝতে পারেনি।</translation>
+    </message>
+    <message id="lautta-err-protocol-unnamed">
+        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
+        <translation>সার্ভার এমন একটি উত্তর পাঠিয়েছে যা Lautta বুঝতে পারেনি।</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 কোনো ফোল্ডার নয়।</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>এটি কোনো ফোল্ডার নয়।</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 একটি ফোল্ডার, ফাইল নয়।</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>এটি একটি ফোল্ডার, ফাইল নয়।</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 সরাসরি সেখানে সরানো যাচ্ছে না।</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>এটি সরাসরি সেখানে সরানো যাচ্ছে না।</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>%1 পড়া বা লেখার সময় কিছু একটা ভুল হয়েছে।</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>পড়া বা লেখার সময় কিছু একটা ভুল হয়েছে।</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta-র ভেতরে কিছু একটা ভুল হয়েছে।</translation>
+    </message>
 </context>
 </TS>
