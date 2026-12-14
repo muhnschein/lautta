@@ -1387,6 +1387,71 @@ async fn progress_and_speed_go_on_after_the_clock_jumps_back() {
 }
 
 #[tokio::test]
+async fn items_since_hands_out_only_the_items_that_changed() {
+    let r = rig();
+    for n in ["f1", "f2", "f3"] {
+        r.local.add_file(n, b"hello", 1);
+    }
+    let hold = r.remote.hold_next("stat", "f3");
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        ["f1", "f2", "f3"]
+            .iter()
+            .map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5))
+            .collect(),
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let first = r.engine.items_since(id, 0).unwrap();
+    assert!(first.all);
+    let names: Vec<String> = first.items.iter().map(|i| i.plan.src.path.display()).collect();
+    assert_eq!(names, ["f1", "f2", "f3"]);
+    hold.reached.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        r.engine.wait_for(id, |s| s.items_done == 2),
+    )
+    .await
+    .expect("f1 and f2 land")
+    .unwrap();
+    let mid = r.engine.items_since(id, 0).unwrap();
+    let quiet = r.engine.items_since(id, mid.rev).unwrap();
+    assert_eq!((quiet.all, quiet.items.len(), quiet.rev), (false, 0, mid.rev));
+    hold.release.send(()).unwrap();
+    settled(&r.engine, id).await;
+    let last = r.engine.items_since(id, mid.rev).unwrap();
+    assert!(!last.all && last.rev > mid.rev);
+    let seqs: Vec<u32> = last.items.iter().map(|i| i.seq).collect();
+    assert_eq!(seqs, [2], "only f3 changed");
+    assert_eq!(last.items[0].state, ItemState::Done);
+    assert_eq!(
+        r.engine.items_since(id + 1, 0).unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+}
+
+#[tokio::test]
+async fn items_since_hands_out_every_item_of_a_transfer_newer_than_the_reader() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let a = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    settled(&r.engine, a).await;
+    let seen = r.engine.items_since(a, 0).unwrap().rev;
+    let b = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    let fresh = r.engine.items_since(b, seen).unwrap();
+    assert!(fresh.all, "a reader of another transfer gets all of this one");
+    assert_eq!(fresh.items.len(), 1);
+}
+
+#[tokio::test]
 async fn unknown_locations_fail_the_item_not_the_engine() {
     let r = rig();
     let p = plan(

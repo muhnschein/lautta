@@ -17,6 +17,7 @@ use crate::room::Room;
 use crate::uri::Uri;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -57,6 +58,13 @@ impl Default for EngineConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemChanges {
+    pub rev: u64,
+    pub all: bool,
+    pub items: Vec<TransferItem>,
+}
+
 #[derive(Clone)]
 pub struct EngineDeps {
     pub db: Db,
@@ -80,6 +88,8 @@ impl EngineDeps {
 
 struct Live {
     t: Transfer,
+    born: u64,
+    revs: Vec<u64>,
     running: HashMap<u32, Running>,
     item_bytes: HashMap<u32, u64>,
     rate: RateEstimator,
@@ -90,15 +100,18 @@ struct Live {
 }
 
 impl Live {
-    fn new(t: Transfer) -> Live {
+    fn new(t: Transfer, born: u64) -> Live {
         let mut locations: HashSet<String> = t
             .items
             .iter()
             .flat_map(|i| [i.plan.src.location.clone(), i.plan.dst.location.clone()])
             .collect();
         locations.insert(t.dest.location.clone());
+        let revs = vec![born; t.items.len()];
         Live {
             t,
+            born,
+            revs,
             running: HashMap::new(),
             item_bytes: HashMap::new(),
             rate: RateEstimator::default(),
@@ -168,6 +181,7 @@ struct Inner {
     events: broadcast::Sender<TransferEvent>,
     writer: mpsc::UnboundedSender<Cmd>,
     rt: tokio::runtime::Handle,
+    rev: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -282,6 +296,7 @@ impl Engine {
                 store,
                 state: Mutex::new(state),
                 events,
+                rev: AtomicU64::new(0),
             }),
         }
     }
@@ -367,6 +382,32 @@ impl Engine {
             .get(&id)
             .map(|l| l.t.items.clone())
             .ok_or_else(|| not_found(id))
+    }
+
+    pub fn items_since(&self, id: TransferId, since: u64) -> Result<ItemChanges> {
+        let st = self.inner.lock();
+        let live = st.live.get(&id).ok_or_else(|| not_found(id))?;
+        let rev = self.inner.rev.load(Ordering::Acquire);
+        if since < live.born {
+            return Ok(ItemChanges {
+                rev,
+                all: true,
+                items: live.t.items.clone(),
+            });
+        }
+        let items = live
+            .t
+            .items
+            .iter()
+            .zip(&live.revs)
+            .filter(|(_, r)| **r > since)
+            .map(|(i, _)| i.clone())
+            .collect();
+        Ok(ItemChanges {
+            rev,
+            all: false,
+            items,
+        })
     }
 
     pub fn landed(&self, id: TransferId) -> Vec<Uri> {
@@ -632,9 +673,16 @@ impl Inner {
         self.send(Write::Summary(live.summary()));
     }
 
-    fn write_item(&self, live: &Live, seq: u32) {
+    fn next_rev(&self) -> u64 {
+        self.rev.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn write_item(&self, live: &mut Live, seq: u32) {
         if let Some(item) = live.t.items.get(seq as usize) {
             self.send(Write::Item(live.t.id, Box::new(item.clone())));
+        }
+        if let Some(rev) = live.revs.get_mut(seq as usize) {
+            *rev = self.next_rev();
         }
     }
 
@@ -654,7 +702,7 @@ impl Inner {
     }
 
     fn register(&self, st: &mut State, t: Transfer) {
-        let live = Live::new(t);
+        let live = Live::new(t, self.next_rev());
         let op = live.t.kind;
         st.sched
             .add(live.t.id, &live.t.dest.location, live.pending_items(op));
@@ -664,7 +712,7 @@ impl Inner {
     fn adopt(&self, st: &mut State, mut t: Transfer) {
         let id = t.id;
         if t.state.is_finished() {
-            st.live.insert(id, Live::new(t));
+            st.live.insert(id, Live::new(t, self.next_rev()));
             return;
         }
         let stale: Vec<u32> = t
@@ -679,11 +727,16 @@ impl Inner {
         t.recount();
         t.state = TransferState::Paused;
         self.register(st, t);
-        if let Some(live) = st.live.get(&id) {
-            for item in &live.t.items {
-                if item.state == ItemState::Pending {
-                    self.write_item(live, item.seq);
-                }
+        if let Some(live) = st.live.get_mut(&id) {
+            let pending: Vec<u32> = live
+                .t
+                .items
+                .iter()
+                .filter(|i| i.state == ItemState::Pending)
+                .map(|i| i.seq)
+                .collect();
+            for seq in pending {
+                self.write_item(live, seq);
             }
             self.write_summary(live);
         }
