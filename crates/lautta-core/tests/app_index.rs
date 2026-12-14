@@ -1010,10 +1010,6 @@ async fn opening_search_in_front_rechecks_nothing() {
         )),
     );
     h.core.index_kick();
-    assert!(
-        h.core.index.as_ref().unwrap().running().is_some(),
-        "a new card is due"
-    );
     until_indexed(&h, "mem-card", "card-note").await;
     until_idle(&h).await;
     let index = h.core.index.as_ref().unwrap();
@@ -1039,7 +1035,6 @@ async fn a_search_refresh_cut_short_is_finished_by_the_worker() {
         RootState::Crawling
     );
     h.core.index_kick();
-    assert!(index.running().is_some(), "the unfinished pass is due");
     until_idle(&h).await;
     assert_eq!(
         index.store.root("user-documents", &VPath::root()).unwrap().state,

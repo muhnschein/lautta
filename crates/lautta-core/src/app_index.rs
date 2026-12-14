@@ -408,7 +408,9 @@ impl Core {
                 drop(refreshed);
                 index.record(&root.location, None);
             }
-            Ok(CrawlOutcome::Stopped) => {}
+            Ok(CrawlOutcome::Stopped) => {
+                lock(&index.refreshed).roots.remove(&root.id);
+            }
             Err(e) => index.record(&root.location, Some(e.kind)),
         }
         index.notify();

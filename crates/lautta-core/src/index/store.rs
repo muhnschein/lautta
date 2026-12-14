@@ -115,6 +115,7 @@ pub struct IndexStore {
     conn: Arc<Mutex<Connection>>,
     ready: Arc<Mutex<HashMap<i64, RootInfo>>>,
     hidden: Arc<Mutex<HashMap<i64, HiddenFolders>>>,
+    changes: Arc<Mutex<HashMap<String, u64>>>,
     path: PathBuf,
 }
 
@@ -300,6 +301,10 @@ struct HiddenChange {
 }
 
 impl HiddenChange {
+    fn is_empty(&self) -> bool {
+        self.gone.is_empty() && self.shown.is_empty() && self.hidden.is_empty()
+    }
+
     fn apply(self, set: &mut HashSet<Vec<u8>>) {
         for folder in &self.gone {
             set.retain(|h| VPath::parse(h).map_or(true, |h| !h.starts_with(folder)));
@@ -379,6 +384,7 @@ impl IndexStore {
             conn: Arc::new(Mutex::new(conn)),
             ready: Arc::new(Mutex::new(ready)),
             hidden: Arc::new(Mutex::new(hidden)),
+            changes: Arc::default(),
             path: path.to_path_buf(),
         })
     }
@@ -516,6 +522,21 @@ impl IndexStore {
         Ok(())
     }
 
+    pub fn is_current(&self, root: i64, pass: i64) -> Result<bool> {
+        owns(&self.lock(), root, pass)
+    }
+
+    pub fn fail_pass(&self, root: i64, pass: i64, error: &str) -> Result<bool> {
+        let failed = self
+            .lock()
+            .execute(
+                "UPDATE root SET state = 'failed', error = ?3 WHERE id = ?1 AND pass = ?2",
+                params![root, pass, error],
+            )
+            .map_err(sql)?;
+        Ok(failed > 0)
+    }
+
     pub fn begin_pass(&self, root: i64) -> Result<i64> {
         self.begin_pass_or_top_up(root).map(|(pass, _)| pass)
     }
@@ -602,7 +623,23 @@ impl IndexStore {
             }
         }
         conn.commit().map_err(sql)?;
+        if changed > 0 {
+            let mut changes = self.changes_lock();
+            let n = changes.entry(location.to_owned()).or_default();
+            *n = n.wrapping_add(1);
+        }
         Ok(changed > 0)
+    }
+
+    fn changes_lock(&self) -> MutexGuard<'_, HashMap<String, u64>> {
+        match self.changes.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        }
+    }
+
+    pub fn changes(&self, location: &str) -> u64 {
+        self.changes_lock().get(location).copied().unwrap_or(0)
     }
 
     pub fn hidden_folders(&self, root: i64) -> HiddenFolders {
@@ -690,11 +727,23 @@ impl IndexStore {
         pass: i64,
         folders: &[(VPath, Option<Vec<u8>>)],
     ) -> Result<bool> {
+        self.mark_checked_since(root, root_path, pass, None, folders)
+    }
+
+    pub fn mark_checked_since(
+        &self,
+        root: i64,
+        root_path: &VPath,
+        pass: i64,
+        seen: Option<(&str, u64)>,
+        folders: &[(VPath, Option<Vec<u8>>)],
+    ) -> Result<bool> {
         let mut conn = self.lock();
         if !owns(&conn, root, pass)? {
             return Ok(false);
         }
-        if folders.is_empty() {
+        let moved = seen.is_some_and(|(location, seen)| seen != self.changes(location));
+        if folders.is_empty() || moved {
             return Ok(true);
         }
         let tx = conn.transaction().map_err(sql)?;
@@ -816,7 +865,12 @@ impl IndexStore {
                        flags = excluded.flags, size = excluded.size, mtime_ms = excluded.mtime_ms",
                 )
                 .map_err(sql)?;
-            for e in entries {
+            let last = entries.iter().filter(|e| {
+                fresh
+                    .get(e.name.as_slice())
+                    .is_some_and(|f| std::ptr::eq(*f, **e))
+            });
+            for e in last {
                 if hidden_folder(e) {
                     if let Ok(child) = folder.join(&e.name) {
                         hiding.hidden.push(child.into_bytes());
@@ -837,8 +891,10 @@ impl IndexStore {
             }
         }
         tx.commit().map_err(sql)?;
-        if let Some(set) = self.hidden().get_mut(&root) {
-            hiding.apply(Arc::make_mut(set));
+        if !hiding.is_empty() {
+            if let Some(set) = self.hidden().get_mut(&root) {
+                hiding.apply(Arc::make_mut(set));
+            }
         }
         Ok(true)
     }
@@ -1190,6 +1246,22 @@ mod tests {
         shown(&["Bin"]);
         s.replace_folder(r.id, &VPath::root(), &[file("Bin")]).unwrap();
         shown(&[]);
+        let mut twice = dir("Twice");
+        twice.flags |= EntryFlags::HIDDEN;
+        s.replace_folder(r.id, &VPath::root(), &[twice, dir("Twice")])
+            .unwrap();
+        shown(&[]);
+        let flags: Vec<EntryFlags> = s
+            .children(r.id, &VPath::root())
+            .unwrap()
+            .into_iter()
+            .map(|e| e.flags)
+            .collect();
+        assert_eq!(
+            flags,
+            vec![EntryFlags::empty()],
+            "the last of a twice-listed name counts"
+        );
     }
 
     #[test]

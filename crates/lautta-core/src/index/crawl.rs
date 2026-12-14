@@ -5,9 +5,10 @@ use crate::entry::{cap, Entry};
 use crate::error::{Error, ErrorKind, Result};
 use crate::provider::{FolderCheck, KnownFolder, Lane, Provider, RACY_MS};
 use crate::vpath::VPath;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 const BATCH: usize = 64;
+const NO_PASS: i64 = -1;
 const ETAG: u8 = b'e';
 const DATE: u8 = b'm';
 
@@ -48,6 +49,14 @@ pub fn known_folder(folder: &Folder) -> KnownFolder {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Step<'a> {
+    pass: i64,
+    deep: bool,
+    now: i64,
+    seen: (&'a str, u64),
+}
+
 pub struct Crawl<'a> {
     pub store: &'a IndexStore,
     pub provider: &'a dyn Provider,
@@ -65,24 +74,35 @@ impl Crawl<'_> {
 
     pub async fn run(&self, root: &RootInfo) -> Result<CrawlOutcome> {
         let topping_up = AtomicBool::new(false);
-        let out = self.pass(root, &topping_up).await;
-        if topping_up.load(Ordering::Relaxed) {
+        let begun = AtomicI64::new(NO_PASS);
+        let out = self.pass(root, &topping_up, &begun).await;
+        let Err(e) = &out else {
             return out;
-        }
-        if let Err(e) = &out {
-            if let Err(unsaved) = self
-                .store
+        };
+        let pass = begun.load(Ordering::Relaxed);
+        let failed = if pass == NO_PASS {
+            self.store
                 .set_state(root.id, RootState::Failed, Some(&e.to_string()))
-            {
+                .map(|()| true)
+        } else if topping_up.load(Ordering::Relaxed) {
+            self.store.is_current(root.id, pass)
+        } else {
+            self.store.fail_pass(root.id, pass, &e.to_string())
+        };
+        match failed {
+            Ok(false) => Ok(CrawlOutcome::Stopped),
+            Ok(true) => out,
+            Err(unsaved) => {
                 log::info!("index state of {} not saved: {unsaved}", root.location);
+                out
             }
         }
-        out
     }
 
-    async fn pass(&self, root: &RootInfo, top_up: &AtomicBool) -> Result<CrawlOutcome> {
+    async fn pass(&self, root: &RootInfo, top_up: &AtomicBool, begun: &AtomicI64) -> Result<CrawlOutcome> {
         let (pass, topping_up) = self.store.begin_pass_or_top_up(root.id)?;
         top_up.store(topping_up, Ordering::Relaxed);
+        begun.store(pass, Ordering::Relaxed);
         if !topping_up {
             self.store.set_state(root.id, RootState::Crawling, None)?;
         }
@@ -92,72 +112,103 @@ impl Crawl<'_> {
             .await
             .raw
             .contains(cap::DEEP_ETAGS);
-        let (top, checked) = self.store.root_folder(root.id)?;
-        if checked < pass {
-            let now = (self.now_ms)();
-            let first = self
-                .provider
-                .check_folders(&[known_folder(&top)], now, Lane::Bulk)
-                .await
-                .map(|mut checks| checks.pop());
-            if self.stop.load(Ordering::Relaxed) {
-                return Ok(CrawlOutcome::Stopped);
-            }
-            let check = match first {
-                Ok(Some(FolderCheck::Failed(e))) | Err(e) => return Err(e),
-                Ok(Some(check)) => check,
-                Ok(None) => {
-                    return Err(Error::new(
-                        ErrorKind::ProtocolError,
-                        "no answer for the top folder",
-                    ))
-                }
-            };
-            let Some(mark) = self.apply(root, top, check, pass, deep, now)? else {
-                return Ok(CrawlOutcome::Stopped);
-            };
-            if !self.store.mark_checked_many(root.id, &root.path, pass, &[mark])? {
-                return Ok(CrawlOutcome::Stopped);
-            }
-        }
         loop {
-            let mut batch = self.store.pending_folders(root.id, pass, BATCH)?;
-            let Some(level) = batch.iter().map(|f| f.path.depth()).min() else {
-                break;
-            };
-            batch.retain(|f| f.path.depth() == level);
-            if self.stop.load(Ordering::Relaxed) {
-                return Ok(CrawlOutcome::Stopped);
-            }
-            let known: Vec<KnownFolder> = batch.iter().map(known_folder).collect();
-            let now = (self.now_ms)();
-            let checks = match self.provider.check_folders(&known, now, Lane::Bulk).await {
-                Ok(checks) => checks,
-                Err(e) => return Err(e),
-            };
-            if self.stop.load(Ordering::Relaxed) {
-                return Ok(CrawlOutcome::Stopped);
-            }
-            let mut marks = Vec::with_capacity(batch.len());
-            let mut checks = checks.into_iter();
-            for folder in batch {
-                let check = checks.next().unwrap_or_else(|| {
-                    FolderCheck::Failed(Error::new(ErrorKind::ProtocolError, "no answer for a folder"))
-                });
-                match self.apply(root, folder, check, pass, deep, now) {
-                    Ok(Some(mark)) => marks.push(mark),
+            let (top, checked) = self.store.root_folder(root.id)?;
+            if checked < pass {
+                let now = (self.now_ms)();
+                let seen = (root.location.as_str(), self.store.changes(&root.location));
+                let first = self
+                    .provider
+                    .check_folders(&[known_folder(&top)], now, Lane::Bulk)
+                    .await
+                    .map(|mut checks| checks.pop());
+                if self.stop.load(Ordering::Relaxed) {
+                    return Ok(CrawlOutcome::Stopped);
+                }
+                let check = match first {
+                    Ok(Some(FolderCheck::Failed(e))) | Err(e) => return Err(e),
+                    Ok(Some(check)) => check,
                     Ok(None) => {
-                        self.store.mark_checked_many(root.id, &root.path, pass, &marks)?;
-                        return Ok(CrawlOutcome::Stopped);
+                        return Err(Error::new(
+                            ErrorKind::ProtocolError,
+                            "no answer for the top folder",
+                        ))
                     }
-                    Err(e) => {
-                        let _ = self.store.mark_checked_many(root.id, &root.path, pass, &marks);
-                        return Err(e);
-                    }
+                };
+                let Some(mark) = self.apply(
+                    root,
+                    top,
+                    check,
+                    &Step {
+                        pass,
+                        deep,
+                        now,
+                        seen,
+                    },
+                )?
+                else {
+                    return Ok(CrawlOutcome::Stopped);
+                };
+                if !self
+                    .store
+                    .mark_checked_since(root.id, &root.path, pass, Some(seen), &[mark])?
+                {
+                    return Ok(CrawlOutcome::Stopped);
                 }
             }
-            if !self.store.mark_checked_many(root.id, &root.path, pass, &marks)? {
-                return Ok(CrawlOutcome::Stopped);
+            loop {
+                let mut batch = self.store.pending_folders(root.id, pass, BATCH)?;
+                let Some(level) = batch.iter().map(|f| f.path.depth()).min() else {
+                    break;
+                };
+                batch.retain(|f| f.path.depth() == level);
+                if self.stop.load(Ordering::Relaxed) {
+                    return Ok(CrawlOutcome::Stopped);
+                }
+                let known: Vec<KnownFolder> = batch.iter().map(known_folder).collect();
+                let now = (self.now_ms)();
+                let seen = (root.location.as_str(), self.store.changes(&root.location));
+                let checks = self.provider.check_folders(&known, now, Lane::Bulk).await;
+                if self.stop.load(Ordering::Relaxed) {
+                    return Ok(CrawlOutcome::Stopped);
+                }
+                let checks = checks?;
+                let mut marks = Vec::with_capacity(batch.len());
+                let mut checks = checks.into_iter();
+                for folder in batch {
+                    let check = checks.next().unwrap_or_else(|| {
+                        FolderCheck::Failed(Error::new(ErrorKind::ProtocolError, "no answer for a folder"))
+                    });
+                    match self.apply(
+                        root,
+                        folder,
+                        check,
+                        &Step {
+                            pass,
+                            deep,
+                            now,
+                            seen,
+                        },
+                    ) {
+                        Ok(Some(mark)) => marks.push(mark),
+                        Ok(None) => return Ok(CrawlOutcome::Stopped),
+                        Err(e) => {
+                            let _ =
+                                self.store
+                                    .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks);
+                            return Err(e);
+                        }
+                    }
+                }
+                if !self
+                    .store
+                    .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks)?
+                {
+                    return Ok(CrawlOutcome::Stopped);
+                }
+            }
+            if self.store.root_folder(root.id)?.1 >= pass {
+                break;
             }
         }
         if self.stop.load(Ordering::Relaxed) {
@@ -180,10 +231,14 @@ impl Crawl<'_> {
         root: &RootInfo,
         folder: Folder,
         check: FolderCheck,
-        pass: i64,
-        deep: bool,
-        now: i64,
+        step: &Step<'_>,
     ) -> Result<Option<(VPath, Option<Vec<u8>>)>> {
+        let Step {
+            pass,
+            deep,
+            now,
+            seen,
+        } = *step;
         let (entry, listed) = match check {
             FolderCheck::Failed(_) => return Ok(Some((folder.path, None))),
             FolderCheck::Unchanged(entry) => (entry, false),
@@ -197,7 +252,8 @@ impl Crawl<'_> {
                 (entry, true)
             }
         };
-        if !listed && deep && entry.etag.as_ref().is_some_and(|e| !e.is_empty()) {
+        let unchanged = self.store.changes(seen.0) == seen.1;
+        if !listed && deep && unchanged && entry.etag.as_ref().is_some_and(|e| !e.is_empty()) {
             let folders = self.store.mark_subtree_checked(root.id, &folder.path, pass)?;
             self.emit(CrawlEvent::Skipped {
                 root: root.id,
@@ -562,6 +618,107 @@ mod tests {
         let out = out.expect("the old crawl went on to the new store's folders");
         assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
         assert_eq!(r.store.ready_root("l", &VPath::root()), None);
+    }
+
+    #[tokio::test]
+    async fn a_change_marked_while_its_folder_is_crawled_is_listed_again() {
+        let r = rig();
+        let top_done = AtomicBool::new(false);
+        let b_done = AtomicBool::new(false);
+        let seen = |path: &VPath| {
+            let (done, file, folder) = match path.display().as_str() {
+                "" => (&top_done, "late-top.txt", VPath::root()),
+                "b" => (&b_done, "b/late-b.txt", VPath::parse(b"b").unwrap()),
+                _ => return,
+            };
+            if !done.swap(true, Ordering::Relaxed) {
+                r.mem.add_file(file, b"x", OLD);
+                assert!(r.store.mark_changed("l", &[folder]).unwrap());
+            }
+        };
+        let (out, _) = crawl_at(&r, &AtomicBool::new(false), &|| NOW, &seen).await;
+        assert_eq!(out.unwrap(), CrawlOutcome::Done);
+        assert_eq!(names(&r, "late-top"), vec!["late-top.txt"]);
+        assert_eq!(names(&r, "late-b"), vec!["b/late-b.txt"]);
+    }
+
+    #[tokio::test]
+    async fn with_deep_etags_a_change_marked_mid_batch_is_not_skipped() {
+        let r = deep_rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        r.mem.add_file("a/x/new.txt", b"x", NOW);
+        let once = AtomicBool::new(false);
+        let seen = |path: &VPath| {
+            if path.display() == "a" && !once.swap(true, Ordering::Relaxed) {
+                r.mem.add_file("b/z/late.txt", b"x", NOW);
+                assert!(r
+                    .store
+                    .mark_changed("l", &[VPath::parse(b"b/z").unwrap()])
+                    .unwrap());
+            }
+        };
+        let (out, _) = crawl_at(&r, &AtomicBool::new(false), &|| NOW, &seen).await;
+        assert_eq!(out.unwrap(), CrawlOutcome::Done);
+        assert_eq!(names(&r, "late.txt"), vec!["b/z/late.txt"]);
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_a_rebuild_or_a_stop_leaves_the_place_alone() {
+        let r = rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        for step in ["rebuild", "stop"] {
+            r.mem.add_file(&format!("{step}.txt"), b"x", OLD);
+            r.mem
+                .set_mtime("", OLD + if step == "stop" { 9_000 } else { 5_000 });
+            let hold = r.mem.hold_next("stat", "");
+            let stop = AtomicBool::new(false);
+            let control = async {
+                hold.reached.await.unwrap();
+                if step == "rebuild" {
+                    r.store.rebuild().unwrap();
+                } else {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                r.mem
+                    .fail_next("list", "", Error::kind(ErrorKind::ConnectionLost));
+                let _ = hold.release.send(());
+            };
+            let ((out, _), ()) = tokio::join!(crawl(&r, &stop), control);
+            assert_eq!(out.unwrap(), CrawlOutcome::Stopped, "{step}");
+            assert_ne!(
+                r.store.root_info(r.root.id).unwrap().unwrap().state,
+                RootState::Failed,
+                "{step}"
+            );
+        }
+        r.mem
+            .fail_next("stat", "", Error::kind(ErrorKind::ConnectionLost));
+        let (out, _) = crawl(&r, &AtomicBool::new(false)).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::ConnectionLost);
+        assert_eq!(
+            r.store.root_info(r.root.id).unwrap().unwrap().state,
+            RootState::Failed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_top_up_failing_after_a_rebuild_stops() {
+        let r = rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        assert!(r.store.mark_changed("l", &[VPath::root()]).unwrap());
+        r.mem.add_file("late.txt", b"x", OLD);
+        r.mem.set_mtime("", OLD + 5_000);
+        let hold = r.mem.hold_next("stat", "");
+        let control = async {
+            hold.reached.await.unwrap();
+            r.store.rebuild().unwrap();
+            r.mem
+                .fail_next("list", "", Error::kind(ErrorKind::ConnectionLost));
+            let _ = hold.release.send(());
+        };
+        let stop = AtomicBool::new(false);
+        let ((out, _), ()) = tokio::join!(crawl(&r, &stop), control);
+        assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
     }
 
     #[tokio::test]
