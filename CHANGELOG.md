@@ -15,6 +15,13 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- Opening the details of a very large copy, such as 20,000 files, no longer freezes Lautta until the system says it is not responding. ([#613])
+- If a file on a server changes while the connection is down, Lautta stops reading it and says so, instead of quietly mixing old and new parts. ([#613])
+- Moving an item to Trash that something else already removed now counts as done instead of failing. ([#613])
+- Copy progress and speed keep updating after the phone's clock is set back. ([#613])
+- When an opened copy of a server file expires, files you saved next to it in the same folder are kept. ([#613])
+- Leftover temporary files from a copy or a rename that was cut short are cleaned up, and a file such a rename left hidden on a memory card comes back under its name. ([#613])
+- Deleting a mix of phone and server items now says how many are deleted for good, from where, and how many go to Trash. ([#613])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -29,6 +36,7 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#613]: https://github.com/muhnschein/lautta/pull/613
 
 ## 1.1.2
 
