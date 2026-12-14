@@ -2858,5 +2858,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Nepavyksta atverti šio failo. Jis supakuotas būdu, kurio Lautta negali perskaityti.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Atkuriami numatytieji</translation>
+    </message>
 </context>
 </TS>

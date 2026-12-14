@@ -2740,5 +2740,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>无法打开此文件。它的压缩方式 Lautta 无法读取。</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>正在恢复默认设置</translation>
+    </message>
 </context>
 </TS>

@@ -2844,5 +2844,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

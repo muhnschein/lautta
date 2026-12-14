@@ -116,6 +116,7 @@ struct FollowChanges {
 impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
         if from.location != to.location {
+            let _ = self.favourites.on_moved(from, to);
             self.deleted(from);
         } else if from.parent() != to.parent() {
             let _ = self.favourites.on_moved(from, to);

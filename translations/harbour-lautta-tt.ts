@@ -2740,5 +2740,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Бу файлны ачып булмый. Ул Lautta укый алмый торган ысул белән төрелгән.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Килешенгәнчә кайтарыла</translation>
+    </message>
 </context>
 </TS>

@@ -15,6 +15,10 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- Tapping a drive on Home again while it is still mounting no longer opens it twice. Mount and Unmount are hidden while a drive is busy. ([#PR])
+- "Restore defaults" in Settings › Browse page now waits a moment with an undo, like the other resets, before it puts back hidden rows and their order. ([#PR])
+- A favourite you move to another place, such as from Documents to Downloads, to an SD card or to another server, now follows it, instead of pointing at the old place. ([#PR])
+- The "Network locations are unavailable" notice with its Retry button stays at the top of the servers after you have reordered them. ([#PR])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511

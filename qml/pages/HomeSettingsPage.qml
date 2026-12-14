@@ -13,6 +13,16 @@ Page {
 
     allowedOrientations: Orientation.All
 
+    function restoreDefaults() {
+        //% "Restoring defaults"
+        remorse.execute(qsTrId("lautta-home-layout-restoring"), function() { layout.restoreDefaults() },
+                        Number(App.setting("remorse_seconds")) * 1000)
+    }
+
+    RemorsePopup {
+        id: remorse
+    }
+
     HomeLayoutModel {
         id: layout
 
@@ -39,7 +49,7 @@ Page {
             MenuItem {
                 //% "Restore defaults"
                 text: qsTrId("lautta-home-layout-restore")
-                onClicked: layout.restoreDefaults()
+                onClicked: page.restoreDefaults()
             }
         }
 

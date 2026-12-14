@@ -2740,5 +2740,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Ez a fájl nem nyitható meg. Olyan módon van tömörítve, amelyet a Lautta nem tud olvasni.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Alapértelmezések visszaállítása folyamatban</translation>
+    </message>
 </context>
 </TS>

@@ -125,6 +125,48 @@ async fn favourites_follow_moves() {
 }
 
 #[tokio::test]
+async fn favourites_follow_moves_to_another_place() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/x")).unwrap();
+    write(&h.root.join("Documents/x/f.txt"), b"f");
+    let x = uri("lautta://user-documents/x");
+    h.core.favourites.add(&x, "x", None, true).unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/x/f.txt"), "f", None, false)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Move, vec![x], uri("lautta://user-downloads/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert!(h.root.join("Downloads/x/f.txt").exists());
+    let mut moved: Vec<String> = h
+        .core
+        .favourites
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|f| f.uri.to_string())
+        .collect();
+    moved.sort();
+    assert_eq!(
+        moved,
+        ["lautta://user-downloads/x", "lautta://user-downloads/x/f.txt"]
+    );
+}
+
+#[tokio::test]
 async fn a_cancelled_move_leaves_favourites_where_they_were() {
     let h = home().await;
     std::fs::create_dir_all(h.root.join("Documents/x")).unwrap();

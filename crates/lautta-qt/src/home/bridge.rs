@@ -31,6 +31,10 @@ impl Busy {
         self.0.push(drive.to_owned());
     }
 
+    fn has(&self, drive: &str) -> bool {
+        self.0.iter().any(|d| d == drive)
+    }
+
     fn end(&mut self, drive: &str) {
         if let Some(i) = self.0.iter().position(|d| d == drive) {
             self.0.remove(i);
@@ -146,6 +150,9 @@ impl Bridge {
     where
         F: std::future::Future<Output = lautta_core::Result<Option<Uri>>> + Send + 'static,
     {
+        if self.busy.has(&drive) {
+            return;
+        }
         let Some(core) = core() else { return };
         self.busy.begin(&drive);
         self.publish_busy();

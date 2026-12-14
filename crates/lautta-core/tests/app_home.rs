@@ -994,6 +994,25 @@ async fn reconnecting_shows_a_notice_and_busy_rows() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconnecting_notice_stays_first_after_reordering() {
+    let (fake, e) = ready_env().await;
+    fake.add_account(2, "sftp", "Backup", "backup.example").await;
+    let client = e.core.bridge.clone().unwrap();
+    eventually("two servers", || e.core.location("nv-account:2").is_some()).await;
+    e.core.move_home_row("servers", "nv-account:2", 0).await.unwrap();
+    fake.set_accepting(false);
+    fake.disconnect_clients().await;
+    status(&client, BridgeStatus::Reconnecting).await;
+    let rows = e.core.home_rows().await;
+    let servers = of(&rows, "servers");
+    let kinds: Vec<(&str, &str)> = servers.iter().map(|r| (r.kind, r.name.as_str())).collect();
+    assert_eq!(
+        kinds,
+        [("unavailable", ""), ("account", "Backup"), ("account", "NAS")]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nearby_servers_prefill_the_connect_form() {
     let (fake, e) = ready_env().await;
     let client = e.core.bridge.clone().unwrap();

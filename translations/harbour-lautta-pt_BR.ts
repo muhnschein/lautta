@@ -2799,5 +2799,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Não é possível abrir este arquivo. Ele está compactado de uma forma que o Lautta não consegue ler.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Restaurando padrões</translation>
+    </message>
 </context>
 </TS>

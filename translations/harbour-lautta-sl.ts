@@ -2917,5 +2917,9 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Te datoteke ni mogoče odpreti. Stisnjena je na način, ki ga Lautta ne zna prebrati.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Obnavljanje privzetega</translation>
+    </message>
 </context>
 </TS>

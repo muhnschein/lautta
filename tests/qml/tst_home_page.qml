@@ -142,6 +142,7 @@ ApplicationWindow {
         row = rowOf(list, "STICK")
         var depth = pageStack.depth
         row.clicked(null)
+        row.clicked(null)
         if (pageStack.depth !== depth)
             fail("tapping STICK opened a page")
         if (row.statusIndicator !== "busy" || Bridge.busyDrives.join(",") !== "sda1")
