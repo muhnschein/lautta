@@ -994,6 +994,57 @@ async fn reconnecting_shows_a_notice_and_busy_rows() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn servers_stop_showing_connecting_once_lautta_stops_trying() {
+    let fake = account_fake().await;
+    let home = tempfile::tempdir().unwrap();
+    let paths = AppPaths::new(home.path());
+    let _listener = fake.listen(&paths.bridge_socket()).unwrap();
+    let registry = LocationRegistry::with_media_root(paths.clone(), home.path().join("media"));
+    let mut tuned = config(&paths);
+    tuned.backoff = Vec::new();
+    let core = Core::open_full(paths, registry, Some(tuned)).await.unwrap();
+    let client = core.bridge.clone().unwrap();
+    status(&client, BridgeStatus::Ready).await;
+    eventually("the account", || core.location("nv-account:1").is_some()).await;
+    fake.set_accepting(false);
+    fake.disconnect_clients().await;
+    status(&client, BridgeStatus::Unavailable).await;
+    eventually("idle rows", || {
+        core.location("nv-account:1")
+            .is_some_and(|l| l.status == lautta_core::locations::LocationStatus::Offline)
+    })
+    .await;
+    let rows = core.home_rows().await;
+    let servers = of(&rows, "servers");
+    assert_eq!(servers[0].kind, "unavailable");
+    assert_eq!(
+        (servers[1].name.as_str(), servers[1].connection),
+        ("NAS", "disconnected")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_bridge_leaves_home_standalone() {
+    let fake = account_fake().await;
+    let home = tempfile::tempdir().unwrap();
+    let paths = AppPaths::new(home.path());
+    let listener = fake.listen(&paths.bridge_socket()).unwrap();
+    let registry = LocationRegistry::with_media_root(paths.clone(), home.path().join("media"));
+    let mut tuned = config(&paths);
+    tuned.backoff = Vec::new();
+    let core = Core::open_full(paths, registry, Some(tuned)).await.unwrap();
+    let client = core.bridge.clone().unwrap();
+    status(&client, BridgeStatus::Ready).await;
+    eventually("the account", || core.location("nv-account:1").is_some()).await;
+    drop(listener);
+    fake.disconnect_clients().await;
+    status(&client, BridgeStatus::Absent).await;
+    eventually("no server", || core.location("nv-account:1").is_none()).await;
+    let rows = core.home_rows().await;
+    assert!(of(&rows, "servers").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nearby_servers_prefill_the_connect_form() {
     let (fake, e) = ready_env().await;
     let client = e.core.bridge.clone().unwrap();

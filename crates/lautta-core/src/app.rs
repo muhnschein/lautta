@@ -591,7 +591,10 @@ fn remote_entries(
     remote: &[RemoteLocation],
     status: BridgeStatus,
 ) -> Vec<(Location, Arc<dyn Provider>)> {
-    let shown = matches!(status, BridgeStatus::Ready | BridgeStatus::Reconnecting);
+    let shown = matches!(
+        status,
+        BridgeStatus::Ready | BridgeStatus::Reconnecting | BridgeStatus::Unavailable
+    );
     if !shown {
         return Vec::new();
     }
@@ -604,10 +607,12 @@ fn remote_entries(
             let mut location = Location::remote(r.id.clone(), kind, r.name.clone(), r.url.clone());
             location.connection = match status {
                 BridgeStatus::Reconnecting => ConnectionState::Connecting,
+                BridgeStatus::Unavailable => ConnectionState::Disconnected,
                 _ => r.connection.clone(),
             };
             let (status, attention) = match (status, r.attention) {
                 (BridgeStatus::Reconnecting, _) => (LocationStatus::Connecting, None),
+                (BridgeStatus::Unavailable, _) => (LocationStatus::Offline, None),
                 (_, Attention::AuthFailed) => {
                     (LocationStatus::NeedsAttention, Some("auth-failed".to_owned()))
                 }

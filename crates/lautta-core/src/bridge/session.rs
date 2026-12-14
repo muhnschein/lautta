@@ -42,10 +42,10 @@ async fn connect_loop(inner: &Arc<Inner>) {
     let mut lost = false;
     let mut attempt = 0usize;
     loop {
-        if wait_foreground(&inner).await {
-            inner.wake.notified().now_or_never();
-        }
+        wait_foreground(&inner).await;
+        inner.wake.notified().now_or_never();
         if !lost && !socket_present(&inner.config.socket).await {
+            attempt = 0;
             inner.set_status(BridgeStatus::Absent);
             idle(&inner).await;
             continue;
@@ -55,46 +55,47 @@ async fn connect_loop(inner: &Arc<Inner>) {
         }
         match attempt_session(&inner, lost).await {
             Attempt::Ended => {
-                lost = true;
                 attempt = 0;
                 inner.wake.notified().now_or_never();
-                inner.set_status(BridgeStatus::Reconnecting);
-                back_off(&inner, 0).await;
-            }
-            Attempt::Failed if lost => {
-                attempt += 1;
                 lost = retry_after_loss(&inner, attempt).await;
             }
             Attempt::Failed => {
-                inner.set_status(BridgeStatus::Absent);
-                idle(&inner).await;
+                attempt += 1;
+                if lost {
+                    lost = retry_after_loss(&inner, attempt).await;
+                } else {
+                    inner.set_status(BridgeStatus::Absent);
+                    back_off(&inner, attempt - 1).await;
+                }
             }
         }
     }
 }
 
 async fn retry_after_loss(inner: &Inner, attempt: usize) -> bool {
-    if socket_present(&inner.config.socket).await {
+    if let Some(wait) = inner.config.backoff_for(attempt) {
         inner.set_status(BridgeStatus::Reconnecting);
-        back_off(inner, attempt).await;
+        wait_or_wake(inner, wait).await;
         return true;
     }
-    clear_lists(inner);
-    inner.set_status(BridgeStatus::Absent);
+    let present = socket_present(&inner.config.socket).await;
+    if present {
+        inner.set_status(BridgeStatus::Unavailable);
+    } else {
+        inner.set_status(BridgeStatus::Absent);
+        clear_lists(inner);
+    }
     idle(inner).await;
-    false
+    present
 }
 
-async fn wait_foreground(inner: &Inner) -> bool {
+async fn wait_foreground(inner: &Inner) {
     let mut rx = inner.foreground.subscribe();
-    let mut waited = false;
     while !*rx.borrow_and_update() {
-        waited = true;
         if rx.changed().await.is_err() {
             break;
         }
     }
-    waited
 }
 
 async fn socket_present(path: &Path) -> bool {

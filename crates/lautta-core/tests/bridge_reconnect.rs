@@ -3,8 +3,9 @@
 mod bridge_support;
 
 use bridge_support::{eventually, quick_backoff, status, Rig, ACCOUNT};
+use lautta_bridge_proto::fake::FakeBridge;
 use lautta_bridge_proto::WireNearby;
-use lautta_core::bridge::{BridgeClient, BridgeStatus};
+use lautta_core::bridge::{BridgeClient, BridgeConfig, BridgeStatus};
 use lautta_core::error::ErrorKind;
 use lautta_core::provider::{Lane, Provider};
 use lautta_core::vpath::VPath;
@@ -74,7 +75,8 @@ async fn attempts_over_real_sockets_never_come_before_their_backoff() {
             "attempt after {got:?}, wanted at least {want:?} ({g:?})"
         );
     }
-    assert_eq!(rig.client.status(), BridgeStatus::Reconnecting);
+    status(&rig.client, BridgeStatus::Unavailable).await;
+    assert_eq!(rig.fake.accept_times().len(), 6, "no try after the last");
 }
 
 #[tokio::test]
@@ -126,6 +128,25 @@ async fn a_lost_bridge_whose_socket_is_gone_becomes_absent() {
     assert!(rig.client.locations().is_empty());
 }
 
+async fn a_poke_once_netvfs_is_gone_tries_nothing(tune: fn(BridgeConfig) -> BridgeConfig) {
+    let mut rig = Rig::ready_with(tune).await;
+    lose_the_socket(&mut rig).await;
+    let before = rig.client.connection_attempts();
+    rig.client.poke();
+    sleep(ms(300)).await;
+    assert_eq!(rig.client.connection_attempts(), before);
+}
+
+#[tokio::test]
+async fn a_poke_once_netvfs_is_gone_after_a_retry_tries_nothing() {
+    a_poke_once_netvfs_is_gone_tries_nothing(quick_backoff).await;
+}
+
+#[tokio::test]
+async fn a_poke_once_netvfs_is_gone_at_the_end_of_a_session_tries_nothing() {
+    a_poke_once_netvfs_is_gone_tries_nothing(no_backoff).await;
+}
+
 #[tokio::test]
 async fn a_socket_that_comes_back_is_found_without_polling() {
     let mut rig = Rig::ready_with(quick_backoff).await;
@@ -147,9 +168,14 @@ async fn a_socket_folder_that_comes_back_is_found_without_polling() {
     status(&rig.client, BridgeStatus::Ready).await;
 }
 
+fn no_backoff(mut config: BridgeConfig) -> BridgeConfig {
+    config.backoff = Vec::new();
+    config
+}
+
 #[tokio::test]
 async fn a_new_socket_folder_is_watched_for_its_socket() {
-    let mut rig = Rig::ready_with(quick_backoff).await;
+    let mut rig = Rig::ready_with(no_backoff).await;
     let dir = rig.paths.bridge_socket().parent().unwrap().to_path_buf();
     std::fs::rename(&dir, rig.paths.data_dir().join("netvfs-old")).unwrap();
     drop(rig.listener.take());
@@ -158,7 +184,7 @@ async fn a_new_socket_folder_is_watched_for_its_socket() {
 
     let staged = rig.paths.data_dir().join("netvfs-new");
     rig.fake.set_accepting(false);
-    let _refusing = rig.fake.listen(&staged.join("bridge.sock")).unwrap();
+    let refusing = rig.fake.listen(&staged.join("bridge.sock")).unwrap();
     let before = rig.client.connection_attempts();
     std::fs::rename(&staged, &dir).unwrap();
     eventually("a try in the new folder", || {
@@ -166,6 +192,7 @@ async fn a_new_socket_folder_is_watched_for_its_socket() {
     })
     .await;
     status(&rig.client, BridgeStatus::Absent).await;
+    drop(refusing);
 
     rig.fake.set_accepting(true);
     let elsewhere = rig.paths.data_dir().join("bridge-elsewhere.sock");
@@ -175,11 +202,24 @@ async fn a_new_socket_folder_is_watched_for_its_socket() {
 }
 
 #[tokio::test]
+async fn an_unavailable_bridge_whose_socket_goes_becomes_absent() {
+    let mut rig = Rig::ready_with(quick_backoff).await;
+    rig.fake.set_accepting(false);
+    rig.fake.disconnect_clients().await;
+    status(&rig.client, BridgeStatus::Unavailable).await;
+    assert_eq!(rig.client.locations().len(), 1);
+    drop(rig.listener.take());
+    status(&rig.client, BridgeStatus::Absent).await;
+    assert!(rig.client.locations().is_empty());
+}
+
+#[tokio::test]
 async fn a_restarted_bridge_is_found_after_the_last_try() {
     let mut rig = Rig::ready_with(quick_backoff).await;
     rig.fake.set_accepting(false);
     rig.fake.disconnect_clients().await;
-    eventually("the last try", || rig.fake.accept_times().len() == 6).await;
+    status(&rig.client, BridgeStatus::Unavailable).await;
+    assert_eq!(rig.fake.accept_times().len(), 6);
     drop(rig.listener.take());
     rig.fake.set_accepting(true);
     rig.listen();
@@ -221,6 +261,7 @@ async fn a_silent_bridge_is_given_up_on_after_the_handshake_timeout() {
     });
     let mut config = bridge_support::config(&paths);
     config.handshake_timeout = Some(ms(300));
+    config.backoff = Vec::new();
     let t0 = Instant::now();
     let client = BridgeClient::start(config).unwrap();
     status(&client, BridgeStatus::Connecting).await;
@@ -260,12 +301,55 @@ async fn the_default_schedule_is_1_2_4_8_15_then_it_waits() {
         5,
         "no try after the last"
     );
-    assert_eq!(rig.client.status(), BridgeStatus::Reconnecting);
+    assert_eq!(rig.client.status(), BridgeStatus::Unavailable);
     rig.client.poke();
     sleep(ms(1)).await;
     assert_eq!(rig.client.connection_attempts() - before, 6, "a poke tries again");
     sleep(secs(3600)).await;
     assert_eq!(rig.client.connection_attempts() - before, 6, "once");
+    rig.client.set_foreground(false);
+    sleep(secs(1)).await;
+    rig.client.set_foreground(true);
+    rig.client.poke();
+    sleep(ms(1)).await;
+    assert_eq!(
+        rig.client.connection_attempts() - before,
+        7,
+        "back in the foreground with a poke, one try"
+    );
+    sleep(secs(3600)).await;
+    assert_eq!(rig.client.connection_attempts() - before, 7);
+    assert_eq!(rig.client.status(), BridgeStatus::Unavailable);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_contact_that_fails_is_tried_on_the_backoff_then_waits() {
+    let fake = FakeBridge::new();
+    fake.add_account(1, "fake", "Fake 1", "fake.example").await;
+    fake.set_accepting(false);
+    let rig = Rig::with_fake(fake, true, |c| c).await;
+    eventually_paused(|| rig.client.connection_attempts() == 1).await;
+    let t0 = Instant::now();
+    for (k, due) in [1u64, 3, 7, 15, 30].into_iter().enumerate() {
+        tokio::time::sleep_until(t0 + secs(due) - ms(100)).await;
+        assert_eq!(rig.client.connection_attempts(), 1 + k as u64, "before {due} s");
+        assert_eq!(rig.client.status(), BridgeStatus::Absent);
+        tokio::time::sleep_until(t0 + secs(due) + ms(100)).await;
+        assert_eq!(rig.client.connection_attempts(), 2 + k as u64, "after {due} s");
+    }
+    sleep(secs(3600)).await;
+    assert_eq!(rig.client.connection_attempts(), 6, "no try after the last");
+    assert!(rig.client.locations().is_empty());
+}
+
+async fn eventually_paused(mut cond: impl FnMut() -> bool) {
+    for _ in 0..1000 {
+        if cond() {
+            return;
+        }
+        sleep(ms(1)).await;
+    }
+    panic!("never happened");
 }
 
 #[tokio::test(start_paused = true)]

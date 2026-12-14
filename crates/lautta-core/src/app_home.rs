@@ -636,7 +636,7 @@ impl Core {
                 row.icon = SERVER_ICON.to_owned();
                 vec![row]
             }
-            BridgeStatus::Reconnecting => {
+            BridgeStatus::Reconnecting | BridgeStatus::Unavailable => {
                 let mut rows = vec![Row::new("servers", "unavailable")];
                 rows.extend(self.listed_servers(prefs));
                 rows

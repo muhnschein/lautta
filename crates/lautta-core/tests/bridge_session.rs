@@ -63,7 +63,11 @@ async fn a_refused_hello_keeps_locations_hidden_until_a_poke() {
     let fake = FakeBridge::new();
     fake.add_account(1, "fake", "Fake 1", "fake.example").await;
     fake.fail_next("Hello", "ProtocolError", "not now");
-    let rig = Rig::with_fake(fake, true, |c| c).await;
+    let rig = Rig::with_fake(fake, true, |mut c| {
+        c.backoff = Vec::new();
+        c
+    })
+    .await;
     eventually("the refused Hello", || rig.fake.calls_of("Hello").len() == 1).await;
     status(&rig.client, BridgeStatus::Absent).await;
     assert!(rig.client.locations().is_empty());

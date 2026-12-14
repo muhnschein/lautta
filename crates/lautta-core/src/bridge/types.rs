@@ -21,6 +21,7 @@ pub enum BridgeStatus {
     ConsentUnknown,
     Ready,
     Reconnecting,
+    Unavailable,
 }
 
 impl BridgeStatus {

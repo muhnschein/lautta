@@ -83,10 +83,7 @@ impl BridgeClient {
             info: Mutex::new(Info::default()),
             task: Mutex::new(None),
         });
-        let watch = {
-            let _entered = runtime.enter();
-            SocketWatch::new(&inner.config.socket)
-        };
+        let watch = SocketWatch::new(&inner.config.socket);
         let task = runtime.spawn(super::session::supervise(inner.clone(), watch));
         *inner.task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
         Ok(BridgeClient { inner })

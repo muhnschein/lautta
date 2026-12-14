@@ -10,8 +10,7 @@ use tokio::io::unix::AsyncFd;
 
 const MASK: WatchFlags = WatchFlags::CREATE
     .union(WatchFlags::DELETE)
-    .union(WatchFlags::MOVED_TO)
-    .union(WatchFlags::MOVED_FROM);
+    .union(WatchFlags::MOVED_TO);
 
 struct Level {
     dir: PathBuf,
@@ -59,10 +58,8 @@ impl SocketWatch {
         }
     }
 
-    fn rearm_below(&mut self, level: usize) {
-        for deeper in self.levels.iter_mut().skip(level + 1) {
-            deeper.wd = None;
-        }
+    fn rearm(&mut self) {
+        self.levels[1].wd = None;
         self.arm();
     }
 
@@ -73,16 +70,15 @@ impl SocketWatch {
             };
             let mut buf = [MaybeUninit::<u8>::uninit(); 4096];
             let mut reader = inotify::Reader::new(ready.get_inner(), &mut buf);
-            let mut changed = None;
+            let mut changed = false;
             loop {
                 match reader.next() {
                     Ok(event) => {
                         let name = event.file_name().map(|n| n.to_bytes());
-                        let hit = self
+                        changed |= self
                             .levels
                             .iter()
-                            .position(|l| l.wd == Some(event.wd()) && name == Some(l.child.as_slice()));
-                        changed = changed.into_iter().chain(hit).min();
+                            .any(|l| l.wd == Some(event.wd()) && name == Some(l.child.as_slice()));
                     }
                     Err(Errno::INTR) => {}
                     Err(_) => break,
@@ -90,8 +86,8 @@ impl SocketWatch {
             }
             ready.clear_ready();
             drop(ready);
-            if let Some(level) = changed {
-                self.rearm_below(level);
+            if changed {
+                self.rearm();
                 return;
             }
         }
