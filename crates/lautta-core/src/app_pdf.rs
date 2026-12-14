@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 
 pub use lautta_pdf::{Link, LinkTarget, OutlineItem, PageRect, PageSize, PdfError, TextHit};
 
-pub const PAGE_RENDERS: usize = 2;
+const PAGE_RENDERS: usize = 2;
 pub const MAX_SEARCH_HITS: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -356,8 +356,8 @@ impl Core {
         page: usize,
         width: u32,
     ) -> std::result::Result<RenderedPage, PdfFailure> {
-        let doc = self.pdf_document(uri)?;
-        run_holding(turn(page_gate()).await?, doc, move |d| d.render(page, width)).await
+        let turn = turn(page_gate()).await?;
+        run_holding(turn, self.pdf_document(uri)?, move |d| d.render(page, width)).await
     }
 
     pub async fn pdf_page_thumb(
@@ -366,12 +366,16 @@ impl Core {
         page: usize,
         width: u32,
     ) -> std::result::Result<Arc<RenderedPage>, PdfFailure> {
-        let (doc, version) = pdf_document_version(uri)?;
-        let size = *doc.page_sizes().get(page).ok_or(PdfError::NoSuchPage)?;
-        let width = thumb_width(size, width);
+        let (width, version) = {
+            let (doc, version) = pdf_document_version(uri)?;
+            let size = *doc.page_sizes().get(page).ok_or(PdfError::NoSuchPage)?;
+            (thumb_width(size, width), version)
+        };
+        let uri = uri.clone();
         page_thumbs()
-            .make(version, page, width, move |turn| {
-                run_holding(turn, doc, move |d| d.render(page, width))
+            .make(version, page, width, move |turn| async move {
+                let (doc, _) = pdf_document_version(&uri)?;
+                run_holding(turn, doc, move |d| d.render(page, width)).await
             })
             .await
     }
@@ -421,9 +425,9 @@ fn pdf_document_version(uri: &Uri) -> std::result::Result<(Arc<PdfDocument>, Arc
 #[cfg(test)]
 mod tests {
     use super::{
-        caught, keep, kept_version, parse_page_id, pdf_error_name, read_pdf, run_holding, run_on,
+        caught, keep, kept_version, page_gate, parse_page_id, pdf_error_name, read_pdf, run_holding, run_on,
         search_pages, HitArea, PageHits, PageRect, PdfDocument, PdfError, PdfFailure, PdfSearchResults,
-        TextHit,
+        TextHit, PAGE_RENDERS,
     };
     use crate::error::Result as FileResult;
     use crate::provider::ReadHandle;
@@ -765,6 +769,46 @@ mod tests {
                 "dropped while waiting, so never drawn"
             );
         });
+    }
+
+    #[tokio::test]
+    async fn a_panic_while_drawing_is_an_unreadable_page_and_gives_the_turn_back() {
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        let turn = Arc::clone(&gate).acquire_owned().await.unwrap();
+        let res = run_holding(turn, parse(1), |_| -> Result<(), PdfError> {
+            panic!("hayro tripped")
+        })
+        .await;
+        assert_eq!(res, Err(PdfFailure::Pdf(PdfError::Invalid)));
+        assert_eq!(gate.available_permits(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nothing_draws_while_every_page_turn_is_taken() {
+        use lautta_pdf::sample::{build, page};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("Documents")).unwrap();
+        std::fs::write(
+            dir.path().join("Documents/gate.pdf"),
+            build(&[page(100, 200, "")]),
+        )
+        .unwrap();
+        let paths = crate::paths::AppPaths::new(dir.path());
+        let registry =
+            crate::locations::LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
+        let core = crate::app::Core::open_with(paths, registry).await.unwrap();
+        let u = Uri::parse("lautta://user-documents/gate.pdf").unwrap();
+        let _open = core.open_pdf(&u, None).await.unwrap();
+        let taken = page_gate()
+            .acquire_many_owned(u32::try_from(PAGE_RENDERS).unwrap())
+            .await
+            .unwrap();
+        let mut drawing = Box::pin(core.pdf_page(&u, 0, 10));
+        let waited = tokio::time::timeout(std::time::Duration::from_millis(300), drawing.as_mut()).await;
+        assert!(waited.is_err(), "drawn without a turn");
+        drop(taken);
+        let drawn = tokio::time::timeout(std::time::Duration::from_secs(10), drawing).await;
+        assert!(drawn.is_ok_and(|p| p.is_ok()), "drawn once a turn is free");
     }
 
     struct Bytes(Vec<u8>, Option<u64>);

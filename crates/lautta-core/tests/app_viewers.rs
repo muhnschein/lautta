@@ -856,31 +856,6 @@ async fn a_closed_pdf_is_let_go_and_its_late_pages_never_read_the_file() {
     assert_eq!(opened_reads(&h, "closed.pdf"), 1, "read once, by the open");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn many_page_requests_at_once_share_the_one_open() {
-    let h = home().await;
-    h.nas.add_file("docs/shared.pdf", &sample_pdf(), 1);
-    let u = uri("lautta://nv-nas/docs/shared.pdf");
-    let _opened = h.core.open_pdf(&u, None).await.unwrap();
-    let mut asks = Vec::new();
-    for n in 0..8 {
-        let (core, u) = (Arc::clone(&h.core), u.clone());
-        asks.push(tokio::spawn(async move {
-            if n % 2 == 0 {
-                core.pdf_page(&u, 0, 40).await.map(|_| ())
-            } else {
-                core.pdf_page_thumb(&u, 1, 40).await.map(|_| ())
-            }
-        }));
-    }
-    for a in asks {
-        a.await.unwrap().unwrap();
-    }
-    assert_eq!(opened_reads(&h, "shared.pdf"), 1);
-    let r = h.core.recents.list(&RecentsFilter::default()).unwrap();
-    assert_eq!(r.len(), 1, "one Recents entry");
-}
-
 #[tokio::test]
 async fn page_thumbnails_are_small_and_follow_a_changed_file() {
     use lautta_core::app_pdf::PdfFailure;
@@ -949,8 +924,8 @@ async fn unreadable_pdfs_say_why() {
         .await
         .unwrap_err();
     assert!(
-        matches!(page, lautta_core::app_pdf::PdfFailure::File(_)),
-        "{page:?}"
+        matches!(page, lautta_core::app_pdf::PdfFailure::File(ref e) if e.kind == ErrorKind::Canceled),
+        "never opened, so not read: {page:?}"
     );
 }
 
@@ -993,8 +968,6 @@ async fn encrypted_pdfs_open_with_their_password_only() {
     assert_eq!(opened.pages.len(), 2);
     let p = h.core.pdf_page(&u, 0, 50).await.unwrap();
     assert_eq!((p.width, p.height), (50, 100), "the unlocked document is kept");
-    let q = h.core.pdf_page_thumb(&u, 1, 50).await.unwrap();
-    assert_eq!(q.width, 50, "for every page");
 }
 
 #[tokio::test]

@@ -166,7 +166,6 @@ impl Recents {
 
     pub fn on_moved(&self, old: &Uri, new: &Uri) -> Result<usize> {
         let conn = self.db.lock();
-        rewrite_uris(&conn, "reading_positions", old, new)?;
         let n = rewrite_uris(&conn, "recents", old, new)?;
         if let Some(name) = new.name() {
             conn.execute(
@@ -174,6 +173,7 @@ impl Recents {
                 (display_name(name), new.to_string()),
             )?;
         }
+        rewrite_uris(&conn, "reading_positions", old, new)?;
         Ok(n)
     }
 
