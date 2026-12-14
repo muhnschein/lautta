@@ -2866,14 +2866,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta to nevar paveikt.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Serveris %1 nosūtīja atbildi, ko Lautta nevarēja saprast.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Serveris nosūtīja atbildi, ko Lautta nevarēja saprast.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 nav mape.</translation>
@@ -2909,6 +2901,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Lauttā kaut kas nogāja greizi.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta nevarēja nolasīt %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta nevarēja to nolasīt.</translation>
     </message>
 </context>
 </TS>

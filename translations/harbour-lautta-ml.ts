@@ -2807,14 +2807,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta-യ്ക്ക് ഇത് ചെയ്യാനാകില്ല.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Lautta-യ്ക്ക് മനസ്സിലാകാത്ത ഒരു മറുപടിയാണ് %1 അയച്ചത്.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Lautta-യ്ക്ക് മനസ്സിലാകാത്ത ഒരു മറുപടിയാണ് സെർവർ അയച്ചത്.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 ഒരു ഫോൾഡർ അല്ല.</translation>
@@ -2850,6 +2842,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Lautta-യ്ക്കുള്ളിൽ എന്തോ പിശക് സംഭവിച്ചു.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta-യ്ക്ക് %1 വായിക്കാനായില്ല.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta-യ്ക്ക് ഇത് വായിക്കാനായില്ല.</translation>
     </message>
 </context>
 </TS>

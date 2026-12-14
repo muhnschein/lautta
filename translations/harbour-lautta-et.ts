@@ -2807,14 +2807,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta ei saa seda teha.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Server %1 saatis vastuse, millest Lautta aru ei saanud.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Server saatis vastuse, millest Lautta aru ei saanud.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 pole kaust.</translation>
@@ -2850,6 +2842,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Lauttas läks midagi valesti.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta ei saanud %1 lugeda.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta ei saanud seda lugeda.</translation>
     </message>
 </context>
 </TS>

@@ -2807,14 +2807,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta kan ikke gjøre dette.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>%1 sendte et svar Lautta ikke forsto.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Serveren sendte et svar Lautta ikke forsto.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 er ikke en mappe.</translation>
@@ -2850,6 +2842,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Noe gikk galt i Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta kunne ikke lese %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta kunne ikke lese dette.</translation>
     </message>
 </context>
 </TS>

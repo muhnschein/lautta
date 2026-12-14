@@ -191,11 +191,11 @@ function message(kind, context) {
                      //% "Lautta can't do this."
                      qsTrId("lautta-err-invalid-argument-unnamed"))
     case "ProtocolError":
-        return _pick(loc,
-                     //% "%1 sent an answer Lautta couldn't understand."
-                     qsTrId("lautta-err-protocol"),
-                     //% "The server sent an answer Lautta couldn't understand."
-                     qsTrId("lautta-err-protocol-unnamed"))
+        return _pick(item || loc,
+                     //% "Lautta couldn't read %1."
+                     qsTrId("lautta-err-unreadable"),
+                     //% "Lautta couldn't read this."
+                     qsTrId("lautta-err-unreadable-unnamed"))
     case "NotADirectory":
         return _pick(item,
                      //% "%1 isn't a folder."

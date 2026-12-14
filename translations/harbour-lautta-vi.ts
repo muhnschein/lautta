@@ -2748,14 +2748,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta không thể thực hiện thao tác này.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>%1 đã gửi phản hồi mà Lautta không hiểu được.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Máy chủ đã gửi phản hồi mà Lautta không hiểu được.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 không phải là thư mục.</translation>
@@ -2791,6 +2783,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Đã xảy ra lỗi bên trong Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta không đọc được %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta không đọc được mục này.</translation>
     </message>
 </context>
 </TS>

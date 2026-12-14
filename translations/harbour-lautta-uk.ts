@@ -2866,14 +2866,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta не може виконати цю дію.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Сервер %1 надіслав відповідь, яку Lautta не може зрозуміти.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Сервер надіслав відповідь, яку Lautta не може зрозуміти.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 — це не тека.</translation>
@@ -2909,6 +2901,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Щось пішло не так усередині Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta не вдалося прочитати %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta не вдалося це прочитати.</translation>
     </message>
 </context>
 </TS>

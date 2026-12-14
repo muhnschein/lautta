@@ -2866,14 +2866,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Lautta tohle neumí.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Server %1 poslal odpověď, které Lautta nerozumí.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Server poslal odpověď, které Lautta nerozumí.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 není složka.</translation>
@@ -2909,6 +2901,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>V Lauttě se něco pokazilo.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta nedokázala přečíst %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta to nedokázala přečíst.</translation>
     </message>
 </context>
 </TS>

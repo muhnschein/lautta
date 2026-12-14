@@ -2807,14 +2807,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>Το Lautta δεν μπορεί να το κάνει αυτό.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Ο διακομιστής «%1» έστειλε μια απάντηση που το Lautta δεν μπόρεσε να καταλάβει.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>Ο διακομιστής έστειλε μια απάντηση που το Lautta δεν μπόρεσε να καταλάβει.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>Το «%1» δεν είναι φάκελος.</translation>
@@ -2850,6 +2842,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Κάτι πήγε στραβά μέσα στο Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Το Lautta δεν μπόρεσε να διαβάσει το %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Το Lautta δεν μπόρεσε να το διαβάσει.</translation>
     </message>
 </context>
 </TS>

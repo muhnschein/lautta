@@ -2748,14 +2748,6 @@
         <source>Lautta can&apos;t do this.</source>
         <translation>A Lautta ezt nem tudja megtenni.</translation>
     </message>
-    <message id="lautta-err-protocol">
-        <source>%1 sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>%1 olyan választ küldött, amelyet a Lautta nem értett meg.</translation>
-    </message>
-    <message id="lautta-err-protocol-unnamed">
-        <source>The server sent an answer Lautta couldn&apos;t understand.</source>
-        <translation>A kiszolgáló olyan választ küldött, amelyet a Lautta nem értett meg.</translation>
-    </message>
     <message id="lautta-err-not-a-folder">
         <source>%1 isn&apos;t a folder.</source>
         <translation>%1 nem mappa.</translation>
@@ -2791,6 +2783,14 @@
     <message id="lautta-err-internal">
         <source>Something went wrong inside Lautta.</source>
         <translation>Belső hiba történt a Lauttában.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>A Lautta nem tudta beolvasni: %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>A Lautta nem tudta ezt beolvasni.</translation>
     </message>
 </context>
 </TS>

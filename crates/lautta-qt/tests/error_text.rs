@@ -23,6 +23,9 @@ Item {{
             if (named === generic || unnamed === generic)
                 console.error("FAILED: " + kinds[i] + " says only " + generic)
         }}
+        var unreadable = ErrorText.message("ProtocolError", {{}})
+        if (ErrorText.message("ProtocolError", {{ "item": "t.zip" }}) === unreadable)
+            console.error("FAILED: a file Lautta can't read is not named")
         reachedEnd = true
     }}
 }}
@@ -32,18 +35,26 @@ Item {{
     )
 }
 
-fn check(kinds: &[&str]) -> i32 {
-    let home = tempfile::tempdir().unwrap();
-    std::env::set_var("HOME", home.path());
-    std::env::set_var("QT_QPA_PLATFORM", "offscreen");
-    let qml = home.path().join("tst_every_kind.qml");
+fn check(home: &std::path::Path, name: &str, kinds: &[&str]) -> i32 {
+    let qml = home.join(format!("tst_{name}.qml"));
     std::fs::write(&qml, scenario(kinds)).unwrap();
     lautta_qt::qml_check(&[qml.display().to_string()])
 }
 
 #[test]
-fn every_error_kind_has_its_own_text() {
+fn no_error_kind_says_only_something_went_wrong() {
+    let home = tempfile::tempdir().unwrap();
+    std::env::set_var("HOME", home.path());
+    std::env::set_var("QT_QPA_PLATFORM", "offscreen");
     let kinds: Vec<&str> = ErrorKind::ALL.iter().map(|k| k.name()).collect();
-    assert_ne!(check(&["NoSuchKind"]), 0, "the check sees the generic text");
-    assert_eq!(check(&kinds), 0, "some kinds say only \"Something went wrong.\"");
+    assert_ne!(
+        check(home.path(), "no_such_kind", &["NoSuchKind"]),
+        0,
+        "the check sees the generic text"
+    );
+    assert_eq!(
+        check(home.path(), "every_kind", &kinds),
+        0,
+        "some kinds say only \"Something went wrong.\" or name nothing"
+    );
 }
