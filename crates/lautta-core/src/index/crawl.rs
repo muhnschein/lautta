@@ -113,8 +113,12 @@ impl Crawl<'_> {
                     ))
                 }
             };
-            let mark = self.apply(root, top, check, pass, deep, now)?;
-            self.store.mark_checked_many(root.id, &root.path, pass, &[mark])?;
+            let Some(mark) = self.apply(root, top, check, pass, deep, now)? else {
+                return Ok(CrawlOutcome::Stopped);
+            };
+            if !self.store.mark_checked_many(root.id, &root.path, pass, &[mark])? {
+                return Ok(CrawlOutcome::Stopped);
+            }
         }
         loop {
             let mut batch = self.store.pending_folders(root.id, pass, BATCH)?;
@@ -141,22 +145,31 @@ impl Crawl<'_> {
                     FolderCheck::Failed(Error::new(ErrorKind::ProtocolError, "no answer for a folder"))
                 });
                 match self.apply(root, folder, check, pass, deep, now) {
-                    Ok(mark) => marks.push(mark),
+                    Ok(Some(mark)) => marks.push(mark),
+                    Ok(None) => {
+                        self.store.mark_checked_many(root.id, &root.path, pass, &marks)?;
+                        return Ok(CrawlOutcome::Stopped);
+                    }
                     Err(e) => {
                         let _ = self.store.mark_checked_many(root.id, &root.path, pass, &marks);
                         return Err(e);
                     }
                 }
             }
-            self.store.mark_checked_many(root.id, &root.path, pass, &marks)?;
+            if !self.store.mark_checked_many(root.id, &root.path, pass, &marks)? {
+                return Ok(CrawlOutcome::Stopped);
+            }
         }
         if self.stop.load(Ordering::Relaxed) {
             return Ok(CrawlOutcome::Stopped);
         }
-        if topping_up {
-            self.store.finish_top_up(root.id)?;
+        let finished = if topping_up {
+            self.store.finish_top_up(root.id, pass)?
         } else {
-            self.store.finish_pass(root.id, (self.now_ms)())?;
+            self.store.finish_pass(root.id, pass, (self.now_ms)())?
+        };
+        if !finished {
+            return Ok(CrawlOutcome::Stopped);
         }
         self.emit(CrawlEvent::Ready { root: root.id });
         Ok(CrawlOutcome::Done)
@@ -170,12 +183,17 @@ impl Crawl<'_> {
         pass: i64,
         deep: bool,
         now: i64,
-    ) -> Result<(VPath, Option<Vec<u8>>)> {
+    ) -> Result<Option<(VPath, Option<Vec<u8>>)>> {
         let (entry, listed) = match check {
-            FolderCheck::Failed(_) => return Ok((folder.path, None)),
+            FolderCheck::Failed(_) => return Ok(Some((folder.path, None))),
             FolderCheck::Unchanged(entry) => (entry, false),
             FolderCheck::Listed(entry, children) => {
-                self.store.replace_folder(root.id, &folder.path, &children)?;
+                if !self
+                    .store
+                    .replace_listed(root.id, pass, &folder.path, &children)?
+                {
+                    return Ok(None);
+                }
                 (entry, true)
             }
         };
@@ -192,7 +210,7 @@ impl Crawl<'_> {
             path: folder.path.clone(),
             listed,
         });
-        Ok((folder.path, version_of(&entry, now)))
+        Ok(Some((folder.path, version_of(&entry, now))))
     }
 }
 
@@ -464,6 +482,86 @@ mod tests {
         assert!(listed.is_empty(), "the top folder too: {listed:?}");
         let (_, listed) = crawl(&r, &AtomicBool::new(false)).await;
         assert_eq!(listed, vec![""]);
+    }
+
+    #[tokio::test]
+    async fn a_crawl_overtaken_by_a_newer_pass_stops_and_writes_nothing() {
+        let r = rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        r.mem.add_file("b/new/new-note.txt", b"x", OLD);
+        r.mem.set_mtime("b/new", OLD);
+        r.mem.set_mtime("b", OLD + 5_000);
+        let hold = r.mem.hold_next("stat", "b");
+        let control = async {
+            hold.reached.await.unwrap();
+            let (out, listed) = crawl(&r, &AtomicBool::new(false)).await;
+            assert_eq!(
+                (out.unwrap(), listed),
+                (CrawlOutcome::Done, vec!["b".into(), "b/new".into()])
+            );
+            r.store.begin_pass(r.root.id).unwrap();
+            r.mem.add_file("b/newer/newer-note.txt", b"x", OLD);
+            r.mem.set_mtime("b/newer", OLD);
+            r.mem.set_mtime("b", OLD + 9_000);
+            let _ = hold.release.send(());
+        };
+        let newer = r.mem.hold_next("stat", "b/newer");
+        let (newer_reached, newer_release) = (newer.reached, newer.release);
+        let stop = AtomicBool::new(false);
+        let overtaken = async {
+            tokio::select! {
+                out = crawl(&r, &stop) => out,
+                _ = newer_reached => panic!("the overtaken crawl went on to folders of the newer pass"),
+            }
+        };
+        let ((out, listed), ()) = tokio::join!(overtaken, control);
+        assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
+        assert!(listed.is_empty(), "{listed:?}");
+        let names: Vec<Vec<u8>> = r
+            .store
+            .children(r.root.id, &VPath::parse(b"b").unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert!(!names.contains(&b"newer".to_vec()), "{names:?}");
+        let _ = newer_release.send(());
+        let (out, listed) = crawl(&r, &AtomicBool::new(false)).await;
+        assert_eq!(
+            (out.unwrap(), listed),
+            (CrawlOutcome::Done, vec!["b".into(), "b/newer".into()])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_crawl_from_before_a_rebuild_stops_at_its_next_folders() {
+        let r = rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        let hold = r.mem.hold_next("stat", "a");
+        let gone = r.mem.hold_next("stat", "gone");
+        let control = async {
+            hold.reached.await.unwrap();
+            r.store.rebuild().unwrap();
+            r.store
+                .replace_folder(
+                    r.root.id,
+                    &VPath::root(),
+                    &[Entry::new(b"gone", crate::entry::Kind::Dir)],
+                )
+                .unwrap();
+            let _ = hold.release.send(());
+        };
+        let stop = AtomicBool::new(false);
+        let old = async {
+            tokio::select! {
+                (out, _) = crawl(&r, &stop) => Some(out),
+                _ = gone.reached => None,
+            }
+        };
+        let (out, ()) = tokio::join!(old, control);
+        let out = out.expect("the old crawl went on to the new store's folders");
+        assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
+        assert_eq!(r.store.ready_root("l", &VPath::root()), None);
     }
 
     #[tokio::test]

@@ -114,9 +114,13 @@ pub struct IndexedEntry {
 pub struct IndexStore {
     conn: Arc<Mutex<Connection>>,
     ready: Arc<Mutex<HashMap<i64, RootInfo>>>,
-    hidden: Arc<Mutex<HashMap<i64, Arc<HashSet<Vec<u8>>>>>>,
+    hidden: Arc<Mutex<HashMap<i64, HiddenFolders>>>,
     path: PathBuf,
 }
+
+pub type HiddenFolders = Arc<HashSet<Vec<u8>>>;
+
+type KnownRoot = (i64, String, Vec<u8>, i64);
 
 fn kind_code(kind: Kind) -> i64 {
     match kind {
@@ -160,7 +164,7 @@ fn mark_one(
 ) -> Result<()> {
     if folder == root_path {
         conn.execute(
-            "UPDATE root SET checked_pass = ?2, dir_version = ?3 WHERE id = ?1 AND pass = ?2",
+            "UPDATE root SET checked_pass = ?2, dir_version = ?3 WHERE id = ?1",
             params![root, pass, version],
         )
         .map_err(sql)?;
@@ -170,8 +174,7 @@ fn mark_one(
         return Ok(());
     };
     conn.execute(
-        "UPDATE node SET checked_pass = ?4, dir_version = ?5 WHERE root = ?1 AND parent = ?2 AND name = ?3
-         AND ?4 = (SELECT pass FROM root WHERE id = ?1)",
+        "UPDATE node SET checked_pass = ?4, dir_version = ?5 WHERE root = ?1 AND parent = ?2 AND name = ?3",
         params![root, parent.as_bytes(), name, pass, version],
     )
     .map_err(sql)?;
@@ -232,10 +235,21 @@ fn ready_where(conn: &Connection, cond: &str, args: impl rusqlite::Params) -> Re
     Ok(out)
 }
 
-fn known_roots(conn: &Connection) -> rusqlite::Result<Vec<(i64, String, Vec<u8>, i64)>> {
+fn known_roots(conn: &Connection) -> rusqlite::Result<Vec<KnownRoot>> {
     let mut stmt = conn.prepare("SELECT id, location_id, path, pass FROM root")?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
     rows.collect()
+}
+
+fn owns(conn: &Connection, root: i64, pass: i64) -> Result<bool> {
+    conn.query_row(
+        "SELECT pass = ?2 FROM root WHERE id = ?1",
+        params![root, pass],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(|own| own.unwrap_or(false))
+    .map_err(sql)
 }
 
 fn tops_up_in(conn: &Connection, root: i64) -> Result<bool> {
@@ -272,6 +286,29 @@ fn hidden_in(conn: &Connection, root: i64) -> Result<HashSet<Vec<u8>>> {
         }
     }
     Ok(out)
+}
+
+fn hidden_folder(entry: &Entry) -> bool {
+    entry.kind == Kind::Dir && entry.flags.contains(EntryFlags::HIDDEN)
+}
+
+#[derive(Default)]
+struct HiddenChange {
+    gone: Vec<VPath>,
+    shown: Vec<Vec<u8>>,
+    hidden: Vec<Vec<u8>>,
+}
+
+impl HiddenChange {
+    fn apply(self, set: &mut HashSet<Vec<u8>>) {
+        for folder in &self.gone {
+            set.retain(|h| VPath::parse(h).map_or(true, |h| !h.starts_with(folder)));
+        }
+        for folder in &self.shown {
+            set.remove(folder);
+        }
+        set.extend(self.hidden);
+    }
 }
 
 fn needle_glob(fold: &str) -> String {
@@ -376,7 +413,7 @@ impl IndexStore {
         }
     }
 
-    fn hidden(&self) -> MutexGuard<'_, HashMap<i64, Arc<HashSet<Vec<u8>>>>> {
+    fn hidden(&self) -> MutexGuard<'_, HashMap<i64, HiddenFolders>> {
         match self.hidden.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
@@ -386,8 +423,8 @@ impl IndexStore {
     fn settle(&self, conn: &Connection, root: i64) -> Result<()> {
         let done = ready_where(conn, "r.id = ?1", params![root])?;
         let hidden = Arc::new(hidden_in(conn, root)?);
-        self.ready().extend(done);
         self.hidden().insert(root, hidden);
+        self.ready().extend(done);
         Ok(())
     }
 
@@ -498,24 +535,32 @@ impl IndexStore {
         Ok((pass, topping_up))
     }
 
-    pub fn finish_pass(&self, root: i64, now_ms: i64) -> Result<()> {
+    pub fn finish_pass(&self, root: i64, pass: i64, now_ms: i64) -> Result<bool> {
         let conn = self.lock();
-        conn.execute(
-            "UPDATE root SET state = 'ready', checked_ms = ?2, error = NULL WHERE id = ?1",
-            params![root, now_ms],
-        )
-        .map_err(sql)?;
-        self.settle(&conn, root)
+        let finished = conn
+            .execute(
+                "UPDATE root SET state = 'ready', checked_ms = ?3, error = NULL WHERE id = ?1 AND pass = ?2",
+                params![root, pass, now_ms],
+            )
+            .map_err(sql)?;
+        if finished > 0 {
+            self.settle(&conn, root)?;
+        }
+        Ok(finished > 0)
     }
 
-    pub fn finish_top_up(&self, root: i64) -> Result<()> {
+    pub fn finish_top_up(&self, root: i64, pass: i64) -> Result<bool> {
         let conn = self.lock();
-        conn.execute(
-            "UPDATE root SET state = 'ready', error = NULL WHERE id = ?1",
-            params![root],
-        )
-        .map_err(sql)?;
-        self.settle(&conn, root)
+        let finished = conn
+            .execute(
+                "UPDATE root SET state = 'ready', error = NULL WHERE id = ?1 AND pass = ?2",
+                params![root, pass],
+            )
+            .map_err(sql)?;
+        if finished > 0 {
+            self.settle(&conn, root)?;
+        }
+        Ok(finished > 0)
     }
 
     pub fn tops_up(&self, root: i64) -> Result<bool> {
@@ -560,7 +605,7 @@ impl IndexStore {
         Ok(changed > 0)
     }
 
-    pub fn hidden_folders(&self, root: i64) -> Arc<HashSet<Vec<u8>>> {
+    pub fn hidden_folders(&self, root: i64) -> HiddenFolders {
         self.hidden().get(&root).cloned().unwrap_or_default()
     }
 
@@ -629,8 +674,13 @@ impl IndexStore {
         folder: &VPath,
         pass: i64,
         version: Option<&[u8]>,
-    ) -> Result<()> {
-        mark_one(&self.lock(), root, root_path, folder, pass, version)
+    ) -> Result<bool> {
+        self.mark_checked_many(
+            root,
+            root_path,
+            pass,
+            &[(folder.clone(), version.map(<[u8]>::to_vec))],
+        )
     }
 
     pub fn mark_checked_many(
@@ -639,16 +689,20 @@ impl IndexStore {
         root_path: &VPath,
         pass: i64,
         folders: &[(VPath, Option<Vec<u8>>)],
-    ) -> Result<()> {
-        if folders.is_empty() {
-            return Ok(());
-        }
+    ) -> Result<bool> {
         let mut conn = self.lock();
+        if !owns(&conn, root, pass)? {
+            return Ok(false);
+        }
+        if folders.is_empty() {
+            return Ok(true);
+        }
         let tx = conn.transaction().map_err(sql)?;
         for (folder, version) in folders {
             mark_one(&tx, root, root_path, folder, pass, version.as_deref())?;
         }
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql)?;
+        Ok(true)
     }
 
     pub fn mark_subtree_checked(&self, root: i64, folder: &VPath, pass: i64) -> Result<usize> {
@@ -691,14 +745,30 @@ impl IndexStore {
     }
 
     pub fn replace_folder(&self, root: i64, folder: &VPath, entries: &[Entry]) -> Result<()> {
+        self.replace_in(root, None, folder, entries).map(drop)
+    }
+
+    pub fn replace_listed(&self, root: i64, pass: i64, folder: &VPath, entries: &[Entry]) -> Result<bool> {
+        self.replace_in(root, Some(pass), folder, entries)
+    }
+
+    fn replace_in(&self, root: i64, pass: Option<i64>, folder: &VPath, entries: &[Entry]) -> Result<bool> {
         let mut conn = self.lock();
+        if let Some(pass) = pass {
+            if !owns(&conn, root, pass)? {
+                return Ok(false);
+            }
+        }
         let tx = conn.transaction().map_err(sql)?;
+        let mut hiding = HiddenChange::default();
         {
             let mut existing = tx
-                .prepare("SELECT name, kind FROM node WHERE root = ?1 AND parent = ?2")
+                .prepare("SELECT name, kind, flags FROM node WHERE root = ?1 AND parent = ?2")
                 .map_err(sql)?;
-            let old: Vec<(Vec<u8>, i64)> = existing
-                .query_map(params![root, folder.as_bytes()], |r| Ok((r.get(0)?, r.get(1)?)))
+            let old: Vec<(Vec<u8>, i64, i64)> = existing
+                .query_map(params![root, folder.as_bytes()], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
                 .map_err(sql)?
                 .collect::<rusqlite::Result<_>>()
                 .map_err(sql)?;
@@ -708,14 +778,21 @@ impl IndexStore {
                 .collect();
             let fresh: std::collections::HashMap<&[u8], &Entry> =
                 entries.iter().map(|e| (e.name.as_slice(), *e)).collect();
-            for (name, kind) in &old {
+            for (name, kind, flags) in &old {
                 let gone = match fresh.get(name.as_slice()) {
                     None => true,
                     Some(e) => kind_code(e.kind) != *kind,
                 };
+                let was_hidden = *kind == 1 && flags & i64::from(EntryFlags::HIDDEN.bits()) != 0;
+                if was_hidden && !fresh.get(name.as_slice()).is_some_and(|e| hidden_folder(e)) {
+                    if let Ok(child) = folder.join(name) {
+                        hiding.shown.push(child.into_bytes());
+                    }
+                }
                 if gone {
                     if *kind == 1 {
                         if let Ok(child) = folder.join(name) {
+                            hiding.gone.push(child.clone());
                             let (low, high) = subtree_bounds(&child);
                             tx.execute(
                                 "DELETE FROM node WHERE root = ?1 AND (parent = ?2 OR (parent >= ?3 AND parent < ?4))",
@@ -740,6 +817,11 @@ impl IndexStore {
                 )
                 .map_err(sql)?;
             for e in entries {
+                if hidden_folder(e) {
+                    if let Ok(child) = folder.join(&e.name) {
+                        hiding.hidden.push(child.into_bytes());
+                    }
+                }
                 upsert
                     .execute(params![
                         root,
@@ -754,7 +836,11 @@ impl IndexStore {
                     .map_err(sql)?;
             }
         }
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql)?;
+        if let Some(set) = self.hidden().get_mut(&root) {
+            hiding.apply(Arc::make_mut(set));
+        }
+        Ok(true)
     }
 
     pub fn names_each(
@@ -953,8 +1039,8 @@ mod tests {
         let a = s.root("a", &VPath::root()).unwrap();
         let b = s.root("b", &VPath::root()).unwrap();
         assert_eq!(s.ready_root("a", &VPath::root()), None, "never crawled");
-        s.finish_pass(a.id, 7).unwrap();
-        s.finish_pass(b.id, 8).unwrap();
+        s.finish_pass(a.id, a.pass, 7).unwrap();
+        s.finish_pass(b.id, b.pass, 8).unwrap();
         let ready = s.ready_root("a", &VPath::root()).unwrap();
         assert_eq!((ready.id, ready.checked_ms), (a.id, Some(7)));
         assert_eq!(s.ready_root("a", &vp("sub")), None);
@@ -973,7 +1059,7 @@ mod tests {
         let r = s.root("user-documents", &VPath::root()).unwrap();
         s.replace_folder(r.id, &VPath::root(), &[file("a.txt"), file("b.txt"), dir("c")])
             .unwrap();
-        s.finish_pass(r.id, 7).unwrap();
+        s.finish_pass(r.id, r.pass, 7).unwrap();
         assert_eq!(s.ready_root("user-documents", &VPath::root()).unwrap().names, 3);
         let reopened = IndexStore::open(&tmp.path().join("names.db")).unwrap();
         assert_eq!(
@@ -1009,7 +1095,7 @@ mod tests {
         let b = s.root("b", &VPath::root()).unwrap();
         s.replace_folder(b.id, &VPath::root(), &[file("kept.txt")])
             .unwrap();
-        s.finish_pass(b.id, 7).unwrap();
+        s.finish_pass(b.id, b.pass, 7).unwrap();
         s.rebuild().unwrap();
         let after = s.root("b", &VPath::root()).unwrap();
         assert_eq!(
@@ -1021,23 +1107,31 @@ mod tests {
     }
 
     #[test]
-    fn a_crawl_from_before_a_rebuild_marks_nothing_checked() {
+    fn a_crawl_from_before_a_rebuild_writes_nothing() {
         let (_d, s) = store();
         let r = s.root("a", &VPath::root()).unwrap();
         s.replace_folder(r.id, &VPath::root(), &[dir("sub")]).unwrap();
         let old = s.begin_pass(r.id).unwrap();
         s.rebuild().unwrap();
         s.replace_folder(r.id, &VPath::root(), &[dir("sub")]).unwrap();
-        s.mark_checked_many(
-            r.id,
-            &VPath::root(),
-            old,
-            &[
-                (VPath::root(), Some(b"m1".to_vec())),
-                (vp("sub"), Some(b"m1".to_vec())),
-            ],
-        )
-        .unwrap();
+        let marked = s
+            .mark_checked_many(
+                r.id,
+                &VPath::root(),
+                old,
+                &[
+                    (VPath::root(), Some(b"m1".to_vec())),
+                    (vp("sub"), Some(b"m1".to_vec())),
+                ],
+            )
+            .unwrap();
+        assert!(!marked, "the old crawl hears that its pass is over");
+        assert!(!s.replace_listed(r.id, old, &vp("sub"), &[dir("stale")]).unwrap());
+        assert!(s.children(r.id, &vp("sub")).unwrap().is_empty());
+        assert!(!s.finish_top_up(r.id, old).unwrap());
+        assert!(!s.finish_pass(r.id, old, 7).unwrap());
+        assert_eq!(s.ready_root("a", &VPath::root()), None);
+        assert_eq!(s.root_info(r.id).unwrap().unwrap().checked_ms, None);
         let pass = s.begin_pass(r.id).unwrap();
         assert!(pass > old);
         let (top, checked) = s.root_folder(r.id).unwrap();
@@ -1049,6 +1143,53 @@ mod tests {
                 version: None
             }]
         );
+        assert!(s.replace_listed(r.id, pass, &vp("sub"), &[dir("fresh")]).unwrap());
+        assert!(s
+            .mark_checked(r.id, &VPath::root(), &vp("sub"), pass, None)
+            .unwrap());
+        assert!(s.finish_pass(r.id, pass, 9).unwrap());
+        assert_eq!(s.ready_root("a", &VPath::root()).unwrap().checked_ms, Some(9));
+    }
+
+    #[test]
+    fn a_ready_place_hides_folders_as_soon_as_a_listing_flags_them() {
+        let (_d, s) = store();
+        let r = s.root("nv-smb", &VPath::root()).unwrap();
+        s.replace_folder(r.id, &VPath::root(), &[dir("Open"), dir("Bin")])
+            .unwrap();
+        s.finish_pass(r.id, r.pass, 7).unwrap();
+        let shown = |folders: &[&str]| {
+            let mut want: Vec<Vec<u8>> = folders.iter().map(|f| vp(f).into_bytes()).collect();
+            want.sort();
+            let mut got: Vec<Vec<u8>> = s.hidden_folders(r.id).iter().cloned().collect();
+            got.sort();
+            assert_eq!(got, want);
+        };
+        shown(&[]);
+        let mut bin = dir("Bin");
+        bin.flags |= EntryFlags::HIDDEN;
+        let mut odd = file("odd.txt");
+        odd.flags |= EntryFlags::HIDDEN;
+        s.replace_folder(r.id, &VPath::root(), &[dir("Open"), bin.clone(), odd])
+            .unwrap();
+        shown(&["Bin"]);
+        let mut inner = dir("Inner");
+        inner.flags |= EntryFlags::HIDDEN;
+        s.replace_folder(r.id, &vp("Open"), &[inner, dir("Plain")])
+            .unwrap();
+        shown(&["Bin", "Open/Inner"]);
+        s.replace_folder(r.id, &vp("Open"), &[dir("Inner"), dir("Plain")])
+            .unwrap();
+        shown(&["Bin"]);
+        let mut deep = dir("Deep");
+        deep.flags |= EntryFlags::HIDDEN;
+        s.replace_folder(r.id, &vp("Open/Plain"), &[deep]).unwrap();
+        shown(&["Bin", "Open/Plain/Deep"]);
+        s.replace_folder(r.id, &VPath::root(), &[bin, file("Open")])
+            .unwrap();
+        shown(&["Bin"]);
+        s.replace_folder(r.id, &VPath::root(), &[file("Bin")]).unwrap();
+        shown(&[]);
     }
 
     #[test]

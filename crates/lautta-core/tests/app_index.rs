@@ -1021,6 +1021,33 @@ async fn opening_search_in_front_rechecks_nothing() {
     assert!(indexed(&h, &docs, "front-note").is_empty());
 }
 
+#[tokio::test]
+async fn a_search_refresh_cut_short_is_finished_by_the_worker() {
+    let h = home().await;
+    device_index_built_in_front(&h).await;
+    let index = h.core.index.as_ref().unwrap();
+    let docs = index.store.root("user-documents", &VPath::root()).unwrap();
+    write(&h.root.join("Documents/late/cut-note.txt"));
+    let cut = h
+        .core
+        .index_refresh_root(&docs, &AtomicBool::new(true))
+        .await
+        .unwrap();
+    assert_eq!(cut, lautta_core::index::crawl::CrawlOutcome::Stopped);
+    assert_eq!(
+        index.store.root("user-documents", &VPath::root()).unwrap().state,
+        RootState::Crawling
+    );
+    h.core.index_kick();
+    assert!(index.running().is_some(), "the unfinished pass is due");
+    until_idle(&h).await;
+    assert_eq!(
+        index.store.root("user-documents", &VPath::root()).unwrap().state,
+        RootState::Ready
+    );
+    assert!(!indexed(&h, &docs, "cut-note").is_empty());
+}
+
 async fn indexed_server(h: &Home, files: &[&str]) -> Arc<MemoryProvider> {
     let nas = Arc::new(MemoryProvider::new(Capabilities::with(&[
         lautta_core::entry::cap::WRITE,
@@ -1151,7 +1178,7 @@ async fn an_indexed_search_leaves_out_folders_hidden_by_attribute() {
             .replace_folder(root.id, &VPath::parse(folder.as_bytes()).unwrap(), &entries)
             .unwrap();
     }
-    index.store.finish_pass(root.id, 1).unwrap();
+    index.store.finish_pass(root.id, root.pass, 1).unwrap();
     let root = index.store.ready_root("user-documents", &VPath::root()).unwrap();
     let found = |below: &str, hidden: bool| -> Vec<String> {
         let names = lautta_core::search::NameMatcher::new("report", MatchMode::Substring).unwrap();

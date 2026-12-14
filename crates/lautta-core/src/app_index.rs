@@ -130,12 +130,12 @@ impl NameIndex {
         }
     }
 
-    fn local_due(&self, target: &IndexTarget) -> bool {
-        if let Some(retry) = self.retry_failed(&target.location) {
+    fn local_due(&self, location: &str) -> bool {
+        if let Some(retry) = self.retry_failed(location) {
             return retry;
         }
         self.store
-            .ready_root(&target.location, &VPath::root())
+            .ready_root(location, &VPath::root())
             .is_none_or(|root| !lock(&self.refreshed).roots.contains(&root.id))
     }
 
@@ -388,6 +388,7 @@ impl Core {
         };
         let provider = self.provider(&root.location)?;
         let round = index.round();
+        lock(&index.refreshed).roots.remove(&root.id);
         let now = now_ms;
         let out = Crawl {
             store: &index.store,
@@ -447,7 +448,12 @@ impl Core {
             w.stop.store(true, Ordering::Relaxed);
             *worker = None;
         }
-        let due = || self.index_targets().iter().any(|t| t.local && index.local_due(t));
+        let due = || {
+            self.locations
+                .locations()
+                .iter()
+                .any(|l| l.is_local() && indexed_by_default(l) && index.local_due(&l.id))
+        };
         if mode == Mode::Paused || !due() {
             return;
         }
