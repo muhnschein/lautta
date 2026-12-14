@@ -2,6 +2,7 @@
 
 use super::client::Inner;
 use super::link::{rpc, Link};
+use super::socket_watch::SocketWatch;
 use super::types::{BridgeStatus, Consent, Drive, NearbyServer, Network, RemoteLocation};
 use futures_util::{FutureExt, StreamExt};
 use lautta_bridge_proto::{feature, BridgeError, Signal, SignalStream};
@@ -19,7 +20,25 @@ enum Attempt {
     Failed,
 }
 
-pub(super) async fn supervise(inner: Arc<Inner>) {
+pub(super) async fn supervise(inner: Arc<Inner>, watch: Option<SocketWatch>) {
+    tokio::select! {
+        () = connect_loop(&inner) => {}
+        () = forward_socket_changes(&inner, watch) => {}
+    }
+}
+
+async fn forward_socket_changes(inner: &Inner, watch: Option<SocketWatch>) {
+    let Some(mut watch) = watch else {
+        return std::future::pending().await;
+    };
+    loop {
+        watch.changed().await;
+        inner.wake.notify_one();
+    }
+}
+
+async fn connect_loop(inner: &Arc<Inner>) {
+    let inner = inner.clone();
     let mut lost = false;
     let mut attempt = 0usize;
     loop {
@@ -40,12 +59,11 @@ pub(super) async fn supervise(inner: Arc<Inner>) {
                 attempt = 0;
                 inner.wake.notified().now_or_never();
                 inner.set_status(BridgeStatus::Reconnecting);
-                wait_or_wake(&inner, inner.config.backoff_for(0)).await;
+                back_off(&inner, 0).await;
             }
             Attempt::Failed if lost => {
                 attempt += 1;
-                inner.set_status(BridgeStatus::Reconnecting);
-                wait_or_wake(&inner, inner.config.backoff_for(attempt)).await;
+                lost = retry_after_loss(&inner, attempt).await;
             }
             Attempt::Failed => {
                 inner.set_status(BridgeStatus::Absent);
@@ -53,6 +71,18 @@ pub(super) async fn supervise(inner: Arc<Inner>) {
             }
         }
     }
+}
+
+async fn retry_after_loss(inner: &Inner, attempt: usize) -> bool {
+    if socket_present(&inner.config.socket).await {
+        inner.set_status(BridgeStatus::Reconnecting);
+        back_off(inner, attempt).await;
+        return true;
+    }
+    clear_lists(inner);
+    inner.set_status(BridgeStatus::Absent);
+    idle(inner).await;
+    false
 }
 
 async fn wait_foreground(inner: &Inner) -> bool {
@@ -75,9 +105,13 @@ async fn socket_present(path: &Path) -> bool {
 }
 
 async fn idle(inner: &Inner) {
-    match inner.config.poll_interval {
-        Some(every) => wait_or_wake(inner, every).await,
-        None => inner.wake.notified().await,
+    inner.wake.notified().await;
+}
+
+async fn back_off(inner: &Inner, attempt: usize) {
+    match inner.config.backoff_for(attempt) {
+        Some(wait) => wait_or_wake(inner, wait).await,
+        None => idle(inner).await,
     }
 }
 
