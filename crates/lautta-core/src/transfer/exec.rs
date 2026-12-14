@@ -643,10 +643,16 @@ pub fn keep_both_guess(plan: &PlanItem) -> Vec<u8> {
     let name = plan.dst.name().unwrap_or_default();
     let is_dir = plan.kind == Kind::Dir;
     let base = keep_both_base(plan, name, is_dir);
-    (2..1000)
-        .map(|n| numbered(&base, n, is_dir))
-        .find(|c| c != name)
-        .unwrap_or_else(|| numbered(&base, 1000, is_dir))
+    let first = numbered(&base, 2, is_dir);
+    if first == name {
+        numbered(&base, 3, is_dir)
+    } else {
+        first
+    }
+}
+
+pub fn saves_start_first(job: &ItemJob, op: OperationKind) -> bool {
+    job.fresh && job.plan.kind == Kind::Dir && op != OperationKind::Delete
 }
 
 fn keep_both_base(plan: &PlanItem, name: &[u8], is_dir: bool) -> Vec<u8> {
@@ -1911,6 +1917,22 @@ mod tests {
             assert_eq!(u.name().unwrap(), &planned[..], "{name}");
             assert_eq!(guess, planned, "{name}");
         }
+    }
+
+    #[test]
+    fn only_a_fresh_folder_to_copy_or_move_is_saved_as_started_before_it_runs() {
+        let dir = |fresh| ItemJob {
+            fresh,
+            ..job(item("F", "d/F", Kind::Dir, 0))
+        };
+        assert!(saves_start_first(&dir(true), OperationKind::Copy));
+        assert!(saves_start_first(&dir(true), OperationKind::Move));
+        assert!(!saves_start_first(&dir(false), OperationKind::Copy));
+        assert!(!saves_start_first(&dir(true), OperationKind::Delete));
+        assert!(!saves_start_first(
+            &fresh(item("f", "d/f", Kind::File, 1)),
+            OperationKind::Copy
+        ));
     }
 
     #[test]

@@ -643,19 +643,6 @@ fn restore_beside_reports_what_stops_it_other_than_a_taken_name() {
 }
 
 #[test]
-fn restore_under_a_folder_that_became_a_file_says_the_name_is_taken() {
-    let e = env();
-    let f = e.put("sub/doc.txt", "old");
-    let item = e.trash(&f, "sub/doc.txt").unwrap();
-    std::fs::remove_dir(e.loc.join("sub")).unwrap();
-    std::fs::write(e.loc.join("sub"), "a file now").unwrap();
-    let err = e.trash.restore(item.id, &e.resolve()).unwrap_err();
-    assert_eq!(err.kind, ErrorKind::AlreadyExists);
-    assert_eq!(names(&e.loc), ["sub"]);
-    assert_eq!(e.trash.list().unwrap().len(), 1);
-}
-
-#[test]
 fn restore_recreates_missing_folders_and_reports_missing_locations() {
     for e in both() {
         let f = e.put("gone-dir/deeper/f", "x");

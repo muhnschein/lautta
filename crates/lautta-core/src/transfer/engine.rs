@@ -1472,13 +1472,13 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
     let Some(Prepared { env, mut job }) = inner.prepare(pick) else {
         return;
     };
-    if job.fresh && job.plan.kind == Kind::Dir {
-        inner.flush().await;
-    }
     env.src.known_capabilities().await;
     env.dst.known_capabilities().await;
     let mut attempt = 0;
     loop {
+        if exec::saves_start_first(&job, env.op) {
+            inner.flush().await;
+        }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
         match inner.on_result(pick, &mut job, res, attempt) {

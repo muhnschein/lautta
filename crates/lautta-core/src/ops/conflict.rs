@@ -197,7 +197,7 @@ async fn apply_one(
             let new_dst = keep_both_dst(plan, index, resolver, names).await?;
             move_subtree(&mut plan.items[index..end], &old_dst, &new_dst);
         }
-        ConflictChoice::Skip => mark_children(&mut plan.items[index + 1..end], choice),
+        ConflictChoice::Skip => mark_unanswered(&mut plan.items[index..end], choice),
         _ => {}
     }
     Ok(1)
@@ -215,10 +215,10 @@ fn subtree_end(items: &[PlanItem], index: usize) -> usize {
     index + 1 + below
 }
 
-fn mark_children(children: &mut [PlanItem], choice: ConflictChoice) {
-    for child in children {
-        if child.conflict.is_some() && child.resolution.is_none() {
-            child.resolution = Some(choice);
+fn mark_unanswered(items: &mut [PlanItem], choice: ConflictChoice) {
+    for item in items {
+        if item.conflict.is_some() && item.resolution.is_none() {
+            item.resolution = Some(choice);
         }
     }
 }

@@ -246,9 +246,7 @@ impl Trash {
         let dest = resolve(&item.original_uri)
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "the original location is not available"))?;
         match self.restore_to(id, &dest) {
-            Err(e) if e.kind == ErrorKind::AlreadyExists && exists(&dest) => {
-                self.restore_beside(id, &dest, item.is_dir)
-            }
+            Err(e) if e.kind == ErrorKind::AlreadyExists => self.restore_beside(id, &dest, item.is_dir),
             other => other.map(|()| dest),
         }
     }

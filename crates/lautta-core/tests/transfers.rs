@@ -1742,6 +1742,31 @@ async fn a_folder_item_is_saved_as_started_before_its_folder_is_made() {
     assert_eq!(*saved.lock().unwrap(), Some(true));
 }
 
+#[tokio::test]
+async fn a_folder_kept_both_while_running_is_saved_under_its_new_name_before_it_is_made() {
+    let r = rig();
+    r.local.add_dir("d");
+    r.remote.add_dir("d");
+    let saved = Arc::new(Mutex::new(None));
+    let (db, seen) = (r.db.clone(), saved.clone());
+    r.remote.call_on_next("make_dir", "d 2", move || {
+        let stored = Store::new(db).load_all().unwrap();
+        let it = &stored[0].items[0];
+        *seen.lock().unwrap() = Some((it.plan.dst.path.display(), it.temp_name.is_some()));
+    });
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)],
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let asking = settled_or_asking(&r.engine, id).await;
+    assert_eq!(asking.state, TransferState::Waiting(WaitReason::Question));
+    r.engine.answer(id, 0, ConflictChoice::KeepBoth, false).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(*saved.lock().unwrap(), Some(("d 2".to_owned(), true)));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_copy_restarted_after_a_crash_does_not_ask_about_the_folder_it_made() {
     let r = rig();
