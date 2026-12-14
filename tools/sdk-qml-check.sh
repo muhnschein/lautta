@@ -19,9 +19,9 @@ docker exec "$container" mkdir -p "$work" /home/mersdk/shared
 
 if [[ "$build" == yes ]]; then
     lock_sum=$(sha256sum "$root/Cargo.lock" | cut -c1-16)
-    if ! docker exec "$container" test -f "/home/mersdk/shared/vendor-$lock_sum.ok"; then
+    if ! docker exec "$container" test -f "/home/mersdk/shared/vendor-$lock_sum.ok" -a -f /home/mersdk/shared/vendor.toml; then
         tmp=$(mktemp -d)
-        (cd "$root" && cargo +stable vendor --locked --versioned-dirs -q "$tmp/vendor") |
+        (cd "$root" && cargo +stable vendor --locked --versioned-dirs "$tmp/vendor" 2> /dev/null) |
             sed 's#^directory = .*#directory = "/home/mersdk/shared/vendor"#' > "$tmp/vendor.toml"
         tar -C "$tmp" -cf - vendor vendor.toml | docker exec -i -u 0 "$container" bash -c \
             "rm -rf /home/mersdk/shared/vendor && tar -C /home/mersdk/shared -xf - && chown -R mersdk /home/mersdk/shared && touch /home/mersdk/shared/vendor-$lock_sum.ok"

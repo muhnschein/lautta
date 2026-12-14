@@ -13,7 +13,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::uri::LocationId;
 use crate::vpath::VPath;
 use async_trait::async_trait;
-use netvfs_bridge_proto::limits::{MAX_CHECK_BODY, MAX_CHECK_ITEMS, MAX_READ};
+use netvfs_bridge_proto::limits::{MAX_CALL_BODY, MAX_CHECK_ITEMS, MAX_READ};
 use netvfs_bridge_proto::Fd;
 use netvfs_bridge_proto::{Opts, OptsBuilder, WireCheckItem, WireCheckResult, WireWalkItem};
 use std::collections::HashMap;
@@ -91,16 +91,16 @@ impl BridgeClient {
     }
 }
 
-const CHECK_CALL_BYTES: usize = 64;
-const CHECK_ITEM_BYTES: usize = 34;
+const CHECK_CALL_BYTES: usize = 32;
+const CHECK_ITEM_BYTES: usize = 26;
 
 fn check_parts(loc: &str, items: &[WireCheckItem]) -> Vec<std::ops::Range<usize>> {
-    let room = MAX_CHECK_BODY - CHECK_CALL_BYTES - loc.len();
+    let room = MAX_CALL_BODY - CHECK_CALL_BYTES - loc.len();
     let mut parts = Vec::new();
     let (mut start, mut used) = (0, 0);
     for (i, item) in items.iter().enumerate() {
         let size = item.path.len() + item.etag.len() + CHECK_ITEM_BYTES;
-        if i > start && (i - start == MAX_CHECK_ITEMS || used + size > room) {
+        if i - start == MAX_CHECK_ITEMS || used + size > room {
             parts.push(start..i);
             start = i;
             used = 0;
@@ -677,6 +677,76 @@ mod tests {
     use super::*;
     use netvfs_bridge_proto::{value_bool, value_i64, value_str};
     use std::time::{Duration, UNIX_EPOCH};
+
+    fn check_body(loc: &str, items: &[WireCheckItem]) -> usize {
+        zbus::Message::method_call("/org/netvfs/Bridge", "Check")
+            .build(&(loc, items, "interactive"))
+            .unwrap()
+            .body()
+            .len()
+    }
+
+    #[test]
+    fn check_parts_cover_every_item_in_order_and_stay_under_the_call_body_limit() {
+        let long_loc = "l".repeat(64);
+        for loc in ["account:1", long_loc.as_str()] {
+            for path in [0, 1, 3, 7, 200, 1021, 4096] {
+                for etag in [0, 1, 5, 1001, 1024] {
+                    let item = WireCheckItem {
+                        path: vec![b'p'; path],
+                        etag: vec![b'e'; etag],
+                        mtime_ms: -1,
+                    };
+                    let items = vec![item; MAX_CHECK_ITEMS + 1];
+                    let parts = check_parts(loc, &items);
+                    let mut next = 0;
+                    for part in &parts {
+                        assert_eq!(part.start, next);
+                        assert!(!part.is_empty() && part.len() <= MAX_CHECK_ITEMS);
+                        assert!(
+                            check_body(loc, &items[part.clone()]) <= MAX_CALL_BODY,
+                            "{loc} {path} {etag}"
+                        );
+                        next = part.end;
+                    }
+                    assert_eq!(next, items.len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn check_parts_of_worst_padded_items_are_as_full_as_the_call_body_limit_allows() {
+        for (path, etag) in [(4096, 1024), (4093, 1021)] {
+            let item = WireCheckItem {
+                path: vec![b'p'; path],
+                etag: vec![b'e'; etag],
+                mtime_ms: -1,
+            };
+            let items = vec![item; MAX_CHECK_ITEMS];
+            let parts = check_parts("account:1", &items);
+            assert!(parts.len() > 2);
+            for full in &parts[..parts.len() - 1] {
+                let one_more = &items[full.start..=full.end];
+                assert!(check_body("account:1", one_more) > MAX_CALL_BODY, "{path} {etag}");
+            }
+        }
+    }
+
+    #[test]
+    fn small_checks_go_in_parts_of_up_to_1024_items() {
+        let item = WireCheckItem {
+            path: b"a".to_vec(),
+            etag: Vec::new(),
+            mtime_ms: -1,
+        };
+        assert!(check_parts("account:1", &[]).is_empty());
+        assert_eq!(check_parts("account:1", &vec![item.clone(); 1024]), vec![0..1024]);
+        assert_eq!(
+            check_parts("account:1", &vec![item; 1025]),
+            vec![0..1024, 1024..1025]
+        );
+    }
 
     fn int(o: &Opts, k: &str) -> Option<i64> {
         o.get(k).and_then(value_i64)

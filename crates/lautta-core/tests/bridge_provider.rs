@@ -837,34 +837,23 @@ async fn more_folders_than_one_call_takes_are_sent_in_parts_and_a_failed_call_fa
 }
 
 #[tokio::test]
-async fn folders_whose_check_would_pass_the_body_limit_are_sent_in_parts() {
-    let rig = Rig::ready().await;
-    rig.fake.put_dir("account:1", b"t");
-    let provider = rig.provider();
-    let etag = vec![b'e'; 1000];
-    let many: Vec<KnownFolder> = (0..1024).map(|_| known("t", Some(&etag), None)).collect();
-    let checks = provider.check_folders(&many, T0, Lane::Bulk).await.unwrap();
-    assert_eq!(checks.len(), 1024);
-    assert!(checks.iter().all(|c| matches!(c, FolderCheck::Listed(..))));
-    assert_eq!(rig.fake.calls_of("Check").len(), 2);
-}
-
-#[tokio::test]
-async fn parts_of_long_paths_and_etags_stay_under_the_body_limit() {
+async fn a_check_too_big_for_a_released_bridge_is_sent_in_parts() {
     let rig = Rig::ready().await;
     let provider = rig.provider();
     let segment = "s".repeat(200);
-    let etag = vec![b'e'; 1024];
-    let many: Vec<KnownFolder> = (0..1024)
+    let many: Vec<KnownFolder> = (0..64)
         .map(|i| {
-            let path = format!("{i}/{}", vec![segment.as_str(); 15].join("/"));
-            known(&path, Some(&etag), None)
+            known(
+                &format!("{i}/{}", vec![segment.as_str(); 15].join("/")),
+                None,
+                None,
+            )
         })
         .collect();
     let checks = provider.check_folders(&many, T0, Lane::Bulk).await.unwrap();
-    assert_eq!(checks.len(), 1024);
+    assert_eq!(checks.len(), 64);
     assert!(checks.iter().all(|c| outcome(c) == "failed NotFound"));
-    assert!(rig.fake.calls_of("Check").len() >= 4);
+    assert_eq!(rig.fake.calls_of("Check").len(), 2);
 }
 
 #[tokio::test]
