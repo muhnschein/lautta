@@ -316,6 +316,45 @@ impl HiddenChange {
     }
 }
 
+fn drop_gone(
+    tx: &Connection,
+    root: i64,
+    folder: &VPath,
+    old: &[(Vec<u8>, i64, i64)],
+    fresh: &HashMap<&[u8], &Entry>,
+    hiding: &mut HiddenChange,
+) -> Result<()> {
+    for (name, kind, flags) in old {
+        let now = fresh.get(name.as_slice());
+        let gone = now.is_none_or(|e| kind_code(e.kind) != *kind);
+        let was_hidden = *kind == 1 && flags & i64::from(EntryFlags::HIDDEN.bits()) != 0;
+        let child = folder.join(name).ok();
+        if was_hidden && !now.is_some_and(|e| hidden_folder(e)) {
+            if let Some(child) = &child {
+                hiding.shown.push(child.as_bytes().to_vec());
+            }
+        }
+        if !gone {
+            continue;
+        }
+        if let (1, Some(child)) = (*kind, child) {
+            let (low, high) = subtree_bounds(&child);
+            tx.execute(
+                "DELETE FROM node WHERE root = ?1 AND (parent = ?2 OR (parent >= ?3 AND parent < ?4))",
+                params![root, child.as_bytes(), low, high],
+            )
+            .map_err(sql)?;
+            hiding.gone.push(child);
+        }
+        tx.execute(
+            "DELETE FROM node WHERE root = ?1 AND parent = ?2 AND name = ?3",
+            params![root, folder.as_bytes(), name],
+        )
+        .map_err(sql)?;
+    }
+    Ok(())
+}
+
 fn needle_glob(fold: &str) -> String {
     let mut out = String::from("*");
     for c in fold.chars() {
@@ -825,38 +864,8 @@ impl IndexStore {
                 .iter()
                 .filter(|e| validate_name(&e.name).is_ok())
                 .collect();
-            let fresh: std::collections::HashMap<&[u8], &Entry> =
-                entries.iter().map(|e| (e.name.as_slice(), *e)).collect();
-            for (name, kind, flags) in &old {
-                let gone = match fresh.get(name.as_slice()) {
-                    None => true,
-                    Some(e) => kind_code(e.kind) != *kind,
-                };
-                let was_hidden = *kind == 1 && flags & i64::from(EntryFlags::HIDDEN.bits()) != 0;
-                if was_hidden && !fresh.get(name.as_slice()).is_some_and(|e| hidden_folder(e)) {
-                    if let Ok(child) = folder.join(name) {
-                        hiding.shown.push(child.into_bytes());
-                    }
-                }
-                if gone {
-                    if *kind == 1 {
-                        if let Ok(child) = folder.join(name) {
-                            hiding.gone.push(child.clone());
-                            let (low, high) = subtree_bounds(&child);
-                            tx.execute(
-                                "DELETE FROM node WHERE root = ?1 AND (parent = ?2 OR (parent >= ?3 AND parent < ?4))",
-                                params![root, child.as_bytes(), low, high],
-                            )
-                            .map_err(sql)?;
-                        }
-                    }
-                    tx.execute(
-                        "DELETE FROM node WHERE root = ?1 AND parent = ?2 AND name = ?3",
-                        params![root, folder.as_bytes(), name],
-                    )
-                    .map_err(sql)?;
-                }
-            }
+            let fresh: HashMap<&[u8], &Entry> = entries.iter().map(|e| (e.name.as_slice(), *e)).collect();
+            drop_gone(&tx, root, folder, &old, &fresh, &mut hiding)?;
             let mut upsert = tx
                 .prepare(
                     "INSERT INTO node(root, parent, name, fold, kind, flags, size, mtime_ms)

@@ -388,7 +388,6 @@ impl Core {
         };
         let provider = self.provider(&root.location)?;
         let round = index.round();
-        lock(&index.refreshed).roots.remove(&root.id);
         let now = now_ms;
         let out = Crawl {
             store: &index.store,

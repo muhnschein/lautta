@@ -49,6 +49,13 @@ pub fn known_folder(folder: &Folder) -> KnownFolder {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Go,
+    Empty,
+    Stop,
+}
+
 #[derive(Clone, Copy)]
 struct Step<'a> {
     pass: i64,
@@ -113,98 +120,14 @@ impl Crawl<'_> {
             .raw
             .contains(cap::DEEP_ETAGS);
         loop {
-            let (top, checked) = self.store.root_folder(root.id)?;
-            if checked < pass {
-                let now = (self.now_ms)();
-                let seen = (root.location.as_str(), self.store.changes(&root.location));
-                let first = self
-                    .provider
-                    .check_folders(&[known_folder(&top)], now, Lane::Bulk)
-                    .await
-                    .map(|mut checks| checks.pop());
-                if self.stop.load(Ordering::Relaxed) {
-                    return Ok(CrawlOutcome::Stopped);
-                }
-                let check = match first {
-                    Ok(Some(FolderCheck::Failed(e))) | Err(e) => return Err(e),
-                    Ok(Some(check)) => check,
-                    Ok(None) => {
-                        return Err(Error::new(
-                            ErrorKind::ProtocolError,
-                            "no answer for the top folder",
-                        ))
-                    }
-                };
-                let Some(mark) = self.apply(
-                    root,
-                    top,
-                    check,
-                    &Step {
-                        pass,
-                        deep,
-                        now,
-                        seen,
-                    },
-                )?
-                else {
-                    return Ok(CrawlOutcome::Stopped);
-                };
-                if !self
-                    .store
-                    .mark_checked_since(root.id, &root.path, pass, Some(seen), &[mark])?
-                {
-                    return Ok(CrawlOutcome::Stopped);
-                }
+            if self.check_top(root, pass, deep).await? == Turn::Stop {
+                return Ok(CrawlOutcome::Stopped);
             }
             loop {
-                let mut batch = self.store.pending_folders(root.id, pass, BATCH)?;
-                let Some(level) = batch.iter().map(|f| f.path.depth()).min() else {
-                    break;
-                };
-                batch.retain(|f| f.path.depth() == level);
-                if self.stop.load(Ordering::Relaxed) {
-                    return Ok(CrawlOutcome::Stopped);
-                }
-                let known: Vec<KnownFolder> = batch.iter().map(known_folder).collect();
-                let now = (self.now_ms)();
-                let seen = (root.location.as_str(), self.store.changes(&root.location));
-                let checks = self.provider.check_folders(&known, now, Lane::Bulk).await;
-                if self.stop.load(Ordering::Relaxed) {
-                    return Ok(CrawlOutcome::Stopped);
-                }
-                let checks = checks?;
-                let mut marks = Vec::with_capacity(batch.len());
-                let mut checks = checks.into_iter();
-                for folder in batch {
-                    let check = checks.next().unwrap_or_else(|| {
-                        FolderCheck::Failed(Error::new(ErrorKind::ProtocolError, "no answer for a folder"))
-                    });
-                    match self.apply(
-                        root,
-                        folder,
-                        check,
-                        &Step {
-                            pass,
-                            deep,
-                            now,
-                            seen,
-                        },
-                    ) {
-                        Ok(Some(mark)) => marks.push(mark),
-                        Ok(None) => return Ok(CrawlOutcome::Stopped),
-                        Err(e) => {
-                            let _ =
-                                self.store
-                                    .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks);
-                            return Err(e);
-                        }
-                    }
-                }
-                if !self
-                    .store
-                    .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks)?
-                {
-                    return Ok(CrawlOutcome::Stopped);
+                match self.check_batch(root, pass, deep).await? {
+                    Turn::Go => {}
+                    Turn::Empty => break,
+                    Turn::Stop => return Ok(CrawlOutcome::Stopped),
                 }
             }
             if self.store.root_folder(root.id)?.1 >= pass {
@@ -224,6 +147,91 @@ impl Crawl<'_> {
         }
         self.emit(CrawlEvent::Ready { root: root.id });
         Ok(CrawlOutcome::Done)
+    }
+
+    async fn check_top(&self, root: &RootInfo, pass: i64, deep: bool) -> Result<Turn> {
+        let (top, checked) = self.store.root_folder(root.id)?;
+        if checked >= pass {
+            return Ok(Turn::Go);
+        }
+        let now = (self.now_ms)();
+        let seen = (root.location.as_str(), self.store.changes(&root.location));
+        let first = self
+            .provider
+            .check_folders(&[known_folder(&top)], now, Lane::Bulk)
+            .await
+            .map(|mut checks| checks.pop());
+        if self.stop.load(Ordering::Relaxed) {
+            return Ok(Turn::Stop);
+        }
+        let check = match first {
+            Ok(Some(FolderCheck::Failed(e))) | Err(e) => return Err(e),
+            Ok(Some(check)) => check,
+            Ok(None) => {
+                return Err(Error::new(
+                    ErrorKind::ProtocolError,
+                    "no answer for the top folder",
+                ))
+            }
+        };
+        let step = Step {
+            pass,
+            deep,
+            now,
+            seen,
+        };
+        let Some(mark) = self.apply(root, top, check, &step)? else {
+            return Ok(Turn::Stop);
+        };
+        let marked = self
+            .store
+            .mark_checked_since(root.id, &root.path, pass, Some(seen), &[mark])?;
+        Ok(if marked { Turn::Go } else { Turn::Stop })
+    }
+
+    async fn check_batch(&self, root: &RootInfo, pass: i64, deep: bool) -> Result<Turn> {
+        let mut batch = self.store.pending_folders(root.id, pass, BATCH)?;
+        let Some(level) = batch.iter().map(|f| f.path.depth()).min() else {
+            return Ok(Turn::Empty);
+        };
+        batch.retain(|f| f.path.depth() == level);
+        if self.stop.load(Ordering::Relaxed) {
+            return Ok(Turn::Stop);
+        }
+        let known: Vec<KnownFolder> = batch.iter().map(known_folder).collect();
+        let now = (self.now_ms)();
+        let seen = (root.location.as_str(), self.store.changes(&root.location));
+        let checks = self.provider.check_folders(&known, now, Lane::Bulk).await;
+        if self.stop.load(Ordering::Relaxed) {
+            return Ok(Turn::Stop);
+        }
+        let mut checks = checks?.into_iter();
+        let step = Step {
+            pass,
+            deep,
+            now,
+            seen,
+        };
+        let mut marks = Vec::with_capacity(batch.len());
+        for folder in batch {
+            let check = checks.next().unwrap_or_else(|| {
+                FolderCheck::Failed(Error::new(ErrorKind::ProtocolError, "no answer for a folder"))
+            });
+            match self.apply(root, folder, check, &step) {
+                Ok(Some(mark)) => marks.push(mark),
+                Ok(None) => return Ok(Turn::Stop),
+                Err(e) => {
+                    let _ = self
+                        .store
+                        .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks);
+                    return Err(e);
+                }
+            }
+        }
+        let marked = self
+            .store
+            .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks)?;
+        Ok(if marked { Turn::Go } else { Turn::Stop })
     }
 
     fn apply(
