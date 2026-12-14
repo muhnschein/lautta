@@ -226,6 +226,54 @@ async fn a_restarted_bridge_is_found_after_the_last_try() {
     status(&rig.client, BridgeStatus::Ready).await;
 }
 
+fn refusing_socket_moved_in(rig: &Rig) -> impl Drop {
+    rig.fake.set_accepting(false);
+    let elsewhere = rig.paths.data_dir().join("bridge-new.sock");
+    let listener = rig.fake.listen(&elsewhere).unwrap();
+    std::fs::rename(&elsewhere, rig.paths.bridge_socket()).unwrap();
+    listener
+}
+
+#[tokio::test]
+async fn a_bridge_put_back_after_netvfs_was_removed_gets_every_try() {
+    let mut rig = Rig::ready_with(quick_backoff).await;
+    lose_the_socket(&mut rig).await;
+    let before = rig.fake.accept_times().len();
+    let _refusing = refusing_socket_moved_in(&rig);
+    eventually("a first try and five retries", || {
+        rig.fake.accept_times().len() >= before + 6
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_socket_once_lautta_stopped_trying_gets_every_try() {
+    let mut rig = Rig::ready_with(quick_backoff).await;
+    rig.fake.set_accepting(false);
+    rig.fake.disconnect_clients().await;
+    status(&rig.client, BridgeStatus::Unavailable).await;
+    let before = rig.fake.accept_times().len();
+    drop(rig.listener.take());
+    let _refusing = refusing_socket_moved_in(&rig);
+    eventually("five tries", || rig.fake.accept_times().len() >= before + 5).await;
+}
+
+#[tokio::test]
+async fn retry_once_lautta_stopped_trying_shows_that_it_tries_again() {
+    let rig = Rig::ready_with(quick_backoff).await;
+    rig.fake.set_accepting(false);
+    rig.fake.disconnect_clients().await;
+    status(&rig.client, BridgeStatus::Unavailable).await;
+    let mut seen = rig.client.watch_status();
+    seen.borrow_and_update();
+    rig.client.poke();
+    tokio::time::timeout(secs(5), seen.changed())
+        .await
+        .expect("the try shows")
+        .unwrap();
+    status(&rig.client, BridgeStatus::Unavailable).await;
+}
+
 #[tokio::test]
 async fn a_socket_without_a_bridge_behind_it_is_standalone_not_an_error() {
     let rig = Rig::ready_with(quick_backoff).await;

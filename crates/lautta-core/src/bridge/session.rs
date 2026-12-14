@@ -9,7 +9,7 @@ use lautta_bridge_proto::{feature, BridgeError, Signal, SignalStream};
 use std::future::Future;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -21,38 +21,45 @@ enum Attempt {
 }
 
 pub(super) async fn supervise(inner: Arc<Inner>, watch: Option<SocketWatch>) {
+    let socket_changed = AtomicBool::new(false);
     tokio::select! {
-        () = connect_loop(&inner) => {}
-        () = forward_socket_changes(&inner, watch) => {}
+        () = connect_loop(&inner, &socket_changed) => {}
+        () = forward_socket_changes(&inner, watch, &socket_changed) => {}
     }
 }
 
-async fn forward_socket_changes(inner: &Inner, watch: Option<SocketWatch>) {
+async fn forward_socket_changes(inner: &Inner, watch: Option<SocketWatch>, socket_changed: &AtomicBool) {
     let Some(mut watch) = watch else {
         return std::future::pending().await;
     };
     loop {
         watch.changed().await;
+        socket_changed.store(true, Ordering::Relaxed);
         inner.wake.notify_one();
     }
 }
 
-async fn connect_loop(inner: &Arc<Inner>) {
+async fn connect_loop(inner: &Arc<Inner>, socket_changed: &AtomicBool) {
     let inner = inner.clone();
     let mut lost = false;
     let mut attempt = 0usize;
     loop {
         wait_foreground(&inner).await;
         inner.wake.notified().now_or_never();
+        if socket_changed.swap(false, Ordering::Relaxed) {
+            attempt = 0;
+        }
         if !lost && !socket_present(&inner.config.socket).await {
             attempt = 0;
             inner.set_status(BridgeStatus::Absent);
             idle(&inner).await;
             continue;
         }
-        if !lost {
-            inner.set_status(BridgeStatus::Connecting);
-        }
+        inner.set_status(if lost {
+            BridgeStatus::Reconnecting
+        } else {
+            BridgeStatus::Connecting
+        });
         match attempt_session(&inner, lost).await {
             Attempt::Ended => {
                 attempt = 0;

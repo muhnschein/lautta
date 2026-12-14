@@ -32,7 +32,6 @@ async fn standalone_until_the_socket_appears() {
     );
 
     rig.listen();
-    rig.client.poke();
     status(&rig.client, BridgeStatus::Ready).await;
     assert_eq!(rig.client.locations().len(), 1);
 }
