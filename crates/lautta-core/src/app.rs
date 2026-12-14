@@ -26,6 +26,7 @@ use crate::watch::{DirWatch, DirWatcher, WatchEvent, DIR_DEBOUNCE};
 use crate::workcopy::WorkingCopies;
 use async_trait::async_trait;
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -503,18 +504,22 @@ impl Core {
     pub async fn restore(&self, id: i64) -> Result<Uri> {
         let trash = self.trash.clone();
         let locations = self.locations.clone();
-        let item = tokio::task::spawn_blocking(move || {
+        let (item, put) = tokio::task::spawn_blocking(move || {
             let item = trash.get(id)?;
-            trash.restore(id, &|uri| locations.to_local_path(uri))?;
-            Ok::<_, Error>(item)
+            let put = trash.restore(id, &|uri| locations.to_local_path(uri))?;
+            Ok::<_, Error>((item, put))
         })
         .await
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
         let uri = item.original_uri;
-        if let Some(p) = uri.parent() {
-            self.invalidate(&p);
+        let Some(parent) = uri.parent() else {
+            return Ok(uri);
+        };
+        self.invalidate(&parent);
+        match put.file_name() {
+            Some(name) => parent.join(name.as_bytes()),
+            None => Ok(uri),
         }
-        Ok(uri)
     }
 
     fn plan_title(&self, plan: &Plan) -> String {

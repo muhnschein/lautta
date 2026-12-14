@@ -410,6 +410,38 @@ async fn summary_shows_origin_and_destination_as_tiles() {
 }
 
 #[tokio::test]
+async fn the_keep_both_name_a_conflict_offers_is_the_name_keep_both_gives_when_it_is_free() {
+    let h = home().await;
+    write(&h.root.join("Documents/backup.tar.gz"), b"1");
+    write(&h.root.join("Downloads/backup.tar.gz"), b"2");
+    write(&h.root.join("Documents/Holiday.2024/a.jpg"), b"1");
+    std::fs::create_dir_all(h.root.join("Downloads/Holiday.2024")).unwrap();
+    let mut plan = h
+        .core
+        .plan(
+            OperationKind::Copy,
+            vec![
+                uri("lautta://user-documents/backup.tar.gz"),
+                uri("lautta://user-documents/Holiday.2024"),
+            ],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let list = h.core.unresolved_conflicts(&plan);
+    let offered: Vec<_> = list.iter().map(|e| e.keep_both_name.as_str()).collect();
+    assert_eq!(offered, ["backup 2.tar.gz", "Holiday.2024 2"]);
+    for entry in &list {
+        h.core
+            .resolve_plan_conflict(&mut plan, entry.index, ConflictChoice::KeepBoth, false)
+            .await
+            .unwrap();
+        let got = plan.items[entry.index].dst.name().unwrap();
+        assert_eq!(got, entry.keep_both_name.as_bytes());
+    }
+}
+
+#[tokio::test]
 async fn recently_deleted_entries_restore_and_empty() {
     let h = home().await;
     write(&h.root.join("Documents/Uni/old.txt"), b"1");
@@ -442,6 +474,22 @@ async fn recently_deleted_entries_restore_and_empty() {
     assert_eq!(h.core.empty_trash().unwrap(), 1);
     assert!(h.core.trash_entries(now).unwrap().is_empty());
     assert_eq!(h.core.trash.total_size().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn restoring_onto_a_taken_name_brings_the_item_back_beside_it() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"old");
+    h.core
+        .delete(&[uri("lautta://user-documents/a.txt")])
+        .await
+        .unwrap();
+    write(&h.root.join("Documents/a.txt"), b"new");
+    let id = h.core.trash.list().unwrap()[0].id;
+    let back = h.core.restore(id).await.unwrap();
+    assert_eq!(back, uri("lautta://user-documents/a%202.txt"));
+    assert_eq!(std::fs::read(h.root.join("Documents/a 2.txt")).unwrap(), b"old");
+    assert_eq!(std::fs::read(h.root.join("Documents/a.txt")).unwrap(), b"new");
 }
 
 #[tokio::test]

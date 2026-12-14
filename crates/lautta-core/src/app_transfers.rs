@@ -7,6 +7,7 @@ use crate::date_group::DateGroup;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
 use crate::ops::{Conflict, ConflictChoice, OperationKind};
+use crate::transfer::exec::keep_both_guess;
 use crate::transfer::model::operation_name;
 use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
 use crate::uri::Uri;
@@ -134,6 +135,7 @@ pub struct QuestionAbout {
     pub destination: String,
     pub source_look: RecentLook,
     pub destination_look: RecentLook,
+    pub keep_both_name: String,
 }
 
 pub fn conflict_json(id: TransferId, item: u32, about: &QuestionAbout, c: &Conflict) -> serde_json::Value {
@@ -147,6 +149,7 @@ pub fn conflict_json(id: TransferId, item: u32, about: &QuestionAbout, c: &Confl
         "destination": about.destination,
         "source_look": about.source_look,
         "destination_look": about.destination_look,
+        "keep_both_name": about.keep_both_name,
         "dst_is_dir": c.dst_is_dir,
         "src_is_dir": c.src_is_dir,
         "src_size": c.src_size,
@@ -406,6 +409,7 @@ impl Core {
                     about.destination = plan.dst.to_string();
                     about.source_look = self.item_look(&plan.src, c.src_is_dir, &settings);
                     about.destination_look = self.item_look(&plan.dst, c.dst_is_dir, &settings);
+                    about.keep_both_name = crate::vpath::display_name(&keep_both_guess(plan));
                 }
                 conflict_json(id, *seq, &about, c)
             })
@@ -699,12 +703,14 @@ mod tests {
             name: "a.txt".into(),
             kind: "move",
             open: 3,
+            keep_both_name: "a 2.txt".into(),
             ..QuestionAbout::default()
         };
         let j = conflict_json(7, 2, &about, &c);
         assert_eq!(j["transferId"], 7);
         assert_eq!(j["item"], 2);
         assert_eq!(j["name"], "a.txt");
+        assert_eq!(j["keep_both_name"], "a 2.txt");
         assert_eq!(j["kind"], "move");
         assert_eq!(j["open"], 3);
         assert_eq!(j["source_look"]["thumbnailSource"], "");

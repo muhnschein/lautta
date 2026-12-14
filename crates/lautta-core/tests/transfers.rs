@@ -13,8 +13,8 @@ use lautta_core::provider::{
 };
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
-    Engine, EngineConfig, EngineDeps, ItemState, ManualClock, TransferEvent, TransferId, TransferOptions,
-    TransferState, TransferSummary, Trasher, WaitReason,
+    Engine, EngineConfig, EngineDeps, ItemState, ManualClock, Store, TransferEvent, TransferId,
+    TransferOptions, TransferState, TransferSummary, Trasher, WaitReason,
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
@@ -1720,6 +1720,51 @@ async fn pause_while_a_folder_is_made_does_not_ask_about_it() {
         ],
     );
     pause_during_last_step("make_dir", "d", p).await;
+}
+
+#[tokio::test]
+async fn a_folder_item_is_saved_as_started_before_its_folder_is_made() {
+    let r = rig();
+    r.local.add_dir("d");
+    let saved = Arc::new(Mutex::new(None));
+    let (db, seen) = (r.db.clone(), saved.clone());
+    r.remote.call_on_next("make_dir", "d", move || {
+        let stored = Store::new(db).load_all().unwrap();
+        *seen.lock().unwrap() = Some(stored[0].items[0].temp_name.is_some());
+    });
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)],
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(*saved.lock().unwrap(), Some(true));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_restarted_after_a_crash_does_not_ask_about_the_folder_it_made() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+            item(LOCAL, "f", REMOTE, "d/f", Kind::File, 5),
+        ],
+    );
+    let hold = r.remote.hold_next("make_dir", "d");
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    hold.reached.await.unwrap();
+
+    let r2 = rig_on(r.db.clone(), r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(true).await.unwrap(), 1);
+    let s = settled_or_asking(&r2.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r2.engine.items(id));
+    assert_eq!(r2.remote.read_file("d/f").unwrap(), b"hello");
+    assert!(!r2.remote.exists("d 2"));
+    drop(hold.release);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

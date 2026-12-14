@@ -591,6 +591,71 @@ fn restore_never_overwrites() {
 }
 
 #[test]
+fn restore_beside_a_new_item_of_the_same_name_keeps_both() {
+    for e in both() {
+        let f = e.put("doc.tar.gz", "old");
+        let item = e.trash(&f, "doc.tar.gz").unwrap();
+        std::fs::write(&f, "new occupant").unwrap();
+        e.put("doc 2.tar.gz", "earlier copy");
+        let dest = e.trash.restore(item.id, &e.resolve()).unwrap();
+        assert_eq!(dest, e.loc.join("doc 3.tar.gz"));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        assert_eq!(std::fs::read(&f).unwrap(), b"new occupant");
+        assert_eq!(
+            std::fs::read(e.loc.join("doc 2.tar.gz")).unwrap(),
+            b"earlier copy"
+        );
+        assert!(e.trash.list().unwrap().is_empty());
+        assert!(!item.stored_path().exists());
+
+        let d = e.loc.join("Holiday.2024");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("a.jpg"), "1").unwrap();
+        let folder = e.trash(&d, "Holiday.2024").unwrap();
+        std::fs::create_dir(&d).unwrap();
+        let back = e.trash.restore(folder.id, &e.resolve()).unwrap();
+        assert_eq!(back, e.loc.join("Holiday.2024 2"));
+        assert_eq!(std::fs::read(back.join("a.jpg")).unwrap(), b"1");
+        assert_eq!(names(&d), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn restore_beside_reports_what_stops_it_other_than_a_taken_name() {
+    let e = env();
+    let f = e.put("doc.txt", "old");
+    let item = e.trash(&f, "doc.txt").unwrap();
+    std::fs::write(&f, "new occupant").unwrap();
+    let trash = Trash {
+        rename: |from, to| {
+            if to.ends_with("doc 2.txt") {
+                Err(Error::kind(ErrorKind::PermissionDenied))
+            } else {
+                move_without_replace(from, to)
+            }
+        },
+        ..e.trash.clone()
+    };
+    let err = trash.restore(item.id, &e.resolve()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::PermissionDenied);
+    assert_eq!(names(&e.loc), ["doc.txt"]);
+    assert_eq!(trash.list().unwrap().len(), 1, "still in the trash");
+}
+
+#[test]
+fn restore_under_a_folder_that_became_a_file_says_the_name_is_taken() {
+    let e = env();
+    let f = e.put("sub/doc.txt", "old");
+    let item = e.trash(&f, "sub/doc.txt").unwrap();
+    std::fs::remove_dir(e.loc.join("sub")).unwrap();
+    std::fs::write(e.loc.join("sub"), "a file now").unwrap();
+    let err = e.trash.restore(item.id, &e.resolve()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::AlreadyExists);
+    assert_eq!(names(&e.loc), ["sub"]);
+    assert_eq!(e.trash.list().unwrap().len(), 1);
+}
+
+#[test]
 fn restore_recreates_missing_folders_and_reports_missing_locations() {
     for e in both() {
         let f = e.put("gone-dir/deeper/f", "x");

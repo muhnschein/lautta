@@ -62,15 +62,17 @@ fn choices_for(c: &Conflict, same_item: bool) -> Vec<ConflictChoice> {
         return vec![KeepBoth, Skip];
     }
     if c.src_is_dir && c.dst_is_dir {
-        return vec![Merge, KeepBoth, Skip, Replace];
+        return vec![Merge, KeepBoth, Skip];
+    }
+    if c.src_is_dir || c.dst_is_dir {
+        return vec![KeepBoth, Skip];
     }
     let mut out = Vec::new();
     if c.resumable {
         out.push(Resume);
     }
     out.extend([KeepBoth, Skip]);
-    let both_files = !c.src_is_dir && !c.dst_is_dir;
-    if both_files && c.src_mtime_ms.is_some() && c.dst_mtime_ms.is_some() {
+    if c.src_mtime_ms.is_some() && c.dst_mtime_ms.is_some() {
         out.push(ReplaceIfNewer);
     }
     out.push(Replace);
@@ -95,14 +97,11 @@ pub enum ConflictType {
 
 impl ConflictType {
     pub fn of(c: &Conflict) -> ConflictType {
-        if !c.choices.contains(&ConflictChoice::Replace) {
-            ConflictType::SameItem
-        } else if c.src_is_dir && c.dst_is_dir {
-            ConflictType::FolderOnFolder
-        } else if !c.src_is_dir && !c.dst_is_dir {
-            ConflictType::FileOnFile
-        } else {
-            ConflictType::Mismatch
+        match (c.src_is_dir, c.dst_is_dir) {
+            (true, false) | (false, true) => ConflictType::Mismatch,
+            (true, true) if c.choices.contains(&ConflictChoice::Merge) => ConflictType::FolderOnFolder,
+            (false, false) if c.choices.contains(&ConflictChoice::Replace) => ConflictType::FileOnFile,
+            _ => ConflictType::SameItem,
         }
     }
 }
@@ -198,9 +197,7 @@ async fn apply_one(
             let new_dst = keep_both_dst(plan, index, resolver, names).await?;
             move_subtree(&mut plan.items[index..end], &old_dst, &new_dst);
         }
-        ConflictChoice::Skip | ConflictChoice::Replace => {
-            mark_children(&mut plan.items[index + 1..end], choice)
-        }
+        ConflictChoice::Skip => mark_children(&mut plan.items[index + 1..end], choice),
         _ => {}
     }
     Ok(1)
@@ -374,11 +371,11 @@ mod tests {
     #[test]
     fn folder_and_mismatch_choices() {
         let c = make_conflict(DIR, DIR, ctx(true));
-        assert_eq!(c.choices, vec![Merge, KeepBoth, Skip, Replace]);
+        assert_eq!(c.choices, vec![Merge, KeepBoth, Skip]);
         let c = make_conflict(DIR, file(1, 1), ctx(true));
-        assert_eq!(c.choices, vec![KeepBoth, Skip, Replace]);
+        assert_eq!(c.choices, vec![KeepBoth, Skip]);
         let c = make_conflict(file(1, 1), DIR, ctx(true));
-        assert_eq!(c.choices, vec![KeepBoth, Skip, Replace]);
+        assert_eq!(c.choices, vec![KeepBoth, Skip]);
         assert!(!c.resumable);
     }
 
@@ -392,7 +389,7 @@ mod tests {
         for (src, dst) in [(file(100, 1), dir), (dir, file(10, 1))] {
             let c = make_conflict(src, dst, ctx(true));
             assert!(!c.resumable);
-            assert_eq!(c.choices, vec![KeepBoth, Skip, Replace]);
+            assert_eq!(c.choices, vec![KeepBoth, Skip]);
         }
     }
 
@@ -425,6 +422,36 @@ mod tests {
         assert_eq!(c.choices, vec![KeepBoth, Skip]);
         assert!(!c.resumable);
         assert_eq!(ConflictType::of(&c), ConflictType::SameItem);
+    }
+
+    #[test]
+    fn conflict_types_stay_apart_now_that_folders_offer_no_replace() {
+        let same = ConflictContext {
+            same_item: true,
+            ..ConflictContext::default()
+        };
+        let add_only = ConflictContext {
+            dest_add_only: true,
+            ..ConflictContext::default()
+        };
+        let cases = [
+            (
+                make_conflict(file(1, 1), file(2, 2), ctx(false)),
+                ConflictType::FileOnFile,
+            ),
+            (make_conflict(DIR, DIR, ctx(false)), ConflictType::FolderOnFolder),
+            (make_conflict(DIR, DIR, add_only), ConflictType::FolderOnFolder),
+            (make_conflict(DIR, file(1, 1), ctx(false)), ConflictType::Mismatch),
+            (make_conflict(file(1, 1), DIR, ctx(false)), ConflictType::Mismatch),
+            (
+                make_conflict(file(1, 1), file(2, 2), same),
+                ConflictType::SameItem,
+            ),
+            (make_conflict(DIR, DIR, same), ConflictType::SameItem),
+        ];
+        for (c, want) in cases {
+            assert_eq!(ConflictType::of(&c), want, "{c:?}");
+        }
     }
 
     #[test]
@@ -677,22 +704,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skip_and_replace_on_folder_mark_children() {
+    async fn skip_on_folder_marks_children_and_replace_is_not_offered() {
         let mem = MemoryProvider::default();
         let r = resolver(&mem);
-        for choice in [Skip, Replace] {
-            let mut plan = plan_of(vec![
-                item("s/d", "dst/d", Kind::Dir, dd()),
-                item("s/d/x", "dst/d/x", Kind::File, ff()),
-                item("s/d/y", "dst/d/y", Kind::File, None),
-                item("s/e", "dst/e", Kind::File, ff()),
-            ]);
-            resolve(&mut plan, 0, choice, false, &r).await.unwrap();
-            assert_eq!(plan.items[1].resolution, Some(choice));
-            assert_eq!(plan.items[2].resolution, None);
-            assert_eq!(plan.items[3].resolution, None);
-            assert!(plan.items[1].conflict.is_some());
-        }
+        let mut plan = plan_of(vec![
+            item("s/d", "dst/d", Kind::Dir, dd()),
+            item("s/d/x", "dst/d/x", Kind::File, ff()),
+            item("s/d/y", "dst/d/y", Kind::File, None),
+            item("s/e", "dst/e", Kind::File, ff()),
+        ]);
+        let refused = resolve(&mut plan, 0, Replace, false, &r).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::InvalidArgument);
+        assert_eq!(plan.items[0].resolution, None);
+        resolve(&mut plan, 0, Skip, false, &r).await.unwrap();
+        assert_eq!(plan.items[1].resolution, Some(Skip));
+        assert_eq!(plan.items[2].resolution, None);
+        assert_eq!(plan.items[3].resolution, None);
+        assert!(plan.items[1].conflict.is_some());
     }
 
     #[tokio::test]

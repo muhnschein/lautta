@@ -142,6 +142,10 @@ fn fails_one_entry(e: &Error) -> bool {
     )
 }
 
+async fn link_gone(provider: &dyn Provider, path: &VPath) -> bool {
+    matches!(provider.stat(path, false, Lane::Bulk).await, Err(e) if e.kind == ErrorKind::NotFound)
+}
+
 pub(crate) type Print = Option<u64>;
 
 pub(crate) fn listing_print(listing: &[Entry], hidden_links: bool) -> Print {
@@ -611,6 +615,7 @@ impl Scan<'_> {
         }
         let link_depth = frame.link_depth + 1;
         if link_depth > MAX_LINK_DEPTH {
+            self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::LinkLoop))?;
             return Ok(None);
         }
         let resolved = if frame.through_link {
@@ -635,7 +640,9 @@ impl Scan<'_> {
         }
         let target = match provider.stat(&node.src.path, true, Lane::Bulk).await {
             Ok(e) => e,
-            Err(e) if e.kind == ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind == ErrorKind::NotFound && link_gone(&*provider, &node.src.path).await => {
+                return Ok(None)
+            }
             Err(e) if fails_one_entry(&e) => {
                 self.add_failed(&node.src, &node.entry, parent, e)?;
                 return Ok(None);
@@ -643,6 +650,7 @@ impl Scan<'_> {
             Err(e) => return Err(e.about(&node.src)),
         };
         if target.kind == Kind::Symlink {
+            self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::NotFound))?;
             return Ok(None);
         }
         let followed_link = link.clone();
@@ -797,6 +805,7 @@ pub fn resolve_link(real: &VPath, target: &[u8]) -> Option<VPath> {
 
 #[cfg(test)]
 mod tests {
+    use super::entry_failure_tests::{failed, ok, rows};
     use super::*;
     use crate::ops::ConflictChoice;
     use crate::provider::memory::MemoryProvider;
@@ -1473,11 +1482,67 @@ mod tests {
     #[tokio::test]
     async fn a_link_that_vanishes_before_it_is_followed_is_skipped() {
         let (mem, r) = link_to_file();
-        mem.fail_next("stat", "s/l", Error::kind(ErrorKind::NotFound));
+        for _ in 0..2 {
+            mem.fail_next("stat", "s/l", Error::kind(ErrorKind::NotFound));
+        }
         let p = plan_with(OperationKind::Copy, &["s"], "dst", &r, &follow())
             .await
             .unwrap();
         assert_eq!(dsts(&p), vec!["dst/s", "dst/s/a"]);
+    }
+
+    #[tokio::test]
+    async fn a_broken_link_is_a_failed_item_not_dropped() {
+        let (mem, r) = setup();
+        mem.add_file("s/d/a.txt", b"1", 1);
+        mem.add_symlink("s/d/broken", "missing");
+        mem.add_dir("dst");
+        let p = plan_with(OperationKind::Copy, &["s/d"], "dst", &r, &follow())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("dst/d"),
+                ok("dst/d/a.txt"),
+                failed("dst/d/broken", ErrorKind::NotFound)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_link_whose_target_is_missing_is_a_failed_item_not_dropped() {
+        let (mem, r) = link_to_file();
+        mem.fail_next("stat", "s/l", Error::kind(ErrorKind::NotFound));
+        let p = plan_with(OperationKind::Copy, &["s"], "dst", &r, &follow())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![ok("dst/s"), ok("dst/s/a"), failed("dst/s/l", ErrorKind::NotFound)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_broken_link_in_a_phone_folder_is_a_failed_item_not_dropped() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("s/d")).unwrap();
+        std::fs::create_dir(d.path().join("dst")).unwrap();
+        std::fs::write(d.path().join("s/d/a.txt"), b"1").unwrap();
+        std::os::unix::fs::symlink("missing", d.path().join("s/d/broken")).unwrap();
+        let local = crate::provider::local::LocalProvider::new(d.path().to_path_buf());
+        let r = StaticResolver::default().with("m", Arc::new(local));
+        let p = plan_with(OperationKind::Copy, &["s/d"], "dst", &r, &follow())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("dst/d"),
+                ok("dst/d/a.txt"),
+                failed("dst/d/broken", ErrorKind::NotFound)
+            ]
+        );
     }
 
     #[tokio::test]
@@ -1551,7 +1616,6 @@ mod tests {
         src.add_file("a/x", b"1", 1);
         src.add_symlink("a/loop", "..");
         src.add_symlink("a/self", "/a");
-        src.add_symlink("a/dangling", "nowhere");
         let dst = MemoryProvider::default();
         dst.add_dir("d");
         let r = StaticResolver::default()
@@ -1703,9 +1767,13 @@ mod tests {
         let p = plan_with(OperationKind::Copy, &["s"], "dst", &r, &follow())
             .await
             .unwrap();
-        let deepest = p.items.iter().map(|i| i.dst.path.depth()).max().unwrap();
+        let followed = p.items.iter().filter(|i| i.failure.is_none());
+        let deepest = followed.map(|i| i.dst.path.depth()).max().unwrap();
         assert_eq!(deepest, 2 + MAX_LINK_DEPTH);
         assert!(!dsts(&p).iter().any(|d| d.ends_with("leaf")));
+        let failed: Vec<_> = p.items.iter().filter_map(|i| i.failure.as_deref()).collect();
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert!(failed[0].starts_with("LinkLoop"), "{failed:?}");
     }
 
     #[test]
@@ -1841,7 +1909,7 @@ mod entry_failure_tests {
         run(OperationKind::Copy, srcs, uri("d", "d"), r, opts).await
     }
 
-    fn rows(p: &Plan) -> Vec<(String, Option<String>)> {
+    pub(super) fn rows(p: &Plan) -> Vec<(String, Option<String>)> {
         p.items
             .iter()
             .map(|i| {
@@ -1859,11 +1927,11 @@ mod entry_failure_tests {
             .collect()
     }
 
-    fn ok(path: &str) -> (String, Option<String>) {
+    pub(super) fn ok(path: &str) -> (String, Option<String>) {
         (path.to_owned(), None)
     }
 
-    fn failed(path: &str, kind: ErrorKind) -> (String, Option<String>) {
+    pub(super) fn failed(path: &str, kind: ErrorKind) -> (String, Option<String>) {
         (path.to_owned(), Some(kind.name().to_owned()))
     }
 
@@ -2133,7 +2201,9 @@ mod entry_failure_tests {
         let names: Vec<String> = rows(&p).into_iter().map(|(d, _)| d).collect();
         assert!(names.contains(&"d/links/photos/me.jpg".to_owned()), "{names:?}");
         assert!(names.contains(&"d/links/home/me.jpg".to_owned()), "{names:?}");
-        assert!(p.items.iter().all(|i| i.failure.is_none()));
+        let failed: Vec<_> = p.items.iter().filter(|i| i.failure.is_some()).collect();
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert_eq!(failed[0].dst.path.display(), "d/links/os-release.txt");
     }
 
     #[tokio::test]
