@@ -2837,5 +2837,19 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n item will be deleted. This can&apos;t be undone.</numerusform>
+            <numerusform>%n items will be deleted. This can&apos;t be undone.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n other item will be moved to Trash.</numerusform>
+            <numerusform>%n other items will be moved to Trash.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

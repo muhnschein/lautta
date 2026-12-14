@@ -2734,5 +2734,17 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Бу файлны ачып булмый. Ул Lautta укый алмый торган ысул белән төрелгән.</translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n элемент бетереләчәк. Моны кире кайтарып булмый.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Калган %n элемент Кәрзингә күчереләчәк.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

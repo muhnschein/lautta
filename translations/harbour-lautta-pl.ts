@@ -2850,5 +2850,21 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Nie można otworzyć tego pliku. Jest spakowany w sposób, którego Lautta nie potrafi odczytać.</translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n element zostanie usunięty. Tego nie da się cofnąć.</numerusform>
+            <numerusform>%n elementy zostaną usunięte. Tego nie da się cofnąć.</numerusform>
+            <numerusform>%n elementów zostanie usuniętych. Tego nie da się cofnąć.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Jeszcze %n element zostanie przeniesiony do Kosza.</numerusform>
+            <numerusform>Jeszcze %n elementy zostaną przeniesione do Kosza.</numerusform>
+            <numerusform>Jeszcze %n elementów zostanie przeniesionych do Kosza.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

@@ -2850,5 +2850,21 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Nepavyksta atverti šio failo. Jis supakuotas būdu, kurio Lautta negali perskaityti.</translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n elementas bus ištrintas. To nebus galima atšaukti.</numerusform>
+            <numerusform>%n elementai bus ištrinti. To nebus galima atšaukti.</numerusform>
+            <numerusform>%n elementų bus ištrinta. To nebus galima atšaukti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Dar %n elementas bus perkeltas į šiukšlinę.</numerusform>
+            <numerusform>Dar %n elementai bus perkelti į šiukšlinę.</numerusform>
+            <numerusform>Dar %n elementų bus perkelta į šiukšlinę.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

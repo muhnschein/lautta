@@ -2908,5 +2908,23 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Te datoteke ni mogoče odpreti. Stisnjena je na način, ki ga Lautta ne zna prebrati.</translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n element bo izbrisan. Tega ni mogoče razveljaviti.</numerusform>
+            <numerusform>%n elementa bosta izbrisana. Tega ni mogoče razveljaviti.</numerusform>
+            <numerusform>%n elementi bodo izbrisani. Tega ni mogoče razveljaviti.</numerusform>
+            <numerusform>%n elementov bo izbrisanih. Tega ni mogoče razveljaviti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Še %n element bo premaknjen v Smeti.</numerusform>
+            <numerusform>Še %n elementa bosta premaknjena v Smeti.</numerusform>
+            <numerusform>Še %n elementi bodo premaknjeni v Smeti.</numerusform>
+            <numerusform>Še %n elementov bo premaknjenih v Smeti.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

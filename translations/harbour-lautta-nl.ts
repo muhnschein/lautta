@@ -2792,5 +2792,19 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Kan dit bestand niet openen. Het is ingepakt op een manier die Lautta niet kan lezen.</translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n item wordt verwijderd. Dit kan niet ongedaan worden gemaakt.</numerusform>
+            <numerusform>%n items worden verwijderd. Dit kan niet ongedaan worden gemaakt.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n ander item wordt naar Prullenbak verplaatst.</numerusform>
+            <numerusform>%n andere items worden naar Prullenbak verplaatst.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

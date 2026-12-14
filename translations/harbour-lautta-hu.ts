@@ -2734,5 +2734,17 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Ez a fájl nem nyitható meg. Olyan módon van tömörítve, amelyet a Lautta nem tud olvasni.</translation>
     </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n elem törlődik. Ez nem vonható vissza.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>További %n elem a Kukába kerül.</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>
