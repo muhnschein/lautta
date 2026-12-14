@@ -105,6 +105,7 @@ pub struct RemoteLocation {
     pub user: Option<String>,
     pub account_id: Option<i64>,
     pub start_path: VPath,
+    pub absolute_paths: bool,
     pub url: Option<String>,
     pub attention: Attention,
     pub connection: ConnectionState,
@@ -135,6 +136,7 @@ impl RemoteLocation {
     pub fn from_wire(w: &WireLocation) -> RemoteLocation {
         let str_of = |k: &str| w.info.get(k).and_then(|v| value_str(v));
         let int_of = |k: &str| w.info.get(k).and_then(|v| value_i64(v));
+        let path = w.info.get("path").and_then(|v| value_bytes(v));
         RemoteLocation {
             id: location_id(&w.id),
             bridge_id: w.id.clone(),
@@ -144,12 +146,11 @@ impl RemoteLocation {
             port: int_of("port").and_then(|p| u16::try_from(p).ok()),
             user: str_of("user"),
             account_id: int_of("accountId"),
-            start_path: w
-                .info
-                .get("path")
-                .and_then(|v| value_bytes(v))
-                .and_then(|b| VPath::parse(&b).ok())
+            start_path: path
+                .as_deref()
+                .and_then(|b| VPath::parse(b).ok())
                 .unwrap_or_default(),
+            absolute_paths: path.as_deref().is_some_and(|b| b.first() == Some(&b'/')),
             url: str_of("url"),
             attention: str_of("attention").map_or(Attention::None, |a| Attention::from_wire(&a)),
             connection: connection_from_wire(
@@ -310,6 +311,7 @@ mod tests {
         assert_eq!(loc.user.as_deref(), Some("me"));
         assert_eq!(loc.account_id, Some(7));
         assert_eq!(loc.start_path.as_bytes(), b"docs/x");
+        assert!(loc.absolute_paths);
         assert_eq!(loc.attention, Attention::AuthFailed);
         assert_eq!(loc.url.as_deref(), Some("sftp://nas.local/"));
         assert_eq!(loc.connection, ConnectionState::Unknown, "no state was sent");
@@ -365,6 +367,12 @@ mod tests {
         assert_eq!(loc.host, "");
         assert_eq!(loc.attention, Attention::None);
         assert!(loc.start_path.is_root());
+        assert!(!loc.absolute_paths);
+        let relative = RemoteLocation::from_wire(&wire(OptsBuilder::new().bytes("path", b"docs/x")));
+        assert_eq!(
+            (relative.start_path.as_bytes(), relative.absolute_paths),
+            (&b"docs/x"[..], false)
+        );
         let odd = RemoteLocation::from_wire(&wire(
             OptsBuilder::new().int("port", 70_000).str("attention", "mystery"),
         ));
