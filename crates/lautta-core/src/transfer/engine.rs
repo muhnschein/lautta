@@ -1025,7 +1025,7 @@ impl Inner {
     }
 
     fn on_progress(&self, id: TransferId, seq: u32, done: u64) {
-        let now = self.deps.clock.now_ms();
+        let now = self.deps.clock.monotonic_ms();
         let mut st = self.lock();
         let due = st.throttle.due(id, now);
         let Some(live) = st.live.get_mut(&id).filter(|l| l.running.contains_key(&seq)) else {
@@ -1121,7 +1121,7 @@ impl Inner {
         if let Some(live) = st.live.get(&id) {
             self.emit(TransferEvent::Changed(id));
             let summary = live.summary();
-            if st.throttle.due(id, self.deps.clock.now_ms()) {
+            if st.throttle.due(id, self.deps.clock.monotonic_ms()) {
                 self.send(Write::Summary(summary));
             }
         }

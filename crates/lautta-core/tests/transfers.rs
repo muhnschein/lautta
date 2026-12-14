@@ -1348,6 +1348,45 @@ async fn progress_events_count_bytes_up_to_the_file_size() {
 }
 
 #[tokio::test]
+async fn progress_and_speed_go_on_after_the_clock_jumps_back() {
+    let r = rig();
+    r.local.add_file("f1", b"hello", 1);
+    r.local.add_file("f2", b"hello", 1);
+    let hold = r.remote.hold_next("stat", "f2");
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "f1", REMOTE, "f1", Kind::File, 5),
+            item(LOCAL, "f2", REMOTE, "f2", Kind::File, 5),
+        ],
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    hold.reached.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        r.engine.wait_for(id, |s| s.items_done == 1),
+    )
+    .await
+    .expect("f1 lands")
+    .unwrap();
+    let mut rx = r.engine.subscribe();
+    r.clock.set(1_700_000_000_000 - 60_000);
+    r.clock.advance(1_000);
+    hold.release.send(()).unwrap();
+    settled(&r.engine, id).await;
+    let rates: Vec<u64> = drain(&mut rx)
+        .into_iter()
+        .filter_map(|e| match e {
+            TransferEvent::Progress { id: i, rate, .. } if i == id => Some(rate),
+            _ => None,
+        })
+        .collect();
+    assert!(!rates.is_empty(), "no progress after the jump");
+    assert!(rates.iter().any(|r| *r > 0), "speed froze: {rates:?}");
+}
+
+#[tokio::test]
 async fn unknown_locations_fail_the_item_not_the_engine() {
     let r = rig();
     let p = plan(
