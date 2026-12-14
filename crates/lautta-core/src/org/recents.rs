@@ -173,13 +173,20 @@ impl Recents {
                 (display_name(name), new.to_string()),
             )?;
         }
+        rewrite_uris(&conn, "reading_positions", old, new)?;
         Ok(n)
     }
 
     pub fn forget(&self, uri: &Uri) -> Result<usize> {
-        Ok(self.db.lock().execute(
+        let conn = self.db.lock();
+        let (exact, below) = (uri.to_string(), descendant_prefix(uri));
+        conn.execute(
+            "DELETE FROM reading_positions WHERE uri = ?1 OR substr(uri, 1, length(?2)) = ?2",
+            (&exact, &below),
+        )?;
+        Ok(conn.execute(
             "DELETE FROM recents WHERE uri = ?1 OR substr(uri, 1, length(?2)) = ?2",
-            (uri.to_string(), descendant_prefix(uri)),
+            (&exact, &below),
         )?)
     }
 
@@ -398,6 +405,46 @@ mod tests {
                 pair("lautta://x/ab", "ab")
             ]
         );
+    }
+
+    #[test]
+    fn a_reading_position_follows_its_pdf_when_it_moves() {
+        let r = store();
+        let (a, inside, other) = (
+            u("lautta://x/a.pdf"),
+            u("lautta://x/d/b.pdf"),
+            u("lautta://x/ab.pdf"),
+        );
+        r.set_page(&a, 5).unwrap();
+        r.set_page(&inside, 2).unwrap();
+        r.set_page(&other, 9).unwrap();
+        r.on_moved(&a, &u("lautta://x/sub/a.pdf")).unwrap();
+        r.on_moved(&u("lautta://x/d"), &u("lautta://x/e")).unwrap();
+        assert_eq!(r.page(&u("lautta://x/sub/a.pdf")).unwrap(), Some(5));
+        assert_eq!(
+            r.page(&u("lautta://x/e/b.pdf")).unwrap(),
+            Some(2),
+            "under a moved folder"
+        );
+        assert_eq!((r.page(&a).unwrap(), r.page(&inside).unwrap()), (None, None));
+        assert_eq!(r.page(&other).unwrap(), Some(9));
+    }
+
+    #[test]
+    fn a_reading_position_goes_with_a_forgotten_pdf() {
+        let r = store();
+        let (a, inside, other) = (
+            u("lautta://x/a.pdf"),
+            u("lautta://x/d/b.pdf"),
+            u("lautta://x/dd.pdf"),
+        );
+        for (uri, page) in [(&a, 5), (&inside, 2), (&other, 9)] {
+            r.set_page(uri, page).unwrap();
+        }
+        r.forget(&a).unwrap();
+        r.forget(&u("lautta://x/d")).unwrap();
+        assert_eq!((r.page(&a).unwrap(), r.page(&inside).unwrap()), (None, None));
+        assert_eq!(r.page(&other).unwrap(), Some(9));
     }
 
     #[test]
