@@ -63,6 +63,10 @@ fn decode_utf16(raw: &[u8], truncated: bool, unit: fn([u8; 2]) -> u16) -> (bool,
     let mut chars = char::decode_utf16(pairs.map(|p| unit([p[0], p[1]]))).peekable();
     while let Some(c) = chars.next() {
         match c {
+            Ok('\0') => {
+                valid = false;
+                text.push(char::REPLACEMENT_CHARACTER);
+            }
             Ok(c) => text.push(c),
             Err(_) if truncated && chars.peek().is_none() => {}
             Err(_) => {
@@ -287,6 +291,9 @@ mod tests {
         let doc = analyze(&cut_pair);
         assert!(!doc.valid_utf8, "a lone surrogate at the end of a whole file");
         assert_eq!(doc.text, "a\u{FFFD}");
+        let doc = analyze(b"\xFF\xFE\x00\x00\x00\x80");
+        assert!(!doc.valid_utf8, "binary that starts like UTF-16");
+        assert_eq!(doc.text, "\u{FFFD}\u{8000}");
         let mut odd = utf16("ab", true);
         odd.push(0);
         let doc = analyze(&odd);

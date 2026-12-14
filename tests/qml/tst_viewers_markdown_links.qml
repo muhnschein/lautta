@@ -68,6 +68,14 @@ ApplicationWindow {
             return
         }
         pageStack.pop(page, PageStackAction.Immediate)
+        page.follow("setup.apk")
+        if (!waitFor(function () { return settled() && pageStack.depth === 2 }, "the folder of a file Lautta can't show"))
+            return
+        if (pageStack.currentPage.uri !== App.parentUri("lautta://user-documents/setup.apk")) {
+            console.error("FAILED: a file Lautta can't show opens its folder, not another app: " + pageStack.currentPage.uri)
+            return
+        }
+        pageStack.pop(page, PageStackAction.Immediate)
         page.follow("https://example.org/phish?id=1")
         if (!waitFor(function () { return settled() && pageStack.depth === 2 }, "the web link's question"))
             return

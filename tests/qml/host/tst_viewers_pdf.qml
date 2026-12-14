@@ -51,7 +51,7 @@ Item {
         var notWeb = ["", "https://", "http://a b", "file:///etc/passwd", "javascript:alert(1)",
                       " https://a", "ftp://a", "mailto:a@b", "httpx://a",
                       "https://bank.example:x@evil.example/", "https://@evil.example/",
-                      "https://example.org/\u202egnp.exe", "https://exa\u200bmple.org/", "https:///x"]
+                      "https://example.org/\u202egnp.exe", "https://exa\u200bmple.org/", "https:///x", "https://a\u00a0b/"]
         for (var j = 0; j < notWeb.length; ++j)
             check(!PdfText.isWebLink(notWeb[j]), "not a web link: " + notWeb[j])
         var outline = [{ "page": 0 }, { "page": 2 }, { "page": -1 }, { "page": 2 }, { "page": 1 }, { "page": 5 }]

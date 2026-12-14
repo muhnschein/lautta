@@ -265,7 +265,7 @@ fn the_true_end_of_a_short_file_is_found_from_its_last_blocks() {
 
 #[test]
 fn a_wildly_wrong_size_costs_only_a_few_probes() {
-    let data = vec![3u8; 100];
+    let data = [3u8; 100];
     let mut probes = Vec::new();
     let mut r = RangeReader::new(1000 * BLOCK, u64::MAX, |off, max| {
         probes.push(off / BLOCK);

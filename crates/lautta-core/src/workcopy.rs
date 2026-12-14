@@ -606,6 +606,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_cancel_while_asking_the_server_before_a_refresh_keeps_the_copy() {
+        let r = rig();
+        r.remote.add_file("pic.jpg", b"v1", 1000);
+        let v1 = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap();
+        r.remote.add_file("pic.jpg", b"version two", 2000);
+        let e = cancel_while(&r, "stat", "pic.jpg").await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Canceled);
+        assert_eq!(downloads(&r), 1);
+        assert_eq!(std::fs::read(&v1.local_path).unwrap(), b"v1");
+    }
+
+    #[tokio::test]
     async fn a_cancel_while_waiting_behind_another_open_ends_at_once() {
         let r = rig();
         r.remote.add_file("f", b"data", 1000);

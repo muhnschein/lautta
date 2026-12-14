@@ -30,9 +30,9 @@ function notFound(pages) {
 }
 
 function isWebLink(url) {
-    var parts = /^https?:\/\/([^\/?#]*)\S*$/i.exec(url)
+    var parts = /^https?:\/\/([^\/?#\s]*)\S*$/i.exec(url)
     return parts !== null && parts[1] !== "" && parts[1].indexOf("@") < 0
-            && !/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(url)
+            && !/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(url)
 }
 
 function currentItem(outline, page) {

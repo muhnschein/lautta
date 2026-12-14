@@ -90,7 +90,7 @@ async fn large_and_binary_files_are_flagged() {
     let l = h.core.load_text(&uri("lautta://nv-nas/big.txt")).await.unwrap();
     assert!(l.doc.truncated, "1 MiB notice");
 
-    h.nas.add_file("bin.dat", &[0xff, 0xfe, 0x00, 0x80], 0);
+    h.nas.add_file("bin.dat", &[0x80, 0xfe, 0x00, 0xff], 0);
     let l = h.core.load_text(&uri("lautta://nv-nas/bin.dat")).await.unwrap();
     assert!(!l.doc.valid_utf8);
 
