@@ -7,7 +7,7 @@ use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
 use crate::provider::Lane;
 use crate::room::Room;
-use crate::transfer::{Engine, TransferId, TransferState, TransferSummary};
+use crate::transfer::{Engine, TransferId};
 use crate::uri::Uri;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -80,18 +80,11 @@ impl Drop for Held {
     }
 }
 
-fn may_read(engine: &Engine, s: &TransferSummary) -> bool {
-    match s.state {
-        TransferState::Failed => engine.can_retry(s.id),
-        state => !state.is_finished(),
-    }
-}
-
 fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
     engine
         .list()
         .into_iter()
-        .filter(|s| may_read(engine, s))
+        .filter(|s| engine.may_still_run(s.id))
         .filter(|s| engine.first_item(s.id).is_some_and(|p| p.src.location == id))
         .map(|s| s.id)
         .collect()
@@ -123,7 +116,7 @@ fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry
         let (open, engine, locations) = (open.clone(), engine.clone(), locations.clone());
         tokio::spawn(async move {
             for t in busy {
-                let _ = engine.wait_for(t, |s| !may_read(&engine, s)).await;
+                let _ = engine.wait_for(t, |s| !engine.may_still_run(s.id)).await;
             }
             open.with(|m| m.waiting.remove(&id));
             close_idle(&open, &engine, &locations);
@@ -165,8 +158,10 @@ impl Core {
                 self.held(&id)
             }
         };
-        self.open_archives.with(|m| m.stamps.insert(id.clone(), stamp));
-        self.locations.register(location, Arc::new(provider));
+        self.open_archives.with(|m| {
+            m.stamps.insert(id.clone(), stamp);
+            self.locations.register(location, Arc::new(provider));
+        });
         Ok((id, hold))
     }
 

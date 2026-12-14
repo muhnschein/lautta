@@ -378,14 +378,15 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    pub fn can_retry(&self, id: TransferId) -> bool {
+    pub fn may_still_run(&self, id: TransferId) -> bool {
         let st = self.inner.lock();
-        st.live.get(&id).is_some_and(|l| {
-            l.t.state == TransferState::Failed
-                && l.t
-                    .items
+        st.live.get(&id).is_some_and(|l| match l.t.state {
+            TransferState::Failed => {
+                l.t.items
                     .iter()
                     .any(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
+            }
+            state => !state.is_finished(),
         })
     }
 

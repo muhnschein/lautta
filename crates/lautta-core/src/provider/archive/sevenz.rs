@@ -26,14 +26,28 @@ fn key(password: Option<&Password>) -> sevenz_rust2::Password {
 }
 
 const MAX_LINK: u64 = 4096;
+const HEADER_MEMORY_KIB: usize = (DECODER_MEMORY / 1024) as usize;
 
 fn open(file: File, password: Option<&Password>) -> Result<ArchiveReader<File>> {
+    open_within(file, password, HEADER_MEMORY_KIB)
+}
+
+fn open_within(
+    mut file: File,
+    password: Option<&Password>,
+    header_kib: usize,
+) -> Result<ArchiveReader<File>> {
+    Archive::read_with_memory_limit(&mut file, &key(password), header_kib).map_err(map_err)?;
     ArchiveReader::new(file, key(password)).map_err(map_err)
 }
 
 fn map_err(err: sevenz_rust2::Error) -> Error {
     match err {
         sevenz_rust2::Error::PasswordRequired => Error::kind(ErrorKind::PasswordRequired),
+        sevenz_rust2::Error::MaxMemLimited { .. } => Error::new(
+            ErrorKind::TooMuchMemory,
+            "this archive needs more memory to unpack than Lautta allows",
+        ),
         sevenz_rust2::Error::MaybeBadPassword(_) => Error::kind(ErrorKind::WrongPassword),
         sevenz_rust2::Error::UnsupportedCompressionMethod(method) => {
             Error::new(ErrorKind::UnknownPacking, format!("7z method {method}"))
@@ -573,6 +587,19 @@ mod tests {
         assert_eq!(ln.link.as_deref(), Some(&b"dir"[..]));
         let stopped = index(File::open(&path).unwrap(), None, 10, &AtomicBool::new(true));
         assert_eq!(stopped.err().map(|e| e.kind), Some(ErrorKind::Canceled));
+    }
+
+    #[test]
+    fn a_7z_header_over_its_memory_limit_reads_as_too_much_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = solid(dir.path());
+        let kind = |kib| {
+            open_within(File::open(&path).unwrap(), None, kib)
+                .err()
+                .map(|e| e.kind)
+        };
+        assert_eq!(kind(0), Some(ErrorKind::TooMuchMemory));
+        assert_eq!(kind(HEADER_MEMORY_KIB), None);
     }
 
     #[test]

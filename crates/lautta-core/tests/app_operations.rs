@@ -1346,12 +1346,14 @@ async fn a_failed_copy_from_an_archive_keeps_it_open_until_retried() {
     assert!(h.core.location(&id).is_some(), "a retry can still read it");
     let changed = h.core.locations.subscribe();
     h.core.engine.retry_failed(t).unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(t, |s| s.state == TransferState::Completed)
-        .await
-        .unwrap();
+    let s = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        h.core.engine.wait_for(t, |s| s.state.is_finished()),
+    )
+    .await
+    .expect("the retry finishes")
+    .unwrap();
+    assert_eq!(s.state, TransferState::Completed, "{s:?}");
     assert_eq!(s.items_done, 1);
     until_closed(&h, &id, changed).await;
 }
@@ -1382,7 +1384,7 @@ async fn a_failed_transfer_that_cannot_be_retried_leaves_its_archive_closed() {
         .await
         .unwrap();
     assert_eq!(s.state, TransferState::Failed, "{s:?}");
-    assert!(!h.core.engine.can_retry(t), "only a refused item failed");
+    assert!(!h.core.engine.may_still_run(t), "only a refused item failed");
     let id = h.core.engine.first_item(t).unwrap().src.location;
     until_closed(&h, &id, changed).await;
 }
