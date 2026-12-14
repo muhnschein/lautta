@@ -3,7 +3,7 @@
 mod bridge_support;
 
 use bridge_support::{config, eventually};
-use lautta_bridge_proto::fake::FakeBridge;
+use lautta_bridge_proto::fake::{FakeBridge, InfoValue};
 use lautta_core::app::{Core, Started};
 use lautta_core::bridge::Level;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
@@ -58,6 +58,33 @@ async fn servers_are_locations() {
         .unwrap();
     assert_eq!(listing.len(), 1);
     assert_eq!(listing[0].name, b"a.jpg");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_absolute_start_folder_is_reached_from_the_server_root() {
+    let fake = FakeBridge::new();
+    fake.add_location(
+        "account:1",
+        "sftp",
+        "NAS",
+        vec![
+            ("kind".to_owned(), InfoValue::Str("account".into())),
+            ("host".to_owned(), InfoValue::Str("nas.home".into())),
+            ("path".to_owned(), InfoValue::Bytes(b"/srv/media".to_vec())),
+            ("accountId".to_owned(), InfoValue::Int(1)),
+        ],
+    )
+    .await;
+    fake.put_file("account:1", b"/srv/media/a.jpg", b"jpeg bytes");
+    fake.put_file("account:1", b"srv/media/in-home.jpg", b"wrong place");
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let start = Uri::parse("lautta://nv-account:1/srv/media").unwrap();
+    let listing = core.list(&start, |_| {}).await.unwrap();
+    let names: Vec<&[u8]> = listing.iter().map(|e| e.name.as_slice()).collect();
+    assert_eq!(names, [&b"a.jpg"[..]]);
+    let reader = core.open_reader(&start.join(b"a.jpg").unwrap()).await.unwrap();
+    assert_eq!(reader.read_at(0, 64).await.unwrap(), b"jpeg bytes");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

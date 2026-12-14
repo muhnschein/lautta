@@ -69,9 +69,18 @@ impl NetvfsProvider {
         self.client.files_link()
     }
 
+    fn wire(&self, path: &VPath) -> Vec<u8> {
+        let absolute = self.client.location(&self.loc).is_some_and(|l| l.absolute_paths);
+        if absolute {
+            [b"/", path.as_bytes()].concat()
+        } else {
+            path.as_bytes().to_vec()
+        }
+    }
+
     pub async fn remove_tree(&self, path: &VPath, progress: ProgressSink) -> Result<JobOutcome> {
         let link = self.link()?;
-        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), path.as_bytes().to_vec());
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(path));
         link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &progress)
             .await
     }
@@ -215,7 +224,7 @@ impl Provider for NetvfsProvider {
             let items: Vec<WireCheckItem> = chunk
                 .iter()
                 .map(|f| WireCheckItem {
-                    path: f.path.as_bytes().to_vec(),
+                    path: self.wire(&f.path),
                     etag: f.etag.clone().unwrap_or_default(),
                     mtime_ms: f.modified_ms.unwrap_or(-1),
                 })
@@ -232,33 +241,33 @@ impl Provider for NetvfsProvider {
         }
         let found = self
             .link()?
-            .search(&self.loc, root.as_bytes(), text, limit)
+            .search(&self.loc, &self.wire(root), text, limit)
             .await?;
         Ok(found_below(root, &found))
     }
 
     async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
-        self.link()?.list(&self.loc, dir.as_bytes(), lane, &out).await
+        self.link()?.list(&self.loc, &self.wire(dir), lane, &out).await
     }
 
     async fn stat(&self, path: &VPath, follow: bool, lane: Lane) -> Result<Entry> {
         let wire = rpc(self
             .link()?
             .proxy()
-            .stat(&self.loc, path.as_bytes(), follow, lane.wire())
+            .stat(&self.loc, &self.wire(path), follow, lane.wire())
             .await)?;
         Ok(entry_from_wire(&wire))
     }
 
     async fn read_link(&self, path: &VPath) -> Result<Vec<u8>> {
-        rpc(self.link()?.proxy().read_link(&self.loc, path.as_bytes()).await)
+        rpc(self.link()?.proxy().read_link(&self.loc, &self.wire(path)).await)
     }
 
     async fn make_dir(&self, path: &VPath, exclusive: bool) -> Result<()> {
         rpc(self
             .link()?
             .proxy()
-            .make_dir(&self.loc, path.as_bytes(), exclusive)
+            .make_dir(&self.loc, &self.wire(path), exclusive)
             .await)
     }
 
@@ -274,11 +283,15 @@ impl Provider for NetvfsProvider {
     }
 
     async fn remove_file(&self, path: &VPath) -> Result<()> {
-        rpc(self.link()?.proxy().remove_file(&self.loc, path.as_bytes()).await)
+        rpc(self
+            .link()?
+            .proxy()
+            .remove_file(&self.loc, &self.wire(path))
+            .await)
     }
 
     async fn remove_dir(&self, path: &VPath) -> Result<()> {
-        rpc(self.link()?.proxy().remove_dir(&self.loc, path.as_bytes()).await)
+        rpc(self.link()?.proxy().remove_dir(&self.loc, &self.wire(path)).await)
     }
 
     async fn rename(&self, from: &VPath, to: &VPath, mode: RenameMode) -> Result<()> {
@@ -286,7 +299,7 @@ impl Provider for NetvfsProvider {
         rpc(self
             .link()?
             .proxy()
-            .rename(&self.loc, from.as_bytes(), to.as_bytes(), replace)
+            .rename(&self.loc, &self.wire(from), &self.wire(to), replace)
             .await)
     }
 
@@ -305,7 +318,7 @@ impl Provider for NetvfsProvider {
         rpc(self
             .link()?
             .proxy()
-            .set_attributes(&self.loc, path.as_bytes(), &wire)
+            .set_attributes(&self.loc, &self.wire(path), &wire)
             .await)
     }
 
@@ -313,7 +326,7 @@ impl Provider for NetvfsProvider {
         rpc(self
             .link()?
             .proxy()
-            .make_symlink(&self.loc, target, link.as_bytes())
+            .make_symlink(&self.loc, target, &self.wire(link))
             .await)
     }
 
@@ -321,7 +334,7 @@ impl Provider for NetvfsProvider {
         rpc(self
             .link()?
             .proxy()
-            .make_hardlink(&self.loc, existing.as_bytes(), new_path.as_bytes())
+            .make_hardlink(&self.loc, &self.wire(existing), &self.wire(new_path))
             .await)
     }
 
@@ -332,7 +345,7 @@ impl Provider for NetvfsProvider {
         let link = self.link()?;
         let opened = rpc(link
             .proxy()
-            .open_read(&self.loc, path.as_bytes(), lane.wire())
+            .open_read(&self.loc, &self.wire(path), lane.wire())
             .await);
         let (handle, size) = match opened {
             Ok(opened) => opened,
@@ -341,7 +354,7 @@ impl Provider for NetvfsProvider {
         Ok(Box::new(NetvfsReadHandle {
             link,
             loc: self.loc.clone(),
-            path: path.clone(),
+            path: self.wire(path),
             lane,
             handle: AtomicU32::new(handle),
             reopening: tokio::sync::Mutex::new(()),
@@ -359,7 +372,7 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = upload_opts(&opts);
-        let (proxy, loc, dst) = (link.proxy().clone(), self.loc.clone(), dst.as_bytes().to_vec());
+        let (proxy, loc, dst) = (link.proxy().clone(), self.loc.clone(), self.wire(dst));
         let start = async move {
             let started = proxy.upload(&loc, &dst, Fd::from(&src), &wire).await;
             drop(src);
@@ -377,7 +390,7 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = download_opts(&opts);
-        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), src.as_bytes().to_vec());
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(src));
         let start = async move {
             let started = proxy.download(&loc, &path, Fd::from(&dst), &wire).await;
             drop(dst);
@@ -400,7 +413,7 @@ impl Provider for NetvfsProvider {
         rpc(self
             .link()?
             .proxy()
-            .server_copy(&self.loc, from.as_bytes(), to.as_bytes(), &wire)
+            .server_copy(&self.loc, &self.wire(from), &self.wire(to), &wire)
             .await)
     }
 
@@ -408,7 +421,7 @@ impl Provider for NetvfsProvider {
         let sum = rpc(self
             .link()?
             .proxy()
-            .checksum(&self.loc, path.as_bytes(), algorithm)
+            .checksum(&self.loc, &self.wire(path), algorithm)
             .await);
         match sum {
             Ok(sum) => Ok(sum),
@@ -417,7 +430,7 @@ impl Provider for NetvfsProvider {
     }
 
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo> {
-        let (free, total, used) = rpc(self.link()?.proxy().space_info(&self.loc, dir.as_bytes()).await)?;
+        let (free, total, used) = rpc(self.link()?.proxy().space_info(&self.loc, &self.wire(dir)).await)?;
         let n = |v: i64| u64::try_from(v).unwrap_or(0);
         Ok(SpaceInfo {
             free: n(free),
@@ -452,7 +465,7 @@ impl NetvfsProvider {
         Ok(Box::new(RangedReadHandle {
             link: self.link()?,
             loc: self.loc.clone(),
-            path: path.clone(),
+            path: self.wire(path),
             lane,
             size: entry.size,
             last: tokio::sync::Mutex::new(None),
@@ -486,7 +499,7 @@ impl Range {
 struct RangedReadHandle {
     link: Arc<Link>,
     loc: String,
-    path: VPath,
+    path: Vec<u8>,
     lane: Lane,
     size: Option<u64>,
     last: tokio::sync::Mutex<Option<Range>>,
@@ -507,11 +520,7 @@ impl RangedReadHandle {
             .int("offset", to_i64(offset))
             .int("size", to_i64(length))
             .build();
-        let (proxy, loc, path) = (
-            self.link.proxy().clone(),
-            self.loc.clone(),
-            self.path.as_bytes().to_vec(),
-        );
+        let (proxy, loc, path) = (self.link.proxy().clone(), self.loc.clone(), self.path.clone());
         let start = async move {
             let started = proxy.download(&loc, &path, Fd::from(&writer), &opts).await;
             drop(writer);
@@ -557,7 +566,7 @@ impl ReadHandle for RangedReadHandle {
 struct NetvfsReadHandle {
     link: Arc<Link>,
     loc: String,
-    path: VPath,
+    path: Vec<u8>,
     lane: Lane,
     handle: AtomicU32,
     reopening: tokio::sync::Mutex<()>,
@@ -579,7 +588,7 @@ impl NetvfsReadHandle {
         let (handle, size) = rpc(self
             .link
             .proxy()
-            .open_read(&self.loc, self.path.as_bytes(), self.lane.wire())
+            .open_read(&self.loc, &self.path, self.lane.wire())
             .await)?;
         if u64::try_from(size).ok() != self.size {
             self.close_later(handle);
