@@ -232,9 +232,8 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> RangeReader<F> {
             let Some(last) = self.size.checked_sub(1).map(|b| b / BLOCK) else {
                 break;
             };
-            let before = self.size;
             self.block(last)?;
-            if self.size == before || self.size > last * BLOCK {
+            if self.size > last * BLOCK {
                 break;
             }
         }
@@ -264,7 +263,8 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> Seek for RangeReader<F> {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let target = match to {
             SeekFrom::Start(n) => Some(n),
-            SeekFrom::End(d) => self.settle_end()?.checked_add_signed(d),
+            SeekFrom::End(d) if d < 0 => self.settle_end()?.checked_add_signed(d),
+            SeekFrom::End(d) => self.size.checked_add_signed(d),
             SeekFrom::Current(d) => self.pos.checked_add_signed(d),
         };
         self.pos = target.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;

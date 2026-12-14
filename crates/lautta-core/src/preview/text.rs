@@ -282,6 +282,11 @@ mod tests {
         let doc = analyze(&lone_surrogate);
         assert!(!doc.valid_utf8);
         assert_eq!(doc.text, "a\u{FFFD}b");
+        let mut cut_pair = utf16("a", false);
+        cut_pair.extend_from_slice(&[0x3D, 0xD8]);
+        let doc = analyze(&cut_pair);
+        assert!(!doc.valid_utf8, "a lone surrogate at the end of a whole file");
+        assert_eq!(doc.text, "a\u{FFFD}");
         let mut odd = utf16("ab", true);
         odd.push(0);
         let doc = analyze(&odd);

@@ -32,8 +32,14 @@ Page {
                 view.positionViewAtIndex(block, ListView.Beginning)
             break
         case "file":
+            var target = doc.linkedUri(link)
+            if (App.viewerFor(target, "") === "external")
+                Open.open(pageStack, App, App.parentUri(target), true, "", "", 0)
+            else
+                Open.open(pageStack, App, target, false, "", "", 0)
+            break
         case "folder":
-            Open.open(pageStack, App, doc.linkedUri(link), doc.linkKind(link) === "folder", "", "", 0)
+            Open.open(pageStack, App, doc.linkedUri(link), true, "", "", 0)
             break
         }
     }

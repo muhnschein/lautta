@@ -322,23 +322,39 @@ fn covers(preview: &[u8], target_size: u32) -> bool {
     dimensions(preview).is_ok_and(|(w, h)| w.max(h) >= target_size)
 }
 
-pub async fn remote_thumbnail(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<Vec<u8>> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteThumb {
+    pub bytes: Vec<u8>,
+    pub stand_in: bool,
+}
+
+pub async fn remote_thumb(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<RemoteThumb> {
     let head = read_all(handle, HEAD_BYTES).await?;
     let orientation = exif::orientation(&head);
     let preview = exif::exif_thumbnail(&head);
     if let Some(thumb) = preview.as_ref().filter(|t| covers(t, target_size)) {
-        if let Ok(done) = render_off_thread(thumb.clone(), target_size, orientation).await {
-            return Ok(done);
+        if let Ok(bytes) = render_off_thread(thumb.clone(), target_size, orientation).await {
+            return Ok(RemoteThumb {
+                bytes,
+                stand_in: false,
+            });
         }
     }
     match full_thumbnail(handle, target_size, max_bytes).await {
+        Ok(bytes) => Ok(RemoteThumb {
+            bytes,
+            stand_in: false,
+        }),
         Err(e) => match preview {
             Some(thumb) => render_off_thread(thumb, target_size, orientation)
                 .await
+                .map(|bytes| RemoteThumb {
+                    bytes,
+                    stand_in: true,
+                })
                 .map_err(|_| e),
             None => Err(e),
         },
-        done => done,
     }
 }
 
@@ -503,6 +519,9 @@ impl ThumbnailCache {
         index.entries.clear();
         index.order.clear();
         index.total = 0;
+        if let Err(e) = std::fs::create_dir_all(&self.dir) {
+            log::warn!("thumbnail folder not made again: {e}");
+        }
     }
 
     pub fn remove(&self, key: &str) {
@@ -716,6 +735,12 @@ mod tests {
     }
 
     const LIMIT: u64 = 20 * 1000 * 1000;
+
+    async fn remote_thumbnail(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<Vec<u8>> {
+        remote_thumb(handle, target_size, max_bytes)
+            .await
+            .map(|t| t.bytes)
+    }
 
     async fn handle_for(data: &[u8]) -> Box<dyn ReadHandle> {
         let mem = MemoryProvider::default();
@@ -1079,9 +1104,11 @@ mod tests {
     async fn an_exif_preview_smaller_than_the_target_is_not_used() {
         let file = photo_with_preview([250, 250, 0], [10, 200, 10]);
         for target in [256, 512] {
-            let out = remote_thumbnail(handle_for(&file).await.as_ref(), target, LIMIT)
+            let got = remote_thumb(handle_for(&file).await.as_ref(), target, LIMIT)
                 .await
                 .unwrap();
+            assert!(!got.stand_in);
+            let out = got.bytes;
             assert_eq!(dims(&out), (target, target * 3 / 4));
             assert!(
                 near_rgb(centre(&out), [10, 200, 10]),
@@ -1095,9 +1122,11 @@ mod tests {
     async fn an_exif_preview_as_big_as_the_target_is_used() {
         let file = photo_with_preview([250, 250, 0], [10, 200, 10]);
         for target in [128, 160] {
-            let out = remote_thumbnail(handle_for(&file).await.as_ref(), target, LIMIT)
+            let got = remote_thumb(handle_for(&file).await.as_ref(), target, LIMIT)
                 .await
                 .unwrap();
+            assert!(!got.stand_in);
+            let out = got.bytes;
             assert_eq!(dims(&out), (target, target * 3 / 4));
             assert!(
                 near_rgb(centre(&out), [250, 250, 0]),
@@ -1112,9 +1141,11 @@ mod tests {
         let file = photo_with_preview([250, 250, 0], [10, 200, 10]);
         let too_big = file.len() as u64 - 1;
         for max in [0, too_big] {
-            let out = remote_thumbnail(handle_for(&file).await.as_ref(), 512, max)
+            let got = remote_thumb(handle_for(&file).await.as_ref(), 512, max)
                 .await
                 .unwrap();
+            assert!(got.stand_in, "max {max}");
+            let out = got.bytes;
             assert_eq!(dims(&out), (160, 120), "max {max}");
             assert!(
                 near_rgb(centre(&out), [250, 250, 0]),

@@ -95,6 +95,16 @@ impl Drop for Turn {
     }
 }
 
+type Cancel<'a> = std::pin::Pin<&'a mut (dyn Future<Output = ()> + Send)>;
+
+async fn until<T>(cancel: Cancel<'_>, work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::select! {
+        biased;
+        () = cancel => Err(Error::kind(ErrorKind::Canceled)),
+        done = work => done,
+    }
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f)
         .await
@@ -147,14 +157,16 @@ impl WorkingCopies {
         &self,
         provider: &dyn Provider,
         remote: &Uri,
-        cancel: impl Future<Output = ()>,
+        cancel: impl Future<Output = ()> + Send,
     ) -> Result<WorkingCopy> {
+        let cancel = std::pin::pin!(cancel);
+        let mut cancel: Cancel<'_> = cancel;
         let turn = self.opening.join(remote.to_string());
-        let mut made = turn.slot.lock().await;
+        let mut made = until(cancel.as_mut(), async { Ok(turn.slot.lock().await) }).await?;
         if let Some(c) = made.as_ref() {
             return Ok(c.clone());
         }
-        let c = self.open_now(provider, remote, cancel).await?;
+        let c = self.open_now(provider, remote, cancel.as_mut()).await?;
         *made = Some(c.clone());
         Ok(c)
     }
@@ -163,12 +175,16 @@ impl WorkingCopies {
         &self,
         provider: &dyn Provider,
         remote: &Uri,
-        cancel: impl Future<Output = ()>,
+        mut cancel: Cancel<'_>,
     ) -> Result<WorkingCopy> {
         if let Some(existing) = self.reuse(remote).await? {
             return self.refresh(provider, existing, cancel).await;
         }
-        let entry = provider.stat(&remote.path, true, Lane::Interactive).await?;
+        let entry = until(
+            cancel.as_mut(),
+            provider.stat(&remote.path, true, Lane::Interactive),
+        )
+        .await?;
         if entry.kind == Kind::Dir {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
@@ -217,9 +233,13 @@ impl WorkingCopies {
         &self,
         provider: &dyn Provider,
         c: WorkingCopy,
-        cancel: impl Future<Output = ()>,
+        mut cancel: Cancel<'_>,
     ) -> Result<WorkingCopy> {
-        let entry = provider.stat(&c.remote.path, true, Lane::Interactive).await?;
+        let entry = until(
+            cancel.as_mut(),
+            provider.stat(&c.remote.path, true, Lane::Interactive),
+        )
+        .await?;
         let mut name = OsString::from(".");
         name.push(c.local_path.file_name().unwrap_or_default());
         name.push(".refresh");
@@ -400,13 +420,14 @@ async fn download(
     file: std::fs::File,
     local: &Path,
     expected: Option<u64>,
-    cancel: impl Future<Output = ()>,
+    cancel: Cancel<'_>,
 ) -> Result<()> {
     let fd = OwnedFd::from(file);
-    tokio::select! {
-        done = provider.download_into(&remote.path, fd, ReadOptions::default(), no_progress()) => done?,
-        () = cancel => return Err(Error::kind(ErrorKind::Canceled)),
-    }
+    until(
+        cancel,
+        provider.download_into(&remote.path, fd, ReadOptions::default(), no_progress()),
+    )
+    .await?;
     let path = local.to_owned();
     let (size, _) = blocking(move || local_stamp(&path)).await?;
     if expected.is_some_and(|e| e != size) {
@@ -527,7 +548,11 @@ mod tests {
     }
 
     async fn cancel_while_downloading(r: &Rig, path: &str) -> Result<WorkingCopy> {
-        let hold = r.remote.hold_next("download_into", path);
+        cancel_while(r, "download_into", path).await
+    }
+
+    async fn cancel_while(r: &Rig, op: &str, path: &str) -> Result<WorkingCopy> {
+        let hold = r.remote.hold_next(op, path);
         let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
         let (wc, remote, at) = (r.wc.clone(), r.remote.clone(), uri(path));
         let task = tokio::spawn(async move {
@@ -568,6 +593,36 @@ mod tests {
         let dir = v1.local_path.parent().unwrap();
         assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1, "no refresh leftovers");
         assert_eq!(r.wc.list().await.unwrap(), vec![v1]);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_asking_the_server_ends_at_once() {
+        let r = rig();
+        r.remote.add_file("slow.bin", b"data", 1000);
+        let e = cancel_while(&r, "stat", "slow.bin").await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Canceled);
+        assert_eq!(downloads(&r), 0);
+        assert!(r.wc.list().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_waiting_behind_another_open_ends_at_once() {
+        let r = rig();
+        r.remote.add_file("f", b"data", 1000);
+        let hold = r.remote.hold_next("stat", "f");
+        let first = spawn_open(&r, "f");
+        unhung(hold.reached).await.unwrap();
+        let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+        let u = uri("f");
+        let until = async move {
+            let _ = cancelled.await;
+        };
+        let mut second = std::pin::pin!(r.wc.open_for_view_until(&r.remote, &u, until));
+        assert!(futures_util::FutureExt::now_or_never(second.as_mut()).is_none());
+        cancel.send(()).unwrap();
+        assert_eq!(unhung(second).await.unwrap_err().kind, ErrorKind::Canceled);
+        drop(hold.release);
+        first.abort();
     }
 
     #[tokio::test]

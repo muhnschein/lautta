@@ -13,7 +13,7 @@ use crate::preview::text::{self as ptext, TextDoc};
 use crate::provider::{list_all, read_all, Lane, ProgressSink, Provider, ReadHandle, ReadOptions};
 use crate::sort::sort_permutation;
 use crate::thumbs::{
-    is_svg, remote_thumbnail, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
+    is_svg, remote_thumb, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
     ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES, MAX_SVG_THUMB_BYTES,
     THUMB_CACHE_BYTES, THUMB_SIZES,
 };
@@ -773,7 +773,11 @@ impl Previews {
                 } else {
                     MAX_REMOTE_THUMB_BYTES
                 };
-                remote_thumbnail(handle.as_ref(), size, max).await?
+                let made = remote_thumb(handle.as_ref(), size, max).await?;
+                if made.stand_in {
+                    return Ok(Arc::new(made.bytes));
+                }
+                made.bytes
             }
         };
         self.put(&key, &bytes);

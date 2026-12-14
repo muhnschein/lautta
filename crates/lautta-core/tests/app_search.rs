@@ -177,6 +177,8 @@ async fn clear_app_data_resets_the_thumbnail_index() {
     h.core.clear_app_data().unwrap();
     assert_eq!(previews.cache().total_bytes(), 0);
     assert!(!previews.cache().contains(&key));
+    previews.cache().put(&key, &[8u8; 50]).unwrap();
+    assert_eq!(previews.cache().get(&key), Some(vec![8u8; 50]));
 }
 
 #[tokio::test]

@@ -30,7 +30,9 @@ function notFound(pages) {
 }
 
 function isWebLink(url) {
-    return /^https?:\/\/\S+$/i.test(url)
+    var parts = /^https?:\/\/([^\/?#]*)\S*$/i.exec(url)
+    return parts !== null && parts[1] !== "" && parts[1].indexOf("@") < 0
+            && !/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(url)
 }
 
 function currentItem(outline, page) {
