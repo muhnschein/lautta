@@ -4,8 +4,8 @@ use crate::locations::ConnectionState;
 use crate::paths::AppPaths;
 use crate::uri::LocationId;
 use crate::vpath::VPath;
-pub use lautta_bridge_proto::access::Level;
-use lautta_bridge_proto::{
+pub use netvfs_bridge_proto::access::Level;
+use netvfs_bridge_proto::{
     access, drive_info, location_state, value_bool, value_bytes, value_i64, value_str, WireDrive,
     WireLocation, WireNearby,
 };
@@ -274,7 +274,7 @@ impl BridgeConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lautta_bridge_proto::{OptsBuilder, WireLocation};
+    use netvfs_bridge_proto::{OptsBuilder, WireLocation};
 
     fn wire(info: OptsBuilder) -> WireLocation {
         WireLocation {

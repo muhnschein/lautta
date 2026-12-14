@@ -5,7 +5,7 @@ use super::registry::Registry;
 use crate::entry::Entry;
 use crate::error::{Error, ErrorKind, Result};
 use crate::provider::{Lane, ProgressSink};
-use lautta_bridge_proto::{
+use netvfs_bridge_proto::{
     value_i64, Bridge1Proxy, BridgeError, Connection, OptsBuilder, ProxyResult, Signal, WireCheckItem,
     WireCheckResult, WireEntry, WireWalkItem,
 };
@@ -289,8 +289,8 @@ impl Drop for RequestGuard {
 mod tests {
     use super::*;
     use crate::provider::no_progress;
-    use lautta_bridge_proto::fake::FakeBridge;
-    use lautta_bridge_proto::OptsBuilder;
+    use netvfs_bridge_proto::fake::FakeBridge;
+    use netvfs_bridge_proto::OptsBuilder;
 
     async fn link() -> Arc<Link> {
         let conn = FakeBridge::new().connect().await.unwrap();

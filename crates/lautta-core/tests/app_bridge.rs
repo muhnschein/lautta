@@ -3,7 +3,6 @@
 mod bridge_support;
 
 use bridge_support::{config, eventually};
-use lautta_bridge_proto::fake::{FakeBridge, InfoValue};
 use lautta_core::app::{Core, Started};
 use lautta_core::bridge::Level;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
@@ -14,6 +13,7 @@ use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::Uri;
+use netvfs_bridge_proto::fake::{FakeBridge, InfoValue};
 use std::sync::Arc;
 
 const SERVER: &str = "nv-account:1";
@@ -24,7 +24,7 @@ async fn core_with(
 ) -> (
     tempfile::TempDir,
     Arc<Core>,
-    Option<lautta_bridge_proto::fake::Listener>,
+    Option<netvfs_bridge_proto::fake::Listener>,
 ) {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(home.path().join("Documents")).unwrap();
@@ -189,7 +189,7 @@ async fn core_at(
 ) -> (
     tempfile::TempDir,
     Arc<Core>,
-    Option<lautta_bridge_proto::fake::Listener>,
+    Option<netvfs_bridge_proto::fake::Listener>,
 ) {
     fake.set_access("account:1", Some(level)).await;
     let (home, core, l) = core_with(fake, true).await;

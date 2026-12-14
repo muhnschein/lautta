@@ -83,8 +83,9 @@ mod tests {
 
     #[test]
     fn temporary_names_are_the_ones_netvfs_writes_on_every_interop_server() {
+        let written = netvfs_bridge_proto::fake::replay::contract_dir().join("names/written.json");
         let contract: serde_json::Value =
-            serde_json::from_str(include_str!("../../../tests/bridge-contract/names/written.json")).unwrap();
+            serde_json::from_str(&std::fs::read_to_string(written).unwrap()).unwrap();
         let listed: Vec<(Vec<u8>, Vec<u8>)> = contract["names"]
             .as_array()
             .unwrap()

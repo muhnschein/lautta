@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
 CARGO ?= cargo
-HOST_FEATURES = --features lautta-bridge-proto/fake
+HOST_FEATURES = --features netvfs-bridge-proto/fake
 SDK_IMAGE ?= mirror.gcr.io/coderus/sailfishos-platform-sdk-aarch64:5.2.0.15@sha256:e5f7596d14502746b308c3dde36f65fc25d7f76c45a01acaed56a1f55b76f592
 TARGET ?= SailfishOS-5.2.0.15-aarch64
 export SDK_IMAGE TARGET

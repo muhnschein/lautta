@@ -3,12 +3,12 @@
 mod bridge_support;
 
 use bridge_support::{eventually, quick_backoff, status, Rig, ACCOUNT};
-use lautta_bridge_proto::fake::FakeBridge;
-use lautta_bridge_proto::WireNearby;
 use lautta_core::bridge::{BridgeClient, BridgeStatus};
 use lautta_core::error::ErrorKind;
 use lautta_core::provider::{Lane, Provider};
 use lautta_core::vpath::VPath;
+use netvfs_bridge_proto::fake::FakeBridge;
+use netvfs_bridge_proto::WireNearby;
 use std::time::Duration;
 use tokio::time::{sleep, Instant};
 

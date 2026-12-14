@@ -2,12 +2,12 @@
 
 #![allow(non_snake_case)]
 
-use lautta_bridge_proto::access::Level;
-use lautta_bridge_proto::fake::{Consent, Failure, FakeBridge, FakeDrive};
-use lautta_bridge_proto::feature;
 use lautta_core::org::RecentKind;
 use lautta_core::paths::AppPaths;
 use lautta_core::Uri;
+use netvfs_bridge_proto::access::Level;
+use netvfs_bridge_proto::fake::{Consent, Failure, FakeBridge, FakeDrive};
+use netvfs_bridge_proto::methods::{FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS};
 use qmetaobject::*;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
@@ -176,7 +176,7 @@ fn home_models_follow_the_core_and_the_bridge() {
     let _listener = run(async {
         bridge.set_consent(Consent::Unknown).await;
         bridge.add_account(1, "sftp", "NAS", "nas.home").await;
-        bridge.set_features(Some(&[feature::STORAGE_SETTINGS, feature::DRIVES]));
+        bridge.set_features(Some(&[FEATURE_STORAGE_SETTINGS, FEATURE_DRIVES]));
         bridge.stall_narrowing(Duration::from_millis(150));
         bridge
             .set_drives(vec![FakeDrive::new("sda1", "STICK", "usb", 8)])

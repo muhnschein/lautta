@@ -12,7 +12,6 @@ PROJECT = "Lautta"
 EXCLUDED_PREFIXES = (
     "third_party/",
     "qml/components/viewers/gallery/",
-    "tests/bridge-contract/",
     ".github/codeql/rust-queries/AccessInvalidPointer.ql",
     "tests/qml/host/fixtures/",
     "crates/lautta-core/tests/fixtures/",

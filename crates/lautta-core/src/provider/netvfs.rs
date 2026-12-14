@@ -5,18 +5,17 @@ use super::{
     Lane, ProgressSink, Provider, ReadHandle, ReadOptions, RenameMode, SpaceInfo, WriteOptions,
 };
 use crate::bridge::convert::{capabilities_from_wire, entry_from_wire, finished_error};
-use crate::bridge::feature;
 use crate::bridge::link::{rpc, JobOutcome, Link};
 use crate::bridge::{bridge_id, location_id, BridgeClient, Level};
+use crate::bridge::{FEATURE_CHECK, FEATURE_SEARCH};
 use crate::entry::{cap, system_time_to_ms, Capabilities, Entry};
 use crate::error::{Error, ErrorKind, Result};
 use crate::uri::LocationId;
 use crate::vpath::VPath;
 use async_trait::async_trait;
-use lautta_bridge_proto::Fd;
-use lautta_bridge_proto::{
-    Opts, OptsBuilder, WireCheckItem, WireCheckResult, WireWalkItem, MAX_CHECK_ITEMS, MAX_READ_BYTES,
-};
+use netvfs_bridge_proto::limits::{MAX_CHECK_BODY, MAX_CHECK_ITEMS, MAX_READ};
+use netvfs_bridge_proto::Fd;
+use netvfs_bridge_proto::{Opts, OptsBuilder, WireCheckItem, WireCheckResult, WireWalkItem};
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::fd::OwnedFd;
@@ -90,6 +89,28 @@ impl BridgeClient {
     pub fn provider(&self, location: &str) -> NetvfsProvider {
         NetvfsProvider::new(self.clone(), location)
     }
+}
+
+const CHECK_CALL_BYTES: usize = 64;
+const CHECK_ITEM_BYTES: usize = 34;
+
+fn check_parts(loc: &str, items: &[WireCheckItem]) -> Vec<std::ops::Range<usize>> {
+    let room = MAX_CHECK_BODY - CHECK_CALL_BYTES - loc.len();
+    let mut parts = Vec::new();
+    let (mut start, mut used) = (0, 0);
+    for (i, item) in items.iter().enumerate() {
+        let size = item.path.len() + item.etag.len() + CHECK_ITEM_BYTES;
+        if i > start && (i - start == MAX_CHECK_ITEMS || used + size > room) {
+            parts.push(start..i);
+            start = i;
+            used = 0;
+        }
+        used += size;
+    }
+    if start < items.len() {
+        parts.push(start..items.len());
+    }
+    parts
 }
 
 fn upload_opts(opts: &WriteOptions) -> Opts {
@@ -215,28 +236,28 @@ impl Provider for NetvfsProvider {
         now_ms: i64,
         lane: Lane,
     ) -> Result<Vec<FolderCheck>> {
-        if !self.client.offers(feature::CHECK) {
+        if !self.client.offers(FEATURE_CHECK) {
             return Ok(check_one_by_one(self, folders, now_ms, lane).await);
         }
         let link = self.link()?;
+        let items: Vec<WireCheckItem> = folders
+            .iter()
+            .map(|f| WireCheckItem {
+                path: self.wire(&f.path),
+                etag: f.etag.clone().unwrap_or_default(),
+                mtime_ms: f.modified_ms.unwrap_or(-1),
+            })
+            .collect();
         let mut out = Vec::with_capacity(folders.len());
-        for chunk in folders.chunks(MAX_CHECK_ITEMS) {
-            let items: Vec<WireCheckItem> = chunk
-                .iter()
-                .map(|f| WireCheckItem {
-                    path: self.wire(&f.path),
-                    etag: f.etag.clone().unwrap_or_default(),
-                    mtime_ms: f.modified_ms.unwrap_or(-1),
-                })
-                .collect();
-            let results = link.check(&self.loc, &items, lane).await?;
-            out.extend(folder_checks(chunk.len(), results));
+        for part in check_parts(&self.loc, &items) {
+            let results = link.check(&self.loc, &items[part.clone()], lane).await?;
+            out.extend(folder_checks(part.len(), results));
         }
         Ok(out)
     }
 
     async fn search_names(&self, root: &VPath, text: &str, limit: u32) -> Result<Vec<(VPath, Entry)>> {
-        if !self.client.offers(feature::SEARCH) || !self.capabilities().raw.contains(cap::SEARCH) {
+        if !self.client.offers(FEATURE_SEARCH) || !self.capabilities().raw.contains(cap::SEARCH) {
             return Err(Error::new(ErrorKind::Unsupported, "this server cannot search"));
         }
         let found = self
@@ -545,7 +566,7 @@ impl ReadHandle for RangedReadHandle {
         if max == 0 || self.size.is_some_and(|s| offset >= s) {
             return Ok(Vec::new());
         }
-        let max = max.min(MAX_READ_BYTES as usize);
+        let max = max.min(MAX_READ as usize);
         let mut last = self.last.lock().await;
         if let Some(hit) = last.as_ref().and_then(|r| r.slice(offset, max)) {
             return Ok(hit);
@@ -622,7 +643,7 @@ impl ReadHandle for NetvfsReadHandle {
         }
         let offset =
             i64::try_from(offset).map_err(|_| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
-        let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ_BYTES);
+        let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ);
         let handle = self.handle.load(Ordering::Acquire);
         match self.read_from(handle, offset, want).await {
             Err(e) if e.kind == ErrorKind::ConnectionLost => {
@@ -654,7 +675,7 @@ impl Drop for NetvfsReadHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lautta_bridge_proto::{value_bool, value_i64, value_str};
+    use netvfs_bridge_proto::{value_bool, value_i64, value_str};
     use std::time::{Duration, UNIX_EPOCH};
 
     fn int(o: &Opts, k: &str) -> Option<i64> {

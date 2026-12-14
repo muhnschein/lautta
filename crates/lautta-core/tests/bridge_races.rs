@@ -3,10 +3,10 @@
 mod bridge_support;
 
 use bridge_support::{eventually, status, Rig};
-use lautta_bridge_proto::fake::Consent;
 use lautta_core::bridge::{BridgeStatus, Level};
 use lautta_core::provider::{no_progress, Lane, Provider, WriteOptions};
 use lautta_core::vpath::VPath;
+use netvfs_bridge_proto::fake::Consent;
 use std::fs::File;
 use std::io::Write;
 use std::time::Duration;

@@ -52,11 +52,11 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Local checks
 
 - Host deps (Ubuntu 24.04): `./tools/ci/install-host-deps.sh [nextest] [coverage] [mutants] [cross]`: Qt 5 dev files, `lupdate`, pinned Rust 1.95; extras = pinned cargo-nextest (`make test` runs 32 tests at once; without it `cargo test`), cargo-llvm-cov, cargo-mutants, `libc6-i386`.
-- `make check` = rustfmt, comment lint, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real Lautta types, offscreen, no Silica). Fake bridge (`lautta-bridge-proto` feature `fake`) stands in for netvfs.
+- `make check` = rustfmt, comment lint, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real Lautta types, offscreen, no Silica). Fake bridge (netvfs `netvfs-bridge-proto`, git dependency pinned by commit, feature `fake`) stands in for netvfs.
 - Page tests (`tests/qml/tst_*.qml`, real Silica, Qt 5.6) run only on SDK target: `make rpm && make check-rpm` (docker, `libc6-i386`; also Harbour validator, linked libs, installability) or `tools/sdk-qml-check.sh` against running SDK container. QML change → run one, or say only CI did.
 - Missing tool (docker, cargo-mutants) → step skipped locally. Say which; CI runs all.
 - Local failure → rerun on untouched `main` before calling it environment.
-- Iterating → run only what change touches: `cargo test -p lautta-core <filter>`, host QML `cargo test -p lautta-qt --features lautta-bridge-proto/fake --test qml_host`, page tests `tools/sdk-qml-check.sh tests/qml/tst_<page>.qml`. Before every push: full `make check`. CI runs everything (docs-only PR or push to main: no build or test jobs, CodeQL actions only; `tools/ci/changes.sh`).
+- Iterating → run only what change touches: `cargo test -p lautta-core <filter>`, host QML `cargo test -p lautta-qt --features netvfs-bridge-proto/fake --test qml_host`, page tests `tools/sdk-qml-check.sh tests/qml/tst_<page>.qml`. Before every push: full `make check`. CI runs everything (docs-only PR or push to main: no build or test jobs, CodeQL actions only; `tools/ci/changes.sh`).
 - Gates catch device-only breakage (Qt 5.6 QML, Harbour rules of `doc/PROJECT.md` "Platform", linked libs, validator). Gate red → fix code, never loosen gate. New validator warning only if unavoidable, listed with reason in `doc/harbour-warnings.md`.
 - Mutant exclusion (`.cargo/mutants.toml`) only with proof it changes no observable behaviour, in commit body and PR.
 - New dependency must earn its keep: well maintained, widely used, more than someone's pet project, builds at Rust 1.95, pure Rust preferred, native links only to Harbour's allowed libraries (`doc/PROJECT.md`). Say why in PR. `Cargo.lock` via `cargo +stable update -p <crate>` (CONTRIBUTING-CODE.md "Toolchain").
@@ -85,7 +85,7 @@ Every added or changed test, before push:
 - No code comments. None: no why, no issue reference, no TODO, no doc comment, no commented-out code; in Rust, QML, JS, shell, Python, Makefile, YAML, TOML, spec, properties. Names and tests say what code does. `make check` runs `tools/no_comments.py`.
 - No workarounds for this rule, no write-ups of code workarounds: no comment archive, no notes or doc file standing in for comments, no comment text hidden in strings or names. Only an absolutely critical fact (code breaks or regresses without it) gets written down: project memory, one short sentence each, nothing more.
 - Branch from before the ban (lint red after merging `main`): `python3 tools/no_comments.py --fix`, then `cargo fmt --all`.
-- Kept, because a tool reads them: shebang; SPDX line 1 (line 2 after shebang); `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` section right above a `pub unsafe fn` (clippy `missing_safety_doc`). Not checked: `third_party/`, `qml/components/viewers/gallery/`, CodeQL query copy (licences keep their notices), `tests/bridge-contract/` (netvfs mirror), fixtures, `doc/`, `design/`, Markdown.
+- Kept, because a tool reads them: shebang; SPDX line 1 (line 2 after shebang); `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` section right above a `pub unsafe fn` (clippy `missing_safety_doc`). Not checked: `third_party/`, `qml/components/viewers/gallery/`, CodeQL query copy (licences keep their notices), fixtures, `doc/`, `design/`, Markdown.
 - `doc/*.md`, this file: caveman-full. What is true now and why; keep constraints. No changelog, bug report, history, story (git's job). Existing prose: rewrite what you touch, not more.
 - No specs: code and tests say what it does.
 - `README.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, as short and to the point as possible.
@@ -95,7 +95,7 @@ Every added or changed test, before push:
 ## Git and PRs
 
 - One branch, one PR per task. Stacked PR only when asked.
-- Bridge protocol (`org.netvfs.Bridge1`) change → PRs in lautta and netvfs together, lockstep. `tests/bridge-contract/` stays identical to netvfs `tests/bridge/contract/` (JSON, XML).
+- Bridge protocol (`org.netvfs.Bridge1`) change → PRs in lautta and netvfs together, lockstep: netvfs PR merges first, lautta PR then pins `netvfs-bridge-proto` to its merge commit.
 - Unrelated finding → tell user; separate PR or issue, not this PR.
 - Commit and PR titles: Conventional Commits, plain language, say outcome: `fix(transfers): paste from SFTP to SMB no longer fails`. Types `feat` `fix` `perf` `refactor` `test` `docs` `ci` `build` `chore`; scope = app area or subsystem (`browse`, `directory`, `operations`, `transfers`, `viewers`, `search`, `bridge`, `rpm`, …). Body says why, plain prose; brief, to the point.
 - PR body: the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.

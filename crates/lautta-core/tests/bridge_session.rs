@@ -3,12 +3,14 @@
 mod bridge_support;
 
 use bridge_support::{eventually, quick_backoff, status, Rig, ACCOUNT};
-use lautta_bridge_proto::fake::{Consent, FakeBridge, FakeDrive};
-use lautta_bridge_proto::WireNearby;
-use lautta_core::bridge::{feature, Attention, BridgeConfig, BridgeStatus, DriveKind, Level};
+use lautta_core::bridge::{
+    Attention, BridgeConfig, BridgeStatus, DriveKind, Level, FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS,
+};
 use lautta_core::error::ErrorKind;
 use lautta_core::provider::{Lane, Provider};
 use lautta_core::vpath::VPath;
+use netvfs_bridge_proto::fake::{Consent, FakeBridge, FakeDrive};
+use netvfs_bridge_proto::WireNearby;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -315,7 +317,7 @@ async fn the_bridge_opens_storage_settings_whatever_the_consent() {
     status(&rig.client, BridgeStatus::ConsentUnknown).await;
     let order: Vec<String> = rig.fake.calls().into_iter().map(|c| c.method).collect();
     assert_eq!(order, ["Hello", "GetFeatures", "GetConsent"]);
-    assert!(rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(rig.client.offers(FEATURE_STORAGE_SETTINGS));
     rig.client.open_storage_settings().await.unwrap();
     assert_eq!(rig.fake.handoffs(), ["storage"]);
 }
@@ -328,7 +330,7 @@ async fn a_bridge_without_features_works_as_before() {
     let rig = Rig::with_fake(fake, true, |c| c).await;
     status(&rig.client, BridgeStatus::Ready).await;
     assert_eq!(rig.client.locations().len(), 1);
-    assert!(!rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(!rig.client.offers(FEATURE_STORAGE_SETTINGS));
     let e = rig.client.open_storage_settings().await.unwrap_err();
     assert_eq!(e.kind, ErrorKind::Unsupported);
     assert!(rig.fake.handoffs().is_empty());
@@ -341,24 +343,24 @@ async fn features_that_fail_are_none_and_unknown_ones_are_ignored() {
     fake.fail_next("GetFeatures", "Internal", "no");
     let rig = Rig::with_fake(fake, true, |c| c).await;
     status(&rig.client, BridgeStatus::Ready).await;
-    assert!(!rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(!rig.client.offers(FEATURE_STORAGE_SETTINGS));
 
     let fake = FakeBridge::new();
-    fake.set_features(Some(&["teleport", feature::STORAGE_SETTINGS]));
+    fake.set_features(Some(&["teleport", FEATURE_STORAGE_SETTINGS]));
     let rig = Rig::with_fake(fake, true, |c| c).await;
     status(&rig.client, BridgeStatus::Ready).await;
-    assert!(rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(rig.client.offers(FEATURE_STORAGE_SETTINGS));
     assert!(!rig.client.offers("drives"));
 }
 
 #[tokio::test]
 async fn features_are_asked_again_on_every_connection() {
     let rig = Rig::ready_with(quick_backoff).await;
-    assert!(rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(rig.client.offers(FEATURE_STORAGE_SETTINGS));
     rig.fake.set_accepting(false);
     rig.fake.disconnect_clients().await;
     status(&rig.client, BridgeStatus::Reconnecting).await;
-    assert!(!rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(!rig.client.offers(FEATURE_STORAGE_SETTINGS));
 
     rig.fake.set_features(Some(&[]));
     rig.fake.set_accepting(true);
@@ -367,12 +369,12 @@ async fn features_are_asked_again_on_every_connection() {
     })
     .await;
     status(&rig.client, BridgeStatus::Ready).await;
-    assert!(!rig.client.offers(feature::STORAGE_SETTINGS));
+    assert!(!rig.client.offers(FEATURE_STORAGE_SETTINGS));
 }
 
 async fn drives_fake() -> FakeBridge {
     let fake = FakeBridge::new();
-    fake.set_features(Some(&[feature::STORAGE_SETTINGS, feature::DRIVES]));
+    fake.set_features(Some(&[FEATURE_STORAGE_SETTINGS, FEATURE_DRIVES]));
     fake.set_drives(vec![FakeDrive::new("mmcblk1p1", "CARD", "sd", 64)])
         .await;
     fake
@@ -434,7 +436,7 @@ async fn drives_go_with_the_connection() {
 
 #[tokio::test]
 async fn an_older_bridge_is_not_asked_for_drives() {
-    for features in [Some(&[feature::STORAGE_SETTINGS][..]), None] {
+    for features in [Some(&[FEATURE_STORAGE_SETTINGS][..]), None] {
         let fake = FakeBridge::new();
         fake.add_account(1, "fake", "Fake 1", "fake.example").await;
         fake.set_features(features);

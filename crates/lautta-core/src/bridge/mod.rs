@@ -9,8 +9,10 @@ mod session;
 mod types;
 
 pub use client::BridgeClient;
-pub use lautta_bridge_proto::feature;
 pub use link::JobOutcome;
+pub use netvfs_bridge_proto::methods::{
+    FEATURE_CHECK, FEATURE_DRIVES, FEATURE_NETWORK, FEATURE_SEARCH, FEATURE_STORAGE_SETTINGS,
+};
 pub use types::{
     bridge_id, location_id, Attention, BridgeConfig, BridgeStatus, Consent, Drive, DriveKind, Level,
     NearbyServer, Network, RemoteLocation, LOCATION_PREFIX,

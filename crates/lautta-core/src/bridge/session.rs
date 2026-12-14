@@ -4,7 +4,8 @@ use super::client::Inner;
 use super::link::{rpc, Link};
 use super::types::{BridgeStatus, Consent, Drive, NearbyServer, Network, RemoteLocation};
 use futures_util::{FutureExt, StreamExt};
-use lautta_bridge_proto::{feature, BridgeError, Signal, SignalStream};
+use netvfs_bridge_proto::methods::{FEATURE_DRIVES, FEATURE_NETWORK};
+use netvfs_bridge_proto::{BridgeError, Signal, SignalStream};
 use std::future::Future;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -116,7 +117,7 @@ async fn bounded<T>(limit: Option<Duration>, work: impl Future<Output = T>) -> O
 async fn attempt_session(inner: &Arc<Inner>, lost: bool) -> Attempt {
     inner.attempts.fetch_add(1, Ordering::SeqCst);
     let limit = inner.config.handshake_timeout;
-    let Some(Ok(conn)) = bounded(limit, lautta_bridge_proto::connect(&inner.config.socket)).await else {
+    let Some(Ok(conn)) = bounded(limit, netvfs_bridge_proto::connect(&inner.config.socket)).await else {
         return Attempt::Failed;
     };
     let mut signals = conn.signals();
@@ -311,7 +312,7 @@ fn set_network(inner: &Inner, network: Network) {
 }
 
 fn spawn_network(inner: &Arc<Inner>, link: &Arc<Link>) {
-    if !inner.info().features.iter().any(|f| f == feature::NETWORK) {
+    if !inner.info().features.iter().any(|f| f == FEATURE_NETWORK) {
         return;
     }
     let inner = inner.clone();
@@ -330,7 +331,7 @@ fn spawn_network(inner: &Arc<Inner>, link: &Arc<Link>) {
 }
 
 fn spawn_drives(inner: &Arc<Inner>, link: &Arc<Link>) {
-    if !inner.info().features.iter().any(|f| f == feature::DRIVES) {
+    if !inner.info().features.iter().any(|f| f == FEATURE_DRIVES) {
         return;
     }
     let inner = inner.clone();

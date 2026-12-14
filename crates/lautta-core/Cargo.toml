@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lautta-bridge-proto = { path = "../lautta-bridge-proto" }
+netvfs-bridge-proto = { workspace = true }
 lautta-pdf = { path = "../lautta-pdf" }
 zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy"] }
 async-trait = "0.1"
@@ -65,5 +65,5 @@ tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate", "aes-crypto"] }
 tokio = { version = "1", features = ["test-util"] }
 rustix = { version = "1.1.6", features = ["time"] }
-lautta-bridge-proto = { path = "../lautta-bridge-proto", features = ["fake"] }
+netvfs-bridge-proto = { workspace = true, features = ["fake"] }
 lautta-pdf = { path = "../lautta-pdf", features = ["sample"] }

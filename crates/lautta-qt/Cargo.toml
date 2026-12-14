@@ -34,7 +34,7 @@ bzip2 = "0.6"
 tempfile = "3"
 libc = "0.2"
 lautta-pdf = { path = "../lautta-pdf", features = ["sample"] }
-lautta-bridge-proto = { path = "../lautta-bridge-proto", features = ["fake"] }
+netvfs-bridge-proto = { workspace = true, features = ["fake"] }
 
 [build-dependencies]
 cpp_build = "0.5"
