@@ -15,6 +15,10 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- With Fast search on for a server, files you rename, move, copy or delete there in Lautta show up under their new name in search soon after, instead of up to six hours later. ([#PRNUM])
+- Fast search no longer lists files inside folders a Windows share marks as hidden, such as $RECYCLE.BIN, while hidden files are off. ([#PRNUM])
+- A server Fast search can't reach is tried again after a while or when your network or settings change, instead of on every change of the battery level. Lautta also no longer wakes up for screen and lock changes in the background, and listens to battery and charger news only from the phone itself. ([#PRNUM])
+- After "Clear app data", Fast search builds its list of names again and keeps it, instead of losing it when Lautta closes. ([#PRNUM])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -28,6 +32,7 @@
 [#530]: https://github.com/muhnschein/lautta/pull/530
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
+[#PRNUM]: https://github.com/muhnschein/lautta/pull/PRNUM
 [#605]: https://github.com/muhnschein/lautta/pull/605
 
 ## 1.1.2

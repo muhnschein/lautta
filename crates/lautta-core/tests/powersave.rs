@@ -153,3 +153,159 @@ async fn search_follows_the_charger_and_battery_from_mce() {
     let ended = tokio::time::timeout(Duration::from_secs(10), task).await;
     assert!(ended.unwrap().unwrap().is_ok(), "ends once the app is gone");
 }
+
+struct Bus {
+    daemon: std::process::Child,
+    address: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Drop for Bus {
+    fn drop(&mut self) {
+        let _ = self.daemon.kill();
+        let _ = self.daemon.wait();
+    }
+}
+
+fn private_bus() -> Bus {
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("bus.conf");
+    std::fs::write(
+        &config,
+        format!(
+            r#"<busconfig>
+  <type>session</type>
+  <listen>unix:dir={}</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>"#,
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = std::process::Command::new("dbus-daemon")
+        .arg(format!("--config-file={}", config.display()))
+        .args(["--nofork", "--print-address"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("dbus-daemon starts");
+    let mut address = String::new();
+    std::io::BufReader::new(daemon.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
+    Bus {
+        daemon,
+        address: address.trim().to_owned(),
+        _dir: dir,
+    }
+}
+
+async fn on_bus(bus: &Bus) -> Connection {
+    Builder::address(bus.address.as_str()).build().await.unwrap()
+}
+
+fn answer_as_mce(mce: Connection) {
+    tokio::spawn(async move {
+        let mut stream = MessageStream::from(&mce);
+        while let Some(Ok(msg)) = stream.next().await {
+            let h = msg.header();
+            if h.interface()
+                .is_none_or(|i| i.as_str() != "com.nokia.mce.request")
+            {
+                continue;
+            }
+            match h.member().map(|m| m.as_str()) {
+                Some("get_psm_state") => mce.reply(&h, &false).await.unwrap(),
+                Some("get_charger_state") => mce.reply(&h, &"off").await.unwrap(),
+                Some("get_battery_level") => mce.reply(&h, &40i32).await.unwrap(),
+                _ => {}
+            }
+        }
+    });
+}
+
+#[tokio::test]
+async fn on_the_bus_lautta_hears_only_the_mce_signals_it_uses_and_only_from_mce() {
+    let bus = private_bus();
+    let mce = on_bus(&bus).await;
+    mce.request_name("com.nokia.mce").await.unwrap();
+    answer_as_mce(mce.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::new(dir.path());
+    let core = Core::open_with(paths.clone(), LocationRegistry::new(paths))
+        .await
+        .unwrap();
+    let monitor = on_bus(&bus).await;
+    monitor
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus.Monitoring"),
+            "BecomeMonitor",
+            &(Vec::<&str>::new(), 0u32),
+        )
+        .await
+        .unwrap();
+    let mut seen = MessageStream::from(&monitor);
+    let app = on_bus(&bus).await;
+    let name = app.unique_name().unwrap().to_string();
+    tokio::spawn(lautta_core::powersave::follow_charger(
+        app.clone(),
+        Arc::downgrade(&core),
+    ));
+    tokio::spawn(lautta_core::powersave::follow_owned(
+        app.clone(),
+        Arc::downgrade(&core),
+    ));
+    until_index(&core, "off at 40 %", |c| !c.charging && c.battery == Some(40)).await;
+    let mut rules = Vec::new();
+    let mut asked = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while asked.len() < 2 {
+            let Some(Ok(msg)) = seen.next().await else {
+                panic!("the monitor stopped");
+            };
+            let h = msg.header();
+            if h.sender().is_none_or(|s| s.as_str() != name) {
+                continue;
+            }
+            match h.member().map(|m| m.as_str()) {
+                Some("AddMatch") => rules.push(msg.body().deserialize::<String>().unwrap()),
+                Some(m @ ("get_psm_state" | "get_battery_level")) => asked.push(m.to_owned()),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the monitor sees the app ask MCE");
+    rules.retain(|r| r.contains("com.nokia.mce"));
+    let mut members: Vec<String> = rules
+        .iter()
+        .map(|r| {
+            assert!(r.contains("sender='com.nokia.mce'"), "{r}");
+            let member = r.split("member='").nth(1).unwrap_or_else(|| panic!("{r}"));
+            member.split('\'').next().unwrap().to_owned()
+        })
+        .collect();
+    members.sort();
+    assert_eq!(
+        members,
+        ["battery_level_ind", "charger_state_ind", "psm_state_ind"]
+    );
+    let forger = on_bus(&bus).await;
+    emit(&forger, "charger_state_ind", "on").await;
+    emit(&forger, "battery_level_ind", 99i32).await;
+    emit(&mce, "battery_level_ind", 75i32).await;
+    until_index(&core, "75 % from MCE", |c| c.battery == Some(75)).await;
+    emit(&mce, "battery_level_ind", 76i32).await;
+    until_index(&core, "76 % from MCE", |c| c.battery == Some(76)).await;
+    assert!(
+        !core.index.as_ref().unwrap().conditions().charging,
+        "a signal from anyone else is not heard"
+    );
+}

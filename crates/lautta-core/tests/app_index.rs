@@ -520,6 +520,7 @@ async fn on_the_charger_servers_are_indexed_on_wifi_and_on_mobile_data_only_when
         "switching to mobile data stops the crawl"
     );
     drop(hold);
+    index.store.set_state(root.id, RootState::Pending, None).unwrap();
     let mut settings = h.core.settings();
     settings.index_on_charger = true;
     settings.index_on_mobile = true;
@@ -998,9 +999,330 @@ async fn opening_search_in_front_rechecks_nothing() {
     device_index_built_in_front(&h).await;
     write(&h.root.join("Documents/late/front-note.txt"));
     h.core.index_set_conditions(|c| c.search_open = true);
-    assert!(h.core.index.as_ref().unwrap().running().is_some());
-    until_idle(&h).await;
+    assert!(
+        h.core.index.as_ref().unwrap().running().is_none(),
+        "with nothing due no worker starts"
+    );
     let index = h.core.index.as_ref().unwrap();
     let docs = index.store.root("user-documents", &VPath::root()).unwrap();
     assert!(indexed(&h, &docs, "front-note").is_empty());
+}
+
+async fn indexed_server(h: &Home, files: &[&str]) -> Arc<MemoryProvider> {
+    let nas = Arc::new(MemoryProvider::new(Capabilities::with(&[
+        lautta_core::entry::cap::WRITE,
+    ])));
+    for f in files {
+        nas.add_file(f, b"x", 1_000);
+    }
+    let location = Location::remote(
+        "nv-nas",
+        LocationKind::Server {
+            provider: "sftp".into(),
+        },
+        "NAS",
+        None,
+    );
+    h.core.locations.register(location, nas.clone());
+    h.core
+        .location_prefs
+        .set(&LocationPrefs {
+            index_names: true,
+            ..LocationPrefs::new("nv-nas")
+        })
+        .unwrap();
+    h.core.index_set_conditions(|c| c.app_active = true);
+    until_indexed(h, "nv-nas", files[0].rsplit('/').next().unwrap()).await;
+    until_idle(h).await;
+    nas
+}
+
+async fn until_servers_idle(h: &Home) {
+    let index = h.core.index.as_ref().unwrap();
+    let mut changes = index.subscribe();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while index.servers_running() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the server crawl ends");
+}
+
+fn nas_uri(path: &str) -> lautta_core::Uri {
+    lautta_core::Uri::new("nv-nas", VPath::parse(path.as_bytes()).unwrap())
+}
+
+async fn until_not_indexed(h: &Home, location: &str, text: &str) {
+    let index = h.core.index.as_ref().unwrap();
+    let mut changes = index.subscribe();
+    let root = index.store.root(location, &VPath::root()).unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !indexed(h, &root, text).is_empty() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{text} still indexed in {location}"));
+}
+
+#[tokio::test]
+async fn a_rename_on_an_indexed_server_shows_in_search_at_once() {
+    let h = home().await;
+    indexed_server(&h, &["/share/report.txt", "/share/keep.txt"]).await;
+    h.core
+        .rename(&nas_uri("share/report.txt"), b"final.txt")
+        .await
+        .unwrap();
+    until_indexed(&h, "nv-nas", "final").await;
+    until_not_indexed(&h, "nv-nas", "report").await;
+    let seen = search(&h, SearchScope::Location("nv-nas".into()), None, "final", false).await;
+    assert_eq!(
+        seen.batches,
+        vec![(0, vec!["lautta://nv-nas/share/final.txt".to_owned()])]
+    );
+}
+
+#[tokio::test]
+async fn a_delete_on_an_indexed_server_drops_the_name_from_search() {
+    let h = home().await;
+    indexed_server(&h, &["/share/gone.txt", "/share/keep.txt"]).await;
+    h.core.delete(&[nas_uri("share/gone.txt")]).await.unwrap();
+    until_not_indexed(&h, "nv-nas", "gone").await;
+    let index = h.core.index.as_ref().unwrap();
+    let root = index.store.root("nv-nas", &VPath::root()).unwrap();
+    assert_eq!(indexed(&h, &root, "keep").len(), 1);
+}
+
+#[tokio::test]
+async fn files_copied_to_an_indexed_server_show_in_search() {
+    let h = home().await;
+    indexed_server(&h, &["/share/keep.txt"]).await;
+    write(&h.root.join("Documents/copied-note.txt"));
+    let started = h
+        .core
+        .copy_or_move(
+            lautta_core::ops::OperationKind::Copy,
+            vec![lautta_core::Uri::new(
+                "user-documents",
+                VPath::parse(b"copied-note.txt").unwrap(),
+            )],
+            nas_uri("share"),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(started, lautta_core::app::Started::Transfer(_)));
+    until_indexed(&h, "nv-nas", "copied-note").await;
+}
+
+#[tokio::test]
+async fn an_indexed_search_leaves_out_folders_hidden_by_attribute() {
+    use lautta_core::entry::{Entry, EntryFlags, Kind};
+    let h = home().await;
+    let index = h.core.index.as_ref().unwrap();
+    let root = index.store.root("user-documents", &VPath::root()).unwrap();
+    let mut bin = Entry::new(b"Bin", Kind::Dir);
+    bin.flags = EntryFlags::HIDDEN;
+    index
+        .store
+        .replace_folder(root.id, &VPath::root(), &[bin, Entry::new(b"Open", Kind::Dir)])
+        .unwrap();
+    for folder in ["Bin", "Bin/Inner", "Open"] {
+        let name = format!("{}-report.txt", folder.replace('/', "-"));
+        let mut entries = vec![Entry::new(name.as_bytes(), Kind::File)];
+        if folder == "Bin" {
+            entries.push(Entry::new(b"Inner", Kind::Dir));
+        }
+        index
+            .store
+            .replace_folder(root.id, &VPath::parse(folder.as_bytes()).unwrap(), &entries)
+            .unwrap();
+    }
+    index.store.finish_pass(root.id, 1).unwrap();
+    let root = index.store.ready_root("user-documents", &VPath::root()).unwrap();
+    let found = |below: &str, hidden: bool| -> Vec<String> {
+        let names = lautta_core::search::NameMatcher::new("report", MatchMode::Substring).unwrap();
+        let mut out: Vec<String> = h
+            .core
+            .index_query(
+                &root,
+                &VPath::parse(below.as_bytes()).unwrap(),
+                &names,
+                hidden,
+                &AtomicBool::new(false),
+                &|_| true,
+            )
+            .0
+            .into_iter()
+            .map(|hit| hit.uri.path.display())
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(found("", false), vec!["Open/Open-report.txt"]);
+    assert_eq!(found("", true).len(), 3);
+    assert_eq!(
+        found("Bin", false),
+        vec!["Bin/Bin-report.txt", "Bin/Inner/Bin-Inner-report.txt"],
+        "a search inside the hidden folder finds its files"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_server_waits_out_battery_ticks_and_is_tried_again_on_a_new_network() {
+    use lautta_core::bridge::Network;
+    use lautta_core::error::{Error, ErrorKind};
+    let h = home().await;
+    let nas = Arc::new(MemoryProvider::new(Capabilities::with(&[])));
+    nas.add_file("/Films/holiday.mkv", b"x", 1_000);
+    nas.fail_next("stat", "/", Error::kind(ErrorKind::ConnectionLost));
+    let location = Location::remote(
+        "nv-nas",
+        LocationKind::Server {
+            provider: "sftp".into(),
+        },
+        "NAS",
+        None,
+    );
+    h.core.locations.register(location, nas.clone());
+    h.core
+        .location_prefs
+        .set(&LocationPrefs {
+            index_names: true,
+            ..LocationPrefs::new("nv-nas")
+        })
+        .unwrap();
+    let index = h.core.index.as_ref().unwrap();
+    let mut changes = index.subscribe();
+    let nas_state = |h: &Home| {
+        h.core
+            .index_status()
+            .into_iter()
+            .find(|s| s.location == "nv-nas")
+            .map(|s| s.state)
+    };
+    h.core.index_set_conditions(|c| {
+        c.app_active = true;
+        c.network = Network::Wifi;
+        c.battery = Some(60);
+    });
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while nas_state(&h) != Some(RootState::Failed) || index.servers_running() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the server index fails");
+    until_idle(&h).await;
+    nas.clear_calls();
+    for level in [59, 58, 57] {
+        h.core.index_set_conditions(|c| c.battery = Some(level));
+        assert!(!index.servers_running(), "battery {level} %");
+        assert!(index.running().is_none(), "nothing is due on the device either");
+    }
+    assert_eq!(nas.calls(), Vec::<String>::new());
+    nas.fail_next("stat", "/", Error::kind(ErrorKind::ConnectionLost));
+    h.core.index_set_conditions(|c| c.network = Network::Ethernet);
+    assert!(index.servers_running(), "a new network is worth a try");
+    until_servers_idle(&h).await;
+    assert_eq!(nas_state(&h), Some(RootState::Failed));
+    h.core.index_set_conditions(|c| c.battery = Some(56));
+    assert!(!index.servers_running(), "and then it waits again");
+    h.core.index_restart();
+    assert!(index.servers_running(), "changed settings are worth a try");
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while nas_state(&h) != Some(RootState::Ready) {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the server index is built once it answers");
+}
+
+#[tokio::test]
+async fn a_move_on_an_indexed_server_shows_the_new_place_and_drops_the_old() {
+    let h = home().await;
+    let nas = indexed_server(&h, &["/share/in/moved-note.txt", "/share/out/keep.txt"]).await;
+    let started = h
+        .core
+        .copy_or_move(
+            lautta_core::ops::OperationKind::Move,
+            vec![nas_uri("share/in/moved-note.txt")],
+            nas_uri("share/out"),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(started, lautta_core::app::Started::Transfer(_)));
+    let index = h.core.index.as_ref().unwrap();
+    let root = index.store.root("nv-nas", &VPath::root()).unwrap();
+    let mut changes = index.subscribe();
+    let places = || -> Vec<String> {
+        indexed(&h, &root, "moved-note")
+            .into_iter()
+            .map(|hit| hit.uri.to_string())
+            .collect()
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while places() != ["lautta://nv-nas/share/out/moved-note.txt"] {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("indexed at {:?}", places()));
+    assert!(nas.exists("/share/out/moved-note.txt"));
+}
+
+#[tokio::test]
+async fn a_change_made_while_the_servers_are_crawled_is_picked_up_before_they_stop() {
+    let h = home().await;
+    indexed_server(&h, &["/share/report.txt"]).await;
+    let b = Arc::new(MemoryProvider::new(Capabilities::with(&[])));
+    b.add_file("/later/slow.txt", b"x", 1_000);
+    let hold = b.hold_next("stat", "/");
+    h.core.locations.register(
+        Location::remote(
+            "nv-slow",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "Slow",
+            None,
+        ),
+        b.clone(),
+    );
+    h.core
+        .location_prefs
+        .set(&LocationPrefs {
+            index_names: true,
+            ..LocationPrefs::new("nv-slow")
+        })
+        .unwrap();
+    h.core.index_restart();
+    hold.reached.await.unwrap();
+    h.core
+        .rename(&nas_uri("share/report.txt"), b"final.txt")
+        .await
+        .unwrap();
+    let _ = hold.release.send(());
+    until_indexed(&h, "nv-slow", "slow").await;
+    until_indexed(&h, "nv-nas", "final").await;
+}
+
+#[tokio::test]
+async fn a_change_on_the_device_leaves_the_search_checking_every_folder() {
+    let h = home().await;
+    write(&h.root.join("Documents/renamed-a.txt"));
+    write(&h.root.join("Documents/sub/old.txt"));
+    index_everything(&h).await;
+    h.core
+        .rename(
+            &lautta_core::Uri::new("user-documents", VPath::parse(b"renamed-a.txt").unwrap()),
+            b"renamed-b.txt",
+        )
+        .await
+        .unwrap();
+    write(&h.root.join("Documents/sub/elsewhere-note.txt"));
+    let docs = lautta_core::Uri::new("user-documents", VPath::root());
+    let seen = search(&h, SearchScope::Folder, Some(&docs), "elsewhere-note", false).await;
+    assert_eq!(seen.hits[&0], 1, "{seen:?}");
 }

@@ -4,7 +4,7 @@ use crate::entry::{ms_to_system_time, system_time_to_ms, Entry, EntryFlags, Kind
 use crate::error::{Error, ErrorKind, Result};
 use crate::filter::fold_text;
 use crate::uri::LocationId;
-use crate::vpath::VPath;
+use crate::vpath::{validate_name, VPath};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -216,8 +216,9 @@ fn reopen(path: &Path) -> rusqlite::Result<Connection> {
 fn ready_where(conn: &Connection, cond: &str, args: impl rusqlite::Params) -> Result<HashMap<i64, RootInfo>> {
     let mut stmt = conn
         .prepare(&format!(
-            "SELECT id, location_id, path, pass, state, checked_ms, 0 FROM root
-             WHERE checked_ms IS NOT NULL AND {cond}"
+            "SELECT r.id, r.location_id, r.path, r.pass, r.state, r.checked_ms,
+                    (SELECT COUNT(*) FROM node n WHERE n.root = r.id)
+             FROM root r WHERE r.checked_ms IS NOT NULL AND {cond}"
         ))
         .map_err(sql)?;
     let rows = stmt.query_map(args, IndexStore::root_row).map_err(sql)?;
@@ -227,6 +228,12 @@ fn ready_where(conn: &Connection, cond: &str, args: impl rusqlite::Params) -> Re
         out.insert(root.id, root);
     }
     Ok(out)
+}
+
+fn known_roots(conn: &Connection) -> rusqlite::Result<Vec<(i64, String, Vec<u8>)>> {
+    let mut stmt = conn.prepare("SELECT id, location_id, path FROM root")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
 }
 
 fn ready_roots(conn: &Connection) -> Result<HashMap<i64, RootInfo>> {
@@ -302,8 +309,16 @@ impl IndexStore {
 
     pub fn rebuild(&self) -> Result<()> {
         let mut conn = self.lock();
+        let roots = known_roots(&conn).unwrap_or_default();
         *conn = fresh(&self.path).map_err(sql)?;
         self.ready().clear();
+        for (id, location, path) in roots {
+            conn.execute(
+                "INSERT INTO root(id, location_id, path) VALUES (?1, ?2, ?3)",
+                params![id, location, path],
+            )
+            .map_err(sql)?;
+        }
         Ok(())
     }
 
@@ -427,9 +442,91 @@ impl IndexStore {
             params![root, now_ms],
         )
         .map_err(sql)?;
-        let done = ready_where(&conn, "id = ?1", params![root])?;
+        let done = ready_where(&conn, "r.id = ?1", params![root])?;
         self.ready().extend(done);
         Ok(())
+    }
+
+    pub fn finish_top_up(&self, root: i64) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE root SET state = 'ready', error = NULL WHERE id = ?1",
+            params![root],
+        )
+        .map_err(sql)?;
+        let done = ready_where(&conn, "r.id = ?1", params![root])?;
+        self.ready().extend(done);
+        Ok(())
+    }
+
+    pub fn tops_up(&self, root: i64) -> Result<bool> {
+        self.lock()
+            .query_row(
+                "SELECT state = 'ready' AND (checked_pass < pass OR EXISTS (
+                   SELECT 1 FROM node WHERE node.root = root.id AND kind = 1 AND checked_pass < root.pass))
+                 FROM root WHERE id = ?1",
+                params![root],
+                |r| r.get(0),
+            )
+            .optional()
+            .map(|t| t.unwrap_or(false))
+            .map_err(sql)
+    }
+
+    pub fn mark_changed(&self, location: &str, folders: &[VPath]) -> Result<bool> {
+        let conn = self.lock();
+        let roots: Vec<(i64, Vec<u8>)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, path FROM root WHERE location_id = ?1")
+                .map_err(sql)?;
+            let rows = stmt
+                .query_map(params![location], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(sql)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(sql)?
+        };
+        let mut changed = 0;
+        for (root, path) in roots {
+            let root_path = VPath::parse(&path).unwrap_or_else(|_| VPath::root());
+            for folder in folders.iter().filter(|f| f.starts_with(&root_path)) {
+                changed += if folder == &root_path {
+                    conn.execute(
+                        "UPDATE root SET checked_pass = 0, dir_version = NULL WHERE id = ?1",
+                        params![root],
+                    )
+                } else {
+                    let (Some(parent), Some(name)) = (folder.parent(), folder.name()) else {
+                        continue;
+                    };
+                    conn.execute(
+                        "UPDATE node SET checked_pass = 0, dir_version = NULL
+                         WHERE root = ?1 AND parent = ?2 AND name = ?3 AND kind = 1",
+                        params![root, parent.as_bytes(), name],
+                    )
+                }
+                .map_err(sql)?;
+            }
+        }
+        Ok(changed > 0)
+    }
+
+    pub fn hidden_folders(&self, root: i64) -> Result<HashSet<Vec<u8>>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT parent, name FROM node WHERE root = ?1 AND kind = 1 AND (flags & ?2) != 0")
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map(params![root, i64::from(EntryFlags::HIDDEN.bits())], |r| {
+                Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(sql)?;
+        let mut out = HashSet::new();
+        for row in rows {
+            let (parent, name) = row.map_err(sql)?;
+            if let Ok(folder) = VPath::parse(&parent).and_then(|p| p.join(&name)) {
+                out.insert(folder.into_bytes());
+            }
+        }
+        Ok(out)
     }
 
     pub fn root_folder(&self, root: i64) -> Result<(Folder, i64)> {
@@ -467,12 +564,21 @@ impl IndexStore {
             })
             .map_err(sql)?;
         let mut out = Vec::new();
+        let mut unusable = Vec::new();
         for row in rows {
             let (parent, name, version) = row.map_err(sql)?;
-            let Ok(path) = VPath::parse(&parent).and_then(|p| p.join(&name)) else {
-                continue;
-            };
-            out.push(Folder { path, version });
+            match VPath::parse(&parent).and_then(|p| p.join(&name)) {
+                Ok(path) => out.push(Folder { path, version }),
+                Err(_) => unusable.push((parent, name)),
+            }
+        }
+        drop(stmt);
+        for (parent, name) in unusable {
+            conn.execute(
+                "UPDATE node SET checked_pass = ?2 WHERE root = ?1 AND parent = ?3 AND name = ?4",
+                params![root, pass, parent, name],
+            )
+            .map_err(sql)?;
         }
         Ok(out)
     }
@@ -557,8 +663,12 @@ impl IndexStore {
                 .map_err(sql)?
                 .collect::<rusqlite::Result<_>>()
                 .map_err(sql)?;
+            let entries: Vec<&Entry> = entries
+                .iter()
+                .filter(|e| validate_name(&e.name).is_ok())
+                .collect();
             let fresh: std::collections::HashMap<&[u8], &Entry> =
-                entries.iter().map(|e| (e.name.as_slice(), e)).collect();
+                entries.iter().map(|e| (e.name.as_slice(), *e)).collect();
             for (name, kind) in &old {
                 let gone = match fresh.get(name.as_slice()) {
                     None => true,
@@ -712,6 +822,16 @@ impl IndexStore {
     }
 
     #[cfg(test)]
+    pub(crate) fn add_stored_folder(&self, root: i64, parent: &[u8], name: &[u8]) {
+        self.lock()
+            .execute(
+                "INSERT INTO node(root, parent, name, fold, kind) VALUES (?1, ?2, ?3, '', 1)",
+                params![root, parent, name],
+            )
+            .unwrap();
+    }
+
+    #[cfg(test)]
     pub(crate) fn stop_growing(&self) {
         let conn = self.lock();
         let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap();
@@ -806,6 +926,59 @@ mod tests {
         assert!(s.ready_root("b", &VPath::root()).is_some());
         s.rebuild().unwrap();
         assert_eq!(s.ready_root("b", &VPath::root()), None);
+    }
+
+    #[test]
+    fn a_ready_root_knows_how_many_names_it_holds() {
+        let (tmp, s) = store();
+        let r = s.root("user-documents", &VPath::root()).unwrap();
+        s.replace_folder(r.id, &VPath::root(), &[file("a.txt"), file("b.txt"), dir("c")])
+            .unwrap();
+        s.finish_pass(r.id, 7).unwrap();
+        assert_eq!(s.ready_root("user-documents", &VPath::root()).unwrap().names, 3);
+        let reopened = IndexStore::open(&tmp.path().join("names.db")).unwrap();
+        assert_eq!(
+            reopened
+                .ready_root("user-documents", &VPath::root())
+                .unwrap()
+                .names,
+            3
+        );
+    }
+
+    #[test]
+    fn names_no_path_can_hold_are_left_out_of_a_folder() {
+        let (_d, s) = store();
+        let r = s.root("nv-ftp", &VPath::root()).unwrap();
+        let odd = ["x\0y", "x/y", ".", ".."].map(|n| Entry::new(n.as_bytes(), Kind::Dir));
+        let mut listing = vec![file("ok.txt")];
+        listing.extend(odd);
+        s.replace_folder(r.id, &VPath::root(), &listing).unwrap();
+        let names: Vec<Vec<u8>> = s
+            .children(r.id, &VPath::root())
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, vec![b"ok.txt".to_vec()]);
+    }
+
+    #[test]
+    fn a_rebuilt_store_keeps_each_place_under_its_number() {
+        let (_d, s) = store();
+        let a = s.root("a", &VPath::root()).unwrap();
+        let b = s.root("b", &VPath::root()).unwrap();
+        s.replace_folder(b.id, &VPath::root(), &[file("kept.txt")])
+            .unwrap();
+        s.finish_pass(b.id, 7).unwrap();
+        s.rebuild().unwrap();
+        let after = s.root("b", &VPath::root()).unwrap();
+        assert_eq!(
+            (after.id, after.state, after.names, after.checked_ms),
+            (b.id, RootState::Pending, 0, None)
+        );
+        let c = s.root("c", &VPath::root()).unwrap();
+        assert!(![a.id, b.id].contains(&c.id), "a new place gets a new number");
     }
 
     #[test]

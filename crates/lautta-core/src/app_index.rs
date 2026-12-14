@@ -7,15 +7,18 @@ use crate::index::crawl::{Crawl, CrawlOutcome};
 use crate::index::sched::{lower_this_thread, Conditions, Mode};
 use crate::index::store::{wide_after, IndexStore, IndexedEntry, RootInfo, RootState, QUERY_LIMIT};
 use crate::locations::{Location, LocationKind};
+use crate::ops::OperationKind;
 use crate::search::{NameMatcher, Relevance, SearchHit};
+use crate::transfer::{TransferEvent, TransferId};
 use crate::uri::{LocationId, Uri};
 use crate::vpath::VPath;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 
 pub const SERVER_REFRESH_MS: i64 = 6 * 60 * 60 * 1000;
+pub const FAILED_RETRY_MS: i64 = 15 * 60 * 1000;
 const LOOKUP_CHUNK: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,14 +51,21 @@ struct Worker {
     mode: Mode,
 }
 
+#[derive(Clone, Copy)]
+struct Failure {
+    kind: ErrorKind,
+    at_ms: Option<i64>,
+}
+
 pub struct NameIndex {
     pub store: IndexStore,
     conditions: Mutex<Conditions>,
     worker: Mutex<Option<Worker>>,
     servers: Mutex<Option<Arc<AtomicBool>>>,
     refreshed: Mutex<Refreshed>,
-    failures: Mutex<HashMap<LocationId, ErrorKind>>,
+    failures: Mutex<HashMap<LocationId, Failure>>,
     changed: watch::Sender<u64>,
+    marks: watch::Sender<u64>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -79,15 +89,55 @@ impl NameIndex {
             refreshed: Mutex::default(),
             failures: Mutex::default(),
             changed: watch::channel(0).0,
+            marks: watch::channel(0).0,
         }
     }
 
     fn record(&self, location: &str, failure: Option<ErrorKind>) {
         let mut failures = lock(&self.failures);
         match failure {
-            Some(kind) => failures.insert(location.to_owned(), kind),
+            Some(kind) => failures.insert(
+                location.to_owned(),
+                Failure {
+                    kind,
+                    at_ms: Some(now_ms()),
+                },
+            ),
             None => failures.remove(location),
         };
+    }
+
+    fn failure(&self, location: &str) -> Option<ErrorKind> {
+        lock(&self.failures).get(location).map(|f| f.kind)
+    }
+
+    fn retry_failed(&self, location: &str) -> Option<bool> {
+        let failures = lock(&self.failures);
+        let failure = failures.get(location)?;
+        Some(failure.at_ms.is_none_or(|at| now_ms() - at >= FAILED_RETRY_MS))
+    }
+
+    fn retry_failed_soon(&self) {
+        for failure in lock(&self.failures).values_mut() {
+            failure.at_ms = None;
+        }
+    }
+
+    pub fn reset(&self) -> Result<()> {
+        if let Some(w) = lock(&self.worker).take() {
+            w.stop.store(true, Ordering::Relaxed);
+        }
+        if let Some(stop) = lock(&self.servers).take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.store.rebuild()?;
+        let mut refreshed = lock(&self.refreshed);
+        refreshed.round += 1;
+        refreshed.roots.clear();
+        drop(refreshed);
+        lock(&self.failures).clear();
+        self.notify();
+        Ok(())
     }
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
@@ -102,6 +152,14 @@ impl NameIndex {
         let mut conditions = lock(&self.conditions);
         let before = *conditions;
         change(&mut conditions);
+        let eased = (
+            conditions.network,
+            conditions.index_on_charger,
+            conditions.index_on_mobile,
+        ) != (before.network, before.index_on_charger, before.index_on_mobile);
+        if eased {
+            self.retry_failed_soon();
+        }
         if conditions.charging_in_background() && !before.charging_in_background() {
             let mut refreshed = lock(&self.refreshed);
             refreshed.round += 1;
@@ -145,8 +203,16 @@ pub fn indexed_by_default(location: &Location) -> bool {
     )
 }
 
-fn hidden_path(below: &VPath, parent: &[u8]) -> bool {
-    VPath::parse(parent).is_ok_and(|folder| hidden_below(below, &folder))
+fn hidden_path(below: &VPath, parent: &[u8], flagged: &HashSet<Vec<u8>>) -> bool {
+    VPath::parse(parent).is_ok_and(|folder| {
+        hidden_below(below, &folder)
+            || (!flagged.is_empty()
+                && folder
+                    .ancestors()
+                    .iter()
+                    .chain([&folder])
+                    .any(|f| f != below && f.starts_with(below) && flagged.contains(f.as_bytes())))
+    })
 }
 
 pub(crate) fn hidden_below(root: &VPath, folder: &VPath) -> bool {
@@ -203,7 +269,7 @@ impl Core {
                 let root = roots
                     .iter()
                     .find(|r| r.location == t.location && r.path.is_root());
-                let failure = lock(&index.failures).get(&t.location).copied();
+                let failure = index.failure(&t.location);
                 let state = match failure {
                     Some(_) => RootState::Failed,
                     None => root.map_or(RootState::Pending, |r| r.state),
@@ -245,6 +311,11 @@ impl Core {
         let mut scratch = Scratch::default();
         let mut found: Vec<(Relevance, i64)> = Vec::new();
         let mut folder: (Vec<u8>, bool) = (Vec::new(), true);
+        let flagged = if include_hidden {
+            HashSet::new()
+        } else {
+            index.store.hidden_folders(root.id).unwrap_or_default()
+        };
         let _ = index.store.names_each(
             root.id,
             below,
@@ -256,7 +327,7 @@ impl Core {
                 }
                 if !include_hidden {
                     if folder.0 != parent {
-                        folder = (parent.to_vec(), !hidden_path(below, parent));
+                        folder = (parent.to_vec(), !hidden_path(below, parent, &flagged));
                     }
                     if !folder.1 || name.first() == Some(&b'.') {
                         return true;
@@ -334,6 +405,7 @@ impl Core {
 
     pub fn index_restart(self: &Arc<Self>) {
         let Some(index) = &self.index else { return };
+        index.retry_failed_soon();
         if let Some(w) = lock(&index.worker).take() {
             w.stop.store(true, Ordering::Relaxed);
         }
@@ -355,7 +427,7 @@ impl Core {
             w.stop.store(true, Ordering::Relaxed);
             *worker = None;
         }
-        if mode == Mode::Paused {
+        if mode == Mode::Paused || !self.any_due(index, true) {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -397,7 +469,7 @@ impl Core {
             }
             return;
         }
-        if servers.is_some() {
+        if servers.is_some() || !self.any_due(index, false) {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -406,13 +478,74 @@ impl Core {
         self.runtime.spawn(run_servers(Arc::downgrade(self), stop));
     }
 
-    fn index_due(&self, root: &RootInfo, local: bool) -> bool {
-        let Some(index) = &self.index else { return false };
-        match root.state {
-            RootState::Pending | RootState::Crawling | RootState::Failed => true,
-            RootState::Ready if local => !lock(&index.refreshed).roots.contains(&root.id),
-            RootState::Ready => root.checked_ms.is_none_or(|t| now_ms() - t > SERVER_REFRESH_MS),
+    fn index_due(&self, index: &NameIndex, target: &IndexTarget) -> Result<Option<RootInfo>> {
+        let retry = index.retry_failed(&target.location);
+        if retry == Some(false) {
+            return Ok(None);
         }
+        let root = index.store.root(&target.location, &VPath::root())?;
+        let due = retry.is_some()
+            || match root.state {
+                RootState::Pending | RootState::Crawling | RootState::Failed => true,
+                RootState::Ready if target.local => !lock(&index.refreshed).roots.contains(&root.id),
+                RootState::Ready => {
+                    root.checked_ms.is_none_or(|t| now_ms() - t > SERVER_REFRESH_MS)
+                        || index.store.tops_up(root.id).unwrap_or(true)
+                }
+            };
+        Ok(due.then_some(root))
+    }
+
+    fn any_due(&self, index: &NameIndex, local: bool) -> bool {
+        self.index_targets()
+            .iter()
+            .filter(|t| t.local == local)
+            .any(|t| !matches!(self.index_due(index, t), Ok(None)))
+    }
+
+    pub fn index_mark_changed(&self, folders: &[Uri]) {
+        let Some(index) = &self.index else { return };
+        let mut by_location: HashMap<&str, Vec<VPath>> = HashMap::new();
+        for folder in folders {
+            if self
+                .locations
+                .get(&folder.location)
+                .is_some_and(|l| !l.is_local())
+            {
+                by_location
+                    .entry(folder.location.as_str())
+                    .or_default()
+                    .push(folder.path.clone());
+            }
+        }
+        let mut marked = false;
+        for (location, paths) in by_location {
+            match index.store.mark_changed(location, &paths) {
+                Ok(changed) => marked |= changed,
+                Err(e) => log::info!("changed folders of {location} not marked: {e}"),
+            }
+        }
+        if marked {
+            index.marks.send_modify(|n| *n = n.wrapping_add(1));
+        }
+    }
+
+    fn index_mark_transfer(&self, id: TransferId) {
+        let (Some(summary), Ok(items)) = (self.engine.get(id), self.engine.items(id)) else {
+            return;
+        };
+        let sources_change = matches!(summary.kind, OperationKind::Move | OperationKind::Delete);
+        let mut folders: HashSet<Uri> = HashSet::new();
+        for item in &items {
+            if sources_change {
+                folders.extend(item.plan.src.parent());
+            }
+            if summary.kind != OperationKind::Delete {
+                folders.extend(item.plan.dst.parent());
+            }
+        }
+        let folders: Vec<Uri> = folders.into_iter().collect();
+        self.index_mark_changed(&folders);
     }
 
     pub fn index_forget_unwanted(&self) {
@@ -441,8 +574,9 @@ async fn refresh_due(core: &Weak<Core>, stop: &Arc<AtomicBool>, local: bool) {
         }
         let Some(c) = core.upgrade() else { return };
         let Some(index) = &c.index else { return };
-        let root = match index.store.root(&target.location, &VPath::root()) {
-            Ok(root) => root,
+        let root = match c.index_due(index, &target) {
+            Ok(Some(root)) => root,
+            Ok(None) => continue,
             Err(e) => {
                 log::info!("index of {} not started: {e}", target.location);
                 index.record(&target.location, Some(e.kind));
@@ -450,9 +584,6 @@ async fn refresh_due(core: &Weak<Core>, stop: &Arc<AtomicBool>, local: bool) {
                 continue;
             }
         };
-        if !c.index_due(&root, target.local) {
-            continue;
-        }
         if let Err(e) = c.index_refresh_root(&root, stop).await {
             log::info!("index of {} not refreshed: {e}", target.location);
         }
@@ -460,17 +591,59 @@ async fn refresh_due(core: &Weak<Core>, stop: &Arc<AtomicBool>, local: bool) {
 }
 
 async fn run_servers(core: Weak<Core>, stop: Arc<AtomicBool>) {
-    refresh_due(&core, &stop, false).await;
-    if let Some(c) = core.upgrade() {
-        if let Some(index) = &c.index {
-            let mut servers = lock(&index.servers);
-            if servers.as_ref().is_some_and(|s| Arc::ptr_eq(s, &stop)) {
-                *servers = None;
-            }
-            drop(servers);
-            index.notify();
+    let Some(mut marks) = core
+        .upgrade()
+        .and_then(|c| c.index.as_ref().map(|i| *i.marks.borrow()))
+    else {
+        return;
+    };
+    loop {
+        refresh_due(&core, &stop, false).await;
+        let Some(c) = core.upgrade() else { return };
+        let Some(index) = &c.index else { return };
+        let mut servers = lock(&index.servers);
+        let now = *index.marks.borrow();
+        if now != marks {
+            marks = now;
+            continue;
         }
+        if servers.as_ref().is_some_and(|s| Arc::ptr_eq(s, &stop)) {
+            *servers = None;
+        }
+        drop(servers);
+        index.notify();
+        return;
     }
+}
+
+pub(crate) fn follow_changes(core: &Arc<Core>) {
+    let Some(index) = &core.index else { return };
+    let mut marks = index.marks.subscribe();
+    let mut transfers = core.engine.subscribe();
+    let core = Arc::downgrade(core);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                changed = marks.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    let Some(c) = core.upgrade() else { return };
+                    if let Some(index) = &c.index {
+                        c.index_kick_servers(index);
+                    }
+                }
+                event = transfers.recv() => match event {
+                    Ok(TransferEvent::Finished(id)) => {
+                        let Some(c) = core.upgrade() else { return };
+                        c.index_mark_transfer(id);
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+            }
+        }
+    });
 }
 
 async fn run_worker(core: Weak<Core>, stop: Arc<AtomicBool>) {
@@ -541,7 +714,59 @@ mod tests {
             "a failure the full store could not save still shows"
         );
         index.store.grow_again();
+        index.retry_failed_soon();
         refresh_due(&Arc::downgrade(&core), &stop, true).await;
         assert_eq!(state("user-documents"), Some((RootState::Ready, false)));
+    }
+
+    #[tokio::test]
+    async fn a_reset_stops_the_crawls_and_forgets_what_it_knew() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path());
+        let registry = LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
+        let core = Core::open_with(paths, registry).await.unwrap();
+        let index = core.index.as_ref().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        *lock(&index.worker) = Some(Worker {
+            stop: stop.clone(),
+            mode: Mode::Idle,
+        });
+        let servers = Arc::new(AtomicBool::new(false));
+        *lock(&index.servers) = Some(servers.clone());
+        index.record("nv-nas", Some(ErrorKind::ConnectionLost));
+        lock(&index.refreshed).roots.insert(7);
+        let round = index.round();
+        index.reset().unwrap();
+        assert!(stop.load(Ordering::Relaxed) && servers.load(Ordering::Relaxed));
+        assert!(index.running().is_none() && !index.servers_running());
+        assert_eq!(index.failure("nv-nas"), None);
+        assert!(lock(&index.refreshed).roots.is_empty());
+        assert_ne!(
+            index.round(),
+            round,
+            "a crawl running across the reset counts for nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failure_is_tried_again_once_its_wait_is_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path());
+        let registry = LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
+        let core = Core::open_with(paths, registry).await.unwrap();
+        let index = core.index.as_ref().unwrap();
+        index.record("nv-nas", Some(ErrorKind::ConnectionLost));
+        assert_eq!(index.retry_failed("nv-nas"), Some(false));
+        let failed_at = |ago: i64| {
+            lock(&index.failures).get_mut("nv-nas").unwrap().at_ms = Some(now_ms() - ago);
+        };
+        failed_at(FAILED_RETRY_MS - 60_000);
+        assert_eq!(index.retry_failed("nv-nas"), Some(false));
+        failed_at(FAILED_RETRY_MS);
+        assert_eq!(index.retry_failed("nv-nas"), Some(true));
+        failed_at(0);
+        index.retry_failed_soon();
+        assert_eq!(index.retry_failed("nv-nas"), Some(true));
+        assert_eq!(index.retry_failed("nv-other"), None);
     }
 }
