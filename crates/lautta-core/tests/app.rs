@@ -167,6 +167,68 @@ async fn favourites_follow_moves_to_another_place() {
 }
 
 #[tokio::test]
+async fn a_file_kept_beside_another_in_a_merged_folder_takes_its_favourite_to_the_new_name() {
+    let h = home().await;
+    write(&h.root.join("Documents/x/f.txt"), b"moved");
+    write(&h.root.join("Downloads/x/f.txt"), b"stays");
+    h.core
+        .favourites
+        .add(&uri("lautta://user-documents/x/f.txt"), "f", None, false)
+        .unwrap();
+    h.core
+        .favourites
+        .add(&uri("lautta://user-downloads/x/f.txt"), "other f", None, false)
+        .unwrap();
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Move,
+            vec![uri("lautta://user-documents/x")],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small plans start at once")
+    };
+    for choice in [ConflictChoice::Merge, ConflictChoice::KeepBoth] {
+        h.core
+            .engine
+            .wait_for(id, |s| matches!(s.state, TransferState::Waiting(_)))
+            .await
+            .unwrap();
+        let (seq, _) = h.core.engine.questions(id).unwrap()[0].clone();
+        h.core.engine.answer(id, seq, choice, false).unwrap();
+    }
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert!(!h.root.join("Documents/x").exists());
+    let mut names: Vec<String> = std::fs::read_dir(h.root.join("Downloads/x"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    let kept = names.iter().find(|n| *n != "f.txt").unwrap();
+    assert_eq!(
+        std::fs::read(h.root.join("Downloads/x").join(kept)).unwrap(),
+        b"moved"
+    );
+    let x = uri("lautta://user-downloads/x/");
+    let mut wanted = vec![
+        x.join(kept.as_bytes()).unwrap().to_string(),
+        x.join(b"f.txt").unwrap().to_string(),
+    ];
+    wanted.sort();
+    assert_eq!(favourite_uris(&h), wanted);
+}
+
+#[tokio::test]
 async fn a_cancelled_move_leaves_favourites_where_they_were() {
     let h = home().await;
     std::fs::create_dir_all(h.root.join("Documents/x")).unwrap();

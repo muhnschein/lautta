@@ -221,7 +221,7 @@ Page {
                                                                           model.connectionError, drive,
                                                                           Bridge.busyDrives)
             readonly property bool hasMenu: kind === "favourite" || kind === "folder"
-                                            || (kind === "volume" && (!locked || page.storageSettings))
+                                            || (kind === "volume" && (page.storageSettings || !(locked || (unmounted && driveBusy))))
                                             || kind === "account"
 
             contentHeight: strip ? stripLoader.height

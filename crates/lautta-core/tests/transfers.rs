@@ -13,8 +13,8 @@ use lautta_core::provider::{
 };
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
-    Engine, EngineConfig, EngineDeps, ItemState, ManualClock, TransferEvent, TransferId, TransferOptions,
-    TransferState, TransferSummary, Trasher, WaitReason,
+    Engine, EngineConfig, EngineDeps, ItemState, ManualClock, MoveListener, TransferEvent, TransferId,
+    TransferOptions, TransferState, TransferSummary, Trasher, WaitReason,
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
@@ -246,6 +246,84 @@ async fn move_across_locations_verifies_then_removes_sources_and_folders() {
         .filter(|c| c.starts_with("checksum"))
         .count();
     assert_eq!(sums, 2, "every moved file was verified first");
+}
+
+#[derive(Default)]
+struct MovesSeen(Mutex<Vec<(String, String)>>);
+
+impl MoveListener for MovesSeen {
+    fn moved(&self, from: &Uri, to: &Uri) {
+        self.0.lock().unwrap().push((from.to_string(), to.to_string()));
+    }
+    fn deleted(&self, _: &Uri) {}
+}
+
+fn rig_seeing_moves() -> (Rig, Arc<MovesSeen>) {
+    let local = MemoryProvider::default();
+    let remote = MemoryProvider::default();
+    let db = Db::open_in_memory().unwrap();
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(local.clone()))
+        .with(REMOTE, Arc::new(remote.clone()));
+    let clock = ManualClock::new(1_700_000_000_000);
+    let seen = Arc::new(MovesSeen::default());
+    let mut deps = EngineDeps::new(db.clone(), Arc::new(resolver));
+    deps.clock = clock.clone();
+    deps.moves = Some(seen.clone());
+    let rig = Rig {
+        engine: Engine::new(deps, config()),
+        db,
+        local,
+        remote,
+        clock,
+    };
+    (rig, seen)
+}
+
+fn folder_move_across(r: &Rig, files: &[&str]) -> Plan {
+    let mut items = vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)];
+    for f in files {
+        r.local.add_file(&format!("d/{f}"), b"12345", 1);
+        let path = format!("d/{f}");
+        items.push(item(LOCAL, &path, REMOTE, &path, Kind::File, 5));
+    }
+    plan(OperationKind::Move, REMOTE, items)
+}
+
+#[tokio::test]
+async fn a_folder_moved_across_places_is_reported_after_its_files_once_its_source_is_gone() {
+    let (r, seen) = rig_seeing_moves();
+    let id = r
+        .engine
+        .add(folder_move_across(&r, &["f"]), "", TransferOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert!(r.local.paths().is_empty());
+    let src = |p: &str| Uri::new(LOCAL, vp(p)).to_string();
+    let dst = |p: &str| Uri::new(REMOTE, vp(p)).to_string();
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        [(src("d/f"), dst("d/f")), (src("d"), dst("d"))]
+    );
+}
+
+#[tokio::test]
+async fn a_folder_move_with_a_file_that_failed_reports_only_what_moved() {
+    let (r, seen) = rig_seeing_moves();
+    let plan = folder_move_across(&r, &["a", "b"]);
+    r.local
+        .fail_next("stat", "d/b", Error::kind(ErrorKind::PermissionDenied));
+    let id = r.engine.add(plan, "", TransferOptions::default()).await.unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert!(r.local.exists("d/b"));
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        [(
+            Uri::new(LOCAL, vp("d/a")).to_string(),
+            Uri::new(REMOTE, vp("d/a")).to_string()
+        )]
+    );
 }
 
 #[tokio::test]

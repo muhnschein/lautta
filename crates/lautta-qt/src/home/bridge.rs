@@ -28,7 +28,9 @@ struct Busy(Vec<String>);
 
 impl Busy {
     fn begin(&mut self, drive: &str) {
-        self.0.push(drive.to_owned());
+        if !self.has(drive) {
+            self.0.push(drive.to_owned());
+        }
     }
 
     fn has(&self, drive: &str) -> bool {
@@ -36,9 +38,7 @@ impl Busy {
     }
 
     fn end(&mut self, drive: &str) {
-        if let Some(i) = self.0.iter().position(|d| d == drive) {
-            self.0.remove(i);
-        }
+        self.0.retain(|d| d != drive);
     }
 
     fn list(&self) -> QVariantList {
@@ -283,25 +283,25 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_is_busy_until_every_call_on_it_has_ended() {
+    fn a_drive_is_busy_once_until_its_call_ends() {
         let names = |b: &Busy| b.0.clone();
         let mut busy = Busy::default();
         busy.begin("sda1");
         busy.begin("mmcblk1p1");
         busy.begin("sda1");
-        assert_eq!(names(&busy), ["sda1", "mmcblk1p1", "sda1"]);
-        assert_eq!(busy.list().len(), 3);
-        busy.end("sda1");
-        assert_eq!(names(&busy), ["mmcblk1p1", "sda1"], "one call ended, one is left");
+        assert_eq!(names(&busy), ["sda1", "mmcblk1p1"]);
+        assert_eq!(busy.list().len(), 2);
+        assert!(busy.has("sda1"));
         busy.end("sdb1");
         assert_eq!(
             names(&busy),
-            ["mmcblk1p1", "sda1"],
+            ["sda1", "mmcblk1p1"],
             "an unknown drive changes nothing"
         );
         busy.end("sda1");
+        assert_eq!(names(&busy), ["mmcblk1p1"]);
+        assert!(!busy.has("sda1"));
         busy.end("mmcblk1p1");
-        assert!(names(&busy).is_empty());
         assert!(busy.list().is_empty());
     }
 

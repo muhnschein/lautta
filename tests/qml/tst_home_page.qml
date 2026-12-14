@@ -146,7 +146,9 @@ ApplicationWindow {
         if (pageStack.depth !== depth)
             fail("tapping STICK opened a page")
         if (row.statusIndicator !== "busy" || Bridge.busyDrives.join(",") !== "sda1")
-            fail("STICK, tapped, is " + row.statusIndicator + " with drives [" + Bridge.busyDrives + "] busy, not busy")
+            return fail("STICK, tapped, is " + row.statusIndicator + " with drives [" + Bridge.busyDrives + "] busy, not busy")
+        if (row.menu !== null)
+            fail("STICK, mounting without storage settings, has a menu with nothing in it")
     }
 
     function checkLockedRow(list) {

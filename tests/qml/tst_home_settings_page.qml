@@ -309,9 +309,15 @@ QtQuick.Window {
             case 8:
                 if (!window.switchOf("volumes") || !window.switchOf("volumes").layoutHidden)
                     return
+                var restore = window.findAll(window.page, function(c) {
+                    return c.text === qsTrId("lautta-home-layout-restore") && typeof c.clicked === "function"
+                }, [])
+                if (!window.expect(restore.length === 1, "the pulley has one Restore defaults: " + restore.length))
+                    return
                 window.remorseBefore = App.setting("remorse_seconds")
-                App.setSetting("remorse_seconds", JSON.stringify(2))
-                window.page.restoreDefaults()
+                App.setSetting("remorse_seconds", JSON.stringify(3))
+                restore[0].clicked()
+                App.setSetting("remorse_seconds", JSON.stringify(window.remorseBefore))
                 break
             case 9:
                 if (window.waited < 8)
@@ -322,7 +328,6 @@ QtQuick.Window {
             case 10:
                 if (!window.switchOf("volumes") || window.switchOf("volumes").layoutHidden)
                     return
-                App.setSetting("remorse_seconds", JSON.stringify(window.remorseBefore))
                 window.expect(layout.count === window.listed, "Restore defaults changed the rows: " + window.describe(layout))
                 window.reachedEnd = true
                 window.scenarioRunning = false
