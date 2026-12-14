@@ -378,6 +378,17 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    pub fn can_retry(&self, id: TransferId) -> bool {
+        let st = self.inner.lock();
+        st.live.get(&id).is_some_and(|l| {
+            l.t.state == TransferState::Failed
+                && l.t
+                    .items
+                    .iter()
+                    .any(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
+        })
+    }
+
     pub fn first_item(&self, id: TransferId) -> Option<PlanItem> {
         let st = self.inner.lock();
         st.live.get(&id)?.t.items.first().map(|i| i.plan.clone())

@@ -402,23 +402,6 @@ impl<R: Read> Read for Shared<R> {
 
 type Finish = Box<dyn FnMut() -> io::Result<()> + Send>;
 
-pub fn read_links(src: &Arc<BlockSource>, entries: &mut [RawEntry], password: Option<&Password>, max: u64) {
-    for entry in entries
-        .iter_mut()
-        .filter(|e| e.kind == Kind::Symlink && e.size <= max)
-    {
-        let Loc::Zip(loc) = &entry.loc else { continue };
-        let mut target = Vec::new();
-        let read = open_entry(src, loc, password).and_then(|r| {
-            r.take(max).read_to_end(&mut target).map_err(from_io)?;
-            Ok(())
-        });
-        if read.is_ok() {
-            entry.link = Some(target);
-        }
-    }
-}
-
 pub fn open_entry(
     src: &Arc<BlockSource>,
     loc: &ZipLoc,

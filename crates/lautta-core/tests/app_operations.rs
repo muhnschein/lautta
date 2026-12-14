@@ -1283,8 +1283,81 @@ async fn reopening_a_replaced_archive_shows_its_new_contents() {
     assert_eq!(read(id).await, Some(12));
 }
 
+async fn plain_zip(h: &Home) -> Uri {
+    write(&h.root.join("Documents/src/a.txt"), b"alpha");
+    h.core
+        .compress_to(
+            &[uri("lautta://user-documents/src")],
+            &uri("lautta://user-documents/"),
+            "plain",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap()
+}
+
+fn nas(h: &Home) -> Arc<MemoryProvider> {
+    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[
+        cap::WRITE,
+        cap::ATOMIC_PUT,
+    ])));
+    h.core.locations.register(
+        Location::remote(
+            "nas",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "NAS",
+            None,
+        ),
+        mem.clone(),
+    );
+    mem
+}
+
 #[tokio::test]
-async fn an_archive_stays_open_for_a_retry_while_its_failed_transfer_is_listed() {
+async fn a_failed_copy_from_an_archive_keeps_it_open_until_retried() {
+    let h = home().await;
+    let zip = plain_zip(&h).await;
+    let mem = nas(&h);
+    mem.fail_next("upload_from", "a.txt", Error::kind(ErrorKind::PermissionDenied));
+    let (id, hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let Started::Transfer(t) = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri(&format!("lautta://{id}/src/a.txt"))],
+            uri("lautta://nas/"),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("small copies start at once")
+    };
+    let s = h
+        .core
+        .engine
+        .wait_for(t, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Failed, "{s:?}");
+    drop(hold);
+    drop(h.core.hold_archive(&id));
+    assert!(h.core.location(&id).is_some(), "a retry can still read it");
+    let changed = h.core.locations.subscribe();
+    h.core.engine.retry_failed(t).unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(t, |s| s.state == TransferState::Completed)
+        .await
+        .unwrap();
+    assert_eq!(s.items_done, 1);
+    until_closed(&h, &id, changed).await;
+}
+
+#[tokio::test]
+async fn a_failed_transfer_that_cannot_be_retried_leaves_its_archive_closed() {
     let h = home().await;
     write(&h.root.join("Documents/bs/ok.txt"), b"ok");
     write(&h.root.join("Documents/bs/..\\..\\up.txt"), b"up");
@@ -1298,6 +1371,7 @@ async fn an_archive_stays_open_for_a_retry_while_its_failed_transfer_is_listed()
         )
         .await
         .unwrap();
+    let changed = h.core.locations.subscribe();
     let Started::Transfer(t) = h.core.extract(&zip, None).await.unwrap() else {
         panic!("a small extract starts at once");
     };
@@ -1308,11 +1382,68 @@ async fn an_archive_stays_open_for_a_retry_while_its_failed_transfer_is_listed()
         .await
         .unwrap();
     assert_eq!(s.state, TransferState::Failed, "{s:?}");
+    assert!(!h.core.engine.can_retry(t), "only a refused item failed");
     let id = h.core.engine.first_item(t).unwrap().src.location;
-    drop(h.core.hold_archive(&id));
-    assert!(h.core.location(&id).is_some(), "a retry can still read it");
+    until_closed(&h, &id, changed).await;
+}
+
+#[tokio::test]
+async fn reopening_a_held_archive_that_changed_shows_its_new_contents() {
+    let h = home().await;
+    let path = h.root.join("Documents/notes.txt.gz");
+    let archive = uri("lautta://user-documents/notes.txt.gz");
+    write(&path, &gz(b"old"));
+    let (id, first) = h.core.open_archive(&archive, None).await.unwrap();
+    let opened = Arc::as_ptr(&h.core.provider(&id).unwrap()).cast::<()>();
+    let (_, unchanged) = h.core.open_archive(&archive, None).await.unwrap();
+    let reused = Arc::as_ptr(&h.core.provider(&id).unwrap()).cast::<()>();
+    assert_eq!(reused, opened, "an unchanged archive is not opened twice");
+    assert_eq!(archive_copies(&h), 1);
+    write(&path, &gz(b"the new text"));
+    let (again, second) = h.core.open_archive(&archive, None).await.unwrap();
+    assert_eq!(again, id);
+    let inner = Uri::root(id.clone()).join(b"notes.txt").unwrap();
+    assert_eq!(h.core.stat(&inner).await.unwrap().size, Some(12));
+    assert_eq!(archive_copies(&h), 1, "the old copy goes with the old contents");
+    std::fs::remove_file(&path).unwrap();
+    let gone = h.core.open_archive(&archive, None).await.err().map(|e| e.kind);
+    assert_eq!(gone, Some(ErrorKind::NotFound));
+    drop((first, unchanged, second));
+    assert!(h.core.location(&id).is_none());
+}
+
+#[tokio::test]
+async fn releasing_an_archive_a_transfer_still_reads_waits_for_it_once() {
+    let h = home().await;
+    let zip = locked_zip(&h, "pw").await;
+    write(&h.root.join("Downloads/a.txt"), b"old");
+    let (id, hold) = h.core.open_archive(&zip, pw("pw")).await.unwrap();
+    let Started::Transfer(t) = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri(&format!("lautta://{id}/src/a.txt"))],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("small copies start at once")
+    };
+    h.core
+        .engine
+        .wait_for(t, |s| s.state == TransferState::Waiting(WaitReason::Question))
+        .await
+        .unwrap();
+    drop(hold);
+    let metrics = tokio::runtime::Handle::current().metrics();
+    let tasks = metrics.num_alive_tasks();
+    for _ in 0..20 {
+        drop(h.core.hold_archive(&id));
+    }
+    assert_eq!(metrics.num_alive_tasks(), tasks, "one waiter per archive");
     let changed = h.core.locations.subscribe();
-    h.core.engine.forget(t).unwrap();
+    h.core.answer_question(t, 0, "Replace", false).unwrap();
     until_closed(&h, &id, changed).await;
 }
 

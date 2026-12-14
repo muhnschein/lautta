@@ -5,19 +5,30 @@ use crate::error::Result;
 use crate::locations::{Location, LocationKind, LocationRegistry};
 use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
+use crate::provider::Lane;
 use crate::room::Room;
-use crate::transfer::{Engine, TransferId, TransferState};
+use crate::transfer::{Engine, TransferId, TransferState, TransferSummary};
 use crate::uri::Uri;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 use tokio::runtime::Handle;
 
+type Stamp = Option<(Option<u64>, Option<SystemTime>)>;
+
+#[derive(Default)]
+pub(crate) struct Opened {
+    holds: HashMap<String, usize>,
+    stamps: HashMap<String, Stamp>,
+    waiting: HashSet<String>,
+}
+
 #[derive(Clone, Default)]
-pub(crate) struct OpenArchives(Arc<Mutex<HashMap<String, usize>>>);
+pub(crate) struct OpenArchives(Arc<Mutex<Opened>>);
 
 impl OpenArchives {
-    fn with<R>(&self, f: impl FnOnce(&mut HashMap<String, usize>) -> R) -> R {
+    fn with<R>(&self, f: impl FnOnce(&mut Opened) -> R) -> R {
         f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
@@ -60,7 +71,7 @@ struct Held {
 impl Drop for Held {
     fn drop(&mut self) {
         self.open.with(|m| {
-            if let Some(holds) = m.get_mut(&self.id) {
+            if let Some(holds) = m.holds.get_mut(&self.id) {
                 *holds = holds.saturating_sub(1);
             }
         });
@@ -69,15 +80,18 @@ impl Drop for Held {
     }
 }
 
-fn may_read(state: TransferState) -> bool {
-    !matches!(state, TransferState::Completed | TransferState::Canceled)
+fn may_read(engine: &Engine, s: &TransferSummary) -> bool {
+    match s.state {
+        TransferState::Failed => engine.can_retry(s.id),
+        state => !state.is_finished(),
+    }
 }
 
 fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
     engine
         .list()
         .into_iter()
-        .filter(|s| may_read(s.state))
+        .filter(|s| may_read(engine, s))
         .filter(|s| engine.first_item(s.id).is_some_and(|p| p.src.location == id))
         .map(|s| s.id)
         .collect()
@@ -85,7 +99,8 @@ fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
 
 fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry) {
     let idle: Vec<String> = open.with(|m| {
-        m.iter()
+        m.holds
+            .iter()
             .filter(|(_, holds)| **holds == 0)
             .map(|(id, _)| id.clone())
             .collect()
@@ -94,18 +109,23 @@ fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry
         let busy = readers(engine, &id);
         if busy.is_empty() {
             open.with(|m| {
-                if m.get(&id) == Some(&0) {
-                    m.remove(&id);
+                if m.holds.get(&id) == Some(&0) {
+                    m.holds.remove(&id);
+                    m.stamps.remove(&id);
                     locations.unregister(&id);
                 }
             });
             continue;
         }
+        if !open.with(|m| m.waiting.insert(id.clone())) {
+            continue;
+        }
         let (open, engine, locations) = (open.clone(), engine.clone(), locations.clone());
         tokio::spawn(async move {
             for t in busy {
-                let _ = engine.wait_for(t, |s| !may_read(s.state)).await;
+                let _ = engine.wait_for(t, |s| !may_read(&engine, s)).await;
             }
+            open.with(|m| m.waiting.remove(&id));
             close_idle(&open, &engine, &locations);
         });
     }
@@ -114,10 +134,18 @@ fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry
 impl Core {
     pub async fn open_archive(&self, uri: &Uri, password: Option<Password>) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
-        if let Some(hold) = self.hold_if_open(&id) {
-            return Ok((id, hold));
-        }
         let source = self.provider(&uri.location)?;
+        let stamp = source
+            .stat(&uri.path, true, Lane::Interactive)
+            .await
+            .ok()
+            .map(|e| (e.size, e.modified));
+        let held = self.hold_if_open(&id);
+        if let Some(hold) = &held {
+            if self.open_archives.with(|m| m.stamps.get(&id) == Some(&stamp)) {
+                return Ok((id, hold.clone()));
+            }
+        }
         let cache = self.paths.cache_dir().join("archives");
         tokio::fs::create_dir_all(&cache).await?;
         let provider = ArchiveProvider::open(source, uri.path.clone(), cache, Room::default(), password)
@@ -129,9 +157,15 @@ impl Core {
             .map(crate::vpath::display_name)
             .unwrap_or_default();
         let location = Location::remote(id.clone(), LocationKind::Archive, name, Some(uri.to_string()));
-        self.open_archives
-            .with(|m| *m.entry(id.clone()).or_insert(0) += 1);
-        let hold = self.held(&id);
+        let hold = match held {
+            Some(hold) => hold,
+            None => {
+                self.open_archives
+                    .with(|m| *m.holds.entry(id.clone()).or_insert(0) += 1);
+                self.held(&id)
+            }
+        };
+        self.open_archives.with(|m| m.stamps.insert(id.clone(), stamp));
         self.locations.register(location, Arc::new(provider));
         Ok((id, hold))
     }
@@ -142,7 +176,7 @@ impl Core {
 
     fn hold_if_open(&self, id: &str) -> Option<ArchiveHold> {
         self.open_archives
-            .with(|m| m.get_mut(id).map(|holds| *holds += 1))
+            .with(|m| m.holds.get_mut(id).map(|holds| *holds += 1))
             .map(|()| self.held(id))
     }
 

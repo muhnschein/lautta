@@ -1605,20 +1605,8 @@ async fn an_aborted_download_into_stops_writing() {
 }
 
 #[tokio::test]
-async fn listing_zip_and_7z_links_reads_nothing_from_the_archive() {
+async fn listing_7z_links_unpacks_nothing() {
     let tmp = tempfile::tempdir().unwrap();
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    w.start_file("dir/a.txt", opts).unwrap();
-    w.write_all(b"a").unwrap();
-    w.add_symlink("ln", "dir", opts).unwrap();
-    let zip = open_named("links.zip", &w.finish().unwrap().into_inner(), tmp.path())
-        .await
-        .unwrap();
-    let reads = zip.source_reads();
-    list_all(&zip, &VPath::root(), Lane::Interactive).await.unwrap();
-    assert_eq!(zip.source_reads(), reads, "zip link target known from its index");
-
     let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
     w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("dir/a.txt"), Some(&b"a"[..]))
         .unwrap();
@@ -1626,32 +1614,13 @@ async fn listing_zip_and_7z_links_reads_nothing_from_the_archive() {
     link.has_windows_attributes = true;
     link.windows_attributes = (0o120_777 << 16) | 0x8000;
     w.push_archive_entry(link, Some(&b"dir"[..])).unwrap();
-    let sevenz = open_named("links.7z", &w.finish().unwrap().into_inner(), tmp.path())
+    let p = open_named("links.7z", &w.finish().unwrap().into_inner(), tmp.path())
         .await
         .unwrap();
-    let root = list_all(&sevenz, &VPath::root(), Lane::Interactive)
-        .await
-        .unwrap();
+    let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
     assert!(root.iter().any(|e| e.name == b"ln" && e.target_kind == Kind::Dir));
     assert!(
-        sevenz.inner.solid.lock().unwrap().is_none(),
+        p.inner.solid.lock().unwrap().is_none(),
         "7z link target known from its index"
     );
-}
-
-#[tokio::test]
-async fn a_zip_link_longer_than_a_link_may_be_has_no_target() {
-    let tmp = tempfile::tempdir().unwrap();
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    w.add_symlink("long", "x".repeat(MAX_LINK as usize + 1), opts)
-        .unwrap();
-    w.add_symlink("short", "x".repeat(MAX_LINK as usize), opts)
-        .unwrap();
-    let p = open_named("long.zip", &w.finish().unwrap().into_inner(), tmp.path())
-        .await
-        .unwrap();
-    let err = p.read_link(&vp("long")).await.err().map(|e| e.kind);
-    assert_eq!(err, Some(ErrorKind::ProtocolError));
-    assert_eq!(p.read_link(&vp("short")).await.unwrap().len(), MAX_LINK as usize);
 }
