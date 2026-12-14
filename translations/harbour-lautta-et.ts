@@ -1019,13 +1019,6 @@
             <numerusform>Vajab vastust: %n konflikti</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Loendan… %n üksus</numerusform>
-            <numerusform>Loendan… %n üksust</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Järjekorras</translation>

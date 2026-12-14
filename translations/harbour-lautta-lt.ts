@@ -1048,14 +1048,6 @@
             <numerusform>Reikia atsakymo: %n konfliktų</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Nuskaitoma… %n elementas</numerusform>
-            <numerusform>Nuskaitoma… %n elementai</numerusform>
-            <numerusform>Nuskaitoma… %n elementų</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Eilėje</translation>

@@ -1019,13 +1019,6 @@
             <numerusform>Χρειάζεται απάντηση: %n διενέξεις</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Σάρωση… %n στοιχείο</numerusform>
-            <numerusform>Σάρωση… %n στοιχεία</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Στην ουρά</translation>

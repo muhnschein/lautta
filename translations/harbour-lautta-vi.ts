@@ -990,12 +990,6 @@
             <numerusform>Cần trả lời: %n xung đột</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Đang quét… %n mục</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Trong hàng đợi</translation>

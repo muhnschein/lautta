@@ -1019,13 +1019,6 @@
             <numerusform>മറുപടി വേണം: %n വൈരുദ്ധ്യങ്ങൾ</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>സ്കാൻ ചെയ്യുന്നു… %n ഇനം</numerusform>
-            <numerusform>സ്കാൻ ചെയ്യുന്നു… %n ഇനങ്ങൾ</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>ക്യൂവിലാണ്</translation>

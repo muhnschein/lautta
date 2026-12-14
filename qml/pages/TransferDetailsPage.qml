@@ -12,7 +12,7 @@ Page {
 
     property int transferId
     readonly property var s: items.summaryJson.length > 0 ? JSON.parse(items.summaryJson) : null
-    readonly property bool running: s !== null && (s.state === "running" || s.state === "scanning" || s.state === "queued")
+    readonly property bool running: s !== null && (s.state === "running" || s.state === "queued")
     readonly property bool finished: s !== null && (s.state === "completed" || s.state === "failed" || s.state === "canceled")
 
     allowedOrientations: Orientation.All
@@ -47,7 +47,6 @@ Page {
                 minimumValue: 0
                 maximumValue: 1
                 value: page.s ? TransferText.doneFraction(page.s) : 0
-                indeterminate: page.s !== null && page.s.state === "scanning"
                 label: page.s ? TransferText.etaLine(page.s.rate, page.s.eta) : ""
             }
             Label {
@@ -62,7 +61,7 @@ Page {
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
-                visible: page.s !== null && page.s.state !== "running" && page.s.state !== "scanning"
+                visible: page.s !== null && page.s.state !== "running"
                 height: visible ? implicitHeight : 0
                 text: page.s ? TransferText.status({
                     group: page.finished ? "history" : (page.s.state === "paused" ? "paused" : (page.s.state === "waiting" ? "waiting" : "active")),

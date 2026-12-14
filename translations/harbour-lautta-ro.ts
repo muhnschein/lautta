@@ -1048,14 +1048,6 @@
             <numerusform>Necesită un răspuns: %n de conflicte</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Se scanează… %n element</numerusform>
-            <numerusform>Se scanează… %n elemente</numerusform>
-            <numerusform>Se scanează… %n de elemente</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>În coadă</translation>

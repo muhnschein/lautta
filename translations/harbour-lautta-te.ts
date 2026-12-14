@@ -1019,13 +1019,6 @@
             <numerusform>సమాధానం కావాలి: %n వైరుధ్యాలు</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>స్కాన్ చేస్తోంది… %n అంశం</numerusform>
-            <numerusform>స్కాన్ చేస్తోంది… %n అంశాలు</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>క్యూలో ఉంది</translation>

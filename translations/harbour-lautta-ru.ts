@@ -1048,14 +1048,6 @@
             <numerusform>Нужен ответ: %n конфликтов</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Сканирование… %n объект</numerusform>
-            <numerusform>Сканирование… %n объекта</numerusform>
-            <numerusform>Сканирование… %n объектов</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>В очереди</translation>

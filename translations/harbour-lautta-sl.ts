@@ -1077,15 +1077,6 @@
             <numerusform>Potreben je odgovor: %n konfliktov</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Pregledovanje… %n element</numerusform>
-            <numerusform>Pregledovanje… %n elementa</numerusform>
-            <numerusform>Pregledovanje… %n elementi</numerusform>
-            <numerusform>Pregledovanje… %n elementov</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>V čakalni vrsti</translation>

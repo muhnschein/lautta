@@ -1019,13 +1019,6 @@
             <numerusform>उत्तर हवे: %n संघर्ष</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>स्कॅन करत आहे… %n आयटम</numerusform>
-            <numerusform>स्कॅन करत आहे… %n आयटम</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>रांगेत</translation>

@@ -1019,13 +1019,6 @@
             <numerusform>Vaatii vastauksen: %n ristiriitaa</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Kartoitetaan… %n kohde</numerusform>
-            <numerusform>Kartoitetaan… %n kohdetta</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Jonossa</translation>

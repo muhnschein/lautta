@@ -990,12 +990,6 @@
             <numerusform>需要你决定：%n 个冲突</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>正在扫描… %n 个项目</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>排队中</translation>

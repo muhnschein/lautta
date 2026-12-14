@@ -1019,13 +1019,6 @@
             <numerusform>जवाब चाहिए: %n टकराव</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>स्कैन हो रहा है… %n आइटम</numerusform>
-            <numerusform>स्कैन हो रहा है… %n आइटम</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>कतार में</translation>

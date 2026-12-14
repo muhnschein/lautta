@@ -1019,13 +1019,6 @@
             <numerusform>பதில் தேவை: %n முரண்பாடுகள்</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>ஸ்கேன் செய்கிறது… %n உருப்படி</numerusform>
-            <numerusform>ஸ்கேன் செய்கிறது… %n உருப்படிகள்</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>வரிசையில் உள்ளது</translation>

@@ -1019,13 +1019,6 @@
             <numerusform>Behöver ett svar: %n konflikter</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Söker igenom… %n objekt</numerusform>
-            <numerusform>Söker igenom… %n objekt</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>I kö</translation>

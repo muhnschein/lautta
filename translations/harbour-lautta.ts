@@ -871,13 +871,6 @@
             <numerusform>Needs an answer: %n conflicts</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Scanning… %n item</numerusform>
-            <numerusform>Scanning… %n items</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation type="unfinished"></translation>

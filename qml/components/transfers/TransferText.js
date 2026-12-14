@@ -229,9 +229,6 @@ function needsAnswer(questions) {
 function status(r, restored) {
     switch (r.group) {
     case "active":
-        if (r.state === "scanning")
-            //% "Scanning… %n items"
-            return qsTrId("lautta-xfr-scanning", r.itemsTotal)
         if (r.state === "queued" && r.bytesDone === 0)
             //% "Queued"
             return qsTrId("lautta-xfr-queued")
@@ -444,10 +441,7 @@ function barDetail(mode, s, others, questions) {
         text = qsTrId("lautta-xfr-paused-at").arg(Math.floor(doneFraction(s) * 100))
         break
     case "running":
-        if (s.state === "scanning")
-            text = qsTrId("lautta-xfr-scanning", s.itemsTotal)
-        else
-            text = amountLine(s, s.rate, s.eta)
+        text = amountLine(s, s.rate, s.eta)
         break
     default:
         if (mode === "failed" && s.refusedLevel)

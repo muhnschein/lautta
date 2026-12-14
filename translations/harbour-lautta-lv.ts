@@ -1048,14 +1048,6 @@
             <numerusform>Vajadzīga atbilde: %n konfliktu</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Pārskata… %n vienums</numerusform>
-            <numerusform>Pārskata… %n vienumi</numerusform>
-            <numerusform>Pārskata… %n vienumu</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Rindā</translation>

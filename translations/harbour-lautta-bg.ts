@@ -1019,13 +1019,6 @@
             <numerusform>Нужен е отговор: %n конфликта</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Сканиране… %n елемент</numerusform>
-            <numerusform>Сканиране… %n елемента</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>На опашка</translation>

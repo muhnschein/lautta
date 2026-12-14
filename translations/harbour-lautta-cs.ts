@@ -1048,14 +1048,6 @@
             <numerusform>Vyžaduje odpověď: %n konfliktů</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Prohledávání… %n položka</numerusform>
-            <numerusform>Prohledávání… %n položky</numerusform>
-            <numerusform>Prohledávání… %n položek</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Ve frontě</translation>

@@ -639,12 +639,10 @@ impl Inner {
     }
 
     fn refresh_busy(&self, st: &mut State) {
-        let busy = st.live.values().any(|l| {
-            matches!(
-                l.t.state,
-                TransferState::Queued | TransferState::Scanning | TransferState::Running
-            )
-        });
+        let busy = st
+            .live
+            .values()
+            .any(|l| matches!(l.t.state, TransferState::Queued | TransferState::Running));
         if busy != st.busy {
             st.busy = busy;
             self.emit(TransferEvent::Busy(busy));
@@ -957,10 +955,7 @@ impl Inner {
         };
         let open = matches!(
             live.t.state,
-            TransferState::Queued
-                | TransferState::Scanning
-                | TransferState::Running
-                | TransferState::Waiting(WaitReason::Question)
+            TransferState::Queued | TransferState::Running | TransferState::Waiting(WaitReason::Question)
         );
         let settled = live.t.items_done + live.t.items_failed == live.t.items_total;
         if !open || !settled || !live.running.is_empty() || live.finalizer.is_some() {

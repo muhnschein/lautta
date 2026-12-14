@@ -990,12 +990,6 @@
             <numerusform>Yanıt gerekiyor: %n çakışma</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Taranıyor… %n öğe</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Sırada</translation>

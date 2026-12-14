@@ -1019,13 +1019,6 @@
             <numerusform>Antwort nötig: %n Konflikte</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Erfasse… %n Element</numerusform>
-            <numerusform>Erfasse… %n Elemente</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>In Warteschlange</translation>

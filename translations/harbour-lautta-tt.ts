@@ -990,12 +990,6 @@
             <numerusform>Җавап кирәк: %n конфликт</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Сканерлана… %n элемент</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Чиратта</translation>
