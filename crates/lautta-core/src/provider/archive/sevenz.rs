@@ -10,7 +10,7 @@ use crate::room::Room;
 use sevenz_rust2::{Archive, ArchiveReader, BlockDecoder, EncoderMethod};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -25,14 +25,25 @@ fn key(password: Option<&Password>) -> sevenz_rust2::Password {
     password.map_or_else(sevenz_rust2::Password::empty, |p| p.as_str().into())
 }
 
+const HEADER_MEMORY_KIB: usize = (DECODER_MEMORY / 1024) as usize;
+const MAX_LINK: u64 = 4096;
+
 fn open(file: File, password: Option<&Password>) -> Result<ArchiveReader<File>> {
-    ArchiveReader::new(file, key(password)).map_err(map_err)
+    open_within(file, password, HEADER_MEMORY_KIB)
+}
+
+fn open_within(file: File, password: Option<&Password>, memory_kib: usize) -> Result<ArchiveReader<File>> {
+    ArchiveReader::new_with_memory_limit(file, key(password), memory_kib).map_err(map_err)
 }
 
 fn map_err(err: sevenz_rust2::Error) -> Error {
     match err {
         sevenz_rust2::Error::PasswordRequired => Error::kind(ErrorKind::PasswordRequired),
         sevenz_rust2::Error::MaybeBadPassword(_) => Error::kind(ErrorKind::WrongPassword),
+        sevenz_rust2::Error::MaxMemLimited { .. } => Error::new(
+            ErrorKind::TooMuchMemory,
+            "this archive needs more memory to unpack than Lautta allows",
+        ),
         sevenz_rust2::Error::UnsupportedCompressionMethod(method) => {
             Error::new(ErrorKind::UnknownPacking, format!("7z method {method}"))
         }
@@ -125,7 +136,13 @@ fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
     Ok(())
 }
 
-pub fn index(file: File, password: Option<&Password>, limit: usize) -> Result<(Vec<RawEntry>, bool)> {
+pub fn index(
+    file: File,
+    password: Option<&Password>,
+    limit: usize,
+    stop: &AtomicBool,
+) -> Result<(Vec<RawEntry>, bool)> {
+    let mut source = file.try_clone()?;
     let mut reader = open(file, password)?;
     if reader.archive().files.len() > limit {
         return Err(super::tarfmt::too_many_entries());
@@ -139,7 +156,8 @@ pub fn index(file: File, password: Option<&Password>, limit: usize) -> Result<(V
         check_password(&mut reader)?;
     }
     let mut out = Vec::new();
-    for e in &reader.archive().files {
+    let mut links = Vec::new();
+    for (at, e) in reader.archive().files.iter().enumerate() {
         if e.is_anti_item() {
             continue;
         }
@@ -148,6 +166,9 @@ pub fn index(file: File, password: Option<&Password>, limit: usize) -> Result<(V
         let mtime = e
             .has_last_modified_date
             .then(|| SystemTime::from(e.last_modified_date()));
+        if kind == Kind::Symlink && e.size() <= MAX_LINK {
+            links.push((at, out.len()));
+        }
         out.push(RawEntry {
             name: e.name().as_bytes().to_vec(),
             kind,
@@ -158,7 +179,52 @@ pub fn index(file: File, password: Option<&Password>, limit: usize) -> Result<(V
             loc: Loc::SevenZ(e.name().to_owned()),
         });
     }
+    let password = password.filter(|_| locked);
+    read_links(&mut source, reader.archive(), password, &mut out, &links, stop);
+    if stop.load(Ordering::Relaxed) {
+        return Err(Error::kind(ErrorKind::Canceled));
+    }
     Ok((out, locked))
+}
+
+fn read_links(
+    source: &mut File,
+    archive: &Archive,
+    password: Option<&Password>,
+    out: &mut [RawEntry],
+    links: &[(usize, usize)],
+    stop: &AtomicBool,
+) {
+    let mut by_block: std::collections::BTreeMap<usize, Vec<(usize, usize)>> = Default::default();
+    for &(at, slot) in links {
+        let block = archive.stream_map.file_block_index[at];
+        if let Some(block) = block.filter(|b| archive.blocks[*b].get_unpack_size() <= SPILL_CAP) {
+            by_block.entry(block).or_default().push((at, slot));
+        }
+    }
+    let key = key(password);
+    for (block, wanted) in by_block {
+        let mut left = wanted.len();
+        let _ = BlockDecoder::new(threads(), block, archive, &key, source).for_each_entries(
+            &mut |entry, data| {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(false);
+                }
+                let found = wanted
+                    .iter()
+                    .find(|(at, _)| std::ptr::eq(entry, &archive.files[*at]));
+                let Some(&(_, slot)) = found else {
+                    return Ok(io::copy(data, &mut StopWriter::new(&mut io::sink(), stop)).is_ok());
+                };
+                let mut target = Vec::new();
+                if Read::take(data, MAX_LINK).read_to_end(&mut target).is_ok() {
+                    out[slot].link = Some(target);
+                }
+                left -= 1;
+                Ok(left > 0)
+            },
+        );
+    }
 }
 
 fn threads() -> u32 {
@@ -230,7 +296,8 @@ pub struct Solid {
 
 impl Solid {
     pub fn open(mut file: File, password: Option<&Password>) -> Result<Solid> {
-        let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
+        let archive =
+            Archive::read_with_memory_limit(&mut file, &key(password), HEADER_MEMORY_KIB).map_err(map_err)?;
         Ok(Solid {
             archive,
             spilled: None,
@@ -489,11 +556,51 @@ mod tests {
     }
 
     #[test]
+    fn a_7z_header_over_its_memory_limit_reads_as_too_much_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = solid(dir.path());
+        let kind = |kib| {
+            open_within(File::open(&path).unwrap(), None, kib)
+                .err()
+                .map(|e| e.kind)
+        };
+        assert_eq!(kind(0), Some(ErrorKind::TooMuchMemory));
+        assert_eq!(kind(HEADER_MEMORY_KIB), None);
+    }
+
+    fn with_link(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("link.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        w.push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("dir/a.txt"),
+            Some(&b"alpha"[..]),
+        )
+        .unwrap();
+        let mut link = sevenz_rust2::ArchiveEntry::new_file("ln");
+        link.has_windows_attributes = true;
+        link.windows_attributes = (0o120_777 << 16) | UNIX_EXTENSION;
+        w.push_archive_entry(link, Some(&b"dir"[..])).unwrap();
+        w.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn link_targets_are_read_while_indexing_unless_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = with_link(dir.path());
+        let (raw, _) = index(File::open(&path).unwrap(), None, 10, &AtomicBool::new(false)).unwrap();
+        let ln = raw.iter().find(|e| e.name == b"ln").unwrap();
+        assert_eq!(ln.link.as_deref(), Some(&b"dir"[..]));
+        let stopped = index(File::open(&path).unwrap(), None, 10, &AtomicBool::new(true));
+        assert_eq!(stopped.err().map(|e| e.kind), Some(ErrorKind::Canceled));
+    }
+
+    #[test]
     fn a_7z_with_more_entries_than_the_limit_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = solid(dir.path());
         let kind = |limit| {
-            index(File::open(&path).unwrap(), None, limit)
+            index(File::open(&path).unwrap(), None, limit, &AtomicBool::new(false))
                 .err()
                 .map(|e| e.kind)
         };

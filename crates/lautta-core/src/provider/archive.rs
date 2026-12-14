@@ -35,6 +35,7 @@ use tokio::sync::mpsc;
 pub const MEMORY_LIMIT: u64 = 16 * 1024 * 1024;
 const LIST_BATCH: usize = 256;
 const MAX_HOPS: usize = 8;
+const MAX_LINK: u64 = 4096;
 const IMPLICIT_DIR_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_SKIPPED_NAMES: usize = 1_000;
 
@@ -540,7 +541,7 @@ impl Inner {
         if let Some(l) = &node.link {
             return Ok(l.clone());
         }
-        if node.size > 4096 {
+        if node.size > MAX_LINK {
             return Err(Error::new(ErrorKind::ProtocolError, "symlink target too long"));
         }
         let mut buf = Vec::new();
@@ -548,16 +549,16 @@ impl Inner {
         Ok(buf)
     }
 
-    fn make_entry(&self, path: &VPath, node: &Node, stop: &AtomicBool) -> Entry {
+    fn make_entry(&self, path: &VPath, node: &Node) -> Entry {
         let mut e = Entry::new(path.name().unwrap_or_default(), node.kind);
         e.size = (node.kind != Kind::Dir).then_some(node.size);
         e.modified = node.mtime;
         e.mode = node.mode;
         if node.kind == Kind::Symlink {
-            let target = self
-                .link_bytes(node, stop)
-                .ok()
-                .and_then(|l| resolve_link(&path.parent().unwrap_or_default(), &l))
+            let target = node
+                .link
+                .as_deref()
+                .and_then(|l| resolve_link(&path.parent().unwrap_or_default(), l))
                 .and_then(|t| self.index.nodes.get(&t));
             match target {
                 Some(t) => e.target_kind = t.kind,
@@ -693,9 +694,11 @@ async fn index_ranged(
     let (raw, password) = tokio::task::spawn_blocking(move || -> Result<_> {
         match format {
             ArchiveFormat::Zip => {
-                let raw = zipdir::read_entries(&mut reader_src.reader(), tarfmt::MAX_ENTRIES)?;
+                let mut raw = zipdir::read_entries(&mut reader_src.reader(), tarfmt::MAX_ENTRIES)?;
                 let locked = zipdir::check_password(&reader_src, &raw, password.as_ref())?;
-                Ok((raw, password.filter(|_| locked)))
+                let password = password.filter(|_| locked);
+                zipdir::read_links(&reader_src, &mut raw, password.as_ref(), MAX_LINK);
+                Ok((raw, password))
             }
             _ => Ok((
                 tarfmt::index_seek(reader_src.reader(), tarfmt::MAX_ENTRIES)?,
@@ -727,7 +730,7 @@ fn index_file(
 ) -> Result<(Vec<RawEntry>, Option<Password>)> {
     let decoded = |comp, file| -> Result<_> {
         let inner = tarfmt::decoder(comp, io::BufReader::new(file))?;
-        Ok(tarfmt::Stoppable::new(inner, stop))
+        Ok(tarfmt::Stoppable::new(inner, Arc::clone(&stop)))
     };
     match format {
         ArchiveFormat::Tar(comp) => Ok((
@@ -739,7 +742,7 @@ fn index_file(
             None,
         )),
         _ => {
-            let (raw, locked) = sevenz::index(file, password.as_ref(), tarfmt::MAX_ENTRIES)?;
+            let (raw, locked) = sevenz::index(file, password.as_ref(), tarfmt::MAX_ENTRIES, &stop)?;
             Ok((raw, password.filter(|_| locked)))
         }
     }
@@ -1038,7 +1041,7 @@ impl Provider for ArchiveProvider {
                 let mut batch = Vec::with_capacity(chunk.len());
                 for name in chunk {
                     let path = resolved.join(name)?;
-                    batch.push(inner.make_entry(&path, inner.node(&path)?, stop));
+                    batch.push(inner.make_entry(&path, inner.node(&path)?));
                 }
                 out.blocking_send(batch)
                     .map_err(|_| Error::kind(ErrorKind::Canceled))?;
@@ -1052,7 +1055,7 @@ impl Provider for ArchiveProvider {
         let path = path.clone();
         self.run(move |inner, stop| {
             let (resolved, node) = inner.resolve(&path, follow, stop)?;
-            let mut entry = inner.make_entry(&resolved, node, stop);
+            let mut entry = inner.make_entry(&resolved, node);
             if follow {
                 entry.name = path.name().unwrap_or_default().to_vec();
             }

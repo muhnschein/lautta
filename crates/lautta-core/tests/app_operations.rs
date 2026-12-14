@@ -1284,6 +1284,39 @@ async fn reopening_a_replaced_archive_shows_its_new_contents() {
 }
 
 #[tokio::test]
+async fn an_archive_stays_open_for_a_retry_while_its_failed_transfer_is_listed() {
+    let h = home().await;
+    write(&h.root.join("Documents/bs/ok.txt"), b"ok");
+    write(&h.root.join("Documents/bs/..\\..\\up.txt"), b"up");
+    let zip = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/bs")],
+            &uri("lautta://user-downloads/"),
+            "bs",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(t) = h.core.extract(&zip, None).await.unwrap() else {
+        panic!("a small extract starts at once");
+    };
+    let s = h
+        .core
+        .engine
+        .wait_for(t, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Failed, "{s:?}");
+    let id = h.core.engine.first_item(t).unwrap().src.location;
+    drop(h.core.hold_archive(&id));
+    assert!(h.core.location(&id).is_some(), "a retry can still read it");
+    let changed = h.core.locations.subscribe();
+    h.core.engine.forget(t).unwrap();
+    until_closed(&h, &id, changed).await;
+}
+
+#[tokio::test]
 async fn a_locked_archive_stays_open_until_a_transfer_from_it_ends() {
     let h = home().await;
     let zip = locked_zip(&h, "pw").await;

@@ -6,7 +6,7 @@ use crate::locations::{Location, LocationKind, LocationRegistry};
 use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
 use crate::room::Room;
-use crate::transfer::{Engine, TransferId};
+use crate::transfer::{Engine, TransferId, TransferState};
 use crate::uri::Uri;
 use std::collections::HashMap;
 use std::fmt;
@@ -69,11 +69,15 @@ impl Drop for Held {
     }
 }
 
+fn may_read(state: TransferState) -> bool {
+    !matches!(state, TransferState::Completed | TransferState::Canceled)
+}
+
 fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
     engine
         .list()
         .into_iter()
-        .filter(|s| !s.state.is_finished())
+        .filter(|s| may_read(s.state))
         .filter(|s| engine.first_item(s.id).is_some_and(|p| p.src.location == id))
         .map(|s| s.id)
         .collect()
@@ -100,7 +104,7 @@ fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry
         let (open, engine, locations) = (open.clone(), engine.clone(), locations.clone());
         tokio::spawn(async move {
             for t in busy {
-                let _ = engine.wait_for(t, |s| s.state.is_finished()).await;
+                let _ = engine.wait_for(t, |s| !may_read(s.state)).await;
             }
             close_idle(&open, &engine, &locations);
         });
