@@ -45,7 +45,7 @@ Page {
         uri: page.uri
     }
 
-    ViewerTools { id: tools }
+    ViewerNotes { id: tools }
 
     AudioInfo {
         id: info

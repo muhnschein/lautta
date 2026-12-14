@@ -72,7 +72,7 @@ Page {
     allowedOrientations: Orientation.All
     Component.onCompleted: begin()
 
-    ViewerTools { id: tools }
+    ViewerNotes { id: tools }
 
     ConfigurationValue {
         id: hint
