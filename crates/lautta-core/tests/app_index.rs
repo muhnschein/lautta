@@ -520,7 +520,6 @@ async fn on_the_charger_servers_are_indexed_on_wifi_and_on_mobile_data_only_when
         "switching to mobile data stops the crawl"
     );
     drop(hold);
-    index.store.set_state(root.id, RootState::Pending, None).unwrap();
     let mut settings = h.core.settings();
     settings.index_on_charger = true;
     settings.index_on_mobile = true;
@@ -1003,6 +1002,20 @@ async fn opening_search_in_front_rechecks_nothing() {
         h.core.index.as_ref().unwrap().running().is_none(),
         "with nothing due no worker starts"
     );
+    write(&h.root.join("card/card-note.txt"));
+    h.core.locations.register(
+        Location::local("mem-card", LocationKind::Volume, "Card", h.root.join("card")),
+        Arc::new(lautta_core::provider::local::LocalProvider::new(
+            h.root.join("card"),
+        )),
+    );
+    h.core.index_kick();
+    assert!(
+        h.core.index.as_ref().unwrap().running().is_some(),
+        "a new card is due"
+    );
+    until_indexed(&h, "mem-card", "card-note").await;
+    until_idle(&h).await;
     let index = h.core.index.as_ref().unwrap();
     let docs = index.store.root("user-documents", &VPath::root()).unwrap();
     assert!(indexed(&h, &docs, "front-note").is_empty());
@@ -1166,6 +1179,7 @@ async fn an_indexed_search_leaves_out_folders_hidden_by_attribute() {
         vec!["Bin/Bin-report.txt", "Bin/Inner/Bin-Inner-report.txt"],
         "a search inside the hidden folder finds its files"
     );
+    assert_eq!(found("Bin/Inner", false), vec!["Bin/Inner/Bin-Inner-report.txt"]);
 }
 
 #[tokio::test]
@@ -1214,29 +1228,130 @@ async fn a_failed_server_waits_out_battery_ticks_and_is_tried_again_on_a_new_net
     .await
     .expect("the server index fails");
     until_idle(&h).await;
+    let ticks = |h: &Home, levels: [u8; 3]| {
+        for level in levels {
+            h.core.index_set_conditions(|c| c.battery = Some(level));
+            assert!(
+                h.core.index.as_ref().unwrap().running().is_none(),
+                "nothing is due on the device at {level} %"
+            );
+        }
+    };
+    let tried = |nas: &MemoryProvider| nas.calls().iter().any(|c| c.starts_with("stat"));
     nas.clear_calls();
-    for level in [59, 58, 57] {
-        h.core.index_set_conditions(|c| c.battery = Some(level));
-        assert!(!index.servers_running(), "battery {level} %");
-        assert!(index.running().is_none(), "nothing is due on the device either");
-    }
-    assert_eq!(nas.calls(), Vec::<String>::new());
+    ticks(&h, [59, 58, 57]);
+    until_servers_idle(&h).await;
+    assert!(!tried(&nas), "battery ticks wait: {:?}", nas.calls());
+
     nas.fail_next("stat", "/", Error::kind(ErrorKind::ConnectionLost));
     h.core.index_set_conditions(|c| c.network = Network::Ethernet);
-    assert!(index.servers_running(), "a new network is worth a try");
     until_servers_idle(&h).await;
+    assert!(tried(&nas), "a new network is worth a try");
     assert_eq!(nas_state(&h), Some(RootState::Failed));
-    h.core.index_set_conditions(|c| c.battery = Some(56));
-    assert!(!index.servers_running(), "and then it waits again");
+
+    nas.clear_calls();
+    ticks(&h, [56, 55, 54]);
+    until_servers_idle(&h).await;
+    assert!(!tried(&nas), "and then it waits again: {:?}", nas.calls());
+
+    nas.fail_next("stat", "/", Error::kind(ErrorKind::ConnectionLost));
+    let mut settings = h.core.settings();
+    settings.index_on_mobile = !settings.index_on_mobile;
+    h.core.apply_settings(settings);
+    h.core.index_kick();
+    until_servers_idle(&h).await;
+    assert!(tried(&nas), "changed settings are worth a try");
+    assert_eq!(nas_state(&h), Some(RootState::Failed));
+
+    nas.clear_calls();
+    ticks(&h, [53, 52, 51]);
+    until_servers_idle(&h).await;
+    assert!(!tried(&nas));
     h.core.index_restart();
-    assert!(index.servers_running(), "changed settings are worth a try");
     tokio::time::timeout(Duration::from_secs(20), async {
         while nas_state(&h) != Some(RootState::Ready) {
             changes.changed().await.unwrap();
         }
     })
     .await
-    .expect("the server index is built once it answers");
+    .expect("a restart is worth a try, and the server answers");
+}
+
+#[tokio::test]
+async fn a_failed_server_skipped_by_a_running_crawl_is_tried_again_on_a_new_network() {
+    use lautta_core::bridge::Network;
+    use lautta_core::error::{Error, ErrorKind};
+    let h = home().await;
+    let nas = indexed_server(&h, &["/share/report.txt"]).await;
+    nas.fail_next("stat", "/", Error::kind(ErrorKind::ConnectionLost));
+    let index = h.core.index.as_ref().unwrap();
+    let root = index.store.root("nv-nas", &VPath::root()).unwrap();
+    index.store.set_state(root.id, RootState::Pending, None).unwrap();
+    let slow = Arc::new(MemoryProvider::new(Capabilities::with(&[])));
+    slow.add_file("/later/slow.txt", b"x", 1_000);
+    let hold = slow.hold_next("stat", "/");
+    h.core.locations.register(
+        Location::remote(
+            "nv-slow",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "Slow",
+            None,
+        ),
+        slow.clone(),
+    );
+    h.core
+        .location_prefs
+        .set(&LocationPrefs {
+            index_names: true,
+            ..LocationPrefs::new("nv-slow")
+        })
+        .unwrap();
+    h.core.index_restart();
+    hold.reached.await.unwrap();
+    let nas_state = || {
+        h.core
+            .index_status()
+            .into_iter()
+            .find(|s| s.location == "nv-nas")
+            .map(|s| s.state)
+    };
+    assert_eq!(nas_state(), Some(RootState::Failed));
+    h.core.index_set_conditions(|c| c.network = Network::Wifi);
+    let _ = hold.release.send(());
+    until_indexed(&h, "nv-slow", "slow").await;
+    let mut changes = index.subscribe();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while nas_state() != Some(RootState::Ready) {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the failed server is tried in the same run");
+}
+
+#[tokio::test]
+async fn a_change_on_a_failed_server_is_crawled_without_waiting() {
+    use lautta_core::error::{Error, ErrorKind};
+    let h = home().await;
+    let nas = indexed_server(&h, &["/share/report.txt"]).await;
+    let index = h.core.index.as_ref().unwrap();
+    let root = index.store.root("nv-nas", &VPath::root()).unwrap();
+    nas.fail_next("stat", "/", Error::kind(ErrorKind::ConnectionLost));
+    index.store.set_state(root.id, RootState::Pending, None).unwrap();
+    h.core.index_kick();
+    until_servers_idle(&h).await;
+    assert!(h
+        .core
+        .index_status()
+        .iter()
+        .any(|s| s.location == "nv-nas" && s.state == RootState::Failed));
+    h.core
+        .rename(&nas_uri("share/report.txt"), b"final.txt")
+        .await
+        .unwrap();
+    until_indexed(&h, "nv-nas", "final").await;
 }
 
 #[tokio::test]

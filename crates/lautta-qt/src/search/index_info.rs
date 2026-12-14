@@ -146,24 +146,28 @@ mod tests {
 
     #[test]
     fn a_dropped_status_object_stops_following_the_index() {
-        std::env::set_var("QT_QPA_PLATFORM", "offscreen");
         let home = tempfile::tempdir().unwrap();
-        crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
-        let metrics = handle().metrics();
-        let before = metrics.num_alive_tasks();
-        for _ in 0..20 {
-            let info = QObjectBox::new(IndexInfo::default());
-            info.pinned().borrow_mut().refresh();
-        }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while metrics.num_alive_tasks() > before {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{} tasks alive, {before} before",
-                metrics.num_alive_tasks()
-            );
-            std::thread::yield_now();
-        }
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let index = core.index.as_ref().unwrap();
+        let before = index.followers();
+        let infos: Vec<_> = (0..20)
+            .map(|_| {
+                let info = QObjectBox::new(IndexInfo::default());
+                info.pinned().borrow_mut().refresh();
+                info
+            })
+            .collect();
+        assert_eq!(index.followers(), before + 20);
+        drop(infos);
+        handle().block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while index.followers() > before {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{} still follow", index.followers() - before));
+        });
     }
 
     #[test]

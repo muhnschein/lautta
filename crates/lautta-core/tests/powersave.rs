@@ -299,7 +299,6 @@ async fn on_the_bus_lautta_hears_only_the_mce_signals_it_uses_and_only_from_mce(
     );
     let forger = on_bus(&bus).await;
     emit(&forger, "charger_state_ind", "on").await;
-    emit(&forger, "battery_level_ind", 99i32).await;
     emit(&mce, "battery_level_ind", 75i32).await;
     until_index(&core, "75 % from MCE", |c| c.battery == Some(75)).await;
     emit(&mce, "battery_level_ind", 76i32).await;

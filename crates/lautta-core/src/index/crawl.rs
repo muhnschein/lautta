@@ -64,7 +64,11 @@ impl Crawl<'_> {
     }
 
     pub async fn run(&self, root: &RootInfo) -> Result<CrawlOutcome> {
-        let out = self.pass(root).await;
+        let topping_up = AtomicBool::new(false);
+        let out = self.pass(root, &topping_up).await;
+        if topping_up.load(Ordering::Relaxed) {
+            return out;
+        }
         if let Err(e) = &out {
             if let Err(unsaved) = self
                 .store
@@ -76,10 +80,12 @@ impl Crawl<'_> {
         out
     }
 
-    async fn pass(&self, root: &RootInfo) -> Result<CrawlOutcome> {
-        let topping_up = self.store.tops_up(root.id)?;
-        let pass = self.store.begin_pass(root.id)?;
-        self.store.set_state(root.id, RootState::Crawling, None)?;
+    async fn pass(&self, root: &RootInfo, top_up: &AtomicBool) -> Result<CrawlOutcome> {
+        let (pass, topping_up) = self.store.begin_pass_or_top_up(root.id)?;
+        top_up.store(topping_up, Ordering::Relaxed);
+        if !topping_up {
+            self.store.set_state(root.id, RootState::Crawling, None)?;
+        }
         let deep = self
             .provider
             .known_capabilities()
@@ -94,6 +100,9 @@ impl Crawl<'_> {
                 .check_folders(&[known_folder(&top)], now, Lane::Bulk)
                 .await
                 .map(|mut checks| checks.pop());
+            if self.stop.load(Ordering::Relaxed) {
+                return Ok(CrawlOutcome::Stopped);
+            }
             let check = match first {
                 Ok(Some(FolderCheck::Failed(e))) | Err(e) => return Err(e),
                 Ok(Some(check)) => check,
@@ -122,6 +131,9 @@ impl Crawl<'_> {
                 Ok(checks) => checks,
                 Err(e) => return Err(e),
             };
+            if self.stop.load(Ordering::Relaxed) {
+                return Ok(CrawlOutcome::Stopped);
+            }
             let mut marks = Vec::with_capacity(batch.len());
             let mut checks = checks.into_iter();
             for folder in batch {
@@ -380,6 +392,78 @@ mod tests {
             Some(NOW + 60_000)
         );
         assert!(!r.store.mark_changed("other", &[VPath::root()]).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_stopped_or_failed_top_up_still_keeps_the_check_time() {
+        let r = rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        r.mem.add_file("b/quiet-note.txt", b"x", OLD);
+        r.mem.set_mtime("b", OLD);
+        r.store
+            .mark_changed("l", &[VPath::root(), VPath::parse(b"b").unwrap()])
+            .unwrap();
+        let later = || NOW + 60_000;
+        r.mem
+            .fail_next("stat", "", Error::kind(ErrorKind::ConnectionLost));
+        let (out, _) = crawl_at(&r, &AtomicBool::new(false), &later, &|_| {}).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::ConnectionLost);
+        assert_eq!(
+            r.store.root_info(r.root.id).unwrap().unwrap().state,
+            RootState::Ready,
+            "search keeps answering from the place"
+        );
+        let stop = AtomicBool::new(false);
+        let seen = |path: &VPath| {
+            if path.is_root() {
+                stop.store(true, Ordering::Relaxed);
+            }
+        };
+        let (out, _) = crawl_at(&r, &stop, &later, &seen).await;
+        assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
+        let (out, listed) = crawl_at(&r, &AtomicBool::new(false), &later, &|_| {}).await;
+        assert_eq!(out.unwrap(), CrawlOutcome::Done);
+        assert!(listed.contains(&"b".to_owned()), "{listed:?}");
+        assert_eq!(names(&r, "quiet-note"), vec!["b/quiet-note.txt"]);
+        assert_eq!(
+            r.store.ready_root("l", &VPath::root()).unwrap().checked_ms,
+            Some(NOW),
+            "no full check happened"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_crawl_stopped_while_folders_are_checked_writes_nothing_for_them() {
+        let r = rig();
+        crawl(&r, &AtomicBool::new(false)).await.0.unwrap();
+        r.mem.add_file("b/late-note.txt", b"x", OLD);
+        r.mem.set_mtime("b", OLD + 5_000);
+        let hold = r.mem.hold_next("stat", "b");
+        let stop = AtomicBool::new(false);
+        let control = async {
+            hold.reached.await.unwrap();
+            stop.store(true, Ordering::Relaxed);
+            let _ = hold.release.send(());
+        };
+        let ((out, listed), ()) = tokio::join!(crawl(&r, &stop), control);
+        assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
+        assert!(listed.is_empty(), "{listed:?}");
+        let (_, listed) = crawl(&r, &AtomicBool::new(false)).await;
+        assert_eq!(listed, vec!["b"]);
+        r.mem.add_file("late-top.txt", b"x", OLD);
+        r.mem.set_mtime("", OLD + 5_000);
+        let hold = r.mem.hold_next("stat", "");
+        let stop = AtomicBool::new(false);
+        let control = async {
+            hold.reached.await.unwrap();
+            stop.store(true, Ordering::Relaxed);
+            let _ = hold.release.send(());
+        };
+        let ((out, listed), ()) = tokio::join!(crawl(&r, &stop), control);
+        assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
+        assert!(listed.is_empty(), "the top folder too: {listed:?}");
+        let (_, listed) = crawl(&r, &AtomicBool::new(false)).await;
+        assert_eq!(listed, vec![""]);
     }
 
     #[tokio::test]

@@ -121,6 +121,22 @@ impl NameIndex {
         for failure in lock(&self.failures).values_mut() {
             failure.at_ms = None;
         }
+        self.marks.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    fn reached(&self, location: &str) {
+        if let Some(failure) = lock(&self.failures).get_mut(location) {
+            failure.at_ms = None;
+        }
+    }
+
+    fn local_due(&self, target: &IndexTarget) -> bool {
+        if let Some(retry) = self.retry_failed(&target.location) {
+            return retry;
+        }
+        self.store
+            .ready_root(&target.location, &VPath::root())
+            .is_none_or(|root| !lock(&self.refreshed).roots.contains(&root.id))
     }
 
     pub fn reset(&self) -> Result<()> {
@@ -142,6 +158,10 @@ impl NameIndex {
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
+    }
+
+    pub fn followers(&self) -> usize {
+        self.changed.receiver_count()
     }
 
     fn notify(&self) {
@@ -312,9 +332,9 @@ impl Core {
         let mut found: Vec<(Relevance, i64)> = Vec::new();
         let mut folder: (Vec<u8>, bool) = (Vec::new(), true);
         let flagged = if include_hidden {
-            HashSet::new()
+            Arc::default()
         } else {
-            index.store.hidden_folders(root.id).unwrap_or_default()
+            index.store.hidden_folders(root.id)
         };
         let _ = index.store.names_each(
             root.id,
@@ -427,7 +447,8 @@ impl Core {
             w.stop.store(true, Ordering::Relaxed);
             *worker = None;
         }
-        if mode == Mode::Paused || !self.any_due(index, true) {
+        let due = || self.index_targets().iter().any(|t| t.local && index.local_due(t));
+        if mode == Mode::Paused || !due() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -469,7 +490,7 @@ impl Core {
             }
             return;
         }
-        if servers.is_some() || !self.any_due(index, false) {
+        if servers.is_some() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -496,13 +517,6 @@ impl Core {
         Ok(due.then_some(root))
     }
 
-    fn any_due(&self, index: &NameIndex, local: bool) -> bool {
-        self.index_targets()
-            .iter()
-            .filter(|t| t.local == local)
-            .any(|t| !matches!(self.index_due(index, t), Ok(None)))
-    }
-
     pub fn index_mark_changed(&self, folders: &[Uri]) {
         let Some(index) = &self.index else { return };
         let mut by_location: HashMap<&str, Vec<VPath>> = HashMap::new();
@@ -521,7 +535,12 @@ impl Core {
         let mut marked = false;
         for (location, paths) in by_location {
             match index.store.mark_changed(location, &paths) {
-                Ok(changed) => marked |= changed,
+                Ok(changed) => {
+                    if changed {
+                        index.reached(location);
+                    }
+                    marked |= changed;
+                }
                 Err(e) => log::info!("changed folders of {location} not marked: {e}"),
             }
         }
@@ -714,6 +733,12 @@ mod tests {
             "a failure the full store could not save still shows"
         );
         index.store.grow_again();
+        refresh_due(&Arc::downgrade(&core), &stop, true).await;
+        assert_eq!(
+            state("user-documents"),
+            Some((RootState::Failed, true)),
+            "the full place waits before it is walked again"
+        );
         index.retry_failed_soon();
         refresh_due(&Arc::downgrade(&core), &stop, true).await;
         assert_eq!(state("user-documents"), Some((RootState::Ready, false)));

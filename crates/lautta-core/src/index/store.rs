@@ -114,6 +114,7 @@ pub struct IndexedEntry {
 pub struct IndexStore {
     conn: Arc<Mutex<Connection>>,
     ready: Arc<Mutex<HashMap<i64, RootInfo>>>,
+    hidden: Arc<Mutex<HashMap<i64, Arc<HashSet<Vec<u8>>>>>>,
     path: PathBuf,
 }
 
@@ -159,7 +160,7 @@ fn mark_one(
 ) -> Result<()> {
     if folder == root_path {
         conn.execute(
-            "UPDATE root SET checked_pass = ?2, dir_version = ?3 WHERE id = ?1",
+            "UPDATE root SET checked_pass = ?2, dir_version = ?3 WHERE id = ?1 AND pass = ?2",
             params![root, pass, version],
         )
         .map_err(sql)?;
@@ -169,7 +170,8 @@ fn mark_one(
         return Ok(());
     };
     conn.execute(
-        "UPDATE node SET checked_pass = ?4, dir_version = ?5 WHERE root = ?1 AND parent = ?2 AND name = ?3",
+        "UPDATE node SET checked_pass = ?4, dir_version = ?5 WHERE root = ?1 AND parent = ?2 AND name = ?3
+         AND ?4 = (SELECT pass FROM root WHERE id = ?1)",
         params![root, parent.as_bytes(), name, pass, version],
     )
     .map_err(sql)?;
@@ -230,14 +232,46 @@ fn ready_where(conn: &Connection, cond: &str, args: impl rusqlite::Params) -> Re
     Ok(out)
 }
 
-fn known_roots(conn: &Connection) -> rusqlite::Result<Vec<(i64, String, Vec<u8>)>> {
-    let mut stmt = conn.prepare("SELECT id, location_id, path FROM root")?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+fn known_roots(conn: &Connection) -> rusqlite::Result<Vec<(i64, String, Vec<u8>, i64)>> {
+    let mut stmt = conn.prepare("SELECT id, location_id, path, pass FROM root")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
     rows.collect()
+}
+
+fn tops_up_in(conn: &Connection, root: i64) -> Result<bool> {
+    conn.query_row(
+        "SELECT state = 'ready' AND (checked_pass < pass OR EXISTS (
+           SELECT 1 FROM node WHERE node.root = root.id AND kind = 1 AND checked_pass < root.pass))
+         FROM root WHERE id = ?1",
+        params![root],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(|t| t.unwrap_or(false))
+    .map_err(sql)
 }
 
 fn ready_roots(conn: &Connection) -> Result<HashMap<i64, RootInfo>> {
     ready_where(conn, "1", [])
+}
+
+fn hidden_in(conn: &Connection, root: i64) -> Result<HashSet<Vec<u8>>> {
+    let mut stmt = conn
+        .prepare("SELECT parent, name FROM node WHERE root = ?1 AND kind = 1 AND (flags & ?2) != 0")
+        .map_err(sql)?;
+    let rows = stmt
+        .query_map(params![root, i64::from(EntryFlags::HIDDEN.bits())], |r| {
+            Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+        })
+        .map_err(sql)?;
+    let mut out = HashSet::new();
+    for row in rows {
+        let (parent, name) = row.map_err(sql)?;
+        if let Ok(folder) = VPath::parse(&parent).and_then(|p| p.join(&name)) {
+            out.insert(folder.into_bytes());
+        }
+    }
+    Ok(out)
 }
 
 fn needle_glob(fold: &str) -> String {
@@ -300,9 +334,14 @@ impl IndexStore {
             Err(_) => fresh(path).map_err(sql)?,
         };
         let ready = ready_roots(&conn)?;
+        let hidden = ready
+            .keys()
+            .map(|id| Ok((*id, Arc::new(hidden_in(&conn, *id)?))))
+            .collect::<Result<HashMap<_, _>>>()?;
         Ok(IndexStore {
             conn: Arc::new(Mutex::new(conn)),
             ready: Arc::new(Mutex::new(ready)),
+            hidden: Arc::new(Mutex::new(hidden)),
             path: path.to_path_buf(),
         })
     }
@@ -312,13 +351,14 @@ impl IndexStore {
         let roots = known_roots(&conn).unwrap_or_default();
         *conn = fresh(&self.path).map_err(sql)?;
         self.ready().clear();
-        for (id, location, path) in roots {
+        for (id, location, path, pass) in roots {
             conn.execute(
-                "INSERT INTO root(id, location_id, path) VALUES (?1, ?2, ?3)",
-                params![id, location, path],
+                "INSERT INTO root(id, location_id, path, pass) VALUES (?1, ?2, ?3, ?4 + 1)",
+                params![id, location, path, pass],
             )
             .map_err(sql)?;
         }
+        self.hidden().clear();
         Ok(())
     }
 
@@ -334,6 +374,21 @@ impl IndexStore {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         }
+    }
+
+    fn hidden(&self) -> MutexGuard<'_, HashMap<i64, Arc<HashSet<Vec<u8>>>>> {
+        match self.hidden.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        }
+    }
+
+    fn settle(&self, conn: &Connection, root: i64) -> Result<()> {
+        let done = ready_where(conn, "r.id = ?1", params![root])?;
+        let hidden = Arc::new(hidden_in(conn, root)?);
+        self.ready().extend(done);
+        self.hidden().insert(root, hidden);
+        Ok(())
     }
 
     pub fn ready_root(&self, location: &str, path: &VPath) -> Option<RootInfo> {
@@ -410,6 +465,7 @@ impl IndexStore {
         conn.execute("DELETE FROM root WHERE id = ?1", params![id])
             .map_err(sql)?;
         self.ready().remove(&id);
+        self.hidden().remove(&id);
         Ok(())
     }
 
@@ -424,15 +480,22 @@ impl IndexStore {
     }
 
     pub fn begin_pass(&self, root: i64) -> Result<i64> {
+        self.begin_pass_or_top_up(root).map(|(pass, _)| pass)
+    }
+
+    pub fn begin_pass_or_top_up(&self, root: i64) -> Result<(i64, bool)> {
         let conn = self.lock();
+        let topping_up = tops_up_in(&conn, root)?;
         conn.execute(
             "UPDATE root SET pass = pass + 1 WHERE id = ?1 AND checked_pass >= pass
                AND NOT EXISTS (SELECT 1 FROM node WHERE root = ?1 AND kind = 1 AND checked_pass < root.pass)",
             params![root],
         )
         .map_err(sql)?;
-        conn.query_row("SELECT pass FROM root WHERE id = ?1", params![root], |r| r.get(0))
-            .map_err(sql)
+        let pass = conn
+            .query_row("SELECT pass FROM root WHERE id = ?1", params![root], |r| r.get(0))
+            .map_err(sql)?;
+        Ok((pass, topping_up))
     }
 
     pub fn finish_pass(&self, root: i64, now_ms: i64) -> Result<()> {
@@ -442,9 +505,7 @@ impl IndexStore {
             params![root, now_ms],
         )
         .map_err(sql)?;
-        let done = ready_where(&conn, "r.id = ?1", params![root])?;
-        self.ready().extend(done);
-        Ok(())
+        self.settle(&conn, root)
     }
 
     pub fn finish_top_up(&self, root: i64) -> Result<()> {
@@ -454,27 +515,16 @@ impl IndexStore {
             params![root],
         )
         .map_err(sql)?;
-        let done = ready_where(&conn, "r.id = ?1", params![root])?;
-        self.ready().extend(done);
-        Ok(())
+        self.settle(&conn, root)
     }
 
     pub fn tops_up(&self, root: i64) -> Result<bool> {
-        self.lock()
-            .query_row(
-                "SELECT state = 'ready' AND (checked_pass < pass OR EXISTS (
-                   SELECT 1 FROM node WHERE node.root = root.id AND kind = 1 AND checked_pass < root.pass))
-                 FROM root WHERE id = ?1",
-                params![root],
-                |r| r.get(0),
-            )
-            .optional()
-            .map(|t| t.unwrap_or(false))
-            .map_err(sql)
+        tops_up_in(&self.lock(), root)
     }
 
     pub fn mark_changed(&self, location: &str, folders: &[VPath]) -> Result<bool> {
-        let conn = self.lock();
+        let mut conn = self.lock();
+        let conn = conn.transaction().map_err(sql)?;
         let roots: Vec<(i64, Vec<u8>)> = {
             let mut stmt = conn
                 .prepare("SELECT id, path FROM root WHERE location_id = ?1")
@@ -506,27 +556,12 @@ impl IndexStore {
                 .map_err(sql)?;
             }
         }
+        conn.commit().map_err(sql)?;
         Ok(changed > 0)
     }
 
-    pub fn hidden_folders(&self, root: i64) -> Result<HashSet<Vec<u8>>> {
-        let conn = self.lock();
-        let mut stmt = conn
-            .prepare("SELECT parent, name FROM node WHERE root = ?1 AND kind = 1 AND (flags & ?2) != 0")
-            .map_err(sql)?;
-        let rows = stmt
-            .query_map(params![root, i64::from(EntryFlags::HIDDEN.bits())], |r| {
-                Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
-            })
-            .map_err(sql)?;
-        let mut out = HashSet::new();
-        for row in rows {
-            let (parent, name) = row.map_err(sql)?;
-            if let Ok(folder) = VPath::parse(&parent).and_then(|p| p.join(&name)) {
-                out.insert(folder.into_bytes());
-            }
-        }
-        Ok(out)
+    pub fn hidden_folders(&self, root: i64) -> Arc<HashSet<Vec<u8>>> {
+        self.hidden().get(&root).cloned().unwrap_or_default()
     }
 
     pub fn root_folder(&self, root: i64) -> Result<(Folder, i64)> {
@@ -550,37 +585,41 @@ impl IndexStore {
 
     pub fn pending_folders(&self, root: i64, pass: i64, limit: usize) -> Result<Vec<Folder>> {
         let conn = self.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT parent, name, dir_version FROM node
-                 WHERE root = ?1 AND kind = 1 AND checked_pass < ?2 ORDER BY length(parent), id LIMIT ?3",
-            )
-            .map_err(sql)?;
-        let rows = stmt
-            .query_map(params![root, pass, limit as i64], |r| {
-                let parent: Vec<u8> = r.get(0)?;
-                let name: Vec<u8> = r.get(1)?;
-                Ok((parent, name, r.get::<_, Option<Vec<u8>>>(2)?))
-            })
-            .map_err(sql)?;
-        let mut out = Vec::new();
-        let mut unusable = Vec::new();
-        for row in rows {
-            let (parent, name, version) = row.map_err(sql)?;
-            match VPath::parse(&parent).and_then(|p| p.join(&name)) {
-                Ok(path) => out.push(Folder { path, version }),
-                Err(_) => unusable.push((parent, name)),
+        loop {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT parent, name, dir_version FROM node
+                     WHERE root = ?1 AND kind = 1 AND checked_pass < ?2 ORDER BY length(parent), id LIMIT ?3",
+                )
+                .map_err(sql)?;
+            let rows = stmt
+                .query_map(params![root, pass, limit as i64], |r| {
+                    let parent: Vec<u8> = r.get(0)?;
+                    let name: Vec<u8> = r.get(1)?;
+                    Ok((parent, name, r.get::<_, Option<Vec<u8>>>(2)?))
+                })
+                .map_err(sql)?;
+            let mut out = Vec::new();
+            let mut unusable: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+            for row in rows {
+                let (parent, name, version) = row.map_err(sql)?;
+                match VPath::parse(&parent).and_then(|p| p.join(&name)) {
+                    Ok(path) => out.push(Folder { path, version }),
+                    Err(_) => unusable.push((parent, name)),
+                }
+            }
+            drop(stmt);
+            for (parent, name) in &unusable {
+                conn.execute(
+                    "UPDATE node SET checked_pass = ?2 WHERE root = ?1 AND parent = ?3 AND name = ?4",
+                    params![root, pass, parent, name],
+                )
+                .map_err(sql)?;
+            }
+            if !out.is_empty() || unusable.is_empty() {
+                return Ok(out);
             }
         }
-        drop(stmt);
-        for (parent, name) in unusable {
-            conn.execute(
-                "UPDATE node SET checked_pass = ?2 WHERE root = ?1 AND parent = ?3 AND name = ?4",
-                params![root, pass, parent, name],
-            )
-            .map_err(sql)?;
-        }
-        Ok(out)
     }
 
     pub fn mark_checked(
@@ -979,6 +1018,55 @@ mod tests {
         );
         let c = s.root("c", &VPath::root()).unwrap();
         assert!(![a.id, b.id].contains(&c.id), "a new place gets a new number");
+    }
+
+    #[test]
+    fn a_crawl_from_before_a_rebuild_marks_nothing_checked() {
+        let (_d, s) = store();
+        let r = s.root("a", &VPath::root()).unwrap();
+        s.replace_folder(r.id, &VPath::root(), &[dir("sub")]).unwrap();
+        let old = s.begin_pass(r.id).unwrap();
+        s.rebuild().unwrap();
+        s.replace_folder(r.id, &VPath::root(), &[dir("sub")]).unwrap();
+        s.mark_checked_many(
+            r.id,
+            &VPath::root(),
+            old,
+            &[
+                (VPath::root(), Some(b"m1".to_vec())),
+                (vp("sub"), Some(b"m1".to_vec())),
+            ],
+        )
+        .unwrap();
+        let pass = s.begin_pass(r.id).unwrap();
+        assert!(pass > old);
+        let (top, checked) = s.root_folder(r.id).unwrap();
+        assert_eq!((top.version, checked), (None, 0));
+        assert_eq!(
+            s.pending_folders(r.id, pass, 10).unwrap(),
+            vec![Folder {
+                path: vp("sub"),
+                version: None
+            }]
+        );
+    }
+
+    #[test]
+    fn a_batch_of_only_unusable_folders_does_not_hide_the_ones_after_it() {
+        let (_d, s) = store();
+        let r = s.root("a", &VPath::root()).unwrap();
+        for bad in [&b"x\0a"[..], b"x\0b", b"x\0c"] {
+            s.add_stored_folder(r.id, b"", bad);
+        }
+        s.replace_folder(r.id, &vp("deep"), &[dir("good")]).unwrap();
+        let pass = s.begin_pass(r.id).unwrap();
+        assert_eq!(
+            s.pending_folders(r.id, pass, 2).unwrap(),
+            vec![Folder {
+                path: vp("deep/good"),
+                version: None
+            }]
+        );
     }
 
     #[test]
