@@ -15,6 +15,11 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- When a folder is in the way of a copy or move, Lautta no longer offers Replace: you can merge the folders, keep both or skip. Before, Replace merged the folders anyway, or asked again later without Replace. ([#609])
+- "Keep both" now names the copy the way it is really saved, such as "backup 2.tar.gz" or "Holiday.2024 2". ([#609])
+- When Lautta was stopped in the middle of copying folders, for example because the phone ran out of memory, it no longer asks about folders it had already made itself when it carries on. ([#609])
+- Copying or moving a folder that holds a broken link now lists that link as not copied, instead of leaving it out without a word and leaving the folder behind after a move. ([#609])
+- Restoring from Recently deleted when the name is taken again now brings the item back with a number, such as "a 2.txt", instead of failing. ([#609])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -29,6 +34,7 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#609]: https://github.com/muhnschein/lautta/pull/609
 
 ## 1.1.2
 
