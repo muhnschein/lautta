@@ -18,6 +18,7 @@ pub fn status_name(s: BridgeStatus) -> &'static str {
         BridgeStatus::ConsentUnknown => "consentUnknown",
         BridgeStatus::Ready => "ready",
         BridgeStatus::Reconnecting => "reconnecting",
+        BridgeStatus::Unavailable => "unavailable",
     }
 }
 
@@ -272,6 +273,7 @@ mod tests {
         assert_eq!(status_name(BridgeStatus::ConsentUnknown), "consentUnknown");
         assert_eq!(status_name(BridgeStatus::Ready), "ready");
         assert_eq!(status_name(BridgeStatus::Reconnecting), "reconnecting");
+        assert_eq!(status_name(BridgeStatus::Unavailable), "unavailable");
         assert_eq!(status_name(BridgeStatus::Connecting), "connecting");
     }
 

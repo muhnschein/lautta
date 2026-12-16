@@ -47,6 +47,8 @@
 - Fast search no longer lists files inside folders a Windows share marks as hidden, such as $RECYCLE.BIN, while hidden files are off. ([#618])
 - A server Fast search can't reach is tried again after a while or when your network or settings change, instead of on every change of the battery level. Lautta also no longer wakes up for screen and lock changes in the background, and listens to battery and charger news only from the phone itself. ([#618])
 - After "Clear app data", Fast search builds its list of names again and keeps it, instead of losing it when Lautta closes. ([#618])
+- When netvfs is removed while Lautta is open, Lautta goes back to working on its own in about half a minute, instead of showing "Network locations are unavailable" for good. If netvfs stays installed but stops answering, Lautta tries five times and then waits until you tap Retry or come back to the app, instead of trying every 15 seconds. ([#608])
+- Lautta without netvfs no longer looks for it every 30 seconds while open. It notices by itself when netvfs is installed. ([#608])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -62,6 +64,7 @@
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
 [#607]: https://github.com/muhnschein/lautta/pull/607
+[#608]: https://github.com/muhnschein/lautta/pull/608
 [#609]: https://github.com/muhnschein/lautta/pull/609
 [#610]: https://github.com/muhnschein/lautta/pull/610
 [#611]: https://github.com/muhnschein/lautta/pull/611

@@ -2,6 +2,7 @@
 
 use super::link::{rpc, Link};
 use super::nearby::Settle;
+use super::socket_watch::SocketWatch;
 use super::types::{
     bridge_id, BridgeConfig, BridgeStatus, Consent, Drive, Level, NearbyServer, Network, RemoteLocation,
 };
@@ -82,7 +83,8 @@ impl BridgeClient {
             info: Mutex::new(Info::default()),
             task: Mutex::new(None),
         });
-        let task = runtime.spawn(super::session::supervise(inner.clone()));
+        let watch = SocketWatch::new(&inner.config.socket);
+        let task = runtime.spawn(super::session::supervise(inner.clone(), watch));
         *inner.task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
         Ok(BridgeClient { inner })
     }
