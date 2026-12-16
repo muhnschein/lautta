@@ -368,10 +368,11 @@ impl Drop for Reply {
     }
 }
 
-pub(crate) fn on_cancel(id: u64, canceller: Canceller) {
-    cancellers()
-        .get_or_insert_with(HashMap::new)
-        .insert(id, canceller);
+pub(crate) fn spawn_cancellable(id: u64, work: impl std::future::Future<Output = ()> + Send + 'static) {
+    let mut list = cancellers();
+    let task = handle().spawn(work);
+    list.get_or_insert_with(HashMap::new)
+        .insert(id, Box::new(move || task.abort()));
 }
 
 pub(crate) fn finished(id: u64) {
@@ -417,7 +418,7 @@ fn thumb_request(
     };
     let rt = handle();
     if thumb.embedded {
-        let task = rt.spawn(async move {
+        spawn_cancellable(req, async move {
             let res = core.viewer_preview(&thumb.uri, thumb.size).await;
             cancellers().get_or_insert_with(HashMap::new).remove(&req);
             match res {
@@ -425,8 +426,6 @@ fn thumb_request(
                 Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
             }
         });
-        let abort = task.abort_handle();
-        on_cancel(req, Box::new(move || abort.abort()));
         return;
     }
     let previews = match core.previews(&rt) {
@@ -475,7 +474,7 @@ fn file_request(
         reply.fail("bad image id");
         return;
     };
-    let task = handle().spawn(async move {
+    spawn_cancellable(req, async move {
         let res = core.full_image(&uri).await;
         cancellers().get_or_insert_with(HashMap::new).remove(&req);
         match res {
@@ -489,10 +488,6 @@ fn file_request(
             Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
         }
     });
-    let abort = task.abort_handle();
-    cancellers()
-        .get_or_insert_with(HashMap::new)
-        .insert(req, Box::new(move || abort.abort()));
 }
 
 fn screen_decode_size(bytes: &[u8], (w, h): (i32, i32)) -> Option<(i32, i32)> {
@@ -670,6 +665,30 @@ mod tests {
         out.extend_from_slice(&tiff);
         out.extend_from_slice(&jpeg[2..]);
         out
+    }
+
+    #[test]
+    fn a_request_that_ends_at_once_leaves_no_canceller() {
+        let _core = test_core();
+        let first = 1u64 << 62;
+        let ids = first..first + 2000;
+        let (done, ended) = std::sync::mpsc::channel();
+        for id in ids.clone() {
+            let done = done.clone();
+            spawn_cancellable(id, async move {
+                finished(id);
+                let _ = done.send(id);
+            });
+        }
+        for _ in ids.clone() {
+            ended
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("every request ends");
+        }
+        let left = cancellers()
+            .as_ref()
+            .map_or(0, |list| list.keys().filter(|id| ids.contains(id)).count());
+        assert_eq!(left, 0);
     }
 
     #[test]
@@ -878,6 +897,10 @@ mod tests {
             1,
         );
         nas.add_file("p/fake.pdf", b"not a pdf", 1);
+        let two = lautta_core::Uri::parse("lautta://nv-qt-images/p/two.pdf").unwrap();
+        let open = crate::runtime::handle()
+            .block_on(core.open_pdf(&two, None))
+            .unwrap();
         let (e, w, h) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf?page=0", (50, 0));
         assert_eq!((e.as_str(), w, h), ("", 50, 100), "page at the asked width");
         let (e, w, h) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf?page=1", (0, 0));
@@ -889,9 +912,7 @@ mod tests {
         let (e, ..) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf?page=2", (50, 0));
         assert_eq!(e, "no such page");
         let (e, ..) = probe("lautta-pdf", "lautta://nv-qt-images/p/fake.pdf?page=0", (50, 0));
-        assert_eq!(e, "not a readable PDF");
-        let (e, ..) = probe("lautta-pdf", "lautta://nv-qt-images/p/gone.pdf?page=0", (50, 0));
-        assert!(e.starts_with("NotFound"), "{e}");
+        assert_eq!(e, "Canceled: ", "a PDF not open is not read");
         let (e, ..) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf", (50, 0));
         assert_eq!(e, "bad page id");
         let (e, w, h) = probe(
@@ -922,6 +943,9 @@ mod tests {
         assert_eq!(e, "no such page");
         let (e, ..) = probe("lautta-pdf-thumb", "lautta://nv-qt-images/p/two.pdf", (50, 0));
         assert_eq!(e, "bad page id");
+        drop(open);
+        let (e, ..) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf?page=0", (50, 0));
+        assert_eq!(e, "Canceled: ", "closed");
 
         let (e, w, h) = probe(
             "lautta-thumb",

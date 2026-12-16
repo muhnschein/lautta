@@ -15,6 +15,11 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- Flicking fast through a big PDF no longer starts drawing every page that goes by, so the page you stop at shows sooner and the phone stays responsive. ([#607])
+- Lautta gives back a PDF's memory as soon as you leave it, and no longer keeps a little memory for each picture or PDF page that loads very quickly. ([#607])
+- When one page of a PDF can't be shown, the other pages still show, also in a password-protected PDF. ([#607])
+- A PDF over 200 MB on a server that reports a wrong size now says it is too large to show, instead of saying it has no pages. ([#607])
+- A PDF you move or rename in Lautta still opens at the page where you stopped reading. ([#607])
 - When a copy or move meets a folder of the same name, or a folder meets a file of the same name, Lautta no longer offers Replace. Two folders can be merged, and you can always keep both or skip. Before, Replace merged the folders anyway, or asked again later without Replace. ([#609])
 - "Keep both" now puts the number where the copy really gets it, such as "backup 2.tar.gz" or "Holiday.2024 2". ([#609])
 - When Lautta was stopped in the middle of copying folders, for example because the phone ran out of memory, it no longer asks about folders it had already made itself when it carries on. ([#609])
@@ -34,6 +39,7 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#607]: https://github.com/muhnschein/lautta/pull/607
 [#609]: https://github.com/muhnschein/lautta/pull/609
 
 ## 1.1.2
