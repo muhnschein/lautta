@@ -805,7 +805,15 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     if env.options.trash {
         commit(env, true)?;
         let trashed = match &env.trasher {
-            Some(t) => t.trash(&plan.src).await?,
+            Some(t) => match t.trash(&plan.src).await {
+                Err(e) if e.kind == ErrorKind::NotFound => {
+                    return match stat_opt(&*env.src, &plan.src.path).await? {
+                        None => Ok(Outcome::Subtree),
+                        Some(_) => Err(e),
+                    };
+                }
+                trashed => trashed?,
+            },
             None => false,
         };
         if !trashed {

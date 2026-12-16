@@ -105,6 +105,7 @@ pub struct TransferItemsModel {
     refresh: qt_method!(fn(&mut self)),
 
     rows: Vec<ItemData>,
+    rev: u64,
     book: ProgressBook,
 }
 
@@ -151,6 +152,7 @@ impl TransferItemsModel {
             });
         }
         self.book = ProgressBook::default();
+        self.rev = 0;
         self.refresh();
     }
 
@@ -182,26 +184,38 @@ impl TransferItemsModel {
             .engine
             .get(id)
             .is_some_and(|s| s.kind == OperationKind::Delete);
-        let new: Vec<ItemData> = core
-            .engine
-            .items(id)
-            .map(|items| items.iter().map(|i| ItemData::of(i, delete)).collect())
-            .unwrap_or_default();
-        self.apply(new);
+        let changes = core.engine.items_since(id, self.rev);
+        let (rev, all, new) = match changes {
+            Ok(c) => (
+                c.rev,
+                c.all,
+                c.items.iter().map(|i| ItemData::of(i, delete)).collect(),
+            ),
+            Err(_) => (0, true, Vec::new()),
+        };
+        self.rev = rev;
+        match (all, patch(&mut self.rows, &new, all)) {
+            (_, Some(runs)) => self.rows_changed(&runs),
+            (true, None) => self.reset(new),
+            (false, None) => {
+                self.rev = 0;
+                if let Ok(c) = core.engine.items_since(id, 0) {
+                    self.rev = c.rev;
+                    self.reset(c.items.iter().map(|i| ItemData::of(i, delete)).collect());
+                }
+            }
+        }
         self.publish_summary();
     }
 
-    fn apply(&mut self, new: Vec<ItemData>) {
-        if new.len() == self.rows.len() {
-            for (i, row) in new.into_iter().enumerate() {
-                if self.rows[i] != row {
-                    self.rows[i] = row;
-                    let ix = self.row_index(i as i32);
-                    self.data_changed(ix, ix);
-                }
-            }
-            return;
+    fn rows_changed(&mut self, runs: &[(usize, usize)]) {
+        for (first, last) in runs {
+            let (a, b) = (self.row_index(*first as i32), self.row_index(*last as i32));
+            self.data_changed(a, b);
         }
+    }
+
+    fn reset(&mut self, new: Vec<ItemData>) {
         self.begin_reset_model();
         self.rows = new;
         self.end_reset_model();
@@ -218,6 +232,34 @@ impl TransferItemsModel {
             self.summaryChanged();
         }
     }
+}
+
+fn patch(rows: &mut [ItemData], new: &[ItemData], all: bool) -> Option<Vec<(usize, usize)>> {
+    if all && new.len() != rows.len() {
+        return None;
+    }
+    let mut at = Vec::with_capacity(new.len());
+    for row in new {
+        let i = usize::try_from(row.seq).ok().filter(|i| *i < rows.len())?;
+        at.push(i);
+    }
+    let mut touched: Vec<usize> = Vec::new();
+    for (i, row) in at.into_iter().zip(new) {
+        if rows[i] != *row {
+            rows[i] = row.clone();
+            touched.push(i);
+        }
+    }
+    touched.sort_unstable();
+    touched.dedup();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for i in touched {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == i => *last = i,
+            _ => runs.push((i, i)),
+        }
+    }
+    Some(runs)
 }
 
 pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &ProgressBook) -> Option<String> {
@@ -344,6 +386,59 @@ mod tests {
             assert_eq!(d.retryable, want, "{}", d.state);
             assert_eq!(d.value("retryable").to_bool(), want);
         }
+    }
+
+    fn rows(n: i64) -> Vec<ItemData> {
+        (0..n)
+            .map(|seq| ItemData {
+                seq,
+                state: "pending",
+                ..ItemData::default()
+            })
+            .collect()
+    }
+
+    fn done(seq: i64) -> ItemData {
+        ItemData {
+            seq,
+            state: "done",
+            ..ItemData::default()
+        }
+    }
+
+    #[test]
+    fn a_patch_touches_only_the_rows_that_changed_and_joins_neighbours() {
+        let mut shown = rows(10);
+        let new = [done(7), done(2), done(3), done(4), rows(10)[9].clone()];
+        assert_eq!(patch(&mut shown, &new, false), Some(vec![(2, 4), (7, 7)]));
+        let states: Vec<&str> = shown.iter().map(|r| r.state).collect();
+        assert_eq!(
+            states,
+            [
+                "pending", "pending", "done", "done", "done", "pending", "pending", "done", "pending",
+                "pending"
+            ]
+        );
+        assert_eq!(
+            patch(&mut shown, &[done(7)], false),
+            Some(vec![]),
+            "unchanged rows are not signalled"
+        );
+    }
+
+    #[test]
+    fn a_patch_gives_up_on_rows_it_does_not_have() {
+        let mut shown = rows(3);
+        assert_eq!(patch(&mut shown, &[done(3)], false), None);
+        assert_eq!(patch(&mut shown, &[done(-1)], false), None);
+        assert_eq!(
+            patch(&mut shown, &rows(4), true),
+            None,
+            "a full list of another length resets"
+        );
+        let mut full = rows(3);
+        full[1] = done(1);
+        assert_eq!(patch(&mut shown, &full, true), Some(vec![(1, 1)]));
     }
 
     #[test]

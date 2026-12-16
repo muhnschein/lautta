@@ -1048,14 +1048,6 @@
             <numerusform>Потрібна відповідь: %n конфліктів</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Сканування… %n елемент</numerusform>
-            <numerusform>Сканування… %n елементи</numerusform>
-            <numerusform>Сканування… %n елементів</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>У черзі</translation>
@@ -2857,6 +2849,22 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Не вдається відкрити цей файл. Його запаковано у спосіб, який Lautta не може прочитати.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n елемент буде видалено. Цю дію не можна скасувати.</numerusform>
+            <numerusform>%n елементи буде видалено. Цю дію не можна скасувати.</numerusform>
+            <numerusform>%n елементів буде видалено. Цю дію не можна скасувати.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Ще %n елемент буде переміщено у Кошик.</numerusform>
+            <numerusform>Ще %n елементи буде переміщено у Кошик.</numerusform>
+            <numerusform>Ще %n елементів буде переміщено у Кошик.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

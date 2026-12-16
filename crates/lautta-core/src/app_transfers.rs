@@ -41,7 +41,7 @@ impl TransferGroup {
 
 pub fn group_of(state: TransferState) -> TransferGroup {
     match state {
-        TransferState::Queued | TransferState::Scanning | TransferState::Running => TransferGroup::Active,
+        TransferState::Queued | TransferState::Running => TransferGroup::Active,
         TransferState::Waiting(_) => TransferGroup::Waiting,
         TransferState::Paused => TransferGroup::Paused,
         TransferState::Failed | TransferState::Completed | TransferState::Canceled => TransferGroup::History,
@@ -501,7 +501,6 @@ mod tests {
         use TransferState::*;
         let expect = [
             (Queued, TransferGroup::Active),
-            (Scanning, TransferGroup::Active),
             (Running, TransferGroup::Active),
             (Paused, TransferGroup::Paused),
             (Waiting(WaitReason::Question), TransferGroup::Waiting),
@@ -645,7 +644,7 @@ mod tests {
             mk(5, Waiting(WaitReason::Bridge), 3, None),
             mk(6, Queued, 4, None),
             mk(7, Canceled, 0, None),
-            mk(8, Scanning, 0, None),
+            mk(8, Running, 0, None),
             mk(9, Completed, 0, Some(5000)),
             mk(10, Waiting(WaitReason::Question), 5, None),
         ];
@@ -661,7 +660,6 @@ mod tests {
         let now = 1_800_000_000_000;
         let unfinished = [
             Queued,
-            Scanning,
             Running,
             Paused,
             Waiting(WaitReason::Question),

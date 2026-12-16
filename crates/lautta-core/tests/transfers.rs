@@ -1348,6 +1348,110 @@ async fn progress_events_count_bytes_up_to_the_file_size() {
 }
 
 #[tokio::test]
+async fn progress_and_speed_go_on_after_the_clock_jumps_back() {
+    let r = rig();
+    r.local.add_file("f1", b"hello", 1);
+    r.local.add_file("f2", b"hello", 1);
+    let hold = r.remote.hold_next("stat", "f2");
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "f1", REMOTE, "f1", Kind::File, 5),
+            item(LOCAL, "f2", REMOTE, "f2", Kind::File, 5),
+        ],
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    hold.reached.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        r.engine.wait_for(id, |s| s.items_done == 1),
+    )
+    .await
+    .expect("f1 lands")
+    .unwrap();
+    let mut rx = r.engine.subscribe();
+    r.clock.set(1_700_000_000_000 - 60_000);
+    r.clock.advance(1_000);
+    hold.release.send(()).unwrap();
+    settled(&r.engine, id).await;
+    let rates: Vec<u64> = drain(&mut rx)
+        .into_iter()
+        .filter_map(|e| match e {
+            TransferEvent::Progress { id: i, rate, .. } if i == id => Some(rate),
+            _ => None,
+        })
+        .collect();
+    assert!(!rates.is_empty(), "no progress after the jump");
+    assert!(rates.iter().any(|r| *r > 0), "speed froze: {rates:?}");
+}
+
+#[tokio::test]
+async fn items_since_hands_out_only_the_items_that_changed() {
+    let r = rig();
+    for n in ["f1", "f2", "f3"] {
+        r.local.add_file(n, b"hello", 1);
+    }
+    let hold = r.remote.hold_next("stat", "f3");
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        ["f1", "f2", "f3"]
+            .iter()
+            .map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5))
+            .collect(),
+    );
+    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let first = r.engine.items_since(id, 0).unwrap();
+    assert!(first.all);
+    let names: Vec<String> = first.items.iter().map(|i| i.plan.src.path.display()).collect();
+    assert_eq!(names, ["f1", "f2", "f3"]);
+    hold.reached.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        r.engine.wait_for(id, |s| s.items_done == 2),
+    )
+    .await
+    .expect("f1 and f2 land")
+    .unwrap();
+    let mid = r.engine.items_since(id, 0).unwrap();
+    let quiet = r.engine.items_since(id, mid.rev).unwrap();
+    assert_eq!((quiet.all, quiet.items.len(), quiet.rev), (false, 0, mid.rev));
+    hold.release.send(()).unwrap();
+    settled(&r.engine, id).await;
+    let last = r.engine.items_since(id, mid.rev).unwrap();
+    assert!(!last.all && last.rev > mid.rev);
+    let seqs: Vec<u32> = last.items.iter().map(|i| i.seq).collect();
+    assert_eq!(seqs, [2], "only f3 changed");
+    assert_eq!(last.items[0].state, ItemState::Done);
+    assert_eq!(
+        r.engine.items_since(id + 1, 0).unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+}
+
+#[tokio::test]
+async fn items_since_hands_out_every_item_of_a_transfer_newer_than_the_reader() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let a = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    settled(&r.engine, a).await;
+    let seen = r.engine.items_since(a, 0).unwrap().rev;
+    let b = r
+        .engine
+        .add(copy_one("f"), "", TransferOptions::default())
+        .await
+        .unwrap();
+    let fresh = r.engine.items_since(b, seen).unwrap();
+    assert!(fresh.all, "a reader of another transfer gets all of this one");
+    assert_eq!(fresh.items.len(), 1);
+}
+
+#[tokio::test]
 async fn unknown_locations_fail_the_item_not_the_engine() {
     let r = rig();
     let p = plan(
@@ -1945,6 +2049,117 @@ async fn a_delete_the_trash_declines_can_be_paused() {
     let local = r.local.clone();
     pause_after_fallback(r, hold, p, opts).await;
     assert!(!local.exists("f"));
+}
+
+#[tokio::test]
+async fn trashing_an_item_already_gone_counts_as_done() {
+    struct Gone(Mutex<Vec<String>>);
+    #[async_trait::async_trait]
+    impl Trasher for Gone {
+        async fn trash(&self, uri: &Uri) -> lautta_core::Result<bool> {
+            self.0.lock().unwrap().push(uri.path.display());
+            Err(Error::kind(ErrorKind::NotFound))
+        }
+    }
+    let gone = Arc::new(Gone(Mutex::default()));
+    let r = rig_with(
+        Db::open_in_memory().unwrap(),
+        MemoryProvider::default(),
+        MemoryProvider::default(),
+        config(),
+        Some(gone.clone()),
+    );
+    let opts = TransferOptions {
+        trash: true,
+        ..TransferOptions::default()
+    };
+    let items = vec![
+        item(LOCAL, "d", LOCAL, "d", Kind::Dir, 0),
+        item(LOCAL, "d/a", LOCAL, "d/a", Kind::File, 5),
+        item(LOCAL, "f", LOCAL, "f", Kind::File, 5),
+    ];
+    let id = r
+        .engine
+        .add(plan(OperationKind::Delete, LOCAL, items), "", opts)
+        .await
+        .unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_done, s.items_failed),
+        (TransferState::Completed, 3, 0),
+        "{s:?}"
+    );
+    let mut asked = gone.0.lock().unwrap().clone();
+    asked.sort();
+    assert_eq!(asked, ["d", "f"], "the child of a gone folder is not asked for");
+}
+
+#[tokio::test]
+async fn a_trash_that_loses_track_of_an_item_still_there_fails_it() {
+    struct Gone;
+    #[async_trait::async_trait]
+    impl Trasher for Gone {
+        async fn trash(&self, _uri: &Uri) -> lautta_core::Result<bool> {
+            Err(Error::kind(ErrorKind::NotFound))
+        }
+    }
+    let r = rig_with(
+        Db::open_in_memory().unwrap(),
+        MemoryProvider::default(),
+        MemoryProvider::default(),
+        config(),
+        Some(Arc::new(Gone)),
+    );
+    r.local.add_file("d/a", b"hello", 1);
+    let opts = TransferOptions {
+        trash: true,
+        ..TransferOptions::default()
+    };
+    let items = vec![
+        item(LOCAL, "d", LOCAL, "d", Kind::Dir, 0),
+        item(LOCAL, "d/a", LOCAL, "d/a", Kind::File, 5),
+    ];
+    let id = r
+        .engine
+        .add(plan(OperationKind::Delete, LOCAL, items), "", opts)
+        .await
+        .unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Failed, "{s:?}");
+    assert_eq!(r.engine.items(id).unwrap()[0].state, ItemState::Failed);
+    assert!(r.local.exists("d/a"));
+}
+
+#[tokio::test]
+async fn a_trash_that_fails_for_another_reason_still_fails_the_item() {
+    struct Refuses;
+    #[async_trait::async_trait]
+    impl Trasher for Refuses {
+        async fn trash(&self, _uri: &Uri) -> lautta_core::Result<bool> {
+            Err(Error::kind(ErrorKind::PermissionDenied))
+        }
+    }
+    let r = rig_with(
+        Db::open_in_memory().unwrap(),
+        MemoryProvider::default(),
+        MemoryProvider::default(),
+        config(),
+        Some(Arc::new(Refuses)),
+    );
+    r.local.add_file("f", b"hello", 1);
+    let opts = TransferOptions {
+        trash: true,
+        ..TransferOptions::default()
+    };
+    let p = plan(
+        OperationKind::Delete,
+        LOCAL,
+        vec![item(LOCAL, "f", LOCAL, "f", Kind::File, 5)],
+    );
+    let id = r.engine.add(p, "", opts).await.unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!((s.state, s.items_failed), (TransferState::Failed, 1), "{s:?}");
+    assert!(r.local.exists("f"));
 }
 
 #[tokio::test]

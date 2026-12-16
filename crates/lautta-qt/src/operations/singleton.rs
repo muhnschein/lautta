@@ -5,7 +5,7 @@ use crate::json::{from_json, to_json};
 use crate::runtime::{core, spawn_then};
 use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
-use lautta_core::app_operations::{parse_choice, ConflictEntry, PendingPlans, StartOptions};
+use lautta_core::app_operations::{parse_choice, ConflictEntry, DeleteSummary, PendingPlans, StartOptions};
 use lautta_core::compress::{ArchiveKind, CompressOptions};
 use lautta_core::ops::{OperationKind, Plan};
 use lautta_core::password::{self, Password};
@@ -49,6 +49,7 @@ pub struct Operations {
     resolveConflict: qt_method!(fn(&self, plan_id: i32, index: i32, choice: QString, apply_to_all: bool)),
     remove: qt_method!(fn(&self, uris_json: QString)),
     deletesPermanently: qt_method!(fn(&self, uris_json: QString) -> bool),
+    deleteSummary: qt_method!(fn(&self, uris_json: QString) -> QString),
     compress: qt_method!(
         fn(&self, uris_json: QString, dest_uri: QString, name: QString, kind: QString, password: QString)
     ),
@@ -314,6 +315,14 @@ impl Operations {
             (Some(core), Some(items)) => items.iter().any(|u| !core.deletes_to_trash(u)),
             _ => true,
         }
+    }
+
+    fn deleteSummary(&self, uris_json: QString) -> QString {
+        let summary = match (core(), parse_uris(&uris_json)) {
+            (Some(core), Some(items)) => core.delete_summary(&items),
+            _ => DeleteSummary::default(),
+        };
+        QString::from(to_json(&summary).as_str())
     }
 
     fn compress(
