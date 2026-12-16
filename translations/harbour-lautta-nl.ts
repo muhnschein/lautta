@@ -2796,6 +2796,58 @@
         <source>Restoring defaults</source>
         <translation>Standaardwaarden worden hersteld</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta kan dit niet doen met %1.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta kan dit niet doen.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 is geen map.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>Dit is geen map.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 is een map, geen bestand.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>Dit is een map, geen bestand.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 kan niet rechtstreeks daarheen worden verplaatst.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>Dit kan niet rechtstreeks daarheen worden verplaatst.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>Er is iets misgegaan bij het lezen of schrijven van %1.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>Er is iets misgegaan bij het lezen of schrijven.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Er is iets misgegaan in Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta kon %1 niet lezen.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta kon dit niet lezen.</translation>
+    </message>
     <message id="lautta-delete-permanent-places" numerus="yes">
         <source>%n items will be deleted. This can&apos;t be undone.</source>
         <translation>

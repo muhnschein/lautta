@@ -83,5 +83,5 @@ Item {
 
     ShareAction { id: shareAction }
 
-    ViewerTools { id: tools }
+    ViewerNotes { id: tools }
 }

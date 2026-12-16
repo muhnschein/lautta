@@ -53,6 +53,7 @@
 - "Restore defaults" in Settings › Browse page now waits a moment with an undo, like the other resets, before it puts back hidden rows and their order. ([#612])
 - A favourite you move to another place, such as from Documents to Downloads, to an SD card or to another server, now follows it, instead of pointing at the old place. ([#612])
 - The "Network locations are unavailable" notice with its Retry button stays at the top of the servers after you have reordered them. ([#612])
+- Some errors that only said "Something went wrong." now say what happened and name the file or server, for example that something isn't a folder or that a server sent an answer Lautta couldn't understand. ([#617])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -74,6 +75,7 @@
 [#611]: https://github.com/muhnschein/lautta/pull/611
 [#612]: https://github.com/muhnschein/lautta/pull/612
 [#613]: https://github.com/muhnschein/lautta/pull/613
+[#617]: https://github.com/muhnschein/lautta/pull/617
 [#618]: https://github.com/muhnschein/lautta/pull/618
 
 ## 1.1.2

@@ -74,7 +74,7 @@ Page {
     Component.onCompleted: begin()
     Component.onDestruction: if (asked !== 0) App.cancelExternal(asked)
 
-    ViewerTools { id: tools }
+    ViewerNotes { id: tools }
 
     ConfigurationValue {
         id: hint

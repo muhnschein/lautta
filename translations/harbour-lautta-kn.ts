@@ -2796,6 +2796,58 @@
         <source>Restoring defaults</source>
         <translation>ಪೂರ್ವನಿಯೋಜಿತಗಳನ್ನು ಮರುಸ್ಥಾಪಿಸಲಾಗುತ್ತಿದೆ</translation>
     </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta ಗೆ %1 ನೊಂದಿಗೆ ಇದನ್ನು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta ಗೆ ಇದನ್ನು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 ಫೋಲ್ಡರ್ ಅಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>ಇದು ಫೋಲ್ಡರ್ ಅಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 ಫೋಲ್ಡರ್, ಫೈಲ್ ಅಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>ಇದು ಫೋಲ್ಡರ್, ಫೈಲ್ ಅಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 ಅನ್ನು ನೇರವಾಗಿ ಅಲ್ಲಿಗೆ ಸರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>ಇದನ್ನು ನೇರವಾಗಿ ಅಲ್ಲಿಗೆ ಸರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>%1 ಅನ್ನು ಓದುವಾಗ ಅಥವಾ ಬರೆಯುವಾಗ ಏನೋ ತಪ್ಪಾಗಿದೆ.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>ಓದುವಾಗ ಅಥವಾ ಬರೆಯುವಾಗ ಏನೋ ತಪ್ಪಾಗಿದೆ.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta ಒಳಗೆ ಏನೋ ತಪ್ಪಾಗಿದೆ.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta ಗೆ %1 ಓದಲು ಆಗಲಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta ಗೆ ಇದನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ.</translation>
+    </message>
     <message id="lautta-delete-permanent-places" numerus="yes">
         <source>%n items will be deleted. This can&apos;t be undone.</source>
         <translation>
