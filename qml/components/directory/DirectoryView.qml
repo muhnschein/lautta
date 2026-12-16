@@ -489,9 +489,15 @@ Item {
         return buttons
     }
 
+    function retry() {
+        if (dir.errorKind === "BridgeUnavailable")
+            Bridge.poke()
+        dir.refresh()
+    }
+
     function placeholderAction(action) {
         switch (action) {
-        case "retry": dir.refresh(); break
+        case "retry": view.retry(); break
         case "details": detailsShown = !detailsShown; break
         case "account":
             Bridge.editAccount("lautta://" + uri.split("/")[2] + "/")
@@ -1108,7 +1114,7 @@ Item {
                       ? DirFormat.modified(dir.cachedAt) : "")
                 //% "Retry"
                 actionText: qsTrId("lautta-dir-offline-retry")
-                onAction: dir.refresh()
+                onAction: view.retry()
             }
 
             InfoBanner {
@@ -1145,7 +1151,7 @@ Item {
                 height: visible ? implicitHeight : 0
                 text: ErrorText.message(dir.errorKind, { "location": dir.locationName, "item": dir.title, "open": true })
                 actionText: qsTrId("lautta-dir-retry")
-                onAction: dir.refresh()
+                onAction: view.retry()
             }
         }
 

@@ -5,9 +5,9 @@ use crate::runtime::core;
 use lautta_core::app_viewers::ViewedText;
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::highlight::{ColourJob, ColouredText, Palette};
-use lautta_core::preview::markdown::{Block, Style};
+use lautta_core::preview::markdown::{heading_slug, link_target, Block, LinkTarget, Style};
 use lautta_core::preview::rows::TextRows;
-use lautta_core::Error;
+use lautta_core::{Error, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::qml_register_type;
 
@@ -202,6 +202,9 @@ pub struct MarkdownDocument {
     block: qt_method!(fn(&self, index: i32) -> QString),
     blockKind: qt_method!(fn(&self, index: i32) -> QString),
     blockJoined: qt_method!(fn(&self, index: i32) -> bool),
+    linkKind: qt_method!(fn(&self, link: QString) -> QString),
+    linkedUri: qt_method!(fn(&self, link: QString) -> QString),
+    anchorBlock: qt_method!(fn(&self, link: QString) -> i32),
     generation: u64,
     blocks: Vec<Block>,
 }
@@ -284,5 +287,43 @@ impl MarkdownDocument {
 
     fn blockJoined(&self, index: i32) -> bool {
         self.at(index).is_some_and(|b| b.joined)
+    }
+
+    fn target(&self, link: &QString) -> Option<(Uri, LinkTarget)> {
+        let doc = parse_uri(&self.uri)?;
+        let target = link_target(&doc.path, &link.to_string());
+        Some((doc, target))
+    }
+
+    fn linkKind(&self, link: QString) -> QString {
+        let kind = match self.target(&link).map(|(_, t)| t) {
+            Some(LinkTarget::Web) => "web",
+            Some(LinkTarget::Mail) => "mail",
+            Some(LinkTarget::Heading(_)) => "heading",
+            Some(LinkTarget::File { folder: true, .. }) => "folder",
+            Some(LinkTarget::File { folder: false, .. }) => "file",
+            Some(LinkTarget::Nowhere) | None => "",
+        };
+        QString::from(kind)
+    }
+
+    fn linkedUri(&self, link: QString) -> QString {
+        match self.target(&link) {
+            Some((doc, LinkTarget::File { path, .. })) => {
+                QString::from(Uri::new(doc.location, path).to_string().as_str())
+            }
+            _ => QString::default(),
+        }
+    }
+
+    fn anchorBlock(&self, link: QString) -> i32 {
+        let Some((_, LinkTarget::Heading(name))) = self.target(&link) else {
+            return -1;
+        };
+        let slug = heading_slug(&name);
+        let found = [name.as_str(), slug.as_str()]
+            .into_iter()
+            .find_map(|want| self.blocks.iter().position(|b| b.anchor.as_deref() == Some(want)));
+        found.map_or(-1, |i| i32::try_from(i).unwrap_or(-1))
     }
 }

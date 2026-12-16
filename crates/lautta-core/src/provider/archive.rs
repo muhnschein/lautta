@@ -35,6 +35,7 @@ use tokio::sync::mpsc;
 pub const MEMORY_LIMIT: u64 = 16 * 1024 * 1024;
 const LIST_BATCH: usize = 256;
 const MAX_HOPS: usize = 8;
+const MAX_LINK: u64 = 4096;
 const IMPLICIT_DIR_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_SKIPPED_NAMES: usize = 1_000;
 
@@ -431,7 +432,8 @@ impl Inner {
             .ok_or_else(|| Error::new(ErrorKind::Internal, "archive has no block source"))
     }
 
-    fn copy_node(&self, node: &Node, out: &mut dyn Write) -> Result<()> {
+    fn copy_node(&self, node: &Node, out: &mut dyn Write, stop: &AtomicBool) -> Result<()> {
+        let out = &mut StopWriter::new(out, stop);
         match &node.loc {
             Loc::Implicit => Err(Error::kind(ErrorKind::IsADirectory)),
             Loc::Zip(z) => {
@@ -468,7 +470,7 @@ impl Inner {
                         )?);
                     }
                     let spill = spill.as_mut().expect("spill just set");
-                    spill.fetch(*offset, node.size, || self.cache_file())?
+                    spill.fetch(*offset, node.size, || self.cache_file(), stop)?
                 };
                 let copied = io::copy(&mut FileRange::new(file, at, node.size), out).map_err(from_io)?;
                 if copied == node.size {
@@ -485,14 +487,16 @@ impl Inner {
                 if solid.is_none() {
                     *solid = Some(sevenz::Solid::open(self.cache_file()?, self.password.as_ref())?);
                 }
-                solid.as_mut().expect("solid just set").copy(
-                    name,
-                    out,
-                    || self.cache_file(),
-                    &self.cache_dir,
-                    &self.room,
-                    self.password.as_ref(),
-                )
+                let how = sevenz::Unpacking {
+                    dir: &self.cache_dir,
+                    room: &self.room,
+                    password: self.password.as_ref(),
+                    stop,
+                };
+                solid
+                    .as_mut()
+                    .expect("solid just set")
+                    .copy(name, out, || self.cache_file(), &how)
             }
         }
     }
@@ -504,7 +508,7 @@ impl Inner {
             .ok_or_else(|| Error::kind(ErrorKind::NotFound))
     }
 
-    fn resolve(&self, path: &VPath, follow: bool) -> Result<(VPath, &Node)> {
+    fn resolve(&self, path: &VPath, follow: bool, stop: &AtomicBool) -> Result<(VPath, &Node)> {
         let mut rest: VecDeque<Vec<u8>> = path.components().map(<[u8]>::to_vec).collect();
         let mut cur = VPath::root();
         let mut hops = 0;
@@ -522,7 +526,7 @@ impl Inner {
                     "too many levels of symbolic links",
                 ));
             }
-            let target = self.link_bytes(&next, node)?;
+            let target = self.link_bytes(node, stop)?;
             let resolved = resolve_link(&cur, &target).ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
             let mut next_rest: VecDeque<Vec<u8>> = resolved.components().map(<[u8]>::to_vec).collect();
             next_rest.append(&mut rest);
@@ -533,28 +537,35 @@ impl Inner {
         Ok((cur, node))
     }
 
-    fn link_bytes(&self, _path: &VPath, node: &Node) -> Result<Vec<u8>> {
+    fn link_bytes(&self, node: &Node, stop: &AtomicBool) -> Result<Vec<u8>> {
         if let Some(l) = &node.link {
             return Ok(l.clone());
         }
-        if node.size > 4096 {
+        if node.size > MAX_LINK {
             return Err(Error::new(ErrorKind::ProtocolError, "symlink target too long"));
         }
         let mut buf = Vec::new();
-        self.copy_node(node, &mut buf)?;
+        self.copy_node(node, &mut buf, stop)?;
         Ok(buf)
     }
 
-    fn make_entry(&self, path: &VPath, node: &Node) -> Entry {
+    fn link_target(&self, node: &Node, stop: &AtomicBool) -> Option<Vec<u8>> {
+        match (&node.link, &node.loc) {
+            (Some(link), _) => Some(link.clone()),
+            (None, Loc::Zip(_)) => self.link_bytes(node, stop).ok(),
+            (None, _) => None,
+        }
+    }
+
+    fn make_entry(&self, path: &VPath, node: &Node, stop: &AtomicBool) -> Entry {
         let mut e = Entry::new(path.name().unwrap_or_default(), node.kind);
         e.size = (node.kind != Kind::Dir).then_some(node.size);
         e.modified = node.mtime;
         e.mode = node.mode;
         if node.kind == Kind::Symlink {
-            let target = node
-                .link
-                .as_deref()
-                .and_then(|l| resolve_link(&path.parent().unwrap_or_default(), l))
+            let target = self
+                .link_target(node, stop)
+                .and_then(|l| resolve_link(&path.parent().unwrap_or_default(), &l))
                 .and_then(|t| self.index.nodes.get(&t));
             match target {
                 Some(t) => e.target_kind = t.kind,
@@ -644,9 +655,9 @@ impl ArchiveProvider {
 
     async fn resolve(&self, path: &VPath, follow: bool) -> Result<(VPath, Node)> {
         let path = path.clone();
-        self.run(move |inner| {
+        self.run(move |inner, stop| {
             inner
-                .resolve(&path, follow)
+                .resolve(&path, follow, stop)
                 .map(|(resolved, node)| (resolved, node.clone()))
         })
         .await
@@ -654,12 +665,14 @@ impl ArchiveProvider {
 
     async fn run<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&Inner) -> Result<T> + Send + 'static,
+        f: impl FnOnce(&Inner, &AtomicBool) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let inner = Arc::clone(&self.inner);
-        tokio::task::spawn_blocking(move || f(&inner))
-            .await
-            .map_err(join_err)?
+        let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+        let flag = Arc::clone(&stop.0);
+        let res = tokio::task::spawn_blocking(move || f(&inner, &flag)).await;
+        drop(stop);
+        res.map_err(join_err)?
     }
 }
 
@@ -688,7 +701,7 @@ async fn index_ranged(
     let (raw, password) = tokio::task::spawn_blocking(move || -> Result<_> {
         match format {
             ArchiveFormat::Zip => {
-                let raw = zipdir::read_entries(&mut reader_src.reader())?;
+                let raw = zipdir::read_entries(&mut reader_src.reader(), tarfmt::MAX_ENTRIES)?;
                 let locked = zipdir::check_password(&reader_src, &raw, password.as_ref())?;
                 Ok((raw, password.filter(|_| locked)))
             }
@@ -722,7 +735,7 @@ fn index_file(
 ) -> Result<(Vec<RawEntry>, Option<Password>)> {
     let decoded = |comp, file| -> Result<_> {
         let inner = tarfmt::decoder(comp, io::BufReader::new(file))?;
-        Ok(tarfmt::Stoppable::new(inner, stop))
+        Ok(tarfmt::Stoppable::new(inner, Arc::clone(&stop)))
     };
     match format {
         ArchiveFormat::Tar(comp) => Ok((
@@ -734,7 +747,7 @@ fn index_file(
             None,
         )),
         _ => {
-            let (raw, locked) = sevenz::index(file, password.as_ref())?;
+            let (raw, locked) = sevenz::index(file, password.as_ref(), tarfmt::MAX_ENTRIES, &stop)?;
             Ok((raw, password.filter(|_| locked)))
         }
     }
@@ -867,6 +880,34 @@ impl<W: Write> Write for SinkWriter<W> {
     }
 }
 
+pub(crate) fn canceled() -> io::Error {
+    io::Error::other(Error::kind(ErrorKind::Canceled))
+}
+
+pub(crate) struct StopWriter<'a, W: Write + ?Sized> {
+    out: &'a mut W,
+    stop: &'a AtomicBool,
+}
+
+impl<'a, W: Write + ?Sized> StopWriter<'a, W> {
+    pub(crate) fn new(out: &'a mut W, stop: &'a AtomicBool) -> StopWriter<'a, W> {
+        StopWriter { out, stop }
+    }
+}
+
+impl<W: Write + ?Sized> Write for StopWriter<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(canceled());
+        }
+        self.out.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
 struct CapWriter {
     buf: Vec<u8>,
     cap: u64,
@@ -967,7 +1008,7 @@ impl Read for FileRange {
     }
 }
 
-fn extract_to_temp(inner: &Inner, node: &Node) -> Result<File> {
+fn extract_to_temp(inner: &Inner, node: &Node, stop: &AtomicBool) -> Result<File> {
     std::fs::create_dir_all(&inner.cache_dir)?;
     let path = inner.cache_dir.join(unique_name("entry"));
     let file = std::fs::OpenOptions::new()
@@ -977,7 +1018,7 @@ fn extract_to_temp(inner: &Inner, node: &Node) -> Result<File> {
         .open(&path)?;
     std::fs::remove_file(&path)?;
     let mut writer = io::BufWriter::new(inner.room.guard(&file, node.size)?);
-    inner.copy_node(node, &mut writer)?;
+    inner.copy_node(node, &mut writer, stop)?;
     writer.flush().map_err(from_io)?;
     drop(writer);
     Ok(file)
@@ -994,32 +1035,38 @@ impl Provider for ArchiveProvider {
     }
 
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
-        let inner = &self.inner;
-        let (resolved, node) = inner.resolve(dir, true)?;
-        if node.kind != Kind::Dir {
-            return Err(Error::kind(ErrorKind::NotADirectory));
-        }
-        let names = inner.index.children.get(&resolved).cloned().unwrap_or_default();
-        for chunk in names.chunks(LIST_BATCH) {
-            let mut batch = Vec::with_capacity(chunk.len());
-            for name in chunk {
-                let path = resolved.join(name)?;
-                batch.push(inner.make_entry(&path, inner.node(&path)?));
+        let dir = dir.clone();
+        self.run(move |inner, stop| {
+            let (resolved, node) = inner.resolve(&dir, true, stop)?;
+            if node.kind != Kind::Dir {
+                return Err(Error::kind(ErrorKind::NotADirectory));
             }
-            out.send(batch)
-                .await
-                .map_err(|_| Error::kind(ErrorKind::Canceled))?;
-        }
-        Ok(())
+            let names = inner.index.children.get(&resolved).cloned().unwrap_or_default();
+            for chunk in names.chunks(LIST_BATCH) {
+                let mut batch = Vec::with_capacity(chunk.len());
+                for name in chunk {
+                    let path = resolved.join(name)?;
+                    batch.push(inner.make_entry(&path, inner.node(&path)?, stop));
+                }
+                out.blocking_send(batch)
+                    .map_err(|_| Error::kind(ErrorKind::Canceled))?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn stat(&self, path: &VPath, follow: bool, _lane: Lane) -> Result<Entry> {
-        let (resolved, node) = self.resolve(path, follow).await?;
-        let mut entry = self.inner.make_entry(&resolved, &node);
-        if follow {
-            entry.name = path.name().unwrap_or_default().to_vec();
-        }
-        Ok(entry)
+        let path = path.clone();
+        self.run(move |inner, stop| {
+            let (resolved, node) = inner.resolve(&path, follow, stop)?;
+            let mut entry = inner.make_entry(&resolved, node, stop);
+            if follow {
+                entry.name = path.name().unwrap_or_default().to_vec();
+            }
+            Ok(entry)
+        })
+        .await
     }
 
     async fn read_link(&self, path: &VPath) -> Result<Vec<u8>> {
@@ -1027,9 +1074,8 @@ impl Provider for ArchiveProvider {
         if node.kind != Kind::Symlink {
             return Err(Error::new(ErrorKind::InvalidArgument, "not a symbolic link"));
         }
-        let path = path.clone();
         let node = node.clone();
-        self.run(move |inner| inner.link_bytes(&path, &node)).await
+        self.run(move |inner, stop| inner.link_bytes(&node, stop)).await
     }
 
     async fn make_dir(&self, _path: &VPath, _exclusive: bool) -> Result<()> {
@@ -1069,9 +1115,9 @@ impl Provider for ArchiveProvider {
         if node.kind == Kind::Dir {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
-        self.run(move |inner| -> Result<Box<dyn ReadHandle>> {
+        self.run(move |inner, stop| -> Result<Box<dyn ReadHandle>> {
             if node.size > MEMORY_LIMIT {
-                let file = extract_to_temp(inner, &node)?;
+                let file = extract_to_temp(inner, &node, stop)?;
                 let size = file.metadata()?.len(); // NOSONAR
                 return Ok(Box::new(TempFileHandle {
                     file: Arc::new(file),
@@ -1082,7 +1128,7 @@ impl Provider for ArchiveProvider {
                 buf: Vec::new(),
                 cap: node.size,
             };
-            inner.copy_node(&node, &mut sink)?;
+            inner.copy_node(&node, &mut sink, stop)?;
             Ok(Box::new(MemoryHandle(sink.buf)))
         })
         .await
@@ -1109,11 +1155,11 @@ impl Provider for ArchiveProvider {
         if node.kind == Kind::Dir {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
-        self.run(move |inner| {
+        self.run(move |inner, stop| {
             let total = node.size.saturating_sub(opts.offset);
             let out = inner.room.guard(File::from(dst), total)?;
             let mut sink = SinkWriter::new(out, opts.offset, total, progress);
-            inner.copy_node(&node, &mut sink)?;
+            inner.copy_node(&node, &mut sink, stop)?;
             sink.finish().map_err(from_io)
         })
         .await
@@ -1137,9 +1183,9 @@ impl Provider for ArchiveProvider {
             ));
         }
         let (_, node) = self.resolve(path, true).await?;
-        self.run(move |inner| {
+        self.run(move |inner, stop| {
             let mut w = DigestWriter(Sha256::new());
-            inner.copy_node(&node, &mut w)?;
+            inner.copy_node(&node, &mut w, stop)?;
             Ok(w.0.finalize().to_vec())
         })
         .await

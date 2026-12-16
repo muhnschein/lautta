@@ -106,7 +106,7 @@ FullscreenContentPage {
         onRenameFailed: page.say(kind, pendingName)
     }
 
-    ViewerTools { id: tools }
+    ViewerNotes { id: tools }
 
     ExternalActions {
         id: external

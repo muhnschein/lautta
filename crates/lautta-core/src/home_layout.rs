@@ -42,7 +42,7 @@ impl Layout {
 
     pub fn arrange<T>(&self, rows: Vec<T>, key: impl Fn(&T) -> (String, Option<String>)) -> Vec<T> {
         let mut out: Vec<T> = Vec::with_capacity(rows.len());
-        let mut group: Vec<(Option<i64>, usize, T)> = Vec::new();
+        let mut group: Vec<(Slot, usize, T)> = Vec::new();
         let mut current: Option<String> = None;
         for row in rows {
             let (section, item) = key(&row);
@@ -50,17 +50,27 @@ impl Layout {
                 flush(&mut group, &mut out);
                 current = Some(section.clone());
             }
-            let place = item.and_then(|i| self.position(&section, &i));
+            let slot = match item {
+                None => Slot::Pinned,
+                Some(i) => self.position(&section, &i).map_or(Slot::Unplaced, Slot::Placed),
+            };
             let index = group.len();
-            group.push((place, index, row));
+            group.push((slot, index, row));
         }
         flush(&mut group, &mut out);
         out
     }
 }
 
-fn flush<T>(group: &mut Vec<(Option<i64>, usize, T)>, out: &mut Vec<T>) {
-    group.sort_by_key(|(place, index, _)| (place.is_none(), *place, *index));
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Slot {
+    Pinned,
+    Placed(i64),
+    Unplaced,
+}
+
+fn flush<T>(group: &mut Vec<(Slot, usize, T)>, out: &mut Vec<T>) {
+    group.sort_by_key(|(slot, index, _)| (*slot, *index));
     out.extend(group.drain(..).map(|(_, _, row)| row));
 }
 
@@ -256,6 +266,20 @@ mod tests {
             arranged(&Layout::default(), &list[2..6]),
             ["a", "new", "b", "other"]
         );
+    }
+
+    #[test]
+    fn rows_without_a_layout_item_stay_first_in_their_section() {
+        let s = store();
+        s.set_order("servers", &["y".to_owned(), "x".to_owned()]).unwrap();
+        let l = s.load().unwrap();
+        let list = [
+            ("servers", ""),
+            ("servers", "x"),
+            ("servers", "new"),
+            ("servers", "y"),
+        ];
+        assert_eq!(arranged(&l, &list), ["", "y", "x", "new"]);
     }
 
     #[test]

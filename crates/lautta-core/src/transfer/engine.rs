@@ -211,6 +211,7 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
 
 struct MovedDir {
     src: Uri,
+    dst: Uri,
     is_link: bool,
 }
 
@@ -227,6 +228,7 @@ fn moved_dirs(items: &[TransferItem]) -> Vec<MovedDir> {
         .filter(|i| i.plan.link_target.is_none() || all_done_below(&i.plan.src))
         .map(|i| MovedDir {
             src: i.plan.src.clone(),
+            dst: i.plan.dst.clone(),
             is_link: i.plan.link_target.is_some(),
         })
         .collect()
@@ -417,6 +419,18 @@ impl Engine {
             .get(&id)
             .map(|l| l.t.landed())
             .unwrap_or_default()
+    }
+
+    pub fn may_still_run(&self, id: TransferId) -> bool {
+        let st = self.inner.lock();
+        st.live.get(&id).is_some_and(|l| match l.t.state {
+            TransferState::Failed => {
+                l.t.items
+                    .iter()
+                    .any(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
+            }
+            state => !state.is_finished(),
+        })
     }
 
     pub fn first_item(&self, id: TransferId) -> Option<PlanItem> {
@@ -646,14 +660,18 @@ impl Engine {
     }
 
     pub async fn flush(&self) {
-        let (tx, rx) = oneshot::channel();
-        if self.inner.writer.send(Cmd::Flush(tx)).is_ok() {
-            let _ = rx.await;
-        }
+        self.inner.flush().await;
     }
 }
 
 impl Inner {
+    async fn flush(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.writer.send(Cmd::Flush(tx)).is_ok() {
+            let _ = rx.await;
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         match self.state.lock() {
             Ok(g) => g,
@@ -1041,8 +1059,13 @@ impl Inner {
             } else {
                 p.remove_dir(&dir.src.path).await
             };
-            if let Err(e) = removed {
-                log::debug!("source folder stays: {e}");
+            match removed {
+                Ok(()) => {
+                    if let Some(moves) = &self.deps.moves {
+                        moves.moved(&dir.src, &dir.dst);
+                    }
+                }
+                Err(e) => log::debug!("source folder stays: {e}"),
             }
         }
     }
@@ -1145,7 +1168,10 @@ impl Inner {
             live.waits = 0;
         }
         self.write_item(live, pick.seq);
-        if state == ItemState::Done {
+        let plan = &live.t.items[pick.seq as usize].plan;
+        let not_moved_yet =
+            live.t.kind == OperationKind::Move && (plan.kind == Kind::Dir || plan.keep_source);
+        if state == ItemState::Done && !not_moved_yet {
             self.report_move(live, pick.seq);
         }
         if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {
@@ -1520,6 +1546,9 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
     env.dst.known_capabilities().await;
     let mut attempt = 0;
     loop {
+        if exec::saves_start_first(&job, env.op) {
+            inner.flush().await;
+        }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
         match inner.on_result(pick, &mut job, res, attempt) {

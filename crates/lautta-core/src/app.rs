@@ -26,6 +26,7 @@ use crate::watch::{DirWatch, DirWatcher, WatchEvent, DIR_DEBOUNCE};
 use crate::workcopy::WorkingCopies;
 use async_trait::async_trait;
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -82,7 +83,7 @@ pub struct Core {
     app_active: AtomicBool,
     heap_trims: AtomicU64,
     pub(crate) shown_images: crate::app_viewers::ShownImages,
-    pub(crate) locked_archives: crate::app_archives::LockedArchives,
+    pub(crate) open_archives: crate::app_archives::OpenArchives,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -116,6 +117,7 @@ struct FollowChanges {
 impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
         if from.location != to.location {
+            let _ = self.favourites.on_moved(from, to);
             self.deleted(from);
         } else if from.parent() != to.parent() {
             let _ = self.favourites.on_moved(from, to);
@@ -218,7 +220,7 @@ impl Core {
             app_active: AtomicBool::new(true),
             heap_trims: AtomicU64::new(0),
             shown_images: Default::default(),
-            locked_archives: Default::default(),
+            open_archives: Default::default(),
             paths,
             db,
             locations,
@@ -226,6 +228,7 @@ impl Core {
             trash,
         };
         let core = Arc::new(core);
+        crate::app_index::follow_changes(&core);
         if let Some(client) = client {
             spawn_network_sync(&core, &client);
             spawn_bridge_sync(&core, client);
@@ -503,18 +506,22 @@ impl Core {
     pub async fn restore(&self, id: i64) -> Result<Uri> {
         let trash = self.trash.clone();
         let locations = self.locations.clone();
-        let item = tokio::task::spawn_blocking(move || {
+        let (item, put) = tokio::task::spawn_blocking(move || {
             let item = trash.get(id)?;
-            trash.restore(id, &|uri| locations.to_local_path(uri))?;
-            Ok::<_, Error>(item)
+            let put = trash.restore(id, &|uri| locations.to_local_path(uri))?;
+            Ok::<_, Error>((item, put))
         })
         .await
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
         let uri = item.original_uri;
-        if let Some(p) = uri.parent() {
-            self.invalidate(&p);
+        let Some(parent) = uri.parent() else {
+            return Ok(uri);
+        };
+        self.invalidate(&parent);
+        match put.file_name() {
+            Some(name) => parent.join(name.as_bytes()),
+            None => Ok(uri),
         }
-        Ok(uri)
     }
 
     fn plan_title(&self, plan: &Plan) -> String {
@@ -531,6 +538,7 @@ impl Core {
 
     pub fn invalidate(&self, dir: &Uri) {
         let _ = self.dircache.invalidate(dir);
+        self.index_mark_changed(std::slice::from_ref(dir));
     }
 
     pub fn set_location_status(&self, id: &str, status: LocationStatus, attention: Option<String>) {
@@ -591,7 +599,10 @@ fn remote_entries(
     remote: &[RemoteLocation],
     status: BridgeStatus,
 ) -> Vec<(Location, Arc<dyn Provider>)> {
-    let shown = matches!(status, BridgeStatus::Ready | BridgeStatus::Reconnecting);
+    let shown = matches!(
+        status,
+        BridgeStatus::Ready | BridgeStatus::Reconnecting | BridgeStatus::Unavailable
+    );
     if !shown {
         return Vec::new();
     }
@@ -604,10 +615,12 @@ fn remote_entries(
             let mut location = Location::remote(r.id.clone(), kind, r.name.clone(), r.url.clone());
             location.connection = match status {
                 BridgeStatus::Reconnecting => ConnectionState::Connecting,
+                BridgeStatus::Unavailable => ConnectionState::Disconnected,
                 _ => r.connection.clone(),
             };
             let (status, attention) = match (status, r.attention) {
                 (BridgeStatus::Reconnecting, _) => (LocationStatus::Connecting, None),
+                (BridgeStatus::Unavailable, _) => (LocationStatus::Offline, None),
                 (_, Attention::AuthFailed) => {
                     (LocationStatus::NeedsAttention, Some("auth-failed".to_owned()))
                 }

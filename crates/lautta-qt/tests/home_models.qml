@@ -264,12 +264,16 @@ Item {
         step("a drive mounted out of the app's sight is an error naming it",
              function() {
                  Bridge.mountDrive("sda1", "STICK")
+                 Bridge.mountDrive("sda1", "STICK")
                  root.busyAtOnce = Bridge.busyDrives.join(",")
              },
              function() {
                  return root.failedKind === "NotFound" && root.failedSubject === "STICK"
                         && JSON.parse(FakeWorld.drives())[0].mounted && !has("volume", "STICK")
              })
+        step("a second tap while the drive mounts reaches the bridge once",
+             null,
+             function() { return FakeWorld.calls("Mount") === 1 })
         step("the drive was busy while it was mounted and is not any more",
              null,
              function() { return root.busyAtOnce === "sda1" && Bridge.busyDrives.length === 0 })

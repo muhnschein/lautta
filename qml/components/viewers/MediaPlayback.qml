@@ -53,7 +53,7 @@ Item {
         Component.onCompleted: play()
     }
 
-    ViewerTools { id: tools }
+    ViewerNotes { id: tools }
 
     Component.onDestruction: {
         player.stop()

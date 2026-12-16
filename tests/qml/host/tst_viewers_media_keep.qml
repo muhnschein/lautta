@@ -29,6 +29,7 @@ Item {
     }
 
     ViewerTools { id: tools }
+    ViewerNotes { id: notes }
     MM.MediaPlayer { id: idlePlayer }
 
     Component {
@@ -50,8 +51,8 @@ Item {
         page.player.status = loading
         keptPlayer = page.player
         keptOutput = page.output
-        check(tools.keepWhileLoading(keptPlayer, keptOutput), "output of a loading player kept")
-        check(tools.keepWhileLoading(keptPlayer, keptPlayer), "loading player kept")
+        check(notes.keepWhileLoading(keptPlayer, keptOutput), "output of a loading player kept")
+        check(notes.keepWhileLoading(keptPlayer, keptPlayer), "loading player kept")
         check(keptOutput.parent === null, "kept output leaves the page")
         page.destroy()
         until(function() { return page === null })
@@ -65,23 +66,23 @@ Item {
         page = pageComponent.createObject(root)
         page.player.status = loading
         keptOutput = page.output
-        check(tools.keepWhileLoading(page.player, keptOutput), "output kept without its player")
+        check(notes.keepWhileLoading(page.player, keptOutput), "output kept without its player")
         page.destroy()
         until(function() { return keptOutput === null })
         check(keptOutput === null, "kept output goes with its player, still loading")
 
         page = pageComponent.createObject(root)
         page.player.status = buffered
-        check(!tools.keepWhileLoading(page.player, page.output), "loaded player: nothing kept")
+        check(!notes.keepWhileLoading(page.player, page.output), "loaded player: nothing kept")
         check(page.output.parent === page, "output stays on its page")
         keptOutput = page.output
         page.destroy()
         until(function() { return keptOutput === null })
         check(keptOutput === null, "output goes with its page")
 
-        check(!tools.keepWhileLoading(idlePlayer, root), "idle QtMultimedia player: nothing kept")
-        check(!tools.keepWhileLoading(tools, root), "object without status: nothing kept")
-        check(!tools.keepWhileLoading(null, root), "no player: nothing kept")
+        check(!notes.keepWhileLoading(idlePlayer, root), "idle QtMultimedia player: nothing kept")
+        check(!notes.keepWhileLoading(tools, root), "object without status: nothing kept")
+        check(!notes.keepWhileLoading(null, root), "no player: nothing kept")
         reachedEnd = true
     }
 }

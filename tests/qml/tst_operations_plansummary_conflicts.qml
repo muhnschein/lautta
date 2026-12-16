@@ -40,6 +40,10 @@ ApplicationWindow {
         return !pageStack.busy && pageStack.currentPage
     }
 
+    function keepBothOf(name) {
+        return name === "plan-conflict.md" ? "plan-conflict 2.md" : "plan-conflict 2.bin"
+    }
+
     function isConflict(page) {
         return page && page.choices !== undefined && page.position !== undefined
     }
@@ -98,6 +102,8 @@ ApplicationWindow {
                     break
                 if (page.position !== 1 || page.total !== 2)
                     return win.fail("first conflict reads " + page.position + " of " + page.total)
+                if (page.keepBothName !== win.keepBothOf(page.name))
+                    return win.fail("Keep both for " + page.name + " says " + page.keepBothName)
                 win.first = page
                 win.step++
                 win.waited = 0
@@ -108,6 +114,8 @@ ApplicationWindow {
                     break
                 if (page.position !== 2 || page.total !== 2)
                     return win.fail("second conflict reads " + page.position + " of " + page.total)
+                if (page.keepBothName !== win.keepBothOf(page.name))
+                    return win.fail("Keep both for " + page.name + " says " + page.keepBothName)
                 win.step++
                 win.waited = 0
                 page.accept()

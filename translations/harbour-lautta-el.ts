@@ -2792,6 +2792,62 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Δεν είναι δυνατό το άνοιγμα αυτού του αρχείου. Είναι συμπιεσμένο με τρόπο που το Lautta δεν μπορεί να διαβάσει.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Επαναφορά προεπιλογών σε εξέλιξη</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Το Lautta δεν μπορεί να το κάνει αυτό με το «%1».</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Το Lautta δεν μπορεί να το κάνει αυτό.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>Το «%1» δεν είναι φάκελος.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>Αυτό δεν είναι φάκελος.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>Το «%1» είναι φάκελος, όχι αρχείο.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>Αυτό είναι φάκελος, όχι αρχείο.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>Το «%1» δεν μπορεί να μετακινηθεί απευθείας εκεί.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>Αυτό δεν μπορεί να μετακινηθεί απευθείας εκεί.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>Κάτι πήγε στραβά κατά την ανάγνωση ή την εγγραφή του «%1».</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>Κάτι πήγε στραβά κατά την ανάγνωση ή την εγγραφή.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Κάτι πήγε στραβά μέσα στο Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Το Lautta δεν μπόρεσε να διαβάσει το %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Το Lautta δεν μπόρεσε να το διαβάσει.</translation>
+    </message>
     <message id="lautta-delete-permanent-places" numerus="yes">
         <source>%n items will be deleted. This can&apos;t be undone.</source>
         <translation>

@@ -174,6 +174,44 @@ async fn a_task_names_the_folder_it_copies_to() {
 }
 
 #[tokio::test]
+async fn a_question_names_the_copy_keep_both_then_makes() {
+    let h = home().await;
+    write(&h.root.join("Documents/backup.tar.gz"), b"new");
+    write(&h.root.join("Downloads/backup.tar.gz"), b"old");
+    let Started::Transfer(id) = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://user-documents/backup.tar.gz")],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("small copies start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| s.state == TransferState::Waiting(WaitReason::Question))
+        .await
+        .unwrap();
+    let questions = h.core.question_list(id).unwrap();
+    assert_eq!(questions[0]["keep_both_name"], "backup 2.tar.gz");
+    h.core.answer_question(id, 0, "KeepBoth", false).unwrap();
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+    assert_eq!(
+        std::fs::read(h.root.join("Downloads/backup 2.tar.gz")).unwrap(),
+        b"new"
+    );
+}
+
+#[tokio::test]
 async fn questions_carry_what_the_conflict_screen_shows() {
     let h = home().await;
     write(&h.root.join("Documents/a.txt"), b"new");

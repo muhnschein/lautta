@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::highlight::{self, ColouredText, Palette};
+use crate::vpath::VPath;
+use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
-
-const SAFE_SCHEMES: [&str; 4] = ["http", "https", "mailto", "ftp"];
 
 const PRE: &str = "<pre style=\"white-space: pre-wrap; margin: 0px; ";
 
@@ -91,16 +91,80 @@ fn push_escaped(out: &mut String, text: &str) {
     }
 }
 
-fn safe_href(url: &str) -> bool {
-    let trimmed = url.trim();
-    let scheme_end = trimmed.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
-    match scheme_end {
-        Some(i) if trimmed[i..].starts_with(':') => {
-            let scheme = trimmed[..i].to_ascii_lowercase();
-            SAFE_SCHEMES.contains(&scheme.as_str())
-        }
-        _ => true,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkTarget {
+    Web,
+    Mail,
+    Heading(String),
+    File { path: VPath, folder: bool },
+    Nowhere,
+}
+
+fn scheme_of(url: &str) -> Option<String> {
+    let end = url.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))?;
+    (end > 0 && url[end..].starts_with(':')).then(|| url[..end].to_ascii_lowercase())
+}
+
+pub fn link_target(doc: &VPath, href: &str) -> LinkTarget {
+    let href = href.trim();
+    if let Some(scheme) = scheme_of(href) {
+        return match scheme.as_str() {
+            "http" | "https" => LinkTarget::Web,
+            "mailto" => LinkTarget::Mail,
+            _ => LinkTarget::Nowhere,
+        };
     }
+    if let Some(fragment) = href.strip_prefix('#') {
+        return LinkTarget::Heading(percent_decode_str(fragment).decode_utf8_lossy().into_owned());
+    }
+    let rel = href.split(['#', '?']).next().unwrap_or_default();
+    if rel.is_empty() || rel.starts_with('/') {
+        return LinkTarget::Nowhere;
+    }
+    let rel: Vec<u8> = percent_decode_str(rel).collect();
+    let folder = doc.parent().unwrap_or_default();
+    let mut parts: Vec<&[u8]> = folder.components().collect();
+    for part in rel.split(|b| *b == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                if parts.pop().is_none() {
+                    return LinkTarget::Nowhere;
+                }
+            }
+            name => parts.push(name),
+        }
+    }
+    match VPath::parse(&parts.join(&b'/')) {
+        Ok(path) if !path.is_root() => LinkTarget::File {
+            path,
+            folder: rel.ends_with(b"/"),
+        },
+        _ => LinkTarget::Nowhere,
+    }
+}
+
+fn followable(url: &str) -> bool {
+    let url = url.trim();
+    match scheme_of(url) {
+        Some(scheme) => matches!(scheme.as_str(), "http" | "https" | "mailto"),
+        None => {
+            let rel = url.split(['#', '?']).next().unwrap_or_default();
+            url.len() > 1 && url.starts_with('#') || !rel.is_empty() && !rel.starts_with('/')
+        }
+    }
+}
+
+pub fn heading_slug(text: &str) -> String {
+    text.trim()
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
 }
 
 fn heading_number(level: HeadingLevel) -> u8 {
@@ -185,6 +249,7 @@ pub struct Block {
     pub html: String,
     pub kind: BlockKind,
     pub joined: bool,
+    pub anchor: Option<String>,
 }
 
 enum Open {
@@ -241,6 +306,9 @@ struct Renderer<'s> {
     body_rows: usize,
     image_alt: Option<String>,
     refused_links: Vec<bool>,
+    heading: Option<String>,
+    anchor: Option<String>,
+    slugs: HashMap<String, usize>,
 }
 
 impl<'s> Renderer<'s> {
@@ -267,10 +335,28 @@ impl<'s> Renderer<'s> {
             body_rows: 0,
             image_alt: None,
             refused_links: Vec::new(),
+            heading: None,
+            anchor: None,
+            slugs: HashMap::new(),
         }
     }
 
+    fn unique_slug(&mut self, text: &str) -> String {
+        let slug = heading_slug(text);
+        let seen = self.slugs.entry(slug.clone()).or_insert(0);
+        let unique = if *seen == 0 {
+            slug
+        } else {
+            format!("{slug}-{seen}")
+        };
+        *seen += 1;
+        unique
+    }
+
     fn text(&mut self, t: &str) {
+        if let Some(heading) = &mut self.heading {
+            heading.push_str(t);
+        }
         if let Some(code) = &mut self.code {
             code.text.push_str(t);
         } else if let Some(alt) = &mut self.image_alt {
@@ -304,6 +390,7 @@ impl<'s> Renderer<'s> {
                 html: std::mem::take(&mut self.out),
                 kind: self.kind,
                 joined,
+                anchor: self.anchor.take(),
             });
         } else if !joined {
             if let Some(last) = self.blocks.last_mut() {
@@ -428,6 +515,9 @@ impl<'s> Renderer<'s> {
         let gap = self.style.gap;
         let top = if self.out.is_empty() { 0 } else { gap };
         let colour = color(&self.style.heading);
+        if self.top_level() {
+            self.heading = Some(String::new());
+        }
         self.out.push_str(&format!(
             "<h{n} style=\"{colour}font-weight: normal; margin-top: {top}px; margin-bottom: {}px\">",
             gap / 2
@@ -603,7 +693,7 @@ impl<'s> Renderer<'s> {
     }
 
     fn start_link(&mut self, url: &str) {
-        let ok = safe_href(url);
+        let ok = followable(url);
         self.refused_links.push(!ok);
         if ok {
             self.out.push_str("<a href=\"");
@@ -667,7 +757,12 @@ impl<'s> Renderer<'s> {
     fn end(&mut self, tag: TagEnd) {
         match tag {
             TagEnd::Paragraph | TagEnd::FootnoteDefinition => self.end_paragraph(),
-            TagEnd::Heading(level) => self.out.push_str(&format!("</h{}>", heading_number(level))),
+            TagEnd::Heading(level) => {
+                self.out.push_str(&format!("</h{}>", heading_number(level)));
+                if let Some(text) = self.heading.take() {
+                    self.anchor = Some(self.unique_slug(&text));
+                }
+            }
             TagEnd::BlockQuote(_) => self.unnest(),
             TagEnd::Table => self.pop_open(),
             TagEnd::CodeBlock => self.end_code(),
@@ -736,6 +831,9 @@ impl<'s> Renderer<'s> {
         self.out.push_str(&format!("<code style=\"{tint}{MONO}\">"));
         push_escaped(&mut self.out, c);
         self.out.push_str("</code>");
+        if let Some(heading) = &mut self.heading {
+            heading.push_str(c);
+        }
     }
 
     fn event(&mut self, event: Event<'_>, task_list: bool) {
@@ -881,6 +979,7 @@ pub fn render_prose(text: &str) -> Vec<Block> {
             html,
             kind: BlockKind::Text,
             joined: !rest.is_empty(),
+            anchor: None,
         });
     }
     blocks
@@ -895,6 +994,10 @@ mod tests {
 
     fn html(blocks: &[Block]) -> String {
         blocks.iter().map(|b| b.html.as_str()).collect()
+    }
+
+    fn plain_blocks(md: &str) -> Vec<Block> {
+        render(md, &Style::default())
     }
 
     fn plain(md: &str) -> String {
@@ -1236,11 +1339,16 @@ mod tests {
         assert!(
             styled("[a](https://e.org)").contains("<a href=\"https://e.org\" style=\"color: #222222\">a</a>")
         );
+        assert!(plain("[top](#top)").contains("<a href=\"#top\">top</a>"));
         for bad in [
             "javascript:alert(1)",
             "data:text/html,x",
             "file:///etc/passwd",
             "JaVaScRiPt:x",
+            "ftp://example.org/x",
+            "/home/defaultuser/x.md",
+            "//example.org/x",
+            "#",
         ] {
             let html = plain(&format!("[click]({bad})"));
             assert!(!html.contains("href") && !html.contains("</a>"), "{bad}: {html}");
@@ -1368,6 +1476,67 @@ mod tests {
         );
     }
 
+    fn doc(p: &str) -> VPath {
+        VPath::parse(p.as_bytes()).unwrap()
+    }
+
+    fn file(p: &str, folder: bool) -> LinkTarget {
+        LinkTarget::File { path: doc(p), folder }
+    }
+
+    #[test]
+    fn link_targets_are_sorted_by_where_they_go() {
+        let here = doc("notes/readme.md");
+        let cases = [
+            ("https://example.org/a", LinkTarget::Web),
+            (" HTTP://example.org ", LinkTarget::Web),
+            ("mailto:a@b.c", LinkTarget::Mail),
+            ("ftp://example.org", LinkTarget::Nowhere),
+            ("javascript:x", LinkTarget::Nowhere),
+            ("#details", LinkTarget::Heading("details".into())),
+            ("#caf%C3%A9", LinkTarget::Heading("café".into())),
+            ("other.md", file("notes/other.md", false)),
+            ("./other.md#part", file("notes/other.md", false)),
+            ("sub/a%20b.md?x=1", file("notes/sub/a b.md", false)),
+            ("../top.md", file("top.md", false)),
+            ("pics/", file("notes/pics", true)),
+            ("../../outside.md", LinkTarget::Nowhere),
+            ("..", LinkTarget::Nowhere),
+            ("/etc/passwd", LinkTarget::Nowhere),
+            ("", LinkTarget::Nowhere),
+            ("?q", LinkTarget::Nowhere),
+            ("a%00b.md", LinkTarget::Nowhere),
+        ];
+        for (href, want) in cases {
+            assert_eq!(link_target(&here, href), want, "{href:?}");
+        }
+        assert_eq!(link_target(&doc("readme.md"), "x.md"), file("x.md", false));
+    }
+
+    #[test]
+    fn top_level_headings_get_unique_anchors() {
+        let blocks =
+            plain_blocks("# Intro\n\nText\n\n## Details & `more`\n\n## Details & more\n\n> # Quoted\n");
+        let anchors: Vec<Option<&str>> = blocks.iter().map(|b| b.anchor.as_deref()).collect();
+        assert_eq!(
+            anchors,
+            [
+                Some("intro"),
+                None,
+                Some("details--more"),
+                Some("details--more-1"),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn heading_slugs_follow_the_common_rule() {
+        assert_eq!(heading_slug(" Hello, World! "), "hello-world");
+        assert_eq!(heading_slug("Ääkköset ja_snake-case"), "ääkköset-ja_snake-case");
+        assert_eq!(heading_slug("1.2 Setup"), "12-setup");
+    }
+
     #[test]
     fn prose_keeps_lines_and_escapes_everything() {
         assert_eq!(
@@ -1377,6 +1546,7 @@ mod tests {
                     .to_owned(),
                 kind: BlockKind::Text,
                 joined: false,
+                anchor: None,
             }]
         );
         assert!(render_prose("").is_empty());

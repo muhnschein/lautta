@@ -9,7 +9,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationKind;
 use crate::mime;
 use crate::ops::conflict as conflict_ops;
-use crate::ops::names::{keep_both_dir_name, keep_both_name, split_extension};
+use crate::ops::names::{keep_both_dir_name, keep_both_name, numbered, split_extension};
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::password::Password;
 use crate::provider::{list_all, Disposition, Lane, Provider, WriteOptions};
@@ -258,6 +258,7 @@ pub struct ConflictEntry {
     pub source_look: RecentLook,
     pub destination_look: RecentLook,
     pub default_choice: ConflictChoice,
+    pub keep_both_name: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -555,9 +556,11 @@ impl Core {
             .filter_map(|index| {
                 let item = &plan.items[index];
                 let conflict = item.conflict.clone()?;
+                let name = item.dst.name().unwrap_or_default();
                 Some(ConflictEntry {
                     index,
-                    name: item.dst.name().map(display_name).unwrap_or_default(),
+                    name: display_name(name),
+                    keep_both_name: display_name(&numbered(name, 2, item.kind == Kind::Dir)),
                     folder: self.display_folder(&item.dst),
                     source: item.src.to_string(),
                     destination: item.dst.to_string(),

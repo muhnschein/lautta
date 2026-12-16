@@ -13,5 +13,8 @@ pub fn register() {
     qml_register_type::<search_model::SearchModel>(&uri, 1, 0, &cstr("SearchModel"));
     qml_register_type::<index_info::IndexInfo>(&uri, 1, 0, &cstr("IndexInfo"));
     qml_register_type::<storage::CacheInfo>(&uri, 1, 0, &cstr("CacheInfo"));
-    qml_register_type::<testsupport::SearchTestSupport>(&uri, 1, 0, &cstr("SearchTestSupport"));
+}
+
+pub fn register_test_types() {
+    qml_register_type::<testsupport::SearchTestSupport>(&qml_uri(), 1, 0, &cstr("SearchTestSupport"));
 }

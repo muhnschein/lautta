@@ -2,7 +2,6 @@
 
 use crate::home::{watch_sources, Guard};
 use crate::runtime::core;
-use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::locations::{Location, LocationKind, LocationStatus};
 use lautta_core::Uri;
@@ -10,13 +9,6 @@ use qmetaobject::prelude::*;
 use qmetaobject::{QByteArray, QPointer};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-
-cpp! {{
-    #include <QtCore/QCoreApplication>
-    #include <QtCore/QElapsedTimer>
-    #include <QtCore/QEventLoop>
-    #include <QtCore/QThread>
-}}
 
 const ROLE_URI: i32 = 0x0100;
 const ROLE_NAME: i32 = 0x0101;
@@ -43,7 +35,6 @@ pub struct PickerRootsModel {
     base: qt_base_class!(trait QAbstractListModel),
     refresh: qt_method!(fn(&mut self)),
     hasRemote: qt_method!(fn(&self) -> bool),
-    pump: qt_method!(fn(&self, ms: i32)),
     rows: RefCell<Option<Vec<Root>>>,
     watching: Cell<bool>,
     guard: Guard,
@@ -111,19 +102,6 @@ impl PickerRootsModel {
         self.begin_reset_model();
         *self.rows.borrow_mut() = None;
         self.end_reset_model();
-    }
-
-    fn pump(&self, ms: i32) {
-        unsafe {
-            cpp!([ms as "int"] {
-                QElapsedTimer timer;
-                timer.start();
-                while (timer.elapsed() < ms) {
-                    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-                    QThread::msleep(2);
-                }
-            })
-        }
     }
 
     fn hasRemote(&self) -> bool {

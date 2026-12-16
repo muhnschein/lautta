@@ -29,7 +29,7 @@ Standalone is what Harbour reviewers and most users see: must be useful and poli
 
 ### With netvfs
 
-- Discovery: socket `~/.local/share/org.netvfs/lautta/netvfs/bridge.sock`, checked at start, back in foreground, on inotify create. Absent → standalone, no message. App never creates it.
+- Discovery: socket `~/.local/share/org.netvfs/lautta/netvfs/bridge.sock`, checked at start, back in foreground, on inotify create, move or delete of it or its folder; never polled. Absent → standalone, no message. App never creates it.
 - Connection: p2p D-Bus (`zbus`, unix socket, fd passing), `org.netvfs.Bridge1`. `Hello` first, then `GetFeatures`: optional parts (`storage-settings`, `drives`) offered only while bridge names them; unknown names ignored.
 - Access: until `decided`, *Servers* shows one row, "Network locations need your permission", with *Ask again*. Then user's level per server (`ListLocations` info `access`): `full`, `read-add`, `read`, `add`; not allowed = not listed. Folder shows level (lock + name) and offers only what it allows: `read-add` adds, changes nothing; `add` lists folders only, conflicts there keep both. Narrowed level ends sessions; refused transfer says what is left.
 - Purge: account missing from list is forgotten only when `Disconnect` answers `NotFound`; one not allowed (`PermissionDenied`) keeps favourites and recents.
@@ -40,7 +40,7 @@ Standalone is what Harbour reviewers and most users see: must be useful and poli
 - Local data never by path: uploads pass read-only fd, downloads a writable fd to app-created temp file, archive streams a pipe end.
 - Every request carries lane hint (`interactive`, `bulk`, `stream`); bridge owns connection pools.
 - Jobs report progress (≤ 4 Hz) and finish. Intent persisted in queue before start: crash or bridge restart never loses transfer. Temp names `.<name>.lautta-<shortid>.partial`, final `Rename` separate. Not `.part`: Nextcloud refuses every name ending `.part` or `.filepart`.
-- Bridge lost → server rows show connecting, reconnect with backoff 1, 2, 4, 8, then 15 s while in foreground; running transfers wait, then resume.
+- Bridge lost → server rows show connecting, reconnect with backoff 1, 2, 4, 8, 15 s while in foreground, then rows show not connected until Retry, foreground or socket change; running transfers wait, then resume. Socket gone after last try → standalone. First contact refused → same backoff, silent.
 
 ## Architecture
 

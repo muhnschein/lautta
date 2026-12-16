@@ -736,6 +736,7 @@ impl Core {
     pub fn clear_cache(&self) -> Result<u64> {
         let before = self.cache_sizes();
         remove_contents(&self.paths.thumbs_dir())?;
+        self.forget_thumbnails();
         remove_contents(&self.paths.cache_dir().join("archives"))?;
         self.dircache.clear()?;
         Ok(before.total())
@@ -749,6 +750,10 @@ impl Core {
         self.dircache.clear()?;
         remove_contents(&self.paths.trash_dir())?;
         remove_contents(&self.paths.cache_dir())?;
+        self.forget_thumbnails();
+        if let Some(index) = &self.index {
+            index.reset()?;
+        }
         remove_tree(&self.paths.data_dir().join("netvfs"))
     }
 
