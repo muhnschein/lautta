@@ -990,12 +990,6 @@
             <numerusform>Cần trả lời: %n xung đột</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Đang quét… %n mục</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Trong hàng đợi</translation>
@@ -2739,6 +2733,18 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Không thể mở tệp này. Tệp được nén theo cách Lautta không đọc được.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n mục sẽ bị xóa. Không thể hoàn tác.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n mục còn lại sẽ được chuyển vào Thùng rác.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

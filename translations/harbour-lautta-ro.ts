@@ -1048,14 +1048,6 @@
             <numerusform>Necesită un răspuns: %n de conflicte</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Se scanează… %n element</numerusform>
-            <numerusform>Se scanează… %n elemente</numerusform>
-            <numerusform>Se scanează… %n de elemente</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>În coadă</translation>
@@ -2857,6 +2849,22 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Nu se poate deschide acest fișier. Este comprimat într-un mod pe care Lautta nu îl poate citi.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n element va fi șters. Acțiunea nu poate fi anulată.</numerusform>
+            <numerusform>%n elemente vor fi șterse. Acțiunea nu poate fi anulată.</numerusform>
+            <numerusform>%n de elemente vor fi șterse. Acțiunea nu poate fi anulată.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Încă %n element va fi mutat în coșul de gunoi.</numerusform>
+            <numerusform>Încă %n elemente vor fi mutate în coșul de gunoi.</numerusform>
+            <numerusform>Încă %n de elemente vor fi mutate în coșul de gunoi.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

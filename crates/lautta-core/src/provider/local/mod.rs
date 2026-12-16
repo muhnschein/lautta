@@ -3,6 +3,7 @@
 mod copy;
 mod entries;
 mod fskind;
+mod leftovers;
 mod names;
 
 pub use entries::{is_readonly, lexical_normalize};
@@ -20,6 +21,7 @@ use crate::vpath::VPath;
 use async_trait::async_trait;
 use copy::{Stop, StopOnDrop};
 use entries::EntryBuilder;
+use leftovers::Leftover;
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
@@ -27,7 +29,6 @@ use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 
@@ -152,34 +153,33 @@ fn list_blocking(
     real: &Path,
     builder: &EntryBuilder,
     batch: usize,
+    case_insensitive: bool,
     out: &mpsc::Sender<Vec<Entry>>,
 ) -> Result<()> {
     let mut buf = Vec::with_capacity(batch);
+    let mut leftover = false;
     for item in std::fs::read_dir(real)? {
-        if let Some(entry) = builder.entry_from_dirent(&item?) {
+        let item = item?;
+        leftover |= leftovers::is_leftover_name(item.file_name().as_bytes());
+        if let Some(entry) = builder.entry_from_dirent(&item) {
             buf.push(entry);
         }
         if buf.len() >= batch {
             send_batch(out, std::mem::take(&mut buf))?;
         }
     }
-    if buf.is_empty() {
-        Ok(())
-    } else {
-        send_batch(out, buf)
+    if !buf.is_empty() {
+        send_batch(out, buf)?;
     }
+    if leftover {
+        leftovers::sweep_once(real, case_insensitive);
+    }
+    Ok(())
 }
 
 fn send_batch(out: &mpsc::Sender<Vec<Entry>>, batch: Vec<Entry>) -> Result<()> {
     out.blocking_send(batch)
         .map_err(|_| Error::kind(ErrorKind::Canceled))
-}
-
-fn unique_sibling(path: &Path) -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let name = format!(".lautta-tmp-{}-{n}", std::process::id());
-    path.with_file_name(name)
 }
 
 fn fold_case(name: &OsStr) -> Vec<u8> {
@@ -236,16 +236,28 @@ fn rename_case_only(from: &Path, to: &Path, mode: RenameMode) -> Result<()> {
             };
         }
     }
-    let tmp = unique_sibling(from);
-    rename_noreplace_compat(from, &tmp)?;
-    if let Err(e) = rename_noreplace_compat(&tmp, to) {
-        let _ = std::fs::rename(&tmp, from);
+    let Some(name) = from.file_name() else {
+        return Err(Error::kind(ErrorKind::InvalidArgument));
+    };
+    let held = leftovers::sibling(from, Leftover::Case);
+    std::fs::create_dir(&held)?;
+    let tmp = held.join(name);
+    if let Err(e) = rename_noreplace_compat(from, &tmp) {
+        let _ = std::fs::remove_dir(&held); // NOSONAR
         return Err(e);
     }
-    Ok(())
+    let moved = rename_noreplace_compat(&tmp, to);
+    if moved.is_err() {
+        let _ = std::fs::rename(&tmp, from); // NOSONAR
+    }
+    let _ = std::fs::remove_dir(&held); // NOSONAR
+    moved
 }
 
 fn rename_blocking(from: &Path, to: &Path, mode: RenameMode, case_insensitive: bool) -> Result<()> {
+    if let Some(dir) = to.parent() {
+        leftovers::sweep_once(dir, case_insensitive);
+    }
     if case_insensitive && is_case_only_change(from, to) {
         return rename_case_only(from, to, mode);
     }
@@ -375,7 +387,11 @@ fn copy_blocking(
     opts: &CopyOptions,
     progress: &ProgressSink,
     stop: &Stop,
+    case_insensitive: bool,
 ) -> Result<()> {
+    if let Some(dir) = to.parent() {
+        leftovers::sweep_once(dir, case_insensitive);
+    }
     let st = sys::stat(from, false)?;
     if st.is_dir() {
         return Err(Error::kind(ErrorKind::IsADirectory));
@@ -386,7 +402,7 @@ fn copy_blocking(
     if !opts.replace && sys::stat(to, false).is_ok() {
         return Err(Error::kind(ErrorKind::AlreadyExists));
     }
-    let tmp = unique_sibling(to);
+    let tmp = leftovers::sibling(to, Leftover::Copy);
     let result = write_copy(from, &tmp, &st, opts, progress, stop).and_then(|()| {
         stop.commit(|| {
             if opts.replace {
@@ -514,9 +530,10 @@ impl Provider for LocalProvider {
         let real = self.real_path(dir);
         let permit = self.permit().await?;
         let (builder, batch) = (self.builder.clone(), self.batch);
+        let ci = self.caps.has(cap::CASE_INSENSITIVE);
         blocking(move || {
             let _permit = permit;
-            list_blocking(&real, &builder, batch, &out)
+            list_blocking(&real, &builder, batch, ci, &out)
         })
         .await
     }
@@ -711,10 +728,11 @@ impl Provider for LocalProvider {
             return Err(Error::kind(ErrorKind::InvalidArgument));
         }
         let (a, b) = (self.real_path(from), self.real_path(to));
+        let ci = self.caps.has(cap::CASE_INSENSITIVE);
         let permit = self.permit().await?;
         stoppable(move |stop| {
             let _permit = permit;
-            copy_blocking(&a, &b, &opts, &progress, stop)
+            copy_blocking(&a, &b, &opts, &progress, stop, ci)
         })
         .await
     }
