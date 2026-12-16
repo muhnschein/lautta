@@ -990,12 +990,6 @@
             <numerusform>需要你决定：%n 个冲突</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>正在扫描… %n 个项目</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>排队中</translation>
@@ -2739,6 +2733,74 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>无法打开此文件。它的压缩方式 Lautta 无法读取。</translation>
+    </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>正在恢复默认设置</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta 无法对 %1 执行此操作。</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta 无法执行此操作。</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 不是文件夹。</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>这不是文件夹。</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 是文件夹，不是文件。</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>这是文件夹，不是文件。</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>无法将 %1 直接移动到那里。</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>无法将此项目直接移动到那里。</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>读取或写入 %1 时出错。</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>读取或写入时出错。</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta 内部出错。</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta 无法读取 %1。</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta 无法读取此内容。</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n 个项目将被删除。此操作无法撤销。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>其余 %n 个项目将移到回收站。</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

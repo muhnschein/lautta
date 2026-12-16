@@ -85,14 +85,16 @@ pub fn keep_both_for(name: &[u8], is_dir: bool, taken: &dyn Fn(&[u8]) -> bool) -
 
 const KEEP_BOTH_TRIES: u32 = 100_000;
 
-fn numbered_name(name: &[u8], is_dir: bool, taken: &dyn Fn(&[u8]) -> bool) -> Vec<u8> {
+pub fn numbered(name: &[u8], n: u32, is_dir: bool) -> Vec<u8> {
     let (stem, ext) = split_extension(name, is_dir);
-    let candidate = |n: u32| {
-        let mut c = stem.to_vec();
-        c.extend_from_slice(format!(" {n}").as_bytes());
-        c.extend_from_slice(ext);
-        c
-    };
+    let mut c = stem.to_vec();
+    c.extend_from_slice(format!(" {n}").as_bytes());
+    c.extend_from_slice(ext);
+    c
+}
+
+fn numbered_name(name: &[u8], is_dir: bool, taken: &dyn Fn(&[u8]) -> bool) -> Vec<u8> {
+    let candidate = |n: u32| numbered(name, n, is_dir);
     (2..=KEEP_BOTH_TRIES)
         .map(candidate)
         .find(|c| !taken(c))

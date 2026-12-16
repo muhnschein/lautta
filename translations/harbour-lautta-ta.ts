@@ -1019,13 +1019,6 @@
             <numerusform>பதில் தேவை: %n முரண்பாடுகள்</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>ஸ்கேன் செய்கிறது… %n உருப்படி</numerusform>
-            <numerusform>ஸ்கேன் செய்கிறது… %n உருப்படிகள்</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>வரிசையில் உள்ளது</translation>
@@ -2798,6 +2791,76 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>இந்தக் கோப்பைத் திறக்க முடியவில்லை. இது Lautta படிக்க முடியாத முறையில் பேக் செய்யப்பட்டுள்ளது.</translation>
+    </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>இயல்புநிலைகள் மீட்டமைக்கப்படுகின்றன</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>%1 உடன் Lautta-வால் இதைச் செய்ய முடியாது.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta-வால் இதைச் செய்ய முடியாது.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 ஒரு கோப்புறை அல்ல.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>இது ஒரு கோப்புறை அல்ல.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 ஒரு கோப்புறை, கோப்பு அல்ல.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>இது ஒரு கோப்புறை, கோப்பு அல்ல.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 ஐ நேரடியாக அங்கு நகர்த்த முடியாது.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>இதை நேரடியாக அங்கு நகர்த்த முடியாது.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>%1 ஐப் படிக்கும்போது அல்லது எழுதும்போது ஏதோ தவறு நடந்தது.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>படிக்கும்போது அல்லது எழுதும்போது ஏதோ தவறு நடந்தது.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta-வுக்குள் ஏதோ தவறு நடந்தது.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta-வால் %1 ஐப் படிக்க முடியவில்லை.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta-வால் இதைப் படிக்க முடியவில்லை.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n உருப்படி நீக்கப்படும். இதைச் செயல்தவிர்க்க முடியாது.</numerusform>
+            <numerusform>%n உருப்படிகள் நீக்கப்படும். இதைச் செயல்தவிர்க்க முடியாது.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>மீதமுள்ள %n உருப்படி குப்பைத்தொட்டிக்கு நகர்த்தப்படும்.</numerusform>
+            <numerusform>மீதமுள்ள %n உருப்படிகள் குப்பைத்தொட்டிக்கு நகர்த்தப்படும்.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

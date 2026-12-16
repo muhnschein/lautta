@@ -1019,13 +1019,6 @@
             <numerusform>Réponse requise&#xa0;: %n conflits</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Analyse… %n élément</numerusform>
-            <numerusform>Analyse… %n éléments</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>En file d&apos;attente</translation>
@@ -2798,6 +2791,76 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Impossible d&apos;ouvrir ce fichier. Il est compressé d&apos;une manière que Lautta ne sait pas lire.</translation>
+    </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Restauration des valeurs par défaut</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta ne peut pas faire cela avec %1.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta ne peut pas faire cela.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 n&apos;est pas un dossier.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>Ceci n&apos;est pas un dossier.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 est un dossier, pas un fichier.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>Ceci est un dossier, pas un fichier.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>Impossible de déplacer %1 directement à cet endroit.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>Impossible de déplacer cet élément directement à cet endroit.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>Une erreur s&apos;est produite lors de la lecture ou de l&apos;écriture de %1.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>Une erreur s&apos;est produite lors de la lecture ou de l&apos;écriture.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Une erreur s&apos;est produite dans Lautta.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta n&apos;a pas pu lire %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta n&apos;a pas pu lire ceci.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n élément sera supprimé. Cette action est irréversible.</numerusform>
+            <numerusform>%n éléments seront supprimés. Cette action est irréversible.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n autre élément sera mis à la corbeille.</numerusform>
+            <numerusform>%n autres éléments seront mis à la corbeille.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

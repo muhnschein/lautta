@@ -20,7 +20,6 @@ pub struct Rig {
 
 pub fn config(paths: &AppPaths) -> BridgeConfig {
     BridgeConfig {
-        poll_interval: None,
         handshake_timeout: None,
         nearby_settle: Duration::from_millis(100),
         ..BridgeConfig::for_app(paths)
@@ -66,6 +65,7 @@ impl Rig {
     ) -> Rig {
         let home = tempfile::tempdir().unwrap();
         let paths = AppPaths::new(home.path());
+        std::fs::create_dir_all(paths.data_dir()).unwrap();
         let listener = listen.then(|| fake.listen(&paths.bridge_socket()).unwrap());
         let client = BridgeClient::start(tune(config(&paths))).unwrap();
         Rig {

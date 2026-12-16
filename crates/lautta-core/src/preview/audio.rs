@@ -12,6 +12,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 pub const READ_BUDGET: u64 = 16 * 1024 * 1024;
 const BLOCK: u64 = 64 * 1024;
+const END_PROBES: usize = 4;
 const MAX_TEXT_CHARS: usize = 200;
 const FOLDER_COVER_STEMS: [&str; 3] = ["cover", "folder", "front"];
 const FOLDER_COVER_EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
@@ -218,9 +219,25 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> RangeReader<F> {
                 data.extend_from_slice(&chunk[..chunk.len().min(room)]);
             }
             self.fetched += data.len() as u64;
+            if (data.len() as u64) < want {
+                self.size = start + data.len() as u64;
+            }
             self.blocks.insert(index, data);
         }
         Ok(self.blocks.get(&index).map_or(&[][..], Vec::as_slice))
+    }
+
+    fn settle_end(&mut self) -> io::Result<u64> {
+        for _ in 0..END_PROBES {
+            let Some(last) = self.size.checked_sub(1).map(|b| b / BLOCK) else {
+                break;
+            };
+            self.block(last)?;
+            if self.size > last * BLOCK {
+                break;
+            }
+        }
+        Ok(self.size)
     }
 }
 
@@ -232,17 +249,21 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> Read for RangeReader<F> {
         let pos = self.pos;
         let data = self.block(pos / BLOCK)?;
         let from = (pos % BLOCK) as usize;
-        let n = data.len().saturating_sub(from).min(buf.len());
+        if from >= data.len() {
+            return Ok(0);
+        }
+        let n = (data.len() - from).min(buf.len());
         buf[..n].copy_from_slice(&data[from..from + n]);
         self.pos += n as u64;
         Ok(n)
     }
 }
 
-impl<F> Seek for RangeReader<F> {
+impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> Seek for RangeReader<F> {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let target = match to {
             SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(d) if d < 0 => self.settle_end()?.checked_add_signed(d),
             SeekFrom::End(d) => self.size.checked_add_signed(d),
             SeekFrom::Current(d) => self.pos.checked_add_signed(d),
         };

@@ -125,22 +125,6 @@ pub fn decide(
     }
 }
 
-pub fn numbered_name(name: &[u8], n: u32, is_dir: bool) -> Vec<u8> {
-    let dot = if is_dir {
-        None
-    } else {
-        name.iter().rposition(|b| *b == b'.').filter(|i| *i > 0)
-    };
-    let (stem, ext) = match dot {
-        Some(i) => name.split_at(i),
-        None => (name, &name[name.len()..]),
-    };
-    let mut out = stem.to_vec();
-    out.extend_from_slice(format!(" {n}").as_bytes());
-    out.extend_from_slice(ext);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,6 +410,40 @@ mod tests {
     }
 
     #[test]
+    fn the_planner_and_a_running_transfer_offer_the_same_choices() {
+        use crate::ops::conflict::{make_conflict, ConflictContext, Side};
+        let sorted = |mut v: Vec<ConflictChoice>| {
+            v.sort_by_key(|c| format!("{c:?}"));
+            v
+        };
+        let kind = |dir: bool| if dir { Kind::Dir } else { Kind::File };
+        let side = |is_dir, size, mtime| Side {
+            is_dir,
+            size: Some(size),
+            mtime_ms: Some(mtime),
+        };
+        for (src_dir, dst_dir) in [(false, false), (true, true), (true, false), (false, true)] {
+            let ran = build_conflict(
+                &plan_item("x", "x", kind(src_dir), 10),
+                &dst_entry(kind(dst_dir), 20, 500),
+                false,
+                false,
+                false,
+            );
+            let planned = make_conflict(
+                side(src_dir, 10, 1000),
+                side(dst_dir, 20, 500),
+                ConflictContext::default(),
+            );
+            assert_eq!(
+                sorted(ran.choices),
+                sorted(planned.choices),
+                "{src_dir} {dst_dir}"
+            );
+        }
+    }
+
+    #[test]
     fn kind_mismatch_offers_only_keep_both_or_skip() {
         let d = dst_entry(Kind::Dir, 0, 0);
         let Decision::Ask(c) = decide(&file(1), Some(&d), false, None, true, false) else {
@@ -477,15 +495,5 @@ mod tests {
             decide(&p, Some(&d), false, Some(ConflictChoice::Skip), false, false),
             Decision::KeepBoth
         );
-    }
-
-    #[test]
-    fn numbering() {
-        assert_eq!(numbered_name(b"photo.jpg", 2, false), b"photo 2.jpg");
-        assert_eq!(numbered_name(b"a.tar.gz", 3, false), b"a.tar 3.gz");
-        assert_eq!(numbered_name(b"README", 2, false), b"README 2");
-        assert_eq!(numbered_name(b".bashrc", 2, false), b".bashrc 2");
-        assert_eq!(numbered_name(b"v1.2", 2, true), b"v1.2 2");
-        assert_eq!(numbered_name(b"x.", 4, false), b"x 4.");
     }
 }

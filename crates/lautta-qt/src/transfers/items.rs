@@ -105,6 +105,7 @@ pub struct TransferItemsModel {
     refresh: qt_method!(fn(&mut self)),
 
     rows: Vec<ItemData>,
+    rev: u64,
     book: ProgressBook,
 }
 
@@ -151,6 +152,7 @@ impl TransferItemsModel {
             });
         }
         self.book = ProgressBook::default();
+        self.rev = 0;
         self.refresh();
     }
 
@@ -182,26 +184,38 @@ impl TransferItemsModel {
             .engine
             .get(id)
             .is_some_and(|s| s.kind == OperationKind::Delete);
-        let new: Vec<ItemData> = core
-            .engine
-            .items(id)
-            .map(|items| items.iter().map(|i| ItemData::of(i, delete)).collect())
-            .unwrap_or_default();
-        self.apply(new);
+        let changes = core.engine.items_since(id, self.rev);
+        let (rev, all, new) = match changes {
+            Ok(c) => (
+                c.rev,
+                c.all,
+                c.items.iter().map(|i| ItemData::of(i, delete)).collect(),
+            ),
+            Err(_) => (0, true, Vec::new()),
+        };
+        self.rev = rev;
+        match (all, patch(&mut self.rows, &new, all)) {
+            (_, Some(runs)) => self.rows_changed(&runs),
+            (true, None) => self.reset(new),
+            (false, None) => {
+                self.rev = 0;
+                if let Ok(c) = core.engine.items_since(id, 0) {
+                    self.rev = c.rev;
+                    self.reset(c.items.iter().map(|i| ItemData::of(i, delete)).collect());
+                }
+            }
+        }
         self.publish_summary();
     }
 
-    fn apply(&mut self, new: Vec<ItemData>) {
-        if new.len() == self.rows.len() {
-            for (i, row) in new.into_iter().enumerate() {
-                if self.rows[i] != row {
-                    self.rows[i] = row;
-                    let ix = self.row_index(i as i32);
-                    self.data_changed(ix, ix);
-                }
-            }
-            return;
+    fn rows_changed(&mut self, runs: &[(usize, usize)]) {
+        for (first, last) in runs {
+            let (a, b) = (self.row_index(*first as i32), self.row_index(*last as i32));
+            self.data_changed(a, b);
         }
+    }
+
+    fn reset(&mut self, new: Vec<ItemData>) {
         self.begin_reset_model();
         self.rows = new;
         self.end_reset_model();
@@ -220,6 +234,34 @@ impl TransferItemsModel {
     }
 }
 
+fn patch(rows: &mut [ItemData], new: &[ItemData], all: bool) -> Option<Vec<(usize, usize)>> {
+    if all && new.len() != rows.len() {
+        return None;
+    }
+    let mut at = Vec::with_capacity(new.len());
+    for row in new {
+        let i = usize::try_from(row.seq).ok().filter(|i| *i < rows.len())?;
+        at.push(i);
+    }
+    let mut touched: Vec<usize> = Vec::new();
+    for (i, row) in at.into_iter().zip(new) {
+        if rows[i] != *row {
+            rows[i] = row.clone();
+            touched.push(i);
+        }
+    }
+    touched.sort_unstable();
+    touched.dedup();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for i in touched {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == i => *last = i,
+            _ => runs.push((i, i)),
+        }
+    }
+    Some(runs)
+}
+
 pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &ProgressBook) -> Option<String> {
     let s = core.engine.get(id)?;
     let first = core.engine.first_item(id);
@@ -228,7 +270,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
     let direction = first.as_ref().map_or("local", |i| {
         direction_of(&core.locations, s.kind, &i.src, &i.dst).name()
     });
-    let loc_name = |u: &lautta_core::Uri| core.location(&u.location).map(|l| l.name).unwrap_or_default();
+    let loc_name = |u: &lautta_core::Uri| core.locations.name(&u.location).unwrap_or_default();
     let (refused_level, refused_name) = if s.state == TransferState::Failed {
         refused(core, id)
     } else {
@@ -346,6 +388,59 @@ mod tests {
         }
     }
 
+    fn rows(n: i64) -> Vec<ItemData> {
+        (0..n)
+            .map(|seq| ItemData {
+                seq,
+                state: "pending",
+                ..ItemData::default()
+            })
+            .collect()
+    }
+
+    fn done(seq: i64) -> ItemData {
+        ItemData {
+            seq,
+            state: "done",
+            ..ItemData::default()
+        }
+    }
+
+    #[test]
+    fn a_patch_touches_only_the_rows_that_changed_and_joins_neighbours() {
+        let mut shown = rows(10);
+        let new = [done(7), done(2), done(3), done(4), rows(10)[9].clone()];
+        assert_eq!(patch(&mut shown, &new, false), Some(vec![(2, 4), (7, 7)]));
+        let states: Vec<&str> = shown.iter().map(|r| r.state).collect();
+        assert_eq!(
+            states,
+            [
+                "pending", "pending", "done", "done", "done", "pending", "pending", "done", "pending",
+                "pending"
+            ]
+        );
+        assert_eq!(
+            patch(&mut shown, &[done(7)], false),
+            Some(vec![]),
+            "unchanged rows are not signalled"
+        );
+    }
+
+    #[test]
+    fn a_patch_gives_up_on_rows_it_does_not_have() {
+        let mut shown = rows(3);
+        assert_eq!(patch(&mut shown, &[done(3)], false), None);
+        assert_eq!(patch(&mut shown, &[done(-1)], false), None);
+        assert_eq!(
+            patch(&mut shown, &rows(4), true),
+            None,
+            "a full list of another length resets"
+        );
+        let mut full = rows(3);
+        full[1] = done(1);
+        assert_eq!(patch(&mut shown, &full, true), Some(vec![(1, 1)]));
+    }
+
     #[test]
     fn every_role_has_a_value() {
         let d = ItemData::default();
@@ -399,5 +494,59 @@ mod tests {
         assert_eq!(v["destination"], "Downloads");
         assert_eq!(v["sourceAddress"], "Documents");
         assert_eq!(v["verifyChecksums"], false);
+    }
+    #[test]
+    fn summary_names_the_archive_a_finished_extract_read_from() {
+        use lautta_core::app::{Core, Started};
+        use lautta_core::compress::{ArchiveKind, CompressOptions};
+        use lautta_core::locations::LocationRegistry;
+        use lautta_core::paths::AppPaths;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for d in ["Documents/src", "Downloads"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("Documents/src/a.txt"), b"hello").unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let paths = AppPaths::new(root);
+        let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+        let text = rt.block_on(async {
+            let core = Core::open_with(paths, registry).await.unwrap();
+            let zip = core
+                .compress_to(
+                    &[Uri::parse("lautta://user-documents/src").unwrap()],
+                    &Uri::parse("lautta://user-downloads/").unwrap(),
+                    "packed",
+                    CompressOptions::new(ArchiveKind::Zip),
+                )
+                .await
+                .unwrap();
+            let mut changed = core.locations.subscribe();
+            let Started::Transfer(id) = core.extract(&zip, None).await.unwrap() else {
+                panic!("starts at once")
+            };
+            let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+            assert_eq!(s.state, TransferState::Completed);
+            let archive = core.engine.first_item(id).unwrap().src.location;
+            let closed = async {
+                while core.location(&archive).is_some() {
+                    changed.changed().await.unwrap();
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(10), closed)
+                .await
+                .expect("the archive closes once its extract finished");
+            summary_json(&core, id, &ProgressBook::default())
+        });
+        let v: serde_json::Value = serde_json::from_str(&text.unwrap()).unwrap();
+        assert_eq!(v["sourceName"], "packed.zip");
+        assert!(
+            !v["sourceAddress"].as_str().unwrap().starts_with("lautta://arc-"),
+            "{}",
+            v["sourceAddress"]
+        );
     }
 }

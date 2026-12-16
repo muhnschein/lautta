@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::conflict::{build_conflict, decide, numbered_name, Decision, WriteMode};
+use super::conflict::{build_conflict, decide, Decision, WriteMode};
 use super::model::TransferOptions;
 use super::Trasher;
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
+use crate::ops::names::numbered;
 use crate::ops::{Conflict, OperationKind, PlanItem};
 use crate::provider::{
     list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ReadOptions,
@@ -235,7 +236,7 @@ fn unseen_twin(plan: &PlanItem) -> Entry {
 
 async fn placed_before(env: &ItemEnv, job: &ItemJob, found: &Entry) -> bool {
     let plan = &job.plan;
-    if job.fresh || plan.conflict.is_some() || plan.resolution.is_some() || found.kind != Kind::File {
+    if job.fresh || !unanswered(plan) || found.kind != Kind::File {
         return false;
     }
     if found.size.is_none() || found.size != plan.size {
@@ -628,7 +629,7 @@ async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
     let is_dir = plan.kind == Kind::Dir;
     let base = keep_both_base(plan, name, is_dir);
     for n in 2..1000 {
-        let candidate = parent.join(&numbered_name(&base, n, is_dir))?;
+        let candidate = parent.join(&numbered(&base, n, is_dir))?;
         match stat_dst(env, &candidate.path).await {
             Ok(None) => return Ok(Outcome::KeepBoth(candidate)),
             Ok(Some(_)) | Err(None) => {}
@@ -638,13 +639,29 @@ async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
     Err(Error::new(ErrorKind::AlreadyExists, "no free name for the copy"))
 }
 
+pub fn keep_both_guess(plan: &PlanItem) -> Vec<u8> {
+    let name = plan.dst.name().unwrap_or_default();
+    let is_dir = plan.kind == Kind::Dir;
+    let base = keep_both_base(plan, name, is_dir);
+    let first = numbered(&base, 2, is_dir);
+    if first == name {
+        numbered(&base, 3, is_dir)
+    } else {
+        first
+    }
+}
+
+pub fn saves_start_first(job: &ItemJob, op: OperationKind) -> bool {
+    job.fresh && job.plan.kind == Kind::Dir && op != OperationKind::Delete
+}
+
 fn keep_both_base(plan: &PlanItem, name: &[u8], is_dir: bool) -> Vec<u8> {
     let first = plan
         .proposed_name
         .as_deref()
         .or_else(|| plan.src.name())
         .unwrap_or(name);
-    if first != name && (2..1000).any(|n| numbered_name(first, n, is_dir) == name) {
+    if first != name && (2..1000).any(|n| numbered(first, n, is_dir) == name) {
         first.to_vec()
     } else {
         name.to_vec()
@@ -660,22 +677,32 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Err(None) => return keep_both(env, plan).await,
         Err(Some(e)) => return Err(e),
     };
-    let same = existing.is_some() && same_file(env, plan).await;
-    let mode = match decide(
-        plan,
-        existing.as_ref(),
-        same,
-        env.options.resolve_all,
-        can_resume,
-        add_only,
-    ) {
+    let one_rename = env.same_location && moves_source(env, plan);
+    let decision = match resumed_dir(env, job, existing.as_ref(), one_rename).await? {
+        Resumed::Moved => return Ok(Outcome::Subtree),
+        Resumed::Merge => Decision::Proceed(WriteMode {
+            merge: true,
+            ..WriteMode::default()
+        }),
+        Resumed::Decide => {
+            let same = existing.is_some() && same_file(env, plan).await;
+            decide(
+                plan,
+                existing.as_ref(),
+                same,
+                env.options.resolve_all,
+                can_resume,
+                add_only,
+            )
+        }
+    };
+    let mode = match decision {
         Decision::Proceed(m) => m,
         Decision::Skip => return Ok(Outcome::Skipped),
         Decision::KeepBoth => return keep_both(env, plan).await,
         Decision::Ask(c) => return Ok(Outcome::Ask(c)),
     };
     commit(env, true)?;
-    let one_rename = env.same_location && moves_source(env, plan);
     if one_rename && !mode.merge {
         match env
             .dst
@@ -704,6 +731,33 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         },
         Err(e) => Err(e),
     }
+}
+
+enum Resumed {
+    Moved,
+    Merge,
+    Decide,
+}
+
+async fn resumed_dir(
+    env: &ItemEnv,
+    job: &ItemJob,
+    existing: Option<&Entry>,
+    one_rename: bool,
+) -> Result<Resumed> {
+    let made_before =
+        !job.fresh && existing.is_some_and(|found| found.kind == Kind::Dir) && unanswered(&job.plan);
+    if !made_before {
+        return Ok(Resumed::Decide);
+    }
+    if one_rename && stat_opt(&*env.src, &job.plan.src.path).await?.is_none() {
+        return Ok(Resumed::Moved);
+    }
+    Ok(Resumed::Merge)
+}
+
+fn unanswered(plan: &PlanItem) -> bool {
+    plan.conflict.is_none() && plan.resolution.is_none()
 }
 
 async fn is_empty_dir(env: &ItemEnv, plan: &PlanItem) -> Result<bool> {
@@ -751,7 +805,15 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     if env.options.trash {
         commit(env, true)?;
         let trashed = match &env.trasher {
-            Some(t) => t.trash(&plan.src).await?,
+            Some(t) => match t.trash(&plan.src).await {
+                Err(e) if e.kind == ErrorKind::NotFound => {
+                    return match stat_opt(&*env.src, &plan.src.path).await? {
+                        None => Ok(Outcome::Subtree),
+                        Some(_) => Err(e),
+                    };
+                }
+                trashed => trashed?,
+            },
             None => false,
         };
         if !trashed {
@@ -1531,7 +1593,7 @@ mod tests {
         );
         assert!(dst.exists("d"));
         assert!(matches!(
-            run_item(&e, &job(item("d", "d", Kind::Dir, 0))).await.unwrap(),
+            run_item(&e, &fresh(item("d", "d", Kind::Dir, 0))).await.unwrap(),
             Outcome::Ask(_)
         ));
         let mut merge = item("d", "d", Kind::Dir, 0);
@@ -1837,6 +1899,58 @@ mod tests {
         assert_eq!(u.path.display(), "d/a 4.txt");
     }
 
+    #[tokio::test]
+    async fn keep_both_during_a_transfer_names_like_the_planner_and_the_dialog() {
+        for (name, kind) in [
+            ("backup.tar.gz", Kind::File),
+            ("Notes.final draft", Kind::File),
+            ("Holiday.2024", Kind::Dir),
+        ] {
+            let (src, dst) = (plain(), plain());
+            if kind == Kind::Dir {
+                src.add_dir(name);
+                dst.add_dir(&format!("d/{name}"));
+            } else {
+                src.add_file(name, b"1", 1);
+                dst.add_file(&format!("d/{name}"), b"x", 1);
+            }
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            let mut it = item(name, &format!("d/{name}"), kind, 1);
+            it.resolution = Some(ConflictChoice::KeepBoth);
+            let guess = keep_both_guess(&it);
+            let Outcome::KeepBoth(u) = run_item(&e, &job(it)).await.unwrap() else {
+                panic!("{name}: expected keep both");
+            };
+            let planned = crate::ops::names::keep_both_for(name.as_bytes(), kind == Kind::Dir, &|_| false);
+            assert_eq!(u.name().unwrap(), &planned[..], "{name}");
+            assert_eq!(guess, planned, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_folder_to_copy_or_move_is_saved_as_started_before_it_runs() {
+        let dir = |fresh| ItemJob {
+            fresh,
+            ..job(item("F", "d/F", Kind::Dir, 0))
+        };
+        assert!(saves_start_first(&dir(true), OperationKind::Copy));
+        assert!(saves_start_first(&dir(true), OperationKind::Move));
+        assert!(!saves_start_first(&dir(false), OperationKind::Copy));
+        assert!(!saves_start_first(&dir(true), OperationKind::Delete));
+        assert!(!saves_start_first(
+            &fresh(item("f", "d/f", Kind::File, 1)),
+            OperationKind::Copy
+        ));
+    }
+
+    #[test]
+    fn the_keep_both_guess_never_offers_the_name_in_conflict() {
+        let it = item("a.txt", "d/a 2.txt", Kind::File, 1);
+        assert_eq!(keep_both_guess(&it), b"a 3.txt");
+        let it = item("a.txt", "d/a.txt", Kind::File, 1);
+        assert_eq!(keep_both_guess(&it), b"a 2.txt");
+    }
+
     #[test]
     fn keep_both_starts_from_the_name_the_planner_gave() {
         let named = |src: &str, dst: &str, proposed: Option<&str>| {
@@ -1863,6 +1977,76 @@ mod tests {
 
     fn resumed(plan: PlanItem) -> ItemJob {
         job(plan)
+    }
+
+    #[tokio::test]
+    async fn a_folder_this_transfer_already_made_is_merged_when_resumed() {
+        let (src, dst) = (plain(), plain());
+        src.add_file("F/a.txt", b"1", 1);
+        dst.add_file("d/F/a.txt", b"1", 1);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let mut it = item("F", "d/F", Kind::Dir, 0);
+        it.size = None;
+        assert_eq!(run_item(&e, &resumed(it)).await.unwrap(), Outcome::Done);
+        assert_eq!(dst.read_file("d/F/a.txt").unwrap(), b"1");
+    }
+
+    #[tokio::test]
+    async fn a_folder_this_move_already_renamed_counts_as_moved_when_resumed() {
+        let m = plain();
+        m.add_file("d/F/a.txt", b"1", 1);
+        let e = env(&m, &m, true, OperationKind::Move);
+        let mut it = item("F", "d/F", Kind::Dir, 0);
+        it.src = Uri::new("b", vp("F"));
+        it.size = None;
+        assert_eq!(run_item(&e, &resumed(it)).await.unwrap(), Outcome::Subtree);
+        assert_eq!(m.read_file("d/F/a.txt").unwrap(), b"1");
+    }
+
+    #[tokio::test]
+    async fn a_folder_at_the_destination_is_not_taken_as_ours_without_every_sign() {
+        let cases: [(&str, Change); 3] = [
+            ("fresh item", |_, j, _| j.fresh = true),
+            ("planned conflict", |p, _, _| {
+                p.conflict = Some(build_conflict(
+                    p,
+                    &Entry::new(b"F", Kind::Dir),
+                    false,
+                    false,
+                    false,
+                ));
+            }),
+            ("answered", |p, _, _| p.resolution = Some(ConflictChoice::Skip)),
+        ];
+        for (what, change) in cases {
+            let (src, dst) = (plain(), plain());
+            src.add_file("F/a.txt", b"1", 1);
+            dst.add_file("d/F/a.txt", b"1", 1);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            let mut it = item("F", "d/F", Kind::Dir, 0);
+            it.size = None;
+            let mut j = resumed(it.clone());
+            change(&mut it, &mut j, &dst);
+            j.plan = it;
+            let out = run_item(&e, &j).await.unwrap();
+            assert!(
+                matches!(out, Outcome::Ask(_) | Outcome::Skipped),
+                "{what}: {out:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_in_the_way_of_a_resumed_folder_move_is_asked_about() {
+        let m = plain();
+        m.add_file("d/F", b"x", 1);
+        let e = env(&m, &m, true, OperationKind::Move);
+        let mut it = item("F", "d/F", Kind::Dir, 0);
+        it.src = Uri::new("b", vp("F"));
+        it.size = None;
+        let out = run_item(&e, &resumed(it)).await.unwrap();
+        assert!(matches!(out, Outcome::Ask(_)), "{out:?}");
+        assert_eq!(m.read_file("d/F").unwrap(), b"x");
     }
 
     #[tokio::test]

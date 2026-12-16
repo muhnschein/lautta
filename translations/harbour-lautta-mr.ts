@@ -1019,13 +1019,6 @@
             <numerusform>उत्तर हवे: %n संघर्ष</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>स्कॅन करत आहे… %n आयटम</numerusform>
-            <numerusform>स्कॅन करत आहे… %n आयटम</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>रांगेत</translation>
@@ -2798,6 +2791,76 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>ही फाइल उघडता येत नाही. हे Lautta ला वाचता न येणाऱ्या पद्धतीने पॅक केलेले आहे.</translation>
+    </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>पूर्वनिर्धारित पुनर्संचयित करत आहे</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta %1 सोबत हे करू शकत नाही.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta हे करू शकत नाही.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 फोल्डर नाही.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>हा फोल्डर नाही.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 हा फोल्डर आहे, फाइल नाही.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>हा फोल्डर आहे, फाइल नाही.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 थेट तिथे हलवता येत नाही.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>हे थेट तिथे हलवता येत नाही.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>%1 वाचताना किंवा लिहिताना काहीतरी चुकले.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>वाचताना किंवा लिहिताना काहीतरी चुकले.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta मध्ये काहीतरी चुकले.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta %1 वाचू शकले नाही.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta हे वाचू शकले नाही.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n आयटम हटवला जाईल. हे पूर्ववत करता येणार नाही.</numerusform>
+            <numerusform>%n आयटम हटवले जातील. हे पूर्ववत करता येणार नाही.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>उरलेला %n आयटम कचरापेटीत हलवला जाईल.</numerusform>
+            <numerusform>उरलेले %n आयटम कचरापेटीत हलवले जातील.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

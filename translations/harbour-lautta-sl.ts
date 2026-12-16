@@ -1077,15 +1077,6 @@
             <numerusform>Potreben je odgovor: %n konfliktov</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Pregledovanje… %n element</numerusform>
-            <numerusform>Pregledovanje… %n elementa</numerusform>
-            <numerusform>Pregledovanje… %n elementi</numerusform>
-            <numerusform>Pregledovanje… %n elementov</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>V čakalni vrsti</translation>
@@ -2916,6 +2907,80 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Te datoteke ni mogoče odpreti. Stisnjena je na način, ki ga Lautta ne zna prebrati.</translation>
+    </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Obnavljanje privzetega</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta tega ne more narediti z elementom %1.</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta tega ne more narediti.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 ni mapa.</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>To ni mapa.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 je mapa, ne datoteka.</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>To je mapa, ne datoteka.</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>Elementa %1 ni mogoče premakniti neposredno tja.</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>Tega elementa ni mogoče premakniti neposredno tja.</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>Pri branju ali pisanju elementa %1 je šlo nekaj narobe.</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>Pri branju ali pisanju je šlo nekaj narobe.</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>V Lautti je šlo nekaj narobe.</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta ni mogla prebrati %1.</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta tega ni mogla prebrati.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n element bo izbrisan. Tega ni mogoče razveljaviti.</numerusform>
+            <numerusform>%n elementa bosta izbrisana. Tega ni mogoče razveljaviti.</numerusform>
+            <numerusform>%n elementi bodo izbrisani. Tega ni mogoče razveljaviti.</numerusform>
+            <numerusform>%n elementov bo izbrisanih. Tega ni mogoče razveljaviti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Še %n element bo premaknjen v Smeti.</numerusform>
+            <numerusform>Še %n elementa bosta premaknjena v Smeti.</numerusform>
+            <numerusform>Še %n elementi bodo premaknjeni v Smeti.</numerusform>
+            <numerusform>Še %n elementov bo premaknjenih v Smeti.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

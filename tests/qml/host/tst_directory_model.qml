@@ -38,11 +38,11 @@ Item {
         return null
     }
 
-    function wait(ms) { pump.pump(ms) }
+    function wait(ms) { tools.pump(ms) }
 
     function until(cond, what) {
         for (var i = 0; i < 400 && !cond(); ++i)
-            pump.pump(25)
+            tools.pump(25)
         check(cond(), "timed out waiting for " + what)
     }
 
@@ -58,7 +58,7 @@ Item {
         check(tools.installFixture(Qt.resolvedUrl("fixtures/" + fixture), root.docs + name), "fixture " + name)
     }
 
-    PickerRootsModel { id: pump }
+    PickerRootsModel { id: roots }
     ViewerTools { id: tools }
 
     DirectoryModel {
@@ -300,7 +300,7 @@ Item {
     }
 
     function testPicker() {
-        check(pump.hasRemote() === false, "no servers in a plain home")
+        check(roots.hasRemote() === false, "no servers in a plain home")
     }
 
     Component.onCompleted: {

@@ -166,6 +166,7 @@ struct State {
     remote: Vec<Slot>,
     extra: Vec<Slot>,
     gone: BTreeMap<String, String>,
+    closed: BTreeMap<String, Location>,
     vols: Vec<Volume>,
     words: VolumeWords,
     folder_names: BTreeMap<String, String>,
@@ -438,6 +439,7 @@ impl LocationRegistry {
             .find(|s| s.location.id == id)
             .map(|s| s.location.name.clone());
         name.or_else(|| state.gone.get(id).cloned())
+            .or_else(|| state.closed.get(id).map(|l| l.name.clone()))
     }
 
     pub fn register(&self, location: Location, provider: Arc<dyn Provider>) {
@@ -452,9 +454,12 @@ impl LocationRegistry {
     pub fn unregister(&self, id: &str) -> bool {
         let removed = {
             let mut state = self.state();
-            let before = state.extra.len();
-            state.extra.retain(|s| s.location.id != id);
-            state.extra.len() != before
+            let at = state.extra.iter().position(|s| s.location.id == id);
+            let removed = at.map(|at| state.extra.remove(at).location);
+            if let Some(location) = removed.as_ref().filter(|l| l.kind == LocationKind::Archive) {
+                state.closed.insert(location.id.clone(), location.clone());
+            }
+            removed.is_some()
         };
         if removed {
             self.notify();
@@ -492,7 +497,8 @@ impl LocationRegistry {
     }
 
     pub fn display_address(&self, uri: &Uri) -> String {
-        let Some(loc) = self.get(&uri.location) else {
+        let closed = || self.state().closed.get(&uri.location).cloned();
+        let Some(loc) = self.get(&uri.location).or_else(closed) else {
             return uri.to_string();
         };
         if local_path_of(&loc, uri).is_some() {
@@ -1201,6 +1207,40 @@ mod tests {
         );
         let u = Uri::parse("lautta://arc-1/inner/f").unwrap();
         assert_eq!(e.reg.display_address(&u), "lautta://arc-1/inner/f");
+    }
+
+    #[test]
+    fn a_closed_archive_keeps_its_name_and_address_until_opened_again() {
+        let e = env_with(&[]);
+        let archive = Location::remote(
+            "arc-1",
+            LocationKind::Archive,
+            "a.zip",
+            Some("lautta://user-documents/a.zip".into()),
+        );
+        let u = Uri::parse("lautta://arc-1/inner").unwrap();
+        e.reg.register(archive, mem());
+        let open_address = e.reg.display_address(&u);
+        assert!(e.reg.unregister("arc-1"));
+        assert!(e.reg.get("arc-1").is_none());
+        assert_eq!(e.reg.name("arc-1").as_deref(), Some("a.zip"));
+        assert_eq!(e.reg.display_address(&u), open_address);
+        assert_eq!(
+            e.reg.provider("arc-1").err().map(|e| e.kind),
+            Some(ErrorKind::NotFound)
+        );
+        e.reg.register(
+            Location::remote("arc-1", LocationKind::Archive, "b.zip", None),
+            mem(),
+        );
+        assert!(e.reg.unregister("arc-1"));
+        assert_eq!(e.reg.name("arc-1").as_deref(), Some("b.zip"));
+        e.reg.register(
+            Location::remote("other-2", LocationKind::Volume, "card", None),
+            mem(),
+        );
+        assert!(e.reg.unregister("other-2"));
+        assert_eq!(e.reg.name("other-2"), None, "only archives are remembered");
     }
 
     #[test]

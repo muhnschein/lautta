@@ -17,6 +17,7 @@ use crate::room::Room;
 use crate::uri::Uri;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -57,6 +58,13 @@ impl Default for EngineConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemChanges {
+    pub rev: u64,
+    pub all: bool,
+    pub items: Vec<TransferItem>,
+}
+
 #[derive(Clone)]
 pub struct EngineDeps {
     pub db: Db,
@@ -80,6 +88,8 @@ impl EngineDeps {
 
 struct Live {
     t: Transfer,
+    born: u64,
+    revs: Vec<u64>,
     running: HashMap<u32, Running>,
     item_bytes: HashMap<u32, u64>,
     rate: RateEstimator,
@@ -90,15 +100,18 @@ struct Live {
 }
 
 impl Live {
-    fn new(t: Transfer) -> Live {
+    fn new(t: Transfer, born: u64) -> Live {
         let mut locations: HashSet<String> = t
             .items
             .iter()
             .flat_map(|i| [i.plan.src.location.clone(), i.plan.dst.location.clone()])
             .collect();
         locations.insert(t.dest.location.clone());
+        let revs = vec![born; t.items.len()];
         Live {
             t,
+            born,
+            revs,
             running: HashMap::new(),
             item_bytes: HashMap::new(),
             rate: RateEstimator::default(),
@@ -168,6 +181,7 @@ struct Inner {
     events: broadcast::Sender<TransferEvent>,
     writer: mpsc::UnboundedSender<Cmd>,
     rt: tokio::runtime::Handle,
+    rev: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -197,6 +211,7 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
 
 struct MovedDir {
     src: Uri,
+    dst: Uri,
     is_link: bool,
 }
 
@@ -213,6 +228,7 @@ fn moved_dirs(items: &[TransferItem]) -> Vec<MovedDir> {
         .filter(|i| i.plan.link_target.is_none() || all_done_below(&i.plan.src))
         .map(|i| MovedDir {
             src: i.plan.src.clone(),
+            dst: i.plan.dst.clone(),
             is_link: i.plan.link_target.is_some(),
         })
         .collect()
@@ -282,6 +298,7 @@ impl Engine {
                 store,
                 state: Mutex::new(state),
                 events,
+                rev: AtomicU64::new(0),
             }),
         }
     }
@@ -369,6 +386,32 @@ impl Engine {
             .ok_or_else(|| not_found(id))
     }
 
+    pub fn items_since(&self, id: TransferId, since: u64) -> Result<ItemChanges> {
+        let st = self.inner.lock();
+        let live = st.live.get(&id).ok_or_else(|| not_found(id))?;
+        let rev = self.inner.rev.load(Ordering::Acquire);
+        if since < live.born {
+            return Ok(ItemChanges {
+                rev,
+                all: true,
+                items: live.t.items.clone(),
+            });
+        }
+        let items = live
+            .t
+            .items
+            .iter()
+            .zip(&live.revs)
+            .filter(|(_, r)| **r > since)
+            .map(|(i, _)| i.clone())
+            .collect();
+        Ok(ItemChanges {
+            rev,
+            all: false,
+            items,
+        })
+    }
+
     pub fn landed(&self, id: TransferId) -> Vec<Uri> {
         self.inner
             .lock()
@@ -376,6 +419,18 @@ impl Engine {
             .get(&id)
             .map(|l| l.t.landed())
             .unwrap_or_default()
+    }
+
+    pub fn may_still_run(&self, id: TransferId) -> bool {
+        let st = self.inner.lock();
+        st.live.get(&id).is_some_and(|l| match l.t.state {
+            TransferState::Failed => {
+                l.t.items
+                    .iter()
+                    .any(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
+            }
+            state => !state.is_finished(),
+        })
     }
 
     pub fn first_item(&self, id: TransferId) -> Option<PlanItem> {
@@ -605,14 +660,18 @@ impl Engine {
     }
 
     pub async fn flush(&self) {
-        let (tx, rx) = oneshot::channel();
-        if self.inner.writer.send(Cmd::Flush(tx)).is_ok() {
-            let _ = rx.await;
-        }
+        self.inner.flush().await;
     }
 }
 
 impl Inner {
+    async fn flush(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.writer.send(Cmd::Flush(tx)).is_ok() {
+            let _ = rx.await;
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         match self.state.lock() {
             Ok(g) => g,
@@ -632,19 +691,24 @@ impl Inner {
         self.send(Write::Summary(live.summary()));
     }
 
-    fn write_item(&self, live: &Live, seq: u32) {
+    fn next_rev(&self) -> u64 {
+        self.rev.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn write_item(&self, live: &mut Live, seq: u32) {
         if let Some(item) = live.t.items.get(seq as usize) {
             self.send(Write::Item(live.t.id, Box::new(item.clone())));
+        }
+        if let Some(rev) = live.revs.get_mut(seq as usize) {
+            *rev = self.next_rev();
         }
     }
 
     fn refresh_busy(&self, st: &mut State) {
-        let busy = st.live.values().any(|l| {
-            matches!(
-                l.t.state,
-                TransferState::Queued | TransferState::Scanning | TransferState::Running
-            )
-        });
+        let busy = st
+            .live
+            .values()
+            .any(|l| matches!(l.t.state, TransferState::Queued | TransferState::Running));
         if busy != st.busy {
             st.busy = busy;
             self.emit(TransferEvent::Busy(busy));
@@ -656,7 +720,7 @@ impl Inner {
     }
 
     fn register(&self, st: &mut State, t: Transfer) {
-        let live = Live::new(t);
+        let live = Live::new(t, self.next_rev());
         let op = live.t.kind;
         st.sched
             .add(live.t.id, &live.t.dest.location, live.pending_items(op));
@@ -666,7 +730,7 @@ impl Inner {
     fn adopt(&self, st: &mut State, mut t: Transfer) {
         let id = t.id;
         if t.state.is_finished() {
-            st.live.insert(id, Live::new(t));
+            st.live.insert(id, Live::new(t, self.next_rev()));
             return;
         }
         let stale: Vec<u32> = t
@@ -681,11 +745,16 @@ impl Inner {
         t.recount();
         t.state = TransferState::Paused;
         self.register(st, t);
-        if let Some(live) = st.live.get(&id) {
-            for item in &live.t.items {
-                if item.state == ItemState::Pending {
-                    self.write_item(live, item.seq);
-                }
+        if let Some(live) = st.live.get_mut(&id) {
+            let pending: Vec<u32> = live
+                .t
+                .items
+                .iter()
+                .filter(|i| i.state == ItemState::Pending)
+                .map(|i| i.seq)
+                .collect();
+            for seq in pending {
+                self.write_item(live, seq);
             }
             self.write_summary(live);
         }
@@ -957,10 +1026,7 @@ impl Inner {
         };
         let open = matches!(
             live.t.state,
-            TransferState::Queued
-                | TransferState::Scanning
-                | TransferState::Running
-                | TransferState::Waiting(WaitReason::Question)
+            TransferState::Queued | TransferState::Running | TransferState::Waiting(WaitReason::Question)
         );
         let settled = live.t.items_done + live.t.items_failed == live.t.items_total;
         if !open || !settled || !live.running.is_empty() || live.finalizer.is_some() {
@@ -993,8 +1059,13 @@ impl Inner {
             } else {
                 p.remove_dir(&dir.src.path).await
             };
-            if let Err(e) = removed {
-                log::debug!("source folder stays: {e}");
+            match removed {
+                Ok(()) => {
+                    if let Some(moves) = &self.deps.moves {
+                        moves.moved(&dir.src, &dir.dst);
+                    }
+                }
+                Err(e) => log::debug!("source folder stays: {e}"),
             }
         }
     }
@@ -1025,7 +1096,7 @@ impl Inner {
     }
 
     fn on_progress(&self, id: TransferId, seq: u32, done: u64) {
-        let now = self.deps.clock.now_ms();
+        let now = self.deps.clock.monotonic_ms();
         let mut st = self.lock();
         let due = st.throttle.due(id, now);
         let Some(live) = st.live.get_mut(&id).filter(|l| l.running.contains_key(&seq)) else {
@@ -1097,7 +1168,10 @@ impl Inner {
             live.waits = 0;
         }
         self.write_item(live, pick.seq);
-        if state == ItemState::Done {
+        let plan = &live.t.items[pick.seq as usize].plan;
+        let not_moved_yet =
+            live.t.kind == OperationKind::Move && (plan.kind == Kind::Dir || plan.keep_source);
+        if state == ItemState::Done && !not_moved_yet {
             self.report_move(live, pick.seq);
         }
         if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {
@@ -1121,7 +1195,7 @@ impl Inner {
         if let Some(live) = st.live.get(&id) {
             self.emit(TransferEvent::Changed(id));
             let summary = live.summary();
-            if st.throttle.due(id, self.deps.clock.now_ms()) {
+            if st.throttle.due(id, self.deps.clock.monotonic_ms()) {
                 self.send(Write::Summary(summary));
             }
         }
@@ -1472,6 +1546,9 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
     env.dst.known_capabilities().await;
     let mut attempt = 0;
     loop {
+        if exec::saves_start_first(&job, env.op) {
+            inner.flush().await;
+        }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
         match inner.on_result(pick, &mut job, res, attempt) {

@@ -41,7 +41,6 @@ impl WaitReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransferState {
     Queued,
-    Scanning,
     Running,
     Paused,
     Waiting(WaitReason),
@@ -51,9 +50,8 @@ pub enum TransferState {
 }
 
 impl TransferState {
-    pub const ALL: [TransferState; 11] = [
+    pub const ALL: [TransferState; 10] = [
         TransferState::Queued,
-        TransferState::Scanning,
         TransferState::Running,
         TransferState::Paused,
         TransferState::Waiting(WaitReason::Bridge),
@@ -77,17 +75,13 @@ impl TransferState {
     }
 
     pub fn is_runnable(self) -> bool {
-        matches!(
-            self,
-            TransferState::Queued | TransferState::Scanning | TransferState::Running
-        )
+        matches!(self, TransferState::Queued | TransferState::Running)
     }
 
     pub fn can_transition(self, to: TransferState) -> bool {
         use TransferState::*;
         match (self, to) {
-            (Queued, Scanning | Running | Paused | Waiting(_) | Canceled) => true,
-            (Scanning, Running | Paused | Waiting(_) | Failed | Completed | Canceled) => true,
+            (Queued, Running | Paused | Waiting(_) | Canceled) => true,
             (Running, Paused | Waiting(_) | Failed | Completed | Canceled) => true,
             (Paused, Queued | Running | Canceled) => true,
             (Waiting(from), Waiting(next)) => from != next,
@@ -100,7 +94,6 @@ impl TransferState {
     pub fn to_db(self) -> (&'static str, Option<&'static str>) {
         match self {
             TransferState::Queued => ("queued", None),
-            TransferState::Scanning => ("scanning", None),
             TransferState::Running => ("running", None),
             TransferState::Paused => ("paused", None),
             TransferState::Waiting(r) => ("waiting", Some(r.name())),
@@ -112,8 +105,7 @@ impl TransferState {
 
     pub fn from_db(state: &str, reason: Option<&str>) -> Result<TransferState> {
         Ok(match state {
-            "queued" => TransferState::Queued,
-            "scanning" => TransferState::Scanning,
+            "queued" | "scanning" => TransferState::Queued,
             "running" => TransferState::Running,
             "paused" => TransferState::Paused,
             "waiting" => TransferState::Waiting(
@@ -502,8 +494,7 @@ mod tests {
         use TransferState::*;
         let waiting = |s: TransferState| matches!(s, Waiting(_));
         match from {
-            Queued => matches!(to, Scanning | Running | Paused | Canceled) || waiting(to),
-            Scanning => matches!(to, Running | Paused | Failed | Completed | Canceled) || waiting(to),
+            Queued => matches!(to, Running | Paused | Canceled) || waiting(to),
             Running => matches!(to, Paused | Failed | Completed | Canceled) || waiting(to),
             Paused => matches!(to, Queued | Running | Canceled),
             Waiting(r) => {
@@ -596,6 +587,11 @@ mod tests {
             assert_eq!(TransferState::from_db(name, reason).unwrap(), s);
         }
         assert!(TransferState::from_db("bogus", None).is_err());
+        assert_eq!(
+            TransferState::from_db("scanning", None).unwrap(),
+            TransferState::Queued,
+            "a stored scanning row waits in the queue"
+        );
         for i in [
             ItemState::Pending,
             ItemState::Running,

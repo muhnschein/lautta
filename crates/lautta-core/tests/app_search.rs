@@ -157,6 +157,31 @@ async fn clear_cache_empties_thumbnails_listings_and_archives_only() {
 }
 
 #[tokio::test]
+async fn clear_cache_resets_the_thumbnail_index() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let key = "a".repeat(64);
+    previews.cache().put(&key, &[7u8; 100]).unwrap();
+    assert_eq!(previews.cache().total_bytes(), 100);
+    h.core.clear_cache().unwrap();
+    assert_eq!(previews.cache().total_bytes(), 0);
+    assert!(!previews.cache().contains(&key));
+}
+
+#[tokio::test]
+async fn clear_app_data_resets_the_thumbnail_index() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let key = "b".repeat(64);
+    previews.cache().put(&key, &[7u8; 100]).unwrap();
+    h.core.clear_app_data().unwrap();
+    assert_eq!(previews.cache().total_bytes(), 0);
+    assert!(!previews.cache().contains(&key));
+    previews.cache().put(&key, &[8u8; 50]).unwrap();
+    assert_eq!(previews.cache().get(&key), Some(vec![8u8; 50]));
+}
+
+#[tokio::test]
 async fn clear_app_data_removes_everything_the_app_keeps() {
     let h = home().await;
     let paths = AppPaths::new(&h.root);
@@ -181,6 +206,38 @@ async fn clear_app_data_removes_everything_the_app_keeps() {
         .favourites
         .add(&uri("lautta://user-documents/"), "Again", None, true)
         .unwrap();
+}
+
+#[tokio::test]
+async fn after_clear_app_data_the_search_index_is_built_again_in_a_file_that_stays() {
+    use lautta_core::index::store::IndexStore;
+    use lautta_core::vpath::VPath;
+    let h = home().await;
+    let paths = AppPaths::new(&h.root);
+    write(&h.root.join("Documents/before-clear.txt"), b"x");
+    let index = h.core.index.as_ref().unwrap();
+    let root = index.store.root("user-documents", &VPath::root()).unwrap();
+    h.core
+        .index_refresh_root(&root, &AtomicBool::new(false))
+        .await
+        .unwrap();
+    assert!(h.core.index_ready_root("user-documents").is_some());
+    h.core.clear_app_data().unwrap();
+    assert!(
+        h.core.index_ready_root("user-documents").is_none(),
+        "the old names are gone"
+    );
+    let root = index.store.root("user-documents", &VPath::root()).unwrap();
+    h.core
+        .index_refresh_root(&root, &AtomicBool::new(false))
+        .await
+        .unwrap();
+    let reopened = IndexStore::open(&paths.index_database()).unwrap();
+    let ready = reopened.ready_root("user-documents", &VPath::root());
+    assert!(
+        ready.is_some_and(|r| r.names == 1),
+        "the new index lives in the file on disk"
+    );
 }
 
 #[tokio::test]

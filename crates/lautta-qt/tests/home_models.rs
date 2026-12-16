@@ -44,11 +44,16 @@ struct FakeWorld {
     serverDown: qt_method!(fn(&self, name: QString)),
     serverUp: qt_method!(fn(&self)),
     setNetwork: qt_method!(fn(&self, kind: QString)),
+    calls: qt_method!(fn(&self, method: QString) -> i32),
 }
 
 impl FakeWorld {
     fn pump(&self, ms: i32) {
         lautta_qt::home::pump_events(ms);
+    }
+
+    fn calls(&self, method: QString) -> i32 {
+        fake().calls_of(&method.to_string()).len() as i32
     }
 
     fn grant(&self) {

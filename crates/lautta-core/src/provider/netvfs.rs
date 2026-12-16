@@ -364,23 +364,28 @@ impl Provider for NetvfsProvider {
             return self.open_ranged(path, lane).await;
         }
         let link = self.link()?;
-        let opened = rpc(link
-            .proxy()
-            .open_read(&self.loc, &self.wire(path), lane.wire())
-            .await);
+        let wire = self.wire(path);
+        let opened = rpc(link.proxy().open_read(&self.loc, &wire, lane.wire()).await);
         let (handle, size) = match opened {
             Ok(opened) => opened,
             Err(e) => return Err(self.special_is_not_a_file(path, lane, e).await),
         };
+        let rt = tokio::runtime::Handle::current();
+        let stamping = {
+            let (link, loc, wire) = (link.clone(), self.loc.clone(), wire.clone());
+            rt.spawn(async move { stamp_of(&link, &loc, &wire, lane).await })
+        };
         Ok(Box::new(NetvfsReadHandle {
             link,
             loc: self.loc.clone(),
-            path: self.wire(path),
+            path: wire,
             lane,
             handle: AtomicU32::new(handle),
             reopening: tokio::sync::Mutex::new(()),
             size: u64::try_from(size).ok(),
-            rt: tokio::runtime::Handle::current(),
+            stamp: tokio::sync::OnceCell::new(),
+            stamping: tokio::sync::Mutex::new(Some(stamping)),
+            rt,
         }))
     }
 
@@ -592,10 +597,42 @@ struct NetvfsReadHandle {
     handle: AtomicU32,
     reopening: tokio::sync::Mutex<()>,
     size: Option<u64>,
+    stamp: tokio::sync::OnceCell<Option<Stamp>>,
+    stamping: tokio::sync::Mutex<Option<tokio::task::JoinHandle<Option<Stamp>>>>,
     rt: tokio::runtime::Handle,
 }
 
+type Stamp = (Option<std::time::SystemTime>, Option<Vec<u8>>);
+
+async fn stamp_of(link: &Link, loc: &str, path: &[u8], lane: Lane) -> Option<Stamp> {
+    let wire = link.proxy().stat(loc, path, true, lane.wire()).await.ok()?;
+    let entry = entry_from_wire(&wire);
+    (entry.modified.is_some() || entry.etag.is_some()).then_some((entry.modified, entry.etag))
+}
+
+fn changed_while_lost() -> Error {
+    Error::new(
+        ErrorKind::ConnectionLost,
+        "the file changed while the connection was lost",
+    )
+}
+
 impl NetvfsReadHandle {
+    async fn stamp(&self) -> Option<&Stamp> {
+        self.stamp
+            .get_or_init(|| async {
+                let mut job = self.stamping.lock().await;
+                let stamp = match job.as_mut() {
+                    Some(running) => running.await.ok().flatten(),
+                    None => None,
+                };
+                *job = None;
+                stamp
+            })
+            .await
+            .as_ref()
+    }
+
     async fn read_from(&self, handle: u32, offset: i64, want: u32) -> Result<Vec<u8>> {
         rpc(self.link.proxy().read(handle, offset, want).await.map(|b| b.0))
     }
@@ -606,17 +643,18 @@ impl NetvfsReadHandle {
         if current != lost {
             return Ok(current);
         }
+        let Some(before) = self.stamp().await else {
+            return Err(changed_while_lost());
+        };
         let (handle, size) = rpc(self
             .link
             .proxy()
             .open_read(&self.loc, &self.path, self.lane.wire())
             .await)?;
-        if u64::try_from(size).ok() != self.size {
+        let now = stamp_of(&self.link, &self.loc, &self.path, self.lane).await;
+        if u64::try_from(size).ok() != self.size || now.as_ref() != Some(before) {
             self.close_later(handle);
-            return Err(Error::new(
-                ErrorKind::ConnectionLost,
-                "the file changed while the connection was lost",
-            ));
+            return Err(changed_while_lost());
         }
         self.handle.store(handle, Ordering::Release);
         self.close_later(lost);
@@ -644,6 +682,7 @@ impl ReadHandle for NetvfsReadHandle {
         let offset =
             i64::try_from(offset).map_err(|_| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
         let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ);
+        self.stamp().await;
         let handle = self.handle.load(Ordering::Acquire);
         match self.read_from(handle, offset, want).await {
             Err(e) if e.kind == ErrorKind::ConnectionLost => {
@@ -667,6 +706,9 @@ impl ReadHandle for NetvfsReadHandle {
 
 impl Drop for NetvfsReadHandle {
     fn drop(&mut self) {
+        if let Some(stamping) = self.stamping.get_mut().take() {
+            stamping.abort();
+        }
         let handle = *self.handle.get_mut();
         self.close_later(handle);
     }

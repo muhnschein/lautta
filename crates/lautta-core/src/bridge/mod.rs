@@ -6,6 +6,7 @@ pub(crate) mod link;
 mod nearby;
 mod registry;
 mod session;
+mod socket_watch;
 mod types;
 
 pub use client::BridgeClient;

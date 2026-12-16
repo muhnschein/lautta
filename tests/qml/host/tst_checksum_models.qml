@@ -40,7 +40,7 @@ Item {
         return out
     }
 
-    PickerRootsModel { id: pump }
+    ViewerTools { id: pump }
     ViewerTools { id: tools }
 
     ChecksumModel { id: sum }

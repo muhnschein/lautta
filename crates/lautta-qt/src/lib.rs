@@ -260,6 +260,7 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     register_types();
     cpp!([argc as "int", argv as "char**"] -> c_int as "int" {
             if (argc > 1 && qstrcmp(argv[1], "--qml-check") == 0) {
+                rust!(LauttaRegisterTestTypes [] { register_test_types() });
                 lauttaReportCrashes();
                 rust!(LauttaWaitCoreCheck [] { wait_core() });
                 return lauttaQmlCheck(argc, argv);
@@ -343,7 +344,17 @@ pub fn report_crashes() {
     cpp!(unsafe [] { lauttaReportCrashes(); })
 }
 
+pub fn register_test_types() {
+    viewers::tools::register_test_types();
+    search::register_test_types();
+}
+
 pub fn qml_check(args: &[String]) -> c_int {
+    register_test_types();
+    qml_check_as_app(args)
+}
+
+pub fn qml_check_as_app(args: &[String]) -> c_int {
     open_core();
     register_types();
     let mut owned: Vec<std::ffi::CString> = vec![cstr("harbour-lautta"), cstr("--qml-check")];

@@ -1019,13 +1019,6 @@
             <numerusform>जवाब चाहिए: %n टकराव</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>स्कैन हो रहा है… %n आइटम</numerusform>
-            <numerusform>स्कैन हो रहा है… %n आइटम</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>कतार में</translation>
@@ -2798,6 +2791,76 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>यह फ़ाइल नहीं खोली जा सकती। यह ऐसे तरीके से पैक है जिसे Lautta नहीं पढ़ सकता।</translation>
+    </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>डिफ़ॉल्ट वापस लाए जा रहे हैं</translation>
+    </message>
+    <message id="lautta-err-invalid-argument">
+        <source>Lautta can&apos;t do this with %1.</source>
+        <translation>Lautta %1 के साथ यह नहीं कर सकता।</translation>
+    </message>
+    <message id="lautta-err-invalid-argument-unnamed">
+        <source>Lautta can&apos;t do this.</source>
+        <translation>Lautta यह नहीं कर सकता।</translation>
+    </message>
+    <message id="lautta-err-not-a-folder">
+        <source>%1 isn&apos;t a folder.</source>
+        <translation>%1 फ़ोल्डर नहीं है।</translation>
+    </message>
+    <message id="lautta-err-not-a-folder-unnamed">
+        <source>This isn&apos;t a folder.</source>
+        <translation>यह फ़ोल्डर नहीं है।</translation>
+    </message>
+    <message id="lautta-err-is-a-folder">
+        <source>%1 is a folder, not a file.</source>
+        <translation>%1 एक फ़ोल्डर है, फ़ाइल नहीं।</translation>
+    </message>
+    <message id="lautta-err-is-a-folder-unnamed">
+        <source>This is a folder, not a file.</source>
+        <translation>यह एक फ़ोल्डर है, फ़ाइल नहीं।</translation>
+    </message>
+    <message id="lautta-err-crosses-device">
+        <source>%1 can&apos;t be moved there directly.</source>
+        <translation>%1 को सीधे वहाँ नहीं ले जाया जा सकता।</translation>
+    </message>
+    <message id="lautta-err-crosses-device-unnamed">
+        <source>This can&apos;t be moved there directly.</source>
+        <translation>इसे सीधे वहाँ नहीं ले जाया जा सकता।</translation>
+    </message>
+    <message id="lautta-err-io">
+        <source>Something went wrong while reading or writing %1.</source>
+        <translation>%1 को पढ़ते या लिखते समय कुछ गलत हो गया।</translation>
+    </message>
+    <message id="lautta-err-io-unnamed">
+        <source>Something went wrong while reading or writing.</source>
+        <translation>पढ़ते या लिखते समय कुछ गलत हो गया।</translation>
+    </message>
+    <message id="lautta-err-internal">
+        <source>Something went wrong inside Lautta.</source>
+        <translation>Lautta के अंदर कुछ गलत हो गया।</translation>
+    </message>
+    <message id="lautta-err-unreadable">
+        <source>Lautta couldn&apos;t read %1.</source>
+        <translation>Lautta %1 नहीं पढ़ सका।</translation>
+    </message>
+    <message id="lautta-err-unreadable-unnamed">
+        <source>Lautta couldn&apos;t read this.</source>
+        <translation>Lautta इसे नहीं पढ़ सका।</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n आइटम हटा दिया जाएगा। इसे पूर्ववत नहीं किया जा सकता।</numerusform>
+            <numerusform>%n आइटम हटा दिए जाएँगे। इसे पूर्ववत नहीं किया जा सकता।</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>बाकी %n आइटम ट्रैश में ले जाया जाएगा।</numerusform>
+            <numerusform>बाकी %n आइटम ट्रैश में ले जाए जाएँगे।</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

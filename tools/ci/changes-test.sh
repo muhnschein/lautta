@@ -24,6 +24,7 @@ says() {
 says false "docs alone skip" "doc/PROJECT.md
 README.md"
 says false "changelog alone skips" "CHANGELOG.md"
+says false "a changelog fragment alone skips" "changelog.d/607.md"
 says false "agent rules alone skip" "AGENTS.md"
 says true "Rust source runs" "crates/lautta-core/src/lib.rs"
 says true "a page runs" "doc/PROJECT.md

@@ -21,6 +21,9 @@ Page {
         case "reconnecting":
             //% "Reconnecting to netvfs…"
             return qsTrId("lautta-about-status-reconnecting")
+        case "unavailable":
+            //% "Network locations are unavailable right now."
+            return qsTrId("lautta-err-bridge-gone")
         case "consentUnknown":
             //% "Waiting for your permission"
             return qsTrId("lautta-about-status-consent-unknown")

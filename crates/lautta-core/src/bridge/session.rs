@@ -2,6 +2,7 @@
 
 use super::client::Inner;
 use super::link::{rpc, Link};
+use super::socket_watch::SocketWatch;
 use super::types::{BridgeStatus, Consent, Drive, NearbyServer, Network, RemoteLocation};
 use futures_util::{FutureExt, StreamExt};
 use netvfs_bridge_proto::methods::{FEATURE_DRIVES, FEATURE_NETWORK};
@@ -9,7 +10,7 @@ use netvfs_bridge_proto::{BridgeError, Signal, SignalStream};
 use std::future::Future;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -20,52 +21,89 @@ enum Attempt {
     Failed,
 }
 
-pub(super) async fn supervise(inner: Arc<Inner>) {
+pub(super) async fn supervise(inner: Arc<Inner>, watch: Option<SocketWatch>) {
+    let socket_changed = AtomicBool::new(false);
+    tokio::select! {
+        () = connect_loop(&inner, &socket_changed) => {}
+        () = forward_socket_changes(&inner, watch, &socket_changed) => {}
+    }
+}
+
+async fn forward_socket_changes(inner: &Inner, watch: Option<SocketWatch>, socket_changed: &AtomicBool) {
+    let Some(mut watch) = watch else {
+        return std::future::pending().await;
+    };
+    loop {
+        watch.changed().await;
+        socket_changed.store(true, Ordering::Relaxed);
+        inner.wake.notify_one();
+    }
+}
+
+async fn connect_loop(inner: &Arc<Inner>, socket_changed: &AtomicBool) {
+    let inner = inner.clone();
     let mut lost = false;
     let mut attempt = 0usize;
     loop {
-        if wait_foreground(&inner).await {
-            inner.wake.notified().now_or_never();
+        wait_foreground(&inner).await;
+        inner.wake.notified().now_or_never();
+        if socket_changed.swap(false, Ordering::Relaxed) {
+            attempt = 0;
         }
         if !lost && !socket_present(&inner.config.socket).await {
+            attempt = 0;
             inner.set_status(BridgeStatus::Absent);
             idle(&inner).await;
             continue;
         }
-        if !lost {
-            inner.set_status(BridgeStatus::Connecting);
-        }
+        inner.set_status(if lost {
+            BridgeStatus::Reconnecting
+        } else {
+            BridgeStatus::Connecting
+        });
         match attempt_session(&inner, lost).await {
             Attempt::Ended => {
-                lost = true;
                 attempt = 0;
                 inner.wake.notified().now_or_never();
-                inner.set_status(BridgeStatus::Reconnecting);
-                wait_or_wake(&inner, inner.config.backoff_for(0)).await;
-            }
-            Attempt::Failed if lost => {
-                attempt += 1;
-                inner.set_status(BridgeStatus::Reconnecting);
-                wait_or_wake(&inner, inner.config.backoff_for(attempt)).await;
+                lost = retry_after_loss(&inner, attempt).await;
             }
             Attempt::Failed => {
-                inner.set_status(BridgeStatus::Absent);
-                idle(&inner).await;
+                attempt += 1;
+                if lost {
+                    lost = retry_after_loss(&inner, attempt).await;
+                } else {
+                    inner.set_status(BridgeStatus::Absent);
+                    back_off(&inner, attempt - 1).await;
+                }
             }
         }
     }
 }
 
-async fn wait_foreground(inner: &Inner) -> bool {
+async fn retry_after_loss(inner: &Inner, attempt: usize) -> bool {
+    if let Some(wait) = inner.config.backoff_for(attempt) {
+        inner.set_status(BridgeStatus::Reconnecting);
+        wait_or_wake(inner, wait).await;
+        return true;
+    }
+    let present = socket_present(&inner.config.socket).await;
+    if present {
+        inner.set_status(BridgeStatus::Unavailable);
+    } else {
+        inner.set_status(BridgeStatus::Absent);
+        clear_lists(inner);
+    }
+    idle(inner).await;
+    present
+}
+
+async fn wait_foreground(inner: &Inner) {
     let mut rx = inner.foreground.subscribe();
-    let mut waited = false;
     while !*rx.borrow_and_update() {
-        waited = true;
         if rx.changed().await.is_err() {
             break;
         }
     }
-    waited
 }
 
 async fn socket_present(path: &Path) -> bool {
@@ -76,9 +114,13 @@ async fn socket_present(path: &Path) -> bool {
 }
 
 async fn idle(inner: &Inner) {
-    match inner.config.poll_interval {
-        Some(every) => wait_or_wake(inner, every).await,
-        None => inner.wake.notified().await,
+    inner.wake.notified().await;
+}
+
+async fn back_off(inner: &Inner, attempt: usize) {
+    match inner.config.backoff_for(attempt) {
+        Some(wait) => wait_or_wake(inner, wait).await,
+        None => idle(inner).await,
     }
 }
 

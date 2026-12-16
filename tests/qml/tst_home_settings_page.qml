@@ -22,6 +22,7 @@ QtQuick.Window {
     property real scrolledTo
     property int fromRow: -1
     property int listed
+    property var remorseBefore
 
     ViewerTools { id: tools }
     TestEvent { id: events }
@@ -308,9 +309,23 @@ QtQuick.Window {
             case 8:
                 if (!window.switchOf("volumes") || !window.switchOf("volumes").layoutHidden)
                     return
-                layout.restoreDefaults()
+                var restore = window.findAll(window.page, function(c) {
+                    return c.text === qsTrId("lautta-home-layout-restore") && typeof c.clicked === "function"
+                }, [])
+                if (!window.expect(restore.length === 1, "the pulley has one Restore defaults: " + restore.length))
+                    return
+                window.remorseBefore = App.setting("remorse_seconds")
+                App.setSetting("remorse_seconds", JSON.stringify(3))
+                restore[0].clicked()
+                App.setSetting("remorse_seconds", JSON.stringify(window.remorseBefore))
                 break
             case 9:
+                if (window.waited < 8)
+                    return
+                window.expect(window.switchOf("volumes") && window.switchOf("volumes").layoutHidden,
+                              "Restore defaults keeps the layout while its remorse runs: " + window.describe(layout))
+                break
+            case 10:
                 if (!window.switchOf("volumes") || window.switchOf("volumes").layoutHidden)
                     return
                 window.expect(layout.count === window.listed, "Restore defaults changed the rows: " + window.describe(layout))

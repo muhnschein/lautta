@@ -21,6 +21,7 @@ pub enum BridgeStatus {
     ConsentUnknown,
     Ready,
     Reconnecting,
+    Unavailable,
 }
 
 impl BridgeStatus {
@@ -243,7 +244,6 @@ pub struct BridgeConfig {
     pub socket: PathBuf,
     pub client_name: String,
     pub backoff: Vec<Duration>,
-    pub poll_interval: Option<Duration>,
     pub handshake_timeout: Option<Duration>,
     pub foreground: bool,
     pub nearby_settle: Duration,
@@ -255,19 +255,14 @@ impl BridgeConfig {
             socket: paths.bridge_socket(),
             client_name: format!("lautta {}", env!("CARGO_PKG_VERSION")),
             backoff: [1, 2, 4, 8, 15].map(Duration::from_secs).to_vec(),
-            poll_interval: Some(Duration::from_secs(30)),
             handshake_timeout: Some(Duration::from_secs(10)),
             foreground: true,
             nearby_settle: Duration::from_secs(3),
         }
     }
 
-    pub fn backoff_for(&self, attempt: usize) -> Duration {
-        self.backoff
-            .get(attempt)
-            .or_else(|| self.backoff.last())
-            .copied()
-            .unwrap_or(Duration::from_secs(15))
+    pub fn backoff_for(&self, attempt: usize) -> Option<Duration> {
+        self.backoff.get(attempt).copied()
     }
 }
 
@@ -406,14 +401,15 @@ mod tests {
     }
 
     #[test]
-    fn backoff_is_1_2_4_8_then_15() {
+    fn backoff_is_1_2_4_8_15_then_none() {
         let c = BridgeConfig::for_app(&AppPaths::new("/h"));
-        let secs: Vec<u64> = (0..8).map(|i| c.backoff_for(i).as_secs()).collect();
-        assert_eq!(secs, vec![1, 2, 4, 8, 15, 15, 15, 15]);
+        let secs: Vec<Option<u64>> = (0..7).map(|i| c.backoff_for(i).map(|d| d.as_secs())).collect();
+        assert_eq!(
+            secs,
+            vec![Some(1), Some(2), Some(4), Some(8), Some(15), None, None]
+        );
         assert!(c.client_name.starts_with("lautta "));
         assert!(c.socket.ends_with("netvfs/bridge.sock"));
-        let none = BridgeConfig { backoff: vec![], ..c };
-        assert_eq!(none.backoff_for(3).as_secs(), 15);
     }
 
     #[test]

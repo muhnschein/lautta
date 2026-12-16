@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::home::Guard;
 use crate::json::to_json;
 use crate::runtime::{core, handle};
 use qmetaobject::prelude::*;
@@ -29,6 +30,7 @@ pub struct IndexInfo {
     refresh: qt_method!(fn(&mut self)),
     setServerIndexed: qt_method!(fn(&mut self, location: QString, on: bool)),
     following: bool,
+    guard: Guard,
 }
 
 fn kind_of(core: &lautta_core::app::Core, location: &str) -> &'static str {
@@ -102,6 +104,7 @@ impl IndexInfo {
         let Some(core) = core() else { return };
         let Some(index) = &core.index else { return };
         let mut changes = index.subscribe();
+        let mut stop = self.guard.subscribe();
         let me = QPointer::from(&*self);
         let post = queued_callback(move |()| {
             if let Some(info) = me.as_pinned() {
@@ -109,7 +112,11 @@ impl IndexInfo {
             }
         });
         handle().spawn(async move {
-            while changes.changed().await.is_ok() {
+            loop {
+                tokio::select! {
+                    r = changes.changed() => if r.is_err() { return },
+                    _ = stop.changed() => return,
+                }
                 post(());
             }
         });
@@ -136,6 +143,32 @@ mod tests {
     use super::*;
     use lautta_core::app_index::IndexStatus;
     use lautta_core::index::store::RootState;
+
+    #[test]
+    fn a_dropped_status_object_stops_following_the_index() {
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let index = core.index.as_ref().unwrap();
+        let before = index.followers();
+        let infos: Vec<_> = (0..20)
+            .map(|_| {
+                let info = QObjectBox::new(IndexInfo::default());
+                info.pinned().borrow_mut().refresh();
+                info
+            })
+            .collect();
+        assert_eq!(index.followers(), before + 20);
+        drop(infos);
+        handle().block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while index.followers() > before {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{} still follow", index.followers() - before));
+        });
+    }
 
     #[test]
     fn a_full_index_shows_before_waiting_for_wifi_and_the_stored_state() {

@@ -89,7 +89,7 @@ Every added or changed test, before push:
 - `doc/*.md`, this file: caveman-full. What is true now and why; keep constraints. No changelog, bug report, history, story (git's job). Existing prose: rewrite what you touch, not more.
 - No specs: code and tests say what it does.
 - `README.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, as short and to the point as possible.
-- User-visible change → line in `CHANGELOG.md` under `## Unreleased` (file or section missing → create it), same PR.
+- User-visible change → own file `changelog.d/<PR number>.md`, same PR. Number: push, open draft PR, read its number, add fragment in next commit; never guess. One `- ` line per change, plain prose, no `([#N])` link: `tools/changelog.py --collect` adds it. `### <heading>` above lines optional. Never add lines to `## Unreleased` in `CHANGELOG.md` directly: shared lines conflict with every next PR. Reword unreleased entry → edit its fragment. Merge train: members keep own fragments, train PR adds none. `make changelog-check` (CI job "Changelog fragments") checks fragments.
 - No plans, research notes, scratch files in repo.
 
 ## Git and PRs
@@ -114,6 +114,7 @@ Every added or changed test, before push:
 
 - Only on user's go. Tag `vX.Y.Z` on main's merge commit; GitHub release carries that commit's CI RPM (`harbour-lautta-aarch64`). Version in `rpm/harbour-lautta.spec`, `Cargo.toml`, `sonar-project.properties`. Latest `main` commit green first, Sonar included: check main, not just PR.
 - Strict semver: nothing breaking → minor.
+- Release PR: `python3 tools/changelog.py --collect` (fragments → `## Unreleased`, PR links added, fragments deleted), then `## Unreleased` → `## X.Y.Z`. After each merge of `main` into release PR: collect again, move new lines into `## X.Y.Z`. `changelog.d/` empty at tag.
 - Harbour upload stays with user.
 - Before release: CI started by hand on release commit (`gh workflow run ci.yml --ref main`), job "RPM rebuilds byte for byte" green.
 - Before release: corpus run with release candidate RPM on one E4504 and `op6`, state `clean` (harness `apps/lautta.md` "Corpus runs": `corpus_fetch; corpus_push; corpus_stress`). Pass: no `CRASH` or `HANG` in `results.tsv`, empty `escapes.txt`. Results to user before release go.

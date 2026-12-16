@@ -33,6 +33,8 @@ enum Node {
     },
 }
 
+type Callback = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
 struct State {
     nodes: BTreeMap<VPath, Node>,
@@ -40,6 +42,7 @@ struct State {
     calls: Vec<String>,
     checksums: HashMap<VPath, Vec<u8>>,
     holds: HashMap<(String, VPath), (oneshot::Sender<()>, oneshot::Receiver<()>)>,
+    callbacks: HashMap<(String, VPath), Callback>,
     root_at: Vec<u8>,
     deep_etags: bool,
     hides_links: bool,
@@ -217,6 +220,12 @@ impl MemoryProvider {
             .push(err);
     }
 
+    pub fn call_on_next(&self, op: &str, path: &str, f: impl FnOnce() + Send + 'static) {
+        self.lock()
+            .callbacks
+            .insert((op.to_owned(), Self::vp(path)), Box::new(f));
+    }
+
     pub fn hold_next(&self, op: &str, path: &str) -> Hold {
         let (reached_tx, reached) = oneshot::channel();
         let (release, release_rx) = oneshot::channel();
@@ -253,6 +262,10 @@ impl MemoryProvider {
     }
 
     fn enter(&self, op: &str, path: &VPath) -> Result<()> {
+        let callback = self.lock().callbacks.remove(&(op.to_owned(), path.clone()));
+        if let Some(f) = callback {
+            f();
+        }
         let mut st = self.lock();
         st.calls.push(format!("{op} {}", path.display()));
         if let Some(queue) = st.failures.get_mut(&(op.to_owned(), path.clone())) {

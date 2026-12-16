@@ -6,6 +6,8 @@ use crate::provider::{read_all, ReadHandle};
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
+const UTF16_LE_BOM: &[u8] = b"\xFF\xFE";
+const UTF16_BE_BOM: &[u8] = b"\xFE\xFF";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextDoc {
@@ -37,6 +39,12 @@ pub fn analyze(bytes: &[u8]) -> TextDoc {
 }
 
 fn decode(raw: &[u8], truncated: bool) -> (bool, String) {
+    if let Some(rest) = raw.strip_prefix(UTF16_LE_BOM) {
+        return decode_utf16(rest, truncated, u16::from_le_bytes);
+    }
+    if let Some(rest) = raw.strip_prefix(UTF16_BE_BOM) {
+        return decode_utf16(rest, truncated, u16::from_be_bytes);
+    }
     match std::str::from_utf8(raw) {
         Ok(s) => (true, s.to_owned()),
         Err(e) if truncated && e.error_len().is_none() => {
@@ -45,6 +53,32 @@ fn decode(raw: &[u8], truncated: bool) -> (bool, String) {
         }
         Err(_) => (false, String::from_utf8_lossy(raw).into_owned()),
     }
+}
+
+fn decode_utf16(raw: &[u8], truncated: bool, unit: fn([u8; 2]) -> u16) -> (bool, String) {
+    let pairs = raw.chunks_exact(2);
+    let odd = !pairs.remainder().is_empty();
+    let mut valid = !odd;
+    let mut text = String::with_capacity(raw.len());
+    let mut chars = char::decode_utf16(pairs.map(|p| unit([p[0], p[1]]))).peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            Ok('\0') => {
+                valid = false;
+                text.push(char::REPLACEMENT_CHARACTER);
+            }
+            Ok(c) => text.push(c),
+            Err(_) if truncated && chars.peek().is_none() => {}
+            Err(_) => {
+                valid = false;
+                text.push(char::REPLACEMENT_CHARACTER);
+            }
+        }
+    }
+    if odd {
+        text.push(char::REPLACEMENT_CHARACTER);
+    }
+    (valid, text)
 }
 
 fn normalise(text: &str) -> String {
@@ -216,6 +250,67 @@ mod tests {
         assert!(!doc.valid_utf8);
         assert!(doc.text.contains('\u{FFFD}'));
         assert!(analyze("café".as_bytes()).valid_utf8);
+    }
+
+    fn utf16(text: &str, big_endian: bool) -> Vec<u8> {
+        let mut out = if big_endian {
+            vec![0xFE, 0xFF]
+        } else {
+            vec![0xFF, 0xFE]
+        };
+        for unit in text.encode_utf16() {
+            let bytes = if big_endian {
+                unit.to_be_bytes()
+            } else {
+                unit.to_le_bytes()
+            };
+            out.extend_from_slice(&bytes);
+        }
+        out
+    }
+
+    #[test]
+    fn utf16_with_a_byte_order_mark_is_decoded() {
+        for big_endian in [false, true] {
+            let doc = analyze(&utf16("Hello, Utö 🚢\r\nline two\r\n", big_endian));
+            assert_eq!(doc.text, "Hello, Utö 🚢\nline two", "big endian: {big_endian}");
+            assert!(doc.valid_utf8, "big endian: {big_endian}");
+            assert!(!doc.truncated);
+        }
+    }
+
+    #[test]
+    fn broken_utf16_is_flagged() {
+        let mut lone_surrogate = utf16("a", false);
+        lone_surrogate.extend_from_slice(&[0x00, 0xD8, b'b', 0]);
+        let doc = analyze(&lone_surrogate);
+        assert!(!doc.valid_utf8);
+        assert_eq!(doc.text, "a\u{FFFD}b");
+        let mut cut_pair = utf16("a", false);
+        cut_pair.extend_from_slice(&[0x3D, 0xD8]);
+        let doc = analyze(&cut_pair);
+        assert!(!doc.valid_utf8, "a lone surrogate at the end of a whole file");
+        assert_eq!(doc.text, "a\u{FFFD}");
+        let doc = analyze(b"\xFF\xFE\x00\x00\x00\x80");
+        assert!(!doc.valid_utf8, "binary that starts like UTF-16");
+        assert_eq!(doc.text, "\u{FFFD}\u{8000}");
+        let mut odd = utf16("ab", true);
+        odd.push(0);
+        let doc = analyze(&odd);
+        assert!(!doc.valid_utf8);
+        assert_eq!(doc.text, "ab\u{FFFD}");
+    }
+
+    #[test]
+    fn truncated_utf16_cuts_at_a_character_boundary() {
+        let mut data = utf16("a", false);
+        data.resize(MAX_TEXT_BYTES - 2, b'a');
+        data.extend_from_slice(&utf16("🚢", false)[2..]);
+        let doc = analyze(&data);
+        assert!(doc.truncated);
+        assert!(doc.valid_utf8, "a split surrogate pair is not an error");
+        assert!(!doc.text.contains('\u{FFFD}'));
+        assert!(doc.text.ends_with('\u{6161}'));
     }
 
     #[test]

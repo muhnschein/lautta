@@ -53,6 +53,7 @@ Dialog {
             "planId": planId,
             "item": entry.index,
             "name": entry.name,
+            "keepBothName": entry.keepBothName,
             "kind": s.kind,
             "conflict": entry.conflict,
             "sourceUri": entry.source,

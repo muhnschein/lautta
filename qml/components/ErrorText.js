@@ -184,6 +184,45 @@ function message(kind, context) {
     case "Canceled":
         //% "Cancelled"
         return qsTrId("lautta-err-canceled")
+    case "InvalidArgument":
+        return _pick(item,
+                     //% "Lautta can't do this with %1."
+                     qsTrId("lautta-err-invalid-argument"),
+                     //% "Lautta can't do this."
+                     qsTrId("lautta-err-invalid-argument-unnamed"))
+    case "ProtocolError":
+        return _pick(item || loc,
+                     //% "Lautta couldn't read %1."
+                     qsTrId("lautta-err-unreadable"),
+                     //% "Lautta couldn't read this."
+                     qsTrId("lautta-err-unreadable-unnamed"))
+    case "NotADirectory":
+        return _pick(item,
+                     //% "%1 isn't a folder."
+                     qsTrId("lautta-err-not-a-folder"),
+                     //% "This isn't a folder."
+                     qsTrId("lautta-err-not-a-folder-unnamed"))
+    case "IsADirectory":
+        return _pick(item,
+                     //% "%1 is a folder, not a file."
+                     qsTrId("lautta-err-is-a-folder"),
+                     //% "This is a folder, not a file."
+                     qsTrId("lautta-err-is-a-folder-unnamed"))
+    case "CrossesDevice":
+        return _pick(item,
+                     //% "%1 can't be moved there directly."
+                     qsTrId("lautta-err-crosses-device"),
+                     //% "This can't be moved there directly."
+                     qsTrId("lautta-err-crosses-device-unnamed"))
+    case "Io":
+        return _pick(item || loc,
+                     //% "Something went wrong while reading or writing %1."
+                     qsTrId("lautta-err-io"),
+                     //% "Something went wrong while reading or writing."
+                     qsTrId("lautta-err-io-unnamed"))
+    case "Internal":
+        //% "Something went wrong inside Lautta."
+        return qsTrId("lautta-err-internal")
     default:
         //% "Something went wrong."
         return qsTrId("lautta-err-generic")

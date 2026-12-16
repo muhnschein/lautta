@@ -10,6 +10,7 @@ use crate::uri::Uri;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
+use std::future::Future;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -94,6 +95,16 @@ impl Drop for Turn {
     }
 }
 
+type Cancel<'a> = std::pin::Pin<&'a mut (dyn Future<Output = ()> + Send)>;
+
+async fn until<T>(cancel: Cancel<'_>, work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::select! {
+        biased;
+        () = cancel => Err(Error::kind(ErrorKind::Canceled)),
+        done = work => done,
+    }
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f)
         .await
@@ -106,11 +117,38 @@ pub fn local_stamp(path: &Path) -> Result<(u64, i64)> {
     Ok((m.len(), ms))
 }
 
+fn refresh_path(file: &Path) -> PathBuf {
+    let mut name = OsString::from(".");
+    name.push(file.file_name().unwrap_or_default());
+    name.push(".refresh");
+    file.with_file_name(name)
+}
+
 fn name_of(remote: &Uri) -> Result<Vec<u8>> {
     remote
         .name()
         .map(<[u8]>::to_vec)
         .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "the location root is not a file"))
+}
+
+struct Unfinished(Option<PathBuf>);
+
+impl Unfinished {
+    fn done(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = if path.is_dir() {
+                std::fs::remove_dir_all(path) // NOSONAR
+            } else {
+                std::fs::remove_file(path) // NOSONAR
+            };
+        }
+    }
 }
 
 fn unique_dir(base: &Path, now_ms: i64) -> Result<PathBuf> {
@@ -138,42 +176,63 @@ impl WorkingCopies {
     }
 
     pub async fn open_for_view(&self, provider: &dyn Provider, remote: &Uri) -> Result<WorkingCopy> {
+        self.open_for_view_until(provider, remote, std::future::pending())
+            .await
+    }
+
+    pub async fn open_for_view_until(
+        &self,
+        provider: &dyn Provider,
+        remote: &Uri,
+        cancel: impl Future<Output = ()> + Send,
+    ) -> Result<WorkingCopy> {
+        let cancel = std::pin::pin!(cancel);
+        let mut cancel: Cancel<'_> = cancel;
         let turn = self.opening.join(remote.to_string());
-        let mut made = turn.slot.lock().await;
+        let mut made = until(cancel.as_mut(), async { Ok(turn.slot.lock().await) }).await?;
         if let Some(c) = made.as_ref() {
             return Ok(c.clone());
         }
-        let c = self.open_now(provider, remote).await?;
+        let c = self.open_now(provider, remote, cancel.as_mut()).await?;
         *made = Some(c.clone());
         Ok(c)
     }
 
-    async fn open_now(&self, provider: &dyn Provider, remote: &Uri) -> Result<WorkingCopy> {
+    async fn open_now(
+        &self,
+        provider: &dyn Provider,
+        remote: &Uri,
+        mut cancel: Cancel<'_>,
+    ) -> Result<WorkingCopy> {
         if let Some(existing) = self.reuse(remote).await? {
-            return self.refresh(provider, existing).await;
+            return self.refresh(provider, existing, cancel).await;
         }
-        let entry = provider.stat(&remote.path, true, Lane::Interactive).await?;
+        let entry = until(
+            cancel.as_mut(),
+            provider.stat(&remote.path, true, Lane::Interactive),
+        )
+        .await?;
         if entry.kind == Kind::Dir {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
         let name = name_of(remote)?;
         let now = self.clock.now_ms();
         let base = self.paths.opened_dir();
-        let (path, file) = blocking(move || {
+        let (dir, path, file) = blocking(move || {
             let dir = unique_dir(&base, now)?;
             let path = dir.join(OsStr::from_bytes(&name));
             let file = std::fs::OpenOptions::new() // NOSONAR
                 .write(true)
                 .create_new(true)
                 .open(&path)?;
-            Ok((path, file))
+            Ok((dir, path, file))
         })
         .await?;
-        if let Err(e) = download(provider, remote, file, &path, entry.size).await {
-            self.discard_files(&path).await;
-            return Err(e);
-        }
-        self.insert(remote, &path).await
+        let unfinished = Unfinished(Some(dir));
+        download(provider, remote, file, &path, entry.size, cancel).await?;
+        let made = self.insert(remote, &path).await?;
+        unfinished.done();
+        Ok(made)
     }
 
     async fn reuse(&self, remote: &Uri) -> Result<Option<WorkingCopy>> {
@@ -197,12 +256,18 @@ impl WorkingCopies {
         }
     }
 
-    async fn refresh(&self, provider: &dyn Provider, c: WorkingCopy) -> Result<WorkingCopy> {
-        let entry = provider.stat(&c.remote.path, true, Lane::Interactive).await?;
-        let mut name = OsString::from(".");
-        name.push(c.local_path.file_name().unwrap_or_default());
-        name.push(".refresh");
-        let temp = c.local_path.with_file_name(name);
+    async fn refresh(
+        &self,
+        provider: &dyn Provider,
+        c: WorkingCopy,
+        mut cancel: Cancel<'_>,
+    ) -> Result<WorkingCopy> {
+        let entry = until(
+            cancel.as_mut(),
+            provider.stat(&c.remote.path, true, Lane::Interactive),
+        )
+        .await?;
+        let temp = refresh_path(&c.local_path);
         let path = temp.clone();
         let file = blocking(move || {
             Ok(std::fs::OpenOptions::new() // NOSONAR
@@ -212,16 +277,11 @@ impl WorkingCopies {
                 .open(path)?)
         })
         .await?;
-        let (from, to) = (temp.clone(), c.local_path.clone());
-        let fetched = match download(provider, &c.remote, file, &temp, entry.size).await {
-            Ok(()) => blocking(move || Ok(std::fs::rename(from, to)?)).await, // NOSONAR
-            Err(e) => Err(e),
-        };
-        if let Err(e) = fetched {
-            let path = temp.clone();
-            let _ = blocking(move || Ok(std::fs::remove_file(path)?)).await; // NOSONAR
-            return Err(e);
-        }
+        let unfinished = Unfinished(Some(temp.clone()));
+        download(provider, &c.remote, file, &temp, entry.size, cancel).await?;
+        let (from, to) = (temp, c.local_path.clone());
+        blocking(move || Ok(std::fs::rename(from, to)?)).await?; // NOSONAR
+        unfinished.done();
         self.refetched(c.id).await
     }
 
@@ -270,14 +330,10 @@ impl WorkingCopies {
     async fn discard_files(&self, file: &Path) {
         let (file, root) = (file.to_owned(), self.paths.opened_dir());
         let removed = blocking(move || {
-            let dir = file.parent().map(Path::to_owned);
-            match dir {
-                Some(d) if d.parent() == Some(root.as_path()) => {
-                    std::fs::remove_dir_all(d)?; // NOSONAR
-                }
-                _ => {
-                    let _ = std::fs::remove_file(&file); // NOSONAR
-                }
+            let _ = std::fs::remove_file(refresh_path(&file)); // NOSONAR
+            let _ = std::fs::remove_file(&file); // NOSONAR
+            if let Some(dir) = file.parent().filter(|d| d.parent() == Some(root.as_path())) {
+                let _ = std::fs::remove_dir(dir); // NOSONAR
             }
             Ok(())
         })
@@ -379,11 +435,14 @@ async fn download(
     file: std::fs::File,
     local: &Path,
     expected: Option<u64>,
+    cancel: Cancel<'_>,
 ) -> Result<()> {
     let fd = OwnedFd::from(file);
-    provider
-        .download_into(&remote.path, fd, ReadOptions::default(), no_progress())
-        .await?;
+    until(
+        cancel,
+        provider.download_into(&remote.path, fd, ReadOptions::default(), no_progress()),
+    )
+    .await?;
     let path = local.to_owned();
     let (size, _) = blocking(move || local_stamp(&path)).await?;
     if expected.is_some_and(|e| e != size) {
@@ -503,6 +562,129 @@ mod tests {
         assert!(r.wc.list().await.unwrap().is_empty());
     }
 
+    async fn cancel_while_downloading(r: &Rig, path: &str) -> Result<WorkingCopy> {
+        cancel_while(r, "download_into", path).await
+    }
+
+    async fn cancel_while(r: &Rig, op: &str, path: &str) -> Result<WorkingCopy> {
+        let hold = r.remote.hold_next(op, path);
+        let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+        let (wc, remote, at) = (r.wc.clone(), r.remote.clone(), uri(path));
+        let task = tokio::spawn(async move {
+            let until = async move {
+                let _ = cancelled.await;
+            };
+            wc.open_for_view_until(&remote, &at, until).await
+        });
+        hold.reached.await.unwrap();
+        cancel.send(()).unwrap();
+        let done = tokio::time::timeout(std::time::Duration::from_secs(10), task).await;
+        drop(hold.release);
+        done.expect("a cancelled open ends").unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_open_stops_its_download_and_leaves_nothing() {
+        let r = rig();
+        r.remote.add_file("disk.iso", &[7u8; 5000], 1000);
+        let e = cancel_while_downloading(&r, "disk.iso").await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Canceled);
+        let opened = AppPaths::new(r.home.path()).opened_dir();
+        assert_eq!(std::fs::read_dir(opened).unwrap().count(), 0, "no leftovers");
+        assert!(r.wc.list().await.unwrap().is_empty());
+        let again = r.wc.open_for_view(&r.remote, &uri("disk.iso")).await.unwrap();
+        assert_eq!(std::fs::read(&again.local_path).unwrap(), vec![7u8; 5000]);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_refresh_keeps_the_copy_it_had() {
+        let r = rig();
+        r.remote.add_file("pic.jpg", b"v1", 1000);
+        let v1 = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap();
+        r.remote.add_file("pic.jpg", b"version two", 2000);
+        let e = cancel_while_downloading(&r, "pic.jpg").await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Canceled);
+        assert_eq!(std::fs::read(&v1.local_path).unwrap(), b"v1");
+        let dir = v1.local_path.parent().unwrap();
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1, "no refresh leftovers");
+        assert_eq!(r.wc.list().await.unwrap(), vec![v1]);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_asking_the_server_ends_at_once() {
+        let r = rig();
+        r.remote.add_file("slow.bin", b"data", 1000);
+        let e = cancel_while(&r, "stat", "slow.bin").await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Canceled);
+        assert_eq!(downloads(&r), 0);
+        assert!(r.wc.list().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_asking_the_server_before_a_refresh_keeps_the_copy() {
+        let r = rig();
+        r.remote.add_file("pic.jpg", b"v1", 1000);
+        let v1 = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap();
+        r.remote.add_file("pic.jpg", b"version two", 2000);
+        let e = cancel_while(&r, "stat", "pic.jpg").await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Canceled);
+        assert_eq!(downloads(&r), 1);
+        assert_eq!(std::fs::read(&v1.local_path).unwrap(), b"v1");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_waiting_behind_another_open_ends_at_once() {
+        let r = rig();
+        r.remote.add_file("f", b"data", 1000);
+        let hold = r.remote.hold_next("stat", "f");
+        let first = spawn_open(&r, "f");
+        unhung(hold.reached).await.unwrap();
+        let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+        let u = uri("f");
+        let until = async move {
+            let _ = cancelled.await;
+        };
+        let mut second = std::pin::pin!(r.wc.open_for_view_until(&r.remote, &u, until));
+        assert!(futures_util::FutureExt::now_or_never(second.as_mut()).is_none());
+        cancel.send(()).unwrap();
+        assert_eq!(unhung(second).await.unwrap_err().kind, ErrorKind::Canceled);
+        drop(hold.release);
+        first.abort();
+    }
+
+    #[tokio::test]
+    async fn a_cancel_that_never_comes_lets_the_open_finish() {
+        let r = rig();
+        r.remote.add_file("notes.txt", b"hello", 1000);
+        let c =
+            r.wc.open_for_view_until(&r.remote, &uri("notes.txt"), std::future::pending())
+                .await
+                .unwrap();
+        assert_eq!(std::fs::read(&c.local_path).unwrap(), b"hello");
+    }
+
+    #[tokio::test]
+    async fn an_open_dropped_mid_download_leaves_no_partial_copy() {
+        let r = rig();
+        r.remote.add_file("movie.mkv", b"frames", 1);
+        let hold = r.remote.hold_next("download_into", "movie.mkv");
+        let wc = r.wc.clone();
+        let remote = r.remote.clone();
+        let opening = tokio::spawn(async move { wc.open_for_view(&remote, &uri("movie.mkv")).await });
+        hold.reached.await.unwrap();
+        let opened = AppPaths::new(r.home.path()).opened_dir();
+        assert_eq!(
+            std::fs::read_dir(&opened).unwrap().count(),
+            1,
+            "the copy is being made"
+        );
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        assert_eq!(std::fs::read_dir(&opened).unwrap().count(), 0, "no leftovers");
+        assert!(r.wc.list().await.unwrap().is_empty());
+        drop(hold.release);
+    }
+
     #[tokio::test]
     async fn opening_again_downloads_again_and_restarts_the_clock() {
         let r = rig();
@@ -519,6 +701,37 @@ mod tests {
         assert!(r.wc.expire().await.unwrap().is_empty());
         r.clock.advance(EXPIRY_MS);
         assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn expiry_keeps_files_saved_next_to_the_opened_copy() {
+        let r = rig();
+        r.remote.add_file("report.odt", b"hello", 5000);
+        let c = r.wc.open_for_view(&r.remote, &uri("report.odt")).await.unwrap();
+        let dir = c.local_path.parent().unwrap().to_owned();
+        std::fs::write(dir.join("edited.txt"), b"mine").unwrap();
+        std::fs::write(refresh_path(&c.local_path), b"half").unwrap();
+        r.clock.advance(EXPIRY_MS);
+        assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["edited.txt"], "only the opened copy and its marker go");
+        assert_eq!(std::fs::read(dir.join("edited.txt")).unwrap(), b"mine");
+    }
+
+    #[tokio::test]
+    async fn expiry_removes_the_folder_of_an_opened_copy_left_alone() {
+        let r = rig();
+        r.remote.add_file("report.odt", b"hello", 5000);
+        let c = r.wc.open_for_view(&r.remote, &uri("report.odt")).await.unwrap();
+        r.clock.advance(EXPIRY_MS);
+        assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+        let opened = AppPaths::new(r.home.path()).opened_dir();
+        assert!(!c.local_path.parent().unwrap().exists());
+        assert!(opened.exists(), "the Opened folder itself stays");
+        assert!(r.wc.list().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -574,6 +787,34 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(dir, [v.local_path.file_name().unwrap().to_owned()], "no leftover");
+    }
+
+    #[tokio::test]
+    async fn a_refresh_dropped_mid_download_leaves_the_previous_copy_whole() {
+        let r = rig();
+        r.remote.add_file("pic.jpg", b"v1", 1000);
+        let v = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap();
+        r.remote.add_file("pic.jpg", b"version two", 2000);
+        let hold = r.remote.hold_next("download_into", "pic.jpg");
+        let wc = r.wc.clone();
+        let remote = r.remote.clone();
+        let opening = tokio::spawn(async move { wc.open_for_view(&remote, &uri("pic.jpg")).await });
+        hold.reached.await.unwrap();
+        let folder = v.local_path.parent().unwrap();
+        assert_eq!(
+            std::fs::read_dir(folder).unwrap().count(),
+            2,
+            "the refresh is being made"
+        );
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        assert_eq!(std::fs::read(&v.local_path).unwrap(), b"v1");
+        let dir: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(dir, [v.local_path.file_name().unwrap().to_owned()], "no leftover");
+        drop(hold.release);
     }
 
     #[tokio::test]

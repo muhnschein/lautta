@@ -9,7 +9,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationKind;
 use crate::mime;
 use crate::ops::conflict as conflict_ops;
-use crate::ops::names::{keep_both_dir_name, keep_both_name, split_extension};
+use crate::ops::names::{keep_both_dir_name, keep_both_name, numbered, split_extension};
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::password::Password;
 use crate::provider::{list_all, Disposition, Lane, Provider, WriteOptions};
@@ -131,6 +131,14 @@ impl PendingPlans {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct DeleteSummary {
+    pub lost: usize,
+    pub name: String,
+    pub place: String,
+    pub trashed: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RenamePair {
     pub from: String,
@@ -250,6 +258,7 @@ pub struct ConflictEntry {
     pub source_look: RecentLook,
     pub destination_look: RecentLook,
     pub default_choice: ConflictChoice,
+    pub keep_both_name: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -388,6 +397,26 @@ fn left_out_items(root: &Uri, dest: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
 }
 
 impl Core {
+    pub fn delete_summary(&self, items: &[Uri]) -> DeleteSummary {
+        let (trashed, lost): (Vec<&Uri>, Vec<&Uri>) = items.iter().partition(|u| self.deletes_to_trash(u));
+        let place = match lost.split_first() {
+            Some((first, rest)) if rest.iter().all(|u| u.location == first.location) => {
+                self.locations.name(&first.location).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        let name = match lost.as_slice() {
+            [one] => one.name().map_or_else(|| place.clone(), display_name),
+            _ => String::new(),
+        };
+        DeleteSummary {
+            lost: lost.len(),
+            name,
+            place,
+            trashed: trashed.len(),
+        }
+    }
+
     pub fn display_path(&self, uri: &Uri) -> String {
         let mut parts = vec![self
             .location(&uri.location)
@@ -527,9 +556,11 @@ impl Core {
             .filter_map(|index| {
                 let item = &plan.items[index];
                 let conflict = item.conflict.clone()?;
+                let name = item.dst.name().unwrap_or_default();
                 Some(ConflictEntry {
                     index,
-                    name: item.dst.name().map(display_name).unwrap_or_default(),
+                    name: display_name(name),
+                    keep_both_name: display_name(&numbered(name, 2, item.kind == Kind::Dir)),
                     folder: self.display_folder(&item.dst),
                     source: item.src.to_string(),
                     destination: item.dst.to_string(),
