@@ -5,18 +5,18 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::org::recents::RecentKind;
 use crate::panics::catch;
 use crate::pdf_pages::{thumb_width, PageThumbs};
-use crate::provider::Lane;
+use crate::provider::{read_all, Lane, ReadHandle};
 use crate::uri::Uri;
 use lautta_pdf::{PdfDocument, RenderedPage, MAX_PDF_BYTES};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 
 pub use lautta_pdf::{Link, LinkTarget, OutlineItem, PageRect, PageSize, PdfError, TextHit};
 
-const KEPT_DOCUMENTS: usize = 2;
+const PAGE_RENDERS: usize = 2;
 pub const MAX_SEARCH_HITS: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +53,19 @@ pub struct OpenedPdf {
     pub size: Option<u64>,
     pub last_page: Option<usize>,
     pub outline: Vec<OutlineItem>,
+    pub hold: Arc<PdfHold>,
+}
+
+#[derive(Debug)]
+pub struct PdfHold {
+    uri: Uri,
+    doc: Arc<PdfDocument>,
+}
+
+impl Drop for PdfHold {
+    fn drop(&mut self) {
+        documents().retain(|(u, d, _)| !(u == &self.uri && Arc::ptr_eq(d, &self.doc)));
+    }
 }
 
 type Kept = Vec<(Uri, Arc<PdfDocument>, Arc<str>)>;
@@ -67,11 +80,12 @@ fn documents() -> MutexGuard<'static, Kept> {
     }
 }
 
-fn keep(uri: &Uri, doc: &Arc<PdfDocument>, version: &str) {
-    let mut kept = documents();
-    kept.retain(|(u, ..)| u != uri);
-    kept.insert(0, (uri.clone(), Arc::clone(doc), Arc::from(version)));
-    kept.truncate(KEPT_DOCUMENTS);
+fn keep(uri: &Uri, doc: &Arc<PdfDocument>, version: &str) -> PdfHold {
+    documents().insert(0, (uri.clone(), Arc::clone(doc), Arc::from(version)));
+    PdfHold {
+        uri: uri.clone(),
+        doc: Arc::clone(doc),
+    }
 }
 
 fn kept_version(uri: &Uri) -> Option<(Arc<PdfDocument>, Arc<str>)> {
@@ -81,8 +95,9 @@ fn kept_version(uri: &Uri) -> Option<(Arc<PdfDocument>, Arc<str>)> {
         .map(|(_, d, v)| (Arc::clone(d), Arc::clone(v)))
 }
 
-fn forget(doc: &Arc<PdfDocument>) {
-    documents().retain(|(_, d, _)| !Arc::ptr_eq(d, doc));
+fn page_gate() -> Arc<Semaphore> {
+    static GATE: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    Arc::clone(GATE.get_or_init(|| Arc::new(Semaphore::new(PAGE_RENDERS))))
 }
 
 fn page_thumbs() -> &'static PageThumbs {
@@ -229,21 +244,52 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))
 }
 
-fn caught<T>(
-    work: impl FnOnce() -> std::result::Result<T, PdfError>,
-    lost: impl FnOnce(),
-) -> std::result::Result<T, PdfError> {
-    catch(work).unwrap_or_else(|_| {
-        lost();
-        Err(PdfError::Invalid)
-    })
+fn caught<T>(work: impl FnOnce() -> std::result::Result<T, PdfError>) -> std::result::Result<T, PdfError> {
+    catch(work).unwrap_or(Err(PdfError::Invalid))
 }
 
 async fn run_on<T: Send + 'static>(
     doc: Arc<PdfDocument>,
     work: impl FnOnce(&PdfDocument) -> std::result::Result<T, PdfError> + Send + 'static,
 ) -> std::result::Result<T, PdfFailure> {
-    Ok(blocking(move || caught(|| work(&doc), || forget(&doc))).await??)
+    Ok(blocking(move || caught(|| work(&doc))).await??)
+}
+
+struct Dropped(Arc<AtomicBool>);
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+async fn run_holding<T: Send + 'static>(
+    turn: OwnedSemaphorePermit,
+    doc: Arc<PdfDocument>,
+    work: impl FnOnce(&PdfDocument) -> std::result::Result<T, PdfError> + Send + 'static,
+) -> std::result::Result<T, PdfFailure> {
+    let gone = Arc::new(AtomicBool::new(false));
+    let _asker = Dropped(Arc::clone(&gone));
+    let done = blocking(move || {
+        let _turn = turn;
+        (!gone.load(Ordering::Relaxed)).then(|| caught(|| work(&doc)))
+    })
+    .await?;
+    Ok(done.ok_or_else(|| Error::kind(ErrorKind::Canceled))??)
+}
+
+async fn turn(gate: Arc<Semaphore>) -> Result<OwnedSemaphorePermit> {
+    gate.acquire_owned()
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))
+}
+
+async fn read_pdf(handle: &dyn ReadHandle, max: u64) -> std::result::Result<Vec<u8>, PdfFailure> {
+    let bytes = read_all(handle, max.saturating_add(1)).await?;
+    if bytes.len() as u64 > max {
+        return Err(PdfError::TooLarge.into());
+    }
+    Ok(bytes)
 }
 
 impl Core {
@@ -261,7 +307,7 @@ impl Core {
             return Err(PdfError::TooLarge.into());
         }
         let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
-        let bytes = crate::provider::read_all(handle.as_ref(), MAX_PDF_BYTES).await?;
+        let bytes = read_pdf(handle.as_ref(), MAX_PDF_BYTES).await?;
         let password = password.map(str::to_owned);
         let (doc, outline) = blocking(move || {
             let parse = || {
@@ -274,10 +320,10 @@ impl Core {
                     (Arc::new(d), outline)
                 })
             };
-            caught(parse, || ())
+            caught(parse)
         })
         .await??;
-        keep(uri, &doc, &version_of(uri, &entry));
+        let hold = Arc::new(keep(uri, &doc, &version_of(uri, &entry)));
         self.note_viewed(uri, RecentKind::Previewed);
         let last_page = self
             .recents
@@ -293,6 +339,7 @@ impl Core {
             size: entry.size,
             last_page,
             outline,
+            hold,
         })
     }
 
@@ -309,7 +356,8 @@ impl Core {
         page: usize,
         width: u32,
     ) -> std::result::Result<RenderedPage, PdfFailure> {
-        self.on_document(uri, move |doc| doc.render(page, width)).await
+        let turn = turn(page_gate()).await?;
+        run_holding(turn, self.pdf_document(uri)?, move |d| d.render(page, width)).await
     }
 
     pub async fn pdf_page_thumb(
@@ -318,12 +366,16 @@ impl Core {
         page: usize,
         width: u32,
     ) -> std::result::Result<Arc<RenderedPage>, PdfFailure> {
-        let (doc, version) = self.pdf_document_version(uri).await?;
-        let size = *doc.page_sizes().get(page).ok_or(PdfError::NoSuchPage)?;
-        let width = thumb_width(size, width);
+        let (width, version) = {
+            let (doc, version) = pdf_document_version(uri)?;
+            let size = *doc.page_sizes().get(page).ok_or(PdfError::NoSuchPage)?;
+            (thumb_width(size, width), version)
+        };
+        let uri = uri.clone();
         page_thumbs()
-            .make(version, page, width, move || {
-                run_on(doc, move |d| d.render(page, width))
+            .make(version, page, width, move |turn| async move {
+                let (doc, _) = pdf_document_version(&uri)?;
+                run_holding(turn, doc, move |d| d.render(page, width)).await
             })
             .await
     }
@@ -358,33 +410,30 @@ impl Core {
         uri: &Uri,
         work: impl FnOnce(&PdfDocument) -> std::result::Result<T, PdfError> + Send + 'static,
     ) -> std::result::Result<T, PdfFailure> {
-        run_on(self.pdf_document(uri).await?, work).await
+        run_on(self.pdf_document(uri)?, work).await
     }
 
-    async fn pdf_document(&self, uri: &Uri) -> std::result::Result<Arc<PdfDocument>, PdfFailure> {
-        Ok(self.pdf_document_version(uri).await?.0)
+    fn pdf_document(&self, uri: &Uri) -> std::result::Result<Arc<PdfDocument>, PdfFailure> {
+        Ok(pdf_document_version(uri)?.0)
     }
+}
 
-    async fn pdf_document_version(
-        &self,
-        uri: &Uri,
-    ) -> std::result::Result<(Arc<PdfDocument>, Arc<str>), PdfFailure> {
-        if let Some(found) = kept_version(uri) {
-            return Ok(found);
-        }
-        self.open_pdf(uri, None).await?;
-        kept_version(uri).ok_or(PdfFailure::File(Error::kind(ErrorKind::Internal)))
-    }
+fn pdf_document_version(uri: &Uri) -> std::result::Result<(Arc<PdfDocument>, Arc<str>), PdfFailure> {
+    kept_version(uri).ok_or(PdfFailure::File(Error::kind(ErrorKind::Canceled)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        caught, forget, keep, kept_version, parse_page_id, pdf_error_name, run_on, search_pages, HitArea,
-        PageHits, PageRect, PdfDocument, PdfError, PdfFailure, PdfSearchResults, TextHit,
+        caught, keep, kept_version, page_gate, parse_page_id, pdf_error_name, read_pdf, run_holding, run_on,
+        search_pages, HitArea, PageHits, PageRect, PdfDocument, PdfError, PdfFailure, PdfSearchResults,
+        TextHit, PAGE_RENDERS,
     };
+    use crate::error::Result as FileResult;
+    use crate::provider::ReadHandle;
     use crate::uri::Uri;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::future::Future;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
     fn kept(uri: &Uri) -> Option<Arc<PdfDocument>> {
@@ -595,75 +644,61 @@ mod tests {
     }
 
     #[test]
-    fn two_documents_are_kept_newest_first() {
+    fn a_document_is_kept_while_held_and_the_newest_open_wins() {
         let _turn = KEPT_LIST.blocking_lock();
-        let doc = parse;
-        let (a, b, c) = (
+        let (a, b) = (
             Uri::parse("lautta://kept-test/a.pdf").unwrap(),
             Uri::parse("lautta://kept-test/b.pdf").unwrap(),
-            Uri::parse("lautta://kept-test/c.pdf").unwrap(),
         );
-        keep(&a, &doc(1), "a1");
-        keep(&b, &doc(2), "b2");
-        keep(&a, &doc(3), "a3");
+        let first = keep(&a, &parse(1), "a1");
+        let other = keep(&b, &parse(2), "b2");
+        let second = keep(&a, &parse(3), "a3");
+        assert_eq!(kept(&a).unwrap().page_sizes()[0].width, 3.0, "the newest open");
+        assert_eq!(&*kept_version(&a).unwrap().1, "a3", "the version comes with it");
+        drop(second);
         assert_eq!(
             kept(&a).unwrap().page_sizes()[0].width,
-            3.0,
-            "replaced, not added"
+            1.0,
+            "an older open still held is used again"
         );
-        assert_eq!(kept(&b).unwrap().page_sizes()[0].width, 2.0);
-        assert_eq!(&*kept_version(&a).unwrap().1, "a3", "the version comes with it");
-        keep(&c, &doc(4), "c4");
-        assert!(kept(&b).is_none(), "the oldest goes");
-        assert!(kept(&a).is_some() && kept(&c).is_some());
+        drop(first);
+        assert!(kept(&a).is_none(), "nothing held, nothing kept");
+        assert!(kept(&b).is_some(), "other documents stay");
+        drop(other);
+        assert!(kept(&b).is_none());
+    }
+
+    #[test]
+    fn letting_go_of_an_older_open_leaves_the_newer_one() {
+        let _turn = KEPT_LIST.blocking_lock();
+        let a = Uri::parse("lautta://kept-test/older.pdf").unwrap();
+        let old = keep(&a, &parse(1), "v");
+        let newer = parse(2);
+        let _new = keep(&a, &newer, "v");
+        drop(old);
+        assert!(kept(&a).is_some_and(|d| Arc::ptr_eq(&d, &newer)));
     }
 
     #[test]
     fn a_panic_is_a_pdf_that_cannot_be_read() {
-        let lost = AtomicUsize::new(0);
-        let note = || {
-            lost.fetch_add(1, Ordering::Relaxed);
-        };
         assert_eq!(
-            caught(|| -> Result<u8, PdfError> { panic!("hayro tripped") }, note),
+            caught(|| -> Result<u8, PdfError> { panic!("hayro tripped") }),
             Err(PdfError::Invalid)
         );
-        assert_eq!(lost.load(Ordering::Relaxed), 1, "told once");
-        assert_eq!(caught(|| Ok(7), note), Ok(7));
+        assert_eq!(caught(|| Ok(7)), Ok(7));
         assert_eq!(
-            caught(|| Err::<u8, _>(PdfError::NoSuchPage), note),
+            caught(|| Err::<u8, _>(PdfError::NoSuchPage)),
             Err(PdfError::NoSuchPage),
             "the work's own error is kept"
-        );
-        assert_eq!(lost.load(Ordering::Relaxed), 1, "only a panic is told");
-    }
-
-    #[test]
-    fn forgetting_a_parse_leaves_the_others_and_a_newer_one() {
-        let _turn = KEPT_LIST.blocking_lock();
-        let a = Uri::parse("lautta://forget-test/a.pdf").unwrap();
-        let b = Uri::parse("lautta://forget-test/b.pdf").unwrap();
-        let old = parse(1);
-        keep(&a, &old, "v");
-        keep(&b, &parse(2), "v");
-        forget(&old);
-        assert!(kept(&a).is_none());
-        assert!(kept(&b).is_some(), "other documents stay");
-        let newer = parse(3);
-        keep(&a, &newer, "v");
-        forget(&old);
-        assert!(
-            kept(&a).is_some_and(|d| Arc::ptr_eq(&d, &newer)),
-            "a newer parse of the file stays"
         );
     }
 
     #[tokio::test]
-    async fn a_panic_on_a_kept_document_is_an_error_and_forgets_it() {
+    async fn a_panic_on_a_kept_document_is_an_error_and_the_document_stays() {
         let _turn = KEPT_LIST.lock().await;
         let u = Uri::parse("lautta://forget-test/c.pdf").unwrap();
         let doc = parse(5);
-        keep(&u, &doc, "v");
+        let _held = keep(&u, &doc, "v");
         let res = run_on(Arc::clone(&doc), |_| -> Result<(), PdfError> {
             panic!("hayro tripped")
         })
@@ -673,9 +708,139 @@ mod tests {
             Err(PdfFailure::Pdf(PdfError::Invalid)),
             "what the viewer shows as unreadable"
         );
-        assert!(kept(&u).is_none(), "parsed again on the next request");
-        keep(&u, &doc, "v");
+        assert!(
+            kept(&u).is_some_and(|d| Arc::ptr_eq(&d, &doc)),
+            "no reopen, no lost password"
+        );
         assert_eq!(run_on(Arc::clone(&doc), |d| Ok(d.page_count())).await, Ok(1));
-        assert!(kept(&u).is_some(), "kept while nothing panics");
+    }
+
+    #[tokio::test]
+    async fn a_dropped_render_keeps_its_turn_until_it_ends() {
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        let turn = Arc::clone(&gate).acquire_owned().await.unwrap();
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let render = tokio::spawn(run_holding(turn, parse(1), move |_| {
+            let _ = started.send(());
+            let _ = released.recv();
+            Ok(())
+        }));
+        has_started.await.unwrap();
+        render.abort();
+        assert!(render.await.unwrap_err().is_cancelled());
+        assert_eq!(gate.available_permits(), 0, "the render still runs");
+        release.send(()).unwrap();
+        let back = tokio::time::timeout(std::time::Duration::from_secs(10), gate.acquire()).await;
+        assert!(back.is_ok(), "the turn comes back once the render ends");
+    }
+
+    #[test]
+    fn a_render_dropped_before_it_starts_never_runs() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_time()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let gate = Arc::new(tokio::sync::Semaphore::new(1));
+            let (release, released) = std::sync::mpsc::channel::<()>();
+            let busy = tokio::task::spawn_blocking(move || {
+                let _ = released.recv();
+            });
+            let ran = Arc::new(AtomicBool::new(false));
+            let turn = Arc::clone(&gate).acquire_owned().await.unwrap();
+            let mut render = Box::pin(run_holding(turn, parse(1), {
+                let ran = Arc::clone(&ran);
+                move |_| {
+                    ran.store(true, Ordering::SeqCst);
+                    Ok(())
+                }
+            }));
+            let first = std::future::poll_fn(|cx| std::task::Poll::Ready(render.as_mut().poll(cx))).await;
+            assert!(first.is_pending(), "queued behind the busy thread");
+            drop(render);
+            release.send(()).unwrap();
+            busy.await.unwrap();
+            let back = tokio::time::timeout(std::time::Duration::from_secs(10), gate.acquire()).await;
+            assert!(back.is_ok(), "the turn comes back");
+            assert!(
+                !ran.load(Ordering::SeqCst),
+                "dropped while waiting, so never drawn"
+            );
+        });
+    }
+
+    #[tokio::test]
+    async fn a_panic_while_drawing_is_an_unreadable_page_and_gives_the_turn_back() {
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        let turn = Arc::clone(&gate).acquire_owned().await.unwrap();
+        let res = run_holding(turn, parse(1), |_| -> Result<(), PdfError> {
+            panic!("hayro tripped")
+        })
+        .await;
+        assert_eq!(res, Err(PdfFailure::Pdf(PdfError::Invalid)));
+        assert_eq!(gate.available_permits(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nothing_draws_while_every_page_turn_is_taken() {
+        use lautta_pdf::sample::{build, page};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("Documents")).unwrap();
+        std::fs::write(
+            dir.path().join("Documents/gate.pdf"),
+            build(&[page(100, 200, "")]),
+        )
+        .unwrap();
+        let paths = crate::paths::AppPaths::new(dir.path());
+        let registry =
+            crate::locations::LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
+        let core = crate::app::Core::open_with(paths, registry).await.unwrap();
+        let u = Uri::parse("lautta://user-documents/gate.pdf").unwrap();
+        let _open = core.open_pdf(&u, None).await.unwrap();
+        let taken = page_gate()
+            .acquire_many_owned(u32::try_from(PAGE_RENDERS).unwrap())
+            .await
+            .unwrap();
+        let mut drawing = Box::pin(core.pdf_page(&u, 0, 10));
+        let waited = tokio::time::timeout(std::time::Duration::from_millis(300), drawing.as_mut()).await;
+        assert!(waited.is_err(), "drawn without a turn");
+        drop(taken);
+        let drawn = tokio::time::timeout(std::time::Duration::from_secs(10), drawing).await;
+        assert!(drawn.is_ok_and(|p| p.is_ok()), "drawn once a turn is free");
+    }
+
+    struct Bytes(Vec<u8>, Option<u64>);
+
+    #[async_trait::async_trait]
+    impl ReadHandle for Bytes {
+        fn size(&self) -> Option<u64> {
+            self.1
+        }
+
+        async fn read_at(&self, offset: u64, max: usize) -> FileResult<Vec<u8>> {
+            let start = usize::try_from(offset).unwrap().min(self.0.len());
+            Ok(self.0[start..(start + max).min(self.0.len())].to_vec())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pdf_longer_than_the_limit_is_too_large_whatever_its_size_said() {
+        for said in [None, Some(5), Some(11)] {
+            assert_eq!(
+                read_pdf(&Bytes(vec![b' '; 11], said), 10).await,
+                Err(PdfFailure::Pdf(PdfError::TooLarge)),
+                "{said:?}"
+            );
+        }
+        assert_eq!(
+            read_pdf(&Bytes(vec![b' '; 10], None), 10).await.unwrap().len(),
+            10
+        );
+        assert!(matches!(
+            read_pdf(&Bytes(Vec::new(), None), 10).await,
+            Ok(b) if b.is_empty()
+        ));
     }
 }

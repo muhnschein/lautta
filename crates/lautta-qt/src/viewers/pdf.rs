@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::images::{finished, on_cancel, Reply};
+use super::images::{finished, spawn_cancellable, Reply};
 use super::{parse_uri, qstr, run_then};
 use crate::json::to_json;
 use crate::runtime::{core, handle};
 use lautta_core::app::Core;
 use lautta_core::app_pdf::{
     parse_page_id, pdf_error_name, Link, LinkTarget, OpenedPdf, OutlineItem, PageHits, PageSize, PdfError,
-    PdfFailure, PdfSearchResults,
+    PdfFailure, PdfHold, PdfSearchResults,
 };
 use lautta_core::pdf_pages::{sheet_ratio, MAX_PAGE_THUMB_WIDTH};
 use qmetaobject::prelude::*;
@@ -61,6 +61,7 @@ pub struct PdfDocument {
     hitsJson: qt_method!(fn(&self, index: i32) -> QString),
 
     pages: Vec<PageSize>,
+    hold: Option<Arc<PdfHold>>,
     generation: u64,
     results: PdfSearchResults,
     search_generation: u64,
@@ -179,6 +180,7 @@ impl PdfDocument {
                 self.outline = qstr(&outline_json(&pdf.outline));
                 self.sheetRatio = f64::from(sheet_ratio(&pdf.pages));
                 self.pages = pdf.pages;
+                self.hold = Some(pdf.hold);
             }
             Err(PdfFailure::Pdf(PdfError::Encrypted)) => {
                 self.problem = qstr(pdf_error_name(PdfError::Encrypted));
@@ -197,6 +199,7 @@ impl PdfDocument {
         self.pageCount = 0;
         self.size = -1.0;
         self.pages.clear();
+        self.hold = None;
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
         self.problem = QString::default();
@@ -347,7 +350,7 @@ pub(crate) fn page_request(core: Arc<Core>, id: &str, width: i32, req: u64, repl
         .ok()
         .filter(|w| *w > 0)
         .unwrap_or(DEFAULT_PAGE_WIDTH);
-    let task = handle().spawn(async move {
+    spawn_cancellable(req, async move {
         let res = core.pdf_page(&uri, page, width).await;
         finished(req);
         match res {
@@ -358,8 +361,6 @@ pub(crate) fn page_request(core: Arc<Core>, id: &str, width: i32, req: u64, repl
             Err(f) => reply.fail(&failure_text(&f)),
         }
     });
-    let abort = task.abort_handle();
-    on_cancel(req, Box::new(move || abort.abort()));
 }
 
 pub(crate) fn thumb_request(core: Arc<Core>, id: &str, width: i32, req: u64, reply: Reply) {
@@ -371,7 +372,7 @@ pub(crate) fn thumb_request(core: Arc<Core>, id: &str, width: i32, req: u64, rep
         .ok()
         .filter(|w| *w > 0)
         .unwrap_or(MAX_PAGE_THUMB_WIDTH);
-    let task = handle().spawn(async move {
+    spawn_cancellable(req, async move {
         let res = core.pdf_page_thumb(&uri, page, width).await;
         finished(req);
         match res {
@@ -382,6 +383,4 @@ pub(crate) fn thumb_request(core: Arc<Core>, id: &str, width: i32, req: u64, rep
             Err(f) => reply.fail(&failure_text(&f)),
         }
     });
-    let abort = task.abort_handle();
-    on_cancel(req, Box::new(move || abort.abort()));
 }

@@ -19,6 +19,11 @@
 - Leaving a compressed file while a big file inside it is being unpacked stops the unpacking at once, so the next file opens right away. ([#610])
 - Zip and 7z files with more than 300,000 files inside are refused with a message, as tar files already were, instead of filling the phone's memory. ([#610])
 - Links to folders inside Zip and 7z files now show and open as folders, and Lautta no longer quits when it lists a folder through one. ([#610])
+- Flicking fast through a big PDF no longer starts drawing every page that goes by, so the page you stop at shows sooner and the phone stays responsive. ([#607])
+- Lautta gives back a PDF's memory as soon as you leave it, and no longer keeps a little memory for each picture or PDF page that loads very quickly. ([#607])
+- When one page of a PDF can't be shown, the other pages still show, also in a password-protected PDF. ([#607])
+- A PDF over 200 MB on a server that reports a wrong size now says it is too large to show, instead of saying it has no pages. ([#607])
+- A PDF you move or rename in Lautta still opens at the page where you stopped reading. ([#607])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -33,6 +38,7 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#607]: https://github.com/muhnschein/lautta/pull/607
 [#610]: https://github.com/muhnschein/lautta/pull/610
 
 ## 1.1.2
