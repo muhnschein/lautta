@@ -127,6 +127,16 @@ jobs:
       - name: Harbour validator, installability, QML on the target
         run: make check-rpm
 
+  changelog:
+    name: Changelog fragments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - run: make changelog-check
+
   zizmor:
     name: Workflow audit (zizmor, offline)
     runs-on: ubuntu-24.04
