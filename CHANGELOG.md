@@ -20,7 +20,7 @@
 - When one page of a PDF can't be shown, the other pages still show, also in a password-protected PDF. ([#607])
 - A PDF over 200 MB on a server that reports a wrong size now says it is too large to show, instead of saying it has no pages. ([#607])
 - A PDF you move or rename in Lautta still opens at the page where you stopped reading. ([#607])
-- Fast search on a server with very long folder names no longer fails with "Arguments too large" while it looks for changes. ([#OPTB])
+- Fast search on a server with very long folder names no longer fails with "Arguments too large" while it looks for changes. ([#619])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -36,6 +36,7 @@
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
 [#607]: https://github.com/muhnschein/lautta/pull/607
+[#619]: https://github.com/muhnschein/lautta/pull/619
 
 ## 1.1.2
 
