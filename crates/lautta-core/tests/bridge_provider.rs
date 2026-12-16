@@ -253,8 +253,10 @@ async fn every_request_carries_a_lane_hint() {
     provider.stat(&p("d/f"), true, Lane::Bulk).await.unwrap();
     provider.stat(&p("d/f"), true, Lane::Interactive).await.unwrap();
     list_all(&provider, &p("d"), Lane::Bulk).await.unwrap();
-    drop(provider.open_read(&p("d/f"), Lane::Stream).await.unwrap());
-    drop(provider.open_read(&p("d/f"), Lane::Interactive).await.unwrap());
+    for lane in [Lane::Stream, Lane::Interactive] {
+        let handle = provider.open_read(&p("d/f"), lane).await.unwrap();
+        assert_eq!(handle.read_at(0, 1).await.unwrap(), b"d");
+    }
     let lanes = |m: &str| {
         rig.fake
             .calls_of(m)
@@ -262,7 +264,11 @@ async fn every_request_carries_a_lane_hint() {
             .map(|c| c.lane)
             .collect::<Vec<_>>()
     };
-    assert_eq!(lanes("Stat"), vec!["bulk", "interactive"]);
+    assert_eq!(
+        lanes("Stat"),
+        vec!["bulk", "interactive", "stream", "interactive"],
+        "an open reads the file's stamp on its own lane"
+    );
     assert_eq!(lanes("List"), vec!["bulk"]);
     assert_eq!(lanes("OpenRead"), vec!["stream", "interactive"]);
 }
@@ -445,6 +451,66 @@ async fn a_lost_handle_of_a_file_that_changed_size_is_not_read_again() {
     eventually("the new handle to close", || rig.fake.open_handles() == 1).await;
     assert_eq!(
         handle.read_at(3, 4).await.unwrap_err().kind,
+        ErrorKind::ConnectionLost
+    );
+}
+
+#[tokio::test]
+async fn a_lost_handle_of_a_file_rewritten_with_the_same_size_is_not_read_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    assert_eq!(handle.read_at(0, 1).await.unwrap(), b"0");
+    rig.fake.lose_server_connections();
+    rig.fake.put_file("account:1", b"v.bin", b"abcdefghij");
+    rig.fake.set_mtime("account:1", b"v.bin", 1_800_000_000_000);
+    let err = handle.read_at(1, 4).await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::ConnectionLost);
+    eventually("the new handle to close", || rig.fake.open_handles() == 1).await;
+}
+
+#[tokio::test]
+async fn a_lost_handle_of_a_file_the_server_could_not_stat_is_not_read_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    rig.fake.fail_next("Stat", "NotFound", "gone");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    assert_eq!(handle.read_at(0, 1).await.unwrap(), b"0");
+    rig.fake.lose_server_connections();
+    assert_eq!(
+        handle.read_at(1, 4).await.unwrap_err().kind,
+        ErrorKind::ConnectionLost
+    );
+}
+
+#[tokio::test]
+async fn a_lost_handle_of_a_file_the_server_can_no_longer_stat_is_not_read_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    assert_eq!(handle.read_at(0, 1).await.unwrap(), b"0");
+    rig.fake.lose_server_connections();
+    rig.fake.fail_next("Stat", "NotFound", "gone");
+    assert_eq!(
+        handle.read_at(1, 4).await.unwrap_err().kind,
+        ErrorKind::ConnectionLost
+    );
+}
+
+#[tokio::test]
+async fn a_lost_handle_of_a_file_without_date_or_tag_is_not_read_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    rig.fake.set_mtime("account:1", b"v.bin", -1);
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    assert_eq!(handle.read_at(0, 1).await.unwrap(), b"0");
+    rig.fake.lose_server_connections();
+    assert_eq!(
+        handle.read_at(1, 4).await.unwrap_err().kind,
         ErrorKind::ConnectionLost
     );
 }

@@ -35,12 +35,15 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        App.setSetting("recently_deleted", JSON.stringify(false))
         pageStack.push(dialogComponent, { "uris": ["lautta://user-documents/Uni/thesis.odt"] }, PageStackAction.Immediate)
         var dialog = pageStack.currentPage
         var header = findAll(dialog, function(x) { return x.defaultAcceptText !== undefined }, [])
         expect(header.length === 1, "one dialog header")
-        if (header.length !== 1)
+        if (header.length !== 1) {
+            App.setSetting("recently_deleted", JSON.stringify(true))
             return
+        }
         expect(either(header[0].title, "Delete permanently?", "lautta-delete-permanent-title"), "the question: " + header[0].title)
         expect(either(header[0].acceptText, "Delete", "lautta-delete-permanent-accept"), "accept is Delete: " + header[0].acceptText)
         expect(header[0].cancelText === header[0].defaultCancelText, "Silica's cancel text")
@@ -56,6 +59,12 @@ ApplicationWindow {
         var many = dialog.message()
         expect(many === "lautta-delete-permanent-many" || (many.indexOf("3 items") >= 0 && many.indexOf("Documents") >= 0),
                "counts the items: " + many)
+        App.setSetting("recently_deleted", JSON.stringify(true))
+        dialog.uris = ["lautta://user-documents/a", "lautta://user-documents/b"]
+        var kept = dialog.message()
+        expect(kept === "lautta-delete-permanent-rest-trash"
+               || (kept.indexOf("2 other items") >= 0 && kept.indexOf("Trash") >= 0 && kept.indexOf("can't be undone") < 0),
+               "items going to Trash are not called lost: " + kept)
         dialog.uris = []
         expect(!dialog.canAccept, "nothing to delete can't be accepted")
         reachedEnd = true

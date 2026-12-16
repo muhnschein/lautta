@@ -16,7 +16,7 @@ ListItem {
         itemsFailed: 0, direction: "local", destName: "", destUri: "", finishedMs: -1, questions: 0, progress: 0
     })
     readonly property bool finished: row.group === "history"
-    readonly property bool hasProgress: (row.group === "active" && row.state !== "scanning") || row.group === "paused"
+    readonly property bool hasProgress: row.group === "active" || row.group === "paused"
     readonly property var r: ({
         group: row.group, dateGroup: row.dateGroup, kind: row.kind, state: row.state, title: row.title,
         direction: row.direction, waitReason: row.waitReason, bytesDone: row.bytesDone, bytesTotal: row.bytesTotal,

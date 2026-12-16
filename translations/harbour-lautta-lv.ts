@@ -1048,14 +1048,6 @@
             <numerusform>Vajadzīga atbilde: %n konfliktu</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Pārskata… %n vienums</numerusform>
-            <numerusform>Pārskata… %n vienumi</numerusform>
-            <numerusform>Pārskata… %n vienumu</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Rindā</translation>
@@ -2857,6 +2849,22 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Nevar atvērt šo datni. Tā ir saspiesta veidā, ko Lautta nevar nolasīt.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n vienums tiks izdzēsts. To nevar atsaukt.</numerusform>
+            <numerusform>%n vienumi tiks izdzēsti. To nevar atsaukt.</numerusform>
+            <numerusform>%n vienumu tiks izdzēsts. To nevar atsaukt.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Vēl %n vienums tiks pārvietots uz miskasti.</numerusform>
+            <numerusform>Vēl %n vienumi tiks pārvietoti uz miskasti.</numerusform>
+            <numerusform>Vēl %n vienumu tiks pārvietots uz miskasti.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

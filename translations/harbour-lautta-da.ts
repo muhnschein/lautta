@@ -1019,13 +1019,6 @@
             <numerusform>Kræver svar: %n konflikter</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Gennemgår… %n element</numerusform>
-            <numerusform>Gennemgår… %n elementer</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>I kø</translation>
@@ -2798,6 +2791,20 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Kan ikke åbne denne fil. Den er pakket på en måde, som Lautta ikke kan læse.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n element slettes. Det kan ikke fortrydes.</numerusform>
+            <numerusform>%n elementer slettes. Det kan ikke fortrydes.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n andet element flyttes til papirkurven.</numerusform>
+            <numerusform>%n andre elementer flyttes til papirkurven.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>
