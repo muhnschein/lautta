@@ -170,6 +170,51 @@ fn register_remote(h: &Home) -> tempfile::TempDir {
 }
 
 #[tokio::test]
+async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
+    let h = home().await;
+    let _remote = register_remote(&h);
+    let summary = |uris: &[&str]| {
+        let items: Vec<Uri> = uris.iter().map(|u| uri(u)).collect();
+        let s = h.core.delete_summary(&items);
+        (s.lost, s.name, s.place, s.trashed)
+    };
+    let named = |n: usize, name: &str, place: &str, t: usize| (n, name.to_owned(), place.to_owned(), t);
+    assert_eq!(
+        summary(&[
+            "lautta://user-documents/a.txt",
+            "lautta://nas/b.txt",
+            "lautta://nas/c.txt"
+        ]),
+        named(2, "", "NAS", 1),
+        "the phone file goes to Trash"
+    );
+    assert_eq!(
+        summary(&["lautta://user-documents/a.txt", "lautta://nas/d/b.txt"]),
+        named(1, "b.txt", "NAS", 1),
+        "the one lost item is named, not the first one"
+    );
+    assert_eq!(
+        summary(&["lautta://nas/"]),
+        named(1, "NAS", "NAS", 0),
+        "a top folder goes by its place"
+    );
+    assert_eq!(summary(&["lautta://user-documents/a.txt"]), named(0, "", "", 1));
+    assert_eq!(summary(&[]), named(0, "", "", 0));
+    let mut settings = h.core.settings();
+    settings.recently_deleted = false;
+    h.core.apply_settings(settings);
+    assert_eq!(
+        summary(&["lautta://user-documents/a.txt", "lautta://nas/b.txt"]),
+        named(2, "", "", 0),
+        "with the Trash off both are lost, from two places"
+    );
+    assert_eq!(
+        summary(&["lautta://user-documents/a.txt", "lautta://user-documents/x/b.txt"]),
+        named(2, "", "Documents", 0)
+    );
+}
+
+#[tokio::test]
 async fn compress_to_a_remote_destination_goes_through_a_pipe() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");

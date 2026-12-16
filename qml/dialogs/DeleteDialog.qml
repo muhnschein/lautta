@@ -2,7 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
-import "../components/Args.js" as Args
+import "../components/DeleteText.js" as DeleteText
 
 Dialog {
     id: dialog
@@ -10,14 +10,9 @@ Dialog {
     property var uris: []
 
     readonly property int count: uris ? uris.length : 0
-    readonly property string place: count > 0 ? App.locationName(uris[0]) : ""
 
     function message() {
-        if (count === 1)
-            //% "“%1” will be deleted from %2. This can't be undone."
-            return Args.fill(qsTrId("lautta-delete-permanent-one"), App.nameOf(uris[0]), place)
-        //% "%n items will be deleted from %1. This can't be undone."
-        return qsTrId("lautta-delete-permanent-many", count).arg(place)
+        return DeleteText.message(JSON.parse(Operations.deleteSummary(JSON.stringify(uris))))
     }
 
     allowedOrientations: Orientation.All

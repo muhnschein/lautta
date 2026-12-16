@@ -20,6 +20,13 @@
 - When one page of a PDF can't be shown, the other pages still show, also in a password-protected PDF. ([#607])
 - A PDF over 200 MB on a server that reports a wrong size now says it is too large to show, instead of saying it has no pages. ([#607])
 - A PDF you move or rename in Lautta still opens at the page where you stopped reading. ([#607])
+- Opening the details of a very large copy, such as 20,000 files, no longer freezes Lautta until the system says it is not responding. ([#613])
+- If a file on a server changes while the connection is down, Lautta stops reading it and says so, instead of quietly mixing old and new parts. ([#613])
+- Moving an item to Trash that something else already removed now counts as done instead of failing. ([#613])
+- Copy progress and speed keep updating after the phone's clock is set back. ([#613])
+- When an opened copy of a server file expires, files you saved next to it in the same folder are kept. ([#613])
+- Leftover temporary files from a copy or a rename that was cut short are cleaned up, and a file such a rename left hidden on a memory card comes back under its name. ([#613])
+- Deleting a mix of phone and server items now says how many are deleted for good, from where, and how many go to Trash. ([#613])
 - When netvfs is removed while Lautta is open, Lautta goes back to working on its own in about half a minute, instead of showing "Network locations are unavailable" for good. If netvfs stays installed but stops answering, Lautta tries five times and then waits until you tap Retry or come back to the app, instead of trying every 15 seconds. ([#608])
 - Lautta without netvfs no longer looks for it every 30 seconds while open. It notices by itself when netvfs is installed. ([#608])
 
@@ -38,6 +45,7 @@
 [#605]: https://github.com/muhnschein/lautta/pull/605
 [#607]: https://github.com/muhnschein/lautta/pull/607
 [#608]: https://github.com/muhnschein/lautta/pull/608
+[#613]: https://github.com/muhnschein/lautta/pull/613
 
 ## 1.1.2
 

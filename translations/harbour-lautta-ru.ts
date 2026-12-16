@@ -1048,14 +1048,6 @@
             <numerusform>Нужен ответ: %n конфликтов</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Сканирование… %n объект</numerusform>
-            <numerusform>Сканирование… %n объекта</numerusform>
-            <numerusform>Сканирование… %n объектов</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>В очереди</translation>
@@ -2857,6 +2849,22 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Не удаётся открыть этот файл. Он упакован способом, который Lautta не может прочитать.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n объект будет удалён. Это нельзя отменить.</numerusform>
+            <numerusform>%n объекта будут удалены. Это нельзя отменить.</numerusform>
+            <numerusform>%n объектов будут удалены. Это нельзя отменить.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Ещё %n объект будет перемещён в Корзину.</numerusform>
+            <numerusform>Ещё %n объекта будут перемещены в Корзину.</numerusform>
+            <numerusform>Ещё %n объектов будут перемещены в Корзину.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>
