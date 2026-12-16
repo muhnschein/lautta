@@ -646,14 +646,18 @@ impl Engine {
     }
 
     pub async fn flush(&self) {
-        let (tx, rx) = oneshot::channel();
-        if self.inner.writer.send(Cmd::Flush(tx)).is_ok() {
-            let _ = rx.await;
-        }
+        self.inner.flush().await;
     }
 }
 
 impl Inner {
+    async fn flush(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.writer.send(Cmd::Flush(tx)).is_ok() {
+            let _ = rx.await;
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         match self.state.lock() {
             Ok(g) => g,
@@ -1520,6 +1524,9 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
     env.dst.known_capabilities().await;
     let mut attempt = 0;
     loop {
+        if exec::saves_start_first(&job, env.op) {
+            inner.flush().await;
+        }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
         match inner.on_result(pick, &mut job, res, attempt) {

@@ -14,13 +14,6 @@ function value(v, fallback) {
     return v
 }
 
-function keepBothName(name) {
-    var m = /^(.*?)((\.tar)?\.[^.\s]{1,16})?$/.exec(name)
-    if (!m || m[1].length === 0)
-        return name + " 2"
-    return m[1] + " 2" + (m[2] || "")
-}
-
 function contains(list, v) {
     for (var i = 0; i < list.length; ++i)
         if (list[i] === v)

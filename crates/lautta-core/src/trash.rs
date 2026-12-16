@@ -2,11 +2,13 @@
 
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
+use crate::ops::names::numbered;
 use crate::room::Room;
 use crate::sys;
 use crate::uri::Uri;
 use rusqlite::params;
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -19,6 +21,7 @@ pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 const PARTIAL_PREFIX: &str = ".lautta-partial-";
 const SECS_PER_DAY: i64 = 86_400;
 const NAME_ATTEMPTS: usize = 8;
+const RESTORE_NAME_TRIES: u32 = 1000;
 const ITEM_COLUMNS: &str = "id, original_uri, trashed_at, stored_name, is_dir, size";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,8 +245,24 @@ impl Trash {
         let item = self.get(id)?;
         let dest = resolve(&item.original_uri)
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "the original location is not available"))?;
-        self.restore_to(id, &dest)?;
-        Ok(dest)
+        match self.restore_to(id, &dest) {
+            Err(e) if e.kind == ErrorKind::AlreadyExists => self.restore_beside(id, &dest, item.is_dir),
+            other => other.map(|()| dest),
+        }
+    }
+
+    fn restore_beside(&self, id: i64, dest: &Path, is_dir: bool) -> Result<PathBuf> {
+        let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
+            return Err(Error::kind(ErrorKind::AlreadyExists));
+        };
+        for n in 2..RESTORE_NAME_TRIES {
+            let candidate = parent.join(OsStr::from_bytes(&numbered(name.as_bytes(), n, is_dir)));
+            match self.restore_to(id, &candidate) {
+                Err(e) if e.kind == ErrorKind::AlreadyExists => {}
+                other => return other.map(|()| candidate),
+            }
+        }
+        Err(Error::new(ErrorKind::AlreadyExists, "no free name to restore to"))
     }
 
     pub fn restore_to(&self, id: i64, dest: &Path) -> Result<()> {

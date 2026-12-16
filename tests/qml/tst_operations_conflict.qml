@@ -55,6 +55,8 @@ ApplicationWindow {
         expect(!one(d, "choiceResume").enabled, "a choice not offered is shown dimmed")
         expect(one(d, "choiceReplace").enabled, "an offered choice can be picked")
         expect(one(d, "choiceKeepBoth").checked, "the picked choice is checked")
+        expect(one(d, "choiceKeepBoth").description === qsTrId("lautta-conflict-keep-both-hint").arg("IMG_2041 3.jpg"),
+               "Keep both names the copy the plan makes")
         one(d, "choiceSkip").clicked(null)
         expect(d.choice === "Skip" && one(d, "choiceSkip").checked && !one(d, "choiceKeepBoth").checked,
                "choices are exclusive")
@@ -71,6 +73,8 @@ ApplicationWindow {
         expect(incoming.label === qsTrId("lautta-conflict-moving"), "a move says Moving")
         expect(incoming.uri === "lautta://user-documents/report.pdf", "the incoming tile knows its file")
         expect(incoming.look.category === "pdf", "the incoming tile shows its look")
+        expect(one(d, "choiceKeepBoth").description === qsTrId("lautta-conflict-keep-both-hint").arg("report 3.pdf"),
+               "Keep both names the copy the transfer makes")
         expect(d.remaining === 0, "no apply-all for the last conflict")
     }
 
@@ -100,6 +104,7 @@ ApplicationWindow {
                 "name": "report.pdf", "kind": "move", "open": 1,
                 "source": "lautta://user-documents/report.pdf", "destination": "lautta://user-downloads/report.pdf",
                 "source_look": { "category": "pdf", "mimeType": "application/pdf" }, "destination_look": {},
+                "keep_both_name": "report 3.pdf",
                 "dst_is_dir": false, "src_is_dir": false, "src_size": 10, "dst_size": 20,
                 "choices": [ "KeepBoth", "Skip", "Replace" ]
             })
@@ -111,6 +116,7 @@ ApplicationWindow {
             planId: 1
             item: 3
             name: "IMG_2041.jpg"
+            keepBothName: "IMG_2041 3.jpg"
             position: 3
             total: 12
             defaultChoice: "KeepBoth"

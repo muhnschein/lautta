@@ -27,6 +27,11 @@
 - When an opened copy of a server file expires, files you saved next to it in the same folder are kept. ([#613])
 - Leftover temporary files from a copy or a rename that was cut short are cleaned up, and a file such a rename left hidden on a memory card comes back under its name. ([#613])
 - Deleting a mix of phone and server items now says how many are deleted for good, from where, and how many go to Trash. ([#613])
+- When a copy or move meets a folder of the same name, or a folder meets a file of the same name, Lautta no longer offers Replace. Two folders can be merged, and you can always keep both or skip. Before, Replace merged the folders anyway, or asked again later without Replace. ([#609])
+- "Keep both" now puts the number where the copy really gets it, such as "backup 2.tar.gz" or "Holiday.2024 2". ([#609])
+- When Lautta was stopped in the middle of copying folders, for example because the phone ran out of memory, it no longer asks about folders it had already made itself when it carries on. ([#609])
+- Copying or moving a folder that holds a broken link now lists that link as not copied. A move then says so, instead of saying it was done while the folder stayed behind. ([#609])
+- Restoring from Recently deleted when the name is taken again now brings the item back with a number, such as "a 2.txt", instead of failing. ([#609])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -42,6 +47,7 @@
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
 [#607]: https://github.com/muhnschein/lautta/pull/607
+[#609]: https://github.com/muhnschein/lautta/pull/609
 [#613]: https://github.com/muhnschein/lautta/pull/613
 
 ## 1.1.2

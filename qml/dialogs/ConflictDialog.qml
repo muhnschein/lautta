@@ -20,6 +20,7 @@ Dialog {
     property var destinationLook: c.destination_look || {}
     property string sourceUri: c.source || ""
     property string destinationUri: c.destination || ""
+    property string keepBothName: c.keep_both_name || ""
     property string defaultChoice
     property int position: 1
     property int total: c.open || 1
@@ -63,7 +64,7 @@ Dialog {
         //% "Keep both"
         list.push({ "id": "KeepBoth", "title": qsTrId("lautta-conflict-keep-both"),
                     //% "Saves as %1"
-                    "hint": qsTrId("lautta-conflict-keep-both-hint").arg(Json.keepBothName(name)) })
+                    "hint": qsTrId("lautta-conflict-keep-both-hint").arg(keepBothName) })
         //% "Skip"
         list.push({ "id": "Skip", "title": qsTrId("lautta-conflict-skip"), "hint": "" })
         //% "Replace"
