@@ -9,6 +9,7 @@ Item {
 
     property string uri
     property bool busy
+    property int fetching: -1
     property string pending
 
     signal failed(string kind, string message)
@@ -27,7 +28,7 @@ Item {
         } else if (!busy) {
             busy = true
             pending = what
-            App.prepareExternal(uri)
+            fetching = App.prepareExternal(uri)
         }
     }
 
@@ -70,6 +71,8 @@ Item {
             }
         }
     }
+
+    Component.onDestruction: if (busy) App.cancelExternal(fetching)
 
     ShareAction { id: shareAction }
 

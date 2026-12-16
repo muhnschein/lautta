@@ -100,8 +100,11 @@ struct Directory {
     count: u64,
 }
 
-pub fn read_entries(reader: &mut BlockReader) -> Result<Vec<RawEntry>> {
+pub fn read_entries(reader: &mut BlockReader, limit: usize) -> Result<Vec<RawEntry>> {
     let dir = locate_directory(reader)?;
+    if dir.count > limit as u64 {
+        return Err(super::tarfmt::too_many_entries());
+    }
     if dir.size > MAX_DIRECTORY || dir.offset.checked_add(dir.size).is_none_or(|e| e > reader.size()) {
         return Err(corrupt("central directory out of range"));
     }

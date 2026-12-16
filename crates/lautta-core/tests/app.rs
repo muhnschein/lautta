@@ -516,7 +516,7 @@ async fn archives_open_as_locations() {
         std::io::Write::write_all(&mut zip, b"hello").unwrap();
         zip.finish().unwrap();
     }
-    let (id, _) = h
+    let (id, _hold) = h
         .core
         .open_archive(&uri("lautta://user-documents/a.zip"), None)
         .await

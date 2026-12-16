@@ -62,15 +62,19 @@ fn tar_err(err: io::Error) -> Error {
     from_io(err)
 }
 
+pub fn too_many_entries() -> Error {
+    Error::new(
+        ErrorKind::TooMuchMemory,
+        "this archive has more entries than Lautta can list",
+    )
+}
+
 fn push_entry(out: &mut Vec<RawEntry>, found: Option<RawEntry>, limit: usize) -> Result<()> {
     let Some(found) = found else {
         return Ok(());
     };
     if out.len() >= limit {
-        return Err(Error::new(
-            ErrorKind::TooMuchMemory,
-            "this archive has more entries than Lautta can list",
-        ));
+        return Err(too_many_entries());
     }
     out.push(found);
     Ok(())
@@ -209,6 +213,7 @@ impl Spill {
         offset: u64,
         len: u64,
         reopen: impl FnOnce() -> Result<File>,
+        stop: &AtomicBool,
     ) -> Result<(Arc<File>, u64)> {
         let end = offset
             .checked_add(len)
@@ -216,12 +221,15 @@ impl Spill {
         if offset < self.base {
             self.input = decoder(self.comp, BufReader::new(reopen()?)).map_err(tar_err)?;
             self.pos = 0;
-            self.skip_to(offset)?;
+            self.skip_to(offset, stop)?;
         } else if offset >= self.pos && end - self.base > self.cap {
-            self.skip_to(offset)?;
+            self.skip_to(offset, stop)?;
         }
         let mut buf = vec![0u8; 256 * 1024];
         while self.pos < end {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::kind(ErrorKind::Canceled));
+            }
             let want = usize::try_from(end - self.pos)
                 .unwrap_or(usize::MAX)
                 .min(buf.len());
@@ -238,13 +246,28 @@ impl Spill {
         Ok((Arc::clone(&self.file), offset - self.base))
     }
 
-    fn skip_to(&mut self, offset: u64) -> Result<()> {
-        let gap = offset - self.pos;
-        let skipped = io::copy(&mut (&mut self.input).take(gap), &mut io::sink()).map_err(tar_err)?;
-        self.pos += skipped;
+    fn skip_to(&mut self, offset: u64, stop: &AtomicBool) -> Result<()> {
+        let mut buf = vec![0u8; 256 * 1024];
+        let skipped = loop {
+            if self.pos >= offset {
+                break Ok(());
+            }
+            if stop.load(Ordering::Relaxed) {
+                break Err(Error::kind(ErrorKind::Canceled));
+            }
+            let want = usize::try_from(offset - self.pos)
+                .unwrap_or(usize::MAX)
+                .min(buf.len());
+            match self.input.read(&mut buf[..want]) {
+                Ok(0) => break Ok(()),
+                Ok(n) => self.pos += n as u64,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => break Err(tar_err(e)),
+            }
+        };
         self.file = Arc::new(spill_file(&self.dir)?);
         self.base = self.pos;
-        Ok(())
+        skipped
     }
 }
 
@@ -377,10 +400,15 @@ mod tests {
 
     fn read(spill: &mut Spill, loc: (u64, u64), path: &Path, reopened: &AtomicUsize) -> Vec<u8> {
         let (file, at) = spill
-            .fetch(loc.0, loc.1, || {
-                reopened.fetch_add(1, Ordering::SeqCst);
-                Ok(File::open(path)?)
-            })
+            .fetch(
+                loc.0,
+                loc.1,
+                || {
+                    reopened.fetch_add(1, Ordering::SeqCst);
+                    Ok(File::open(path)?)
+                },
+                &AtomicBool::new(false),
+            )
             .unwrap();
         let mut out = vec![0u8; usize::try_from(loc.1).unwrap()];
         file.read_exact_at(&mut out, at).unwrap();
@@ -463,12 +491,101 @@ mod tests {
         let reopened = AtomicUsize::new(0);
         let (_, len) = locs[5];
         let (file, at) = spill
-            .fetch(locs[5].0, len + 10_000, || Ok(File::open(&path)?))
+            .fetch(
+                locs[5].0,
+                len + 10_000,
+                || Ok(File::open(&path)?),
+                &AtomicBool::new(false),
+            )
             .unwrap();
         assert!(
             file.metadata().unwrap().len() < at + len + 10_000,
             "no bytes made up past end"
         );
         assert_eq!(reopened.load(Ordering::SeqCst), 0);
+    }
+    struct StopAfterBytes {
+        inner: Box<dyn Read + Send>,
+        left: u64,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Read for StopAfterBytes {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let want = usize::try_from(self.left.max(1))
+                .unwrap_or(usize::MAX)
+                .min(buf.len());
+            let n = self.inner.read(&mut buf[..want])?;
+            self.left = self.left.saturating_sub(n as u64);
+            if self.left == 0 {
+                self.stop.store(true, Ordering::SeqCst);
+            }
+            Ok(n)
+        }
+    }
+
+    fn stop_after(spill: &mut Spill, at: u64) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let inner = std::mem::replace(&mut spill.input, Box::new(io::empty()));
+        spill.input = Box::new(StopAfterBytes {
+            inner,
+            left: at - spill.pos,
+            stop: Arc::clone(&stop),
+        });
+        stop
+    }
+
+    fn fetch_kind(spill: &mut Spill, loc: (u64, u64), path: &Path, stop: &AtomicBool) -> Option<ErrorKind> {
+        spill
+            .fetch(loc.0, loc.1, || Ok(File::open(path)?), stop)
+            .err()
+            .map(|e| e.kind)
+    }
+
+    #[test]
+    fn a_spill_stopped_inside_an_entry_reads_every_entry_right_after() {
+        let data = entries();
+        let (_d, path, locs, mut spill) = spill_of(&data);
+        let stopped_at = locs[2].0 + 300;
+        let stop = stop_after(&mut spill, stopped_at);
+        assert_eq!(
+            fetch_kind(&mut spill, locs[3], &path, &stop),
+            Some(ErrorKind::Canceled)
+        );
+        assert_eq!(spill.pos, stopped_at, "nothing decompressed once stopped");
+        let reopened = AtomicUsize::new(0);
+        for i in [2, 3, 0, 5] {
+            assert_eq!(read(&mut spill, locs[i], &path, &reopened), data[i], "entry {i}");
+        }
+        assert_eq!(reopened.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_spill_stopped_while_skipping_past_its_cap_reads_every_entry_right_after() {
+        let data = entries();
+        let (_d, path, locs, mut spill) = spill_of(&data);
+        spill.cap = locs[5].0 + locs[5].1 - locs[4].0;
+        let reopened = AtomicUsize::new(0);
+        assert_eq!(read(&mut spill, locs[0], &path, &reopened), data[0]);
+        let stopped_at = locs[2].0 + 300;
+        let stop = stop_after(&mut spill, stopped_at);
+        assert_eq!(
+            fetch_kind(&mut spill, locs[4], &path, &stop),
+            Some(ErrorKind::Canceled)
+        );
+        assert_eq!(
+            (spill.base, spill.pos),
+            (stopped_at, stopped_at),
+            "spill starts where it stopped"
+        );
+        assert_eq!(read(&mut spill, locs[1], &path, &reopened), data[1]);
+        assert_eq!(
+            reopened.load(Ordering::SeqCst),
+            1,
+            "skipped entry decompresses again"
+        );
+        for i in [4, 5, 3] {
+            assert_eq!(read(&mut spill, locs[i], &path, &reopened), data[i], "entry {i}");
+        }
     }
 }

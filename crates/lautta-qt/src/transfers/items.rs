@@ -270,7 +270,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
     let direction = first.as_ref().map_or("local", |i| {
         direction_of(&core.locations, s.kind, &i.src, &i.dst).name()
     });
-    let loc_name = |u: &lautta_core::Uri| core.location(&u.location).map(|l| l.name).unwrap_or_default();
+    let loc_name = |u: &lautta_core::Uri| core.locations.name(&u.location).unwrap_or_default();
     let (refused_level, refused_name) = if s.state == TransferState::Failed {
         refused(core, id)
     } else {
@@ -494,5 +494,59 @@ mod tests {
         assert_eq!(v["destination"], "Downloads");
         assert_eq!(v["sourceAddress"], "Documents");
         assert_eq!(v["verifyChecksums"], false);
+    }
+    #[test]
+    fn summary_names_the_archive_a_finished_extract_read_from() {
+        use lautta_core::app::{Core, Started};
+        use lautta_core::compress::{ArchiveKind, CompressOptions};
+        use lautta_core::locations::LocationRegistry;
+        use lautta_core::paths::AppPaths;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for d in ["Documents/src", "Downloads"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("Documents/src/a.txt"), b"hello").unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let paths = AppPaths::new(root);
+        let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+        let text = rt.block_on(async {
+            let core = Core::open_with(paths, registry).await.unwrap();
+            let zip = core
+                .compress_to(
+                    &[Uri::parse("lautta://user-documents/src").unwrap()],
+                    &Uri::parse("lautta://user-downloads/").unwrap(),
+                    "packed",
+                    CompressOptions::new(ArchiveKind::Zip),
+                )
+                .await
+                .unwrap();
+            let mut changed = core.locations.subscribe();
+            let Started::Transfer(id) = core.extract(&zip, None).await.unwrap() else {
+                panic!("starts at once")
+            };
+            let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+            assert_eq!(s.state, TransferState::Completed);
+            let archive = core.engine.first_item(id).unwrap().src.location;
+            let closed = async {
+                while core.location(&archive).is_some() {
+                    changed.changed().await.unwrap();
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(10), closed)
+                .await
+                .expect("the archive closes once its extract finished");
+            summary_json(&core, id, &ProgressBook::default())
+        });
+        let v: serde_json::Value = serde_json::from_str(&text.unwrap()).unwrap();
+        assert_eq!(v["sourceName"], "packed.zip");
+        assert!(
+            !v["sourceAddress"].as_str().unwrap().starts_with("lautta://arc-"),
+            "{}",
+            v["sourceAddress"]
+        );
     }
 }

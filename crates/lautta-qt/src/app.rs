@@ -13,6 +13,9 @@ use lautta_core::volumes::VolumeWords;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use tokio::task::AbortHandle;
 
 #[derive(QObject, Default)]
 pub struct App {
@@ -66,12 +69,15 @@ pub struct App {
     clipboardJson: qt_method!(fn(&self) -> QString),
     takeClipboard: qt_method!(fn(&mut self) -> QString),
 
-    prepareExternal: qt_method!(fn(&self, uri: QString)),
+    prepareExternal: qt_method!(fn(&self, uri: QString) -> i32),
+    cancelExternal: qt_method!(fn(&self, id: i32)),
     externalReady: qt_signal!(uri: QString, fileUrl: QString),
     externalFailed: qt_signal!(uri: QString, kind: QString, message: QString),
 
     clipboard: Clipboard,
     clipboard_hold: lautta_core::app_archives::ArchiveHold,
+    next_external: Cell<i32>,
+    external: RefCell<HashMap<i32, AbortHandle>>,
 }
 
 impl QSingletonInit for App {
@@ -393,13 +399,15 @@ impl App {
         QString::from(to_json(&value).as_str())
     }
 
-    fn prepareExternal(&self, uri: QString) {
+    fn prepareExternal(&self, uri: QString) -> i32 {
         let (Some(core), Some(u)) = (core(), parse_uri(&uri)) else {
-            return;
+            return -1;
         };
+        let id = self.next_external.get() + 1;
+        self.next_external.set(id);
         let me = QPointer::from(self);
         let key = uri.clone();
-        spawn_then(
+        let task = spawn_then(
             async move {
                 if let Some(path) = core.locations.to_local_path(&u) {
                     return Ok(path);
@@ -411,6 +419,7 @@ impl App {
             move |res| {
                 let Some(app) = me.as_pinned() else { return };
                 let app = app.borrow();
+                app.external.borrow_mut().remove(&id);
                 match res {
                     Ok(path) => app.externalReady(key, QString::from(file_url(&path).as_str())),
                     Err(e) => app.externalFailed(
@@ -421,5 +430,14 @@ impl App {
                 }
             },
         );
+        self.external.borrow_mut().insert(id, task);
+        id
+    }
+
+    fn cancelExternal(&self, id: i32) {
+        let task = self.external.borrow_mut().remove(&id);
+        if let Some(task) = task {
+            task.abort();
+        }
     }
 }

@@ -83,7 +83,7 @@ pub struct Core {
     app_active: AtomicBool,
     heap_trims: AtomicU64,
     pub(crate) shown_images: crate::app_viewers::ShownImages,
-    pub(crate) locked_archives: crate::app_archives::LockedArchives,
+    pub(crate) open_archives: crate::app_archives::OpenArchives,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -219,7 +219,7 @@ impl Core {
             app_active: AtomicBool::new(true),
             heap_trims: AtomicU64::new(0),
             shown_images: Default::default(),
-            locked_archives: Default::default(),
+            open_archives: Default::default(),
             paths,
             db,
             locations,
