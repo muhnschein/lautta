@@ -312,18 +312,53 @@ pub fn render_glow(cover: &[u8]) -> Result<Vec<u8>> {
     encode(&DynamicImage::ImageRgb8(soft))
 }
 
-pub async fn remote_thumbnail(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<Vec<u8>> {
+async fn render_off_thread(bytes: Vec<u8>, target_size: u32, orientation: u8) -> Result<Vec<u8>> {
+    tokio::task::spawn_blocking(move || render_thumbnail(&bytes, target_size, orientation))
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
+}
+
+fn covers(preview: &[u8], target_size: u32) -> bool {
+    dimensions(preview).is_ok_and(|(w, h)| w.max(h) >= target_size)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteThumb {
+    pub bytes: Vec<u8>,
+    pub stand_in: bool,
+}
+
+pub async fn remote_thumb(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<RemoteThumb> {
     let head = read_all(handle, HEAD_BYTES).await?;
     let orientation = exif::orientation(&head);
-    if let Some(thumb) = exif::exif_thumbnail(&head) {
-        let rendered =
-            tokio::task::spawn_blocking(move || render_thumbnail(&thumb, target_size, orientation))
-                .await
-                .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?;
-        if let Ok(done) = rendered {
-            return Ok(done);
+    let preview = exif::exif_thumbnail(&head);
+    if let Some(thumb) = preview.as_ref().filter(|t| covers(t, target_size)) {
+        if let Ok(bytes) = render_off_thread(thumb.clone(), target_size, orientation).await {
+            return Ok(RemoteThumb {
+                bytes,
+                stand_in: false,
+            });
         }
     }
+    match full_thumbnail(handle, target_size, max_bytes).await {
+        Ok(bytes) => Ok(RemoteThumb {
+            bytes,
+            stand_in: false,
+        }),
+        Err(e) => match preview {
+            Some(thumb) => render_off_thread(thumb, target_size, orientation)
+                .await
+                .map(|bytes| RemoteThumb {
+                    bytes,
+                    stand_in: true,
+                })
+                .map_err(|_| e),
+            None => Err(e),
+        },
+    }
+}
+
+async fn full_thumbnail(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<Vec<u8>> {
     if handle.size().is_some_and(|s| s > max_bytes) {
         return Err(thumb_error("file too large for a remote thumbnail"));
     }
@@ -332,9 +367,7 @@ pub async fn remote_thumbnail(handle: &dyn ReadHandle, target_size: u32, max_byt
         return Err(thumb_error("file too large for a remote thumbnail"));
     }
     let orientation = exif::orientation(&bytes);
-    tokio::task::spawn_blocking(move || render_thumbnail(&bytes, target_size, orientation))
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
+    render_off_thread(bytes, target_size, orientation).await
 }
 
 #[derive(Default)]
@@ -391,6 +424,10 @@ impl ThumbnailCache {
         for item in std::fs::read_dir(&dir)? {
             let item = item?;
             let name = item.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".tmp") {
+                let _ = std::fs::remove_file(item.path());
+                continue;
+            }
             let Some(key) = name.strip_suffix(".thumb") else {
                 continue;
             };
@@ -468,11 +505,23 @@ impl ThumbnailCache {
             return Ok(());
         }
         let tmp = self.dir.join(format!("{key}.tmp"));
-        std::fs::write(&tmp, data)?;
-        std::fs::rename(&tmp, self.file(key))?;
+        if let Err(e) = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, self.file(key))) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         self.lock().insert(key, data.len() as u64);
         self.evict_to_budget(0);
         Ok(())
+    }
+
+    pub fn clear(&self) {
+        let mut index = self.lock();
+        index.entries.clear();
+        index.order.clear();
+        index.total = 0;
+        if let Err(e) = std::fs::create_dir_all(&self.dir) {
+            log::warn!("thumbnail folder not made again: {e}");
+        }
     }
 
     pub fn remove(&self, key: &str) {
@@ -686,6 +735,12 @@ mod tests {
     }
 
     const LIMIT: u64 = 20 * 1000 * 1000;
+
+    async fn remote_thumbnail(handle: &dyn ReadHandle, target_size: u32, max_bytes: u64) -> Result<Vec<u8>> {
+        remote_thumb(handle, target_size, max_bytes)
+            .await
+            .map(|t| t.bytes)
+    }
 
     async fn handle_for(data: &[u8]) -> Box<dyn ReadHandle> {
         let mem = MemoryProvider::default();
@@ -1025,6 +1080,79 @@ mod tests {
             .map(thumb_bucket)
             .collect();
         assert_eq!(got, [128, 128, 256, 256, 512, 512, 1024, 1024, 1024]);
+    }
+
+    fn photo_with_preview(preview: [u8; 3], photo: [u8; 3]) -> Vec<u8> {
+        let spec = testutil::Spec {
+            orientation: None,
+            thumbnail: Some(jpeg_of(160, 120, preview)),
+            gps: false,
+        };
+        testutil::with_exif(&jpeg_of(2000, 1500, photo), &spec)
+    }
+
+    fn centre(bytes: &[u8]) -> [u8; 3] {
+        let img = image::load_from_memory(bytes).unwrap().to_rgb8();
+        img.get_pixel(img.width() / 2, img.height() / 2).0
+    }
+
+    fn near_rgb(got: [u8; 3], want: [u8; 3]) -> bool {
+        got.iter().zip(want).all(|(g, w)| g.abs_diff(w) < 40)
+    }
+
+    #[tokio::test]
+    async fn an_exif_preview_smaller_than_the_target_is_not_used() {
+        let file = photo_with_preview([250, 250, 0], [10, 200, 10]);
+        for target in [256, 512] {
+            let got = remote_thumb(handle_for(&file).await.as_ref(), target, LIMIT)
+                .await
+                .unwrap();
+            assert!(!got.stand_in);
+            let out = got.bytes;
+            assert_eq!(dims(&out), (target, target * 3 / 4));
+            assert!(
+                near_rgb(centre(&out), [10, 200, 10]),
+                "drawn from the photo: {:?}",
+                centre(&out)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_exif_preview_as_big_as_the_target_is_used() {
+        let file = photo_with_preview([250, 250, 0], [10, 200, 10]);
+        for target in [128, 160] {
+            let got = remote_thumb(handle_for(&file).await.as_ref(), target, LIMIT)
+                .await
+                .unwrap();
+            assert!(!got.stand_in);
+            let out = got.bytes;
+            assert_eq!(dims(&out), (target, target * 3 / 4));
+            assert!(
+                near_rgb(centre(&out), [250, 250, 0]),
+                "drawn from the preview: {:?}",
+                centre(&out)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_small_exif_preview_stands_in_when_the_photo_may_not_be_read() {
+        let file = photo_with_preview([250, 250, 0], [10, 200, 10]);
+        let too_big = file.len() as u64 - 1;
+        for max in [0, too_big] {
+            let got = remote_thumb(handle_for(&file).await.as_ref(), 512, max)
+                .await
+                .unwrap();
+            assert!(got.stand_in, "max {max}");
+            let out = got.bytes;
+            assert_eq!(dims(&out), (160, 120), "max {max}");
+            assert!(
+                near_rgb(centre(&out), [250, 250, 0]),
+                "max {max}: {:?}",
+                centre(&out)
+            );
+        }
     }
 
     #[tokio::test]
@@ -1596,18 +1724,57 @@ mod tests {
         let dir = tmp.path().join("t");
         {
             let c = ThumbnailCache::new(&dir, 1000).unwrap();
-            c.put("old", &[1; 40]).unwrap();
-            std::thread::sleep(Duration::from_millis(20));
-            c.put("mid", &[2; 40]).unwrap();
-            std::thread::sleep(Duration::from_millis(20));
-            c.put("new", &[3; 40]).unwrap();
+            let epoch = std::time::SystemTime::UNIX_EPOCH;
+            for (age, (key, byte)) in [("old", 1), ("mid", 2), ("new", 3)].into_iter().enumerate() {
+                c.put(key, &[byte; 40]).unwrap();
+                let file = std::fs::File::options()
+                    .write(true)
+                    .open(dir.join(format!("{key}.thumb")))
+                    .unwrap();
+                file.set_modified(epoch + Duration::from_secs(1000 + age as u64))
+                    .unwrap();
+            }
         }
-        std::fs::write(dir.join("stray.tmp"), b"junk").unwrap();
         let c = ThumbnailCache::new(&dir, 1000).unwrap();
         assert_eq!((c.len(), c.total_bytes()), (3, 120));
         let c = ThumbnailCache::new(&dir, 90).unwrap();
         assert!(!c.contains("old"), "oldest file goes first");
         assert!(c.contains("mid") && c.contains("new"));
+    }
+
+    #[test]
+    fn stray_temp_files_are_removed_on_start() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("t");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("abc.tmp"), b"half a thumbnail").unwrap();
+        std::fs::write(dir.join("kept.thumb"), b"whole").unwrap();
+        let c = ThumbnailCache::new(&dir, 1000).unwrap();
+        assert!(!dir.join("abc.tmp").exists());
+        assert!(c.contains("kept"));
+        assert_eq!(c.total_bytes(), 5);
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_temp_file() {
+        let (_tmp, c) = cache(1000);
+        std::fs::create_dir_all(c.dir().join("busy.thumb/inside")).unwrap();
+        assert!(c.put("busy", b"data").is_err());
+        assert!(!c.dir().join("busy.tmp").exists());
+        assert!(!c.contains("busy"));
+        assert_eq!(c.total_bytes(), 0);
+    }
+
+    #[test]
+    fn clear_forgets_every_entry() {
+        let (_tmp, c) = cache(1000);
+        c.put("a", &[1; 40]).unwrap();
+        c.put("b", &[2; 30]).unwrap();
+        c.clear();
+        assert_eq!((c.len(), c.total_bytes()), (0, 0));
+        assert!(!c.contains("a") && !c.contains("b"));
+        c.put("c", &[3; 10]).unwrap();
+        assert_eq!((c.len(), c.total_bytes()), (1, 10));
     }
 
     #[test]

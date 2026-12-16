@@ -58,6 +58,7 @@ Dialog {
                     horizontalAlignment: Text.AlignHCenter
                     font.pixelSize: Theme.fontSizeLarge
                     wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
                     text: dialog.url
                 }
             }

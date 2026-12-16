@@ -157,6 +157,31 @@ async fn clear_cache_empties_thumbnails_listings_and_archives_only() {
 }
 
 #[tokio::test]
+async fn clear_cache_resets_the_thumbnail_index() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let key = "a".repeat(64);
+    previews.cache().put(&key, &[7u8; 100]).unwrap();
+    assert_eq!(previews.cache().total_bytes(), 100);
+    h.core.clear_cache().unwrap();
+    assert_eq!(previews.cache().total_bytes(), 0);
+    assert!(!previews.cache().contains(&key));
+}
+
+#[tokio::test]
+async fn clear_app_data_resets_the_thumbnail_index() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let key = "b".repeat(64);
+    previews.cache().put(&key, &[7u8; 100]).unwrap();
+    h.core.clear_app_data().unwrap();
+    assert_eq!(previews.cache().total_bytes(), 0);
+    assert!(!previews.cache().contains(&key));
+    previews.cache().put(&key, &[8u8; 50]).unwrap();
+    assert_eq!(previews.cache().get(&key), Some(vec![8u8; 50]));
+}
+
+#[tokio::test]
 async fn clear_app_data_removes_everything_the_app_keeps() {
     let h = home().await;
     let paths = AppPaths::new(&h.root);

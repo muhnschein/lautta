@@ -15,7 +15,7 @@ use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use tokio::task::AbortHandle;
+use tokio::sync::oneshot;
 
 #[derive(QObject, Default)]
 pub struct App {
@@ -71,13 +71,13 @@ pub struct App {
 
     prepareExternal: qt_method!(fn(&self, uri: QString) -> i32),
     cancelExternal: qt_method!(fn(&self, id: i32)),
-    externalReady: qt_signal!(uri: QString, fileUrl: QString),
-    externalFailed: qt_signal!(uri: QString, kind: QString, message: QString),
+    externalReady: qt_signal!(id: i32, uri: QString, fileUrl: QString),
+    externalFailed: qt_signal!(id: i32, uri: QString, kind: QString, message: QString),
 
+    external: RefCell<HashMap<i32, oneshot::Sender<()>>>,
+    next_external: Cell<i32>,
     clipboard: Clipboard,
     clipboard_hold: lautta_core::app_archives::ArchiveHold,
-    next_external: Cell<i32>,
-    external: RefCell<HashMap<i32, AbortHandle>>,
 }
 
 impl QSingletonInit for App {
@@ -401,28 +401,39 @@ impl App {
 
     fn prepareExternal(&self, uri: QString) -> i32 {
         let (Some(core), Some(u)) = (core(), parse_uri(&uri)) else {
-            return -1;
+            return 0;
         };
-        let id = self.next_external.get() + 1;
+        let id = self.next_external.get().checked_add(1).unwrap_or(1);
         self.next_external.set(id);
+        let (cancel, cancelled) = oneshot::channel::<()>();
+        self.external.borrow_mut().insert(id, cancel);
         let me = QPointer::from(self);
         let key = uri.clone();
-        let task = spawn_then(
+        spawn_then(
             async move {
                 if let Some(path) = core.locations.to_local_path(&u) {
                     return Ok(path);
                 }
                 let provider = core.provider(&u.location)?;
-                let copy = core.working_copies.open_for_view(provider.as_ref(), &u).await?;
+                let until = async move {
+                    let _ = cancelled.await;
+                };
+                let copy = core
+                    .working_copies
+                    .open_for_view_until(provider.as_ref(), &u, until)
+                    .await?;
                 Ok::<_, lautta_core::Error>(copy.local_path)
             },
             move |res| {
                 let Some(app) = me.as_pinned() else { return };
                 let app = app.borrow();
-                app.external.borrow_mut().remove(&id);
+                if app.external.borrow_mut().remove(&id).is_none() {
+                    return;
+                }
                 match res {
-                    Ok(path) => app.externalReady(key, QString::from(file_url(&path).as_str())),
+                    Ok(path) => app.externalReady(id, key, QString::from(file_url(&path).as_str())),
                     Err(e) => app.externalFailed(
+                        id,
                         key,
                         QString::from(e.kind.name()),
                         QString::from(e.message.as_str()),
@@ -430,14 +441,13 @@ impl App {
                 }
             },
         );
-        self.external.borrow_mut().insert(id, task);
         id
     }
 
     fn cancelExternal(&self, id: i32) {
-        let task = self.external.borrow_mut().remove(&id);
-        if let Some(task) = task {
-            task.abort();
+        let cancel = self.external.borrow_mut().remove(&id);
+        if let Some(cancel) = cancel {
+            let _ = cancel.send(());
         }
     }
 }

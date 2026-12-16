@@ -15,10 +15,10 @@ Page {
 
     readonly property string fileName: App.nameOf(uri)
     property bool working: true
-    property int fetching: -1
     property bool done
     property string errorKind
     property string errorMessage
+    property int asked
 
     signal fetched(var fileUrls)
 
@@ -33,7 +33,7 @@ Page {
     function start() {
         working = true
         errorKind = ""
-        fetching = App.prepareExternal(uri)
+        asked = App.prepareExternal(uri)
     }
 
     function finish(fileUrl) {
@@ -72,7 +72,7 @@ Page {
 
     allowedOrientations: Orientation.All
     Component.onCompleted: begin()
-    Component.onDestruction: if (working) App.cancelExternal(fetching)
+    Component.onDestruction: if (asked !== 0) App.cancelExternal(asked)
 
     ViewerTools { id: tools }
 
@@ -85,11 +85,14 @@ Page {
     Connections {
         target: App
         onExternalReady: {
-            if (uri === page.uri && page.working)
+            if (id !== 0 && id === page.asked) {
+                page.asked = 0
                 page.finish(fileUrl)
+            }
         }
         onExternalFailed: {
-            if (uri === page.uri) {
+            if (id !== 0 && id === page.asked) {
+                page.asked = 0
                 page.working = false
                 page.errorKind = kind
                 page.errorMessage = message

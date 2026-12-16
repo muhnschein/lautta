@@ -36,6 +36,13 @@
 - When Lautta was stopped in the middle of copying folders, for example because the phone ran out of memory, it no longer asks about folders it had already made itself when it carries on. ([#609])
 - Copying or moving a folder that holds a broken link now lists that link as not copied. A move then says so, instead of saying it was done while the folder stayed behind. ([#609])
 - Restoring from Recently deleted when the name is taken again now brings the item back with a number, such as "a 2.txt", instead of failing. ([#609])
+- A song on a server shows its title, artist and cover even when the server gives a wrong file size. ([#611])
+- Text files saved as UTF-16, as some Windows tools do, read properly instead of showing a symbol between every letter. ([#611])
+- In Markdown files, a link to a heading in the same file scrolls there, and a link to a file or folder next to it opens it in Lautta. A link to a website first shows its address and asks, as in PDFs. ([#611])
+- In the photo viewer, Share and Open with keep working for server photos after you swipe to another photo while one is being fetched. ([#611])
+- Going back from "Getting …" now stops fetching the server file, and leaves no partial copy behind. ([#611])
+- Server photo thumbnails are sharp at every size: the camera's small preview inside a photo is used only where it is big enough, or while battery saving is on. ([#611])
+- Thumbnails get saved again after the phone ran out of space, and Clear cache really starts the thumbnail store afresh. ([#611])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -53,6 +60,7 @@
 [#607]: https://github.com/muhnschein/lautta/pull/607
 [#609]: https://github.com/muhnschein/lautta/pull/609
 [#610]: https://github.com/muhnschein/lautta/pull/610
+[#611]: https://github.com/muhnschein/lautta/pull/611
 [#613]: https://github.com/muhnschein/lautta/pull/613
 
 ## 1.1.2

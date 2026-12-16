@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../components/viewers"
 import "../components/ErrorText.js" as ErrorText
+import "../components/Open.js" as Open
 import "../components/viewers/ReadingStyle.js" as ReadingStyle
 
 Page {
@@ -16,6 +17,32 @@ Page {
     readonly property string fileName: App.nameOf(uri)
 
     allowedOrientations: Orientation.All
+
+    function follow(link) {
+        switch (doc.linkKind(link)) {
+        case "web":
+            pageStack.push(Qt.resolvedUrl("../dialogs/PdfLinkDialog.qml"), { "url": link })
+            break
+        case "mail":
+            Qt.openUrlExternally(link)
+            break
+        case "heading":
+            var block = doc.anchorBlock(link)
+            if (block >= 0)
+                view.positionViewAtIndex(block, ListView.Beginning)
+            break
+        case "file":
+            var target = doc.linkedUri(link)
+            if (App.viewerFor(target, "") === "external")
+                Open.open(pageStack, App, App.parentUri(target), true, "", "", 0)
+            else
+                Open.open(pageStack, App, target, false, "", "", 0)
+            break
+        case "folder":
+            Open.open(pageStack, App, doc.linkedUri(link), true, "", "", 0)
+            break
+        }
+    }
 
     MarkdownDocument {
         id: doc
@@ -112,7 +139,7 @@ Page {
                 linkColor: Theme.highlightColor
                 font.pixelSize: Theme.fontSizeMedium
                 text: doc.block(index)
-                onLinkActivated: Qt.openUrlExternally(link)
+                onLinkActivated: page.follow(link)
             }
         }
 

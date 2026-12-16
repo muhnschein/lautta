@@ -41,8 +41,8 @@ Item {
 
     Component.onCompleted: {
         Operations.failed.connect(function(kind, message) { console.error("FAILED: " + kind + " " + message) })
-        App.externalFailed.connect(function(uri, kind, message) { check(false, "getting the copy failed: " + kind + " " + message) })
-        App.externalReady.connect(function(uri, fileUrl) {
+        App.externalFailed.connect(function(id, uri, kind, message) { check(false, "getting the copy failed: " + kind + " " + message) })
+        App.externalReady.connect(function(id, uri, fileUrl) {
             if (uri !== root.entry)
                 return
             root.ready += 1
