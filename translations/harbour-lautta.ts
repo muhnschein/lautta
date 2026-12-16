@@ -2839,6 +2839,7 @@
     </message>
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
+        <translation type="unfinished"></translation>
     </message>
     <message id="lautta-err-invalid-argument">
         <source>Lautta can&apos;t do this with %1.</source>
