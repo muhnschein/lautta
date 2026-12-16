@@ -4,6 +4,7 @@ use crate::entry::{EntryFlags, Kind};
 use crate::provider::{list_all, no_progress};
 use std::io::Write;
 use std::os::unix::fs::symlink;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
@@ -1438,4 +1439,47 @@ async fn pipes_and_device_links_list_as_special() {
     ] {
         assert_eq!(is_special_file(&d.path().join(name)), special, "{name:?}");
     }
+}
+
+#[tokio::test]
+async fn a_copy_sweeps_the_temporary_a_killed_copy_left_in_its_folder() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("f"), b"hello").unwrap();
+    std::fs::create_dir(d.path().join("out")).unwrap();
+    std::fs::write(d.path().join("out/.lautta-copy-4194305-5-0"), vec![0u8; 64]).unwrap();
+    std::fs::write(d.path().join("out/.lautta-tmp-4194305-0"), vec![0u8; 64]).unwrap();
+    p.server_copy(&vp("f"), &vp("out/f"), CopyOptions::default(), no_progress())
+        .await
+        .unwrap();
+    let all = list_all(&p, &vp("out"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&all), ["f"]);
+}
+
+#[tokio::test]
+async fn a_case_only_rename_on_fat_brings_back_a_file_an_earlier_one_left_hidden() {
+    let d = tempfile::tempdir().unwrap();
+    let held = d.path().join(".lautta-case-4194305-5-0");
+    std::fs::create_dir(&held).unwrap();
+    std::fs::write(held.join("lost.jpg"), b"data").unwrap();
+    std::fs::write(d.path().join("photo.jpg"), b"x").unwrap();
+    let p = ci_provider(d.path());
+    p.rename(&vp("photo.jpg"), &vp("PHOTO.jpg"), RenameMode::NoReplace)
+        .await
+        .unwrap();
+    let all = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&all), ["PHOTO.jpg", "lost.jpg"]);
+    assert_eq!(std::fs::read(d.path().join("lost.jpg")).unwrap(), b"data");
+}
+
+#[tokio::test]
+async fn opening_a_folder_brings_back_a_file_a_killed_case_rename_left_hidden() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("Pics")).unwrap();
+    let held = d.path().join("Pics/.lautta-case-4194305-5-0");
+    std::fs::create_dir(&held).unwrap();
+    std::fs::write(held.join("lost.jpg"), b"data").unwrap();
+    let p = ci_provider(d.path());
+    list_all(&p, &vp("Pics"), Lane::Interactive).await.unwrap();
+    let all = list_all(&p, &vp("Pics"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&all), ["lost.jpg"]);
 }

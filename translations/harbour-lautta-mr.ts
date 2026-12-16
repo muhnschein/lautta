@@ -1019,13 +1019,6 @@
             <numerusform>उत्तर हवे: %n संघर्ष</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>स्कॅन करत आहे… %n आयटम</numerusform>
-            <numerusform>स्कॅन करत आहे… %n आयटम</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>रांगेत</translation>
@@ -2798,6 +2791,20 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>ही फाइल उघडता येत नाही. हे Lautta ला वाचता न येणाऱ्या पद्धतीने पॅक केलेले आहे.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n आयटम हटवला जाईल. हे पूर्ववत करता येणार नाही.</numerusform>
+            <numerusform>%n आयटम हटवले जातील. हे पूर्ववत करता येणार नाही.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>उरलेला %n आयटम कचरापेटीत हलवला जाईल.</numerusform>
+            <numerusform>उरलेले %n आयटम कचरापेटीत हलवले जातील.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>
