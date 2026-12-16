@@ -1019,13 +1019,6 @@
             <numerusform>Réponse requise&#xa0;: %n conflits</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Analyse… %n élément</numerusform>
-            <numerusform>Analyse… %n éléments</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>En file d&apos;attente</translation>
@@ -2798,6 +2791,20 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Impossible d&apos;ouvrir ce fichier. Il est compressé d&apos;une manière que Lautta ne sait pas lire.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n élément sera supprimé. Cette action est irréversible.</numerusform>
+            <numerusform>%n éléments seront supprimés. Cette action est irréversible.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n autre élément sera mis à la corbeille.</numerusform>
+            <numerusform>%n autres éléments seront mis à la corbeille.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

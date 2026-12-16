@@ -15,6 +15,18 @@
 - Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
 - The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
 - An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
+- Flicking fast through a big PDF no longer starts drawing every page that goes by, so the page you stop at shows sooner and the phone stays responsive. ([#607])
+- Lautta gives back a PDF's memory as soon as you leave it, and no longer keeps a little memory for each picture or PDF page that loads very quickly. ([#607])
+- When one page of a PDF can't be shown, the other pages still show, also in a password-protected PDF. ([#607])
+- A PDF over 200 MB on a server that reports a wrong size now says it is too large to show, instead of saying it has no pages. ([#607])
+- A PDF you move or rename in Lautta still opens at the page where you stopped reading. ([#607])
+- Opening the details of a very large copy, such as 20,000 files, no longer freezes Lautta until the system says it is not responding. ([#613])
+- If a file on a server changes while the connection is down, Lautta stops reading it and says so, instead of quietly mixing old and new parts. ([#613])
+- Moving an item to Trash that something else already removed now counts as done instead of failing. ([#613])
+- Copy progress and speed keep updating after the phone's clock is set back. ([#613])
+- When an opened copy of a server file expires, files you saved next to it in the same folder are kept. ([#613])
+- Leftover temporary files from a copy or a rename that was cut short are cleaned up, and a file such a rename left hidden on a memory card comes back under its name. ([#613])
+- Deleting a mix of phone and server items now says how many are deleted for good, from where, and how many go to Trash. ([#613])
 - A song on a server shows its title, artist and cover even when the server gives a wrong file size. ([#611])
 - Text files saved as UTF-16, as some Windows tools do, read properly instead of showing a symbol between every letter. ([#611])
 - In Markdown files, a link to a heading in the same file scrolls there, and a link to a file or folder next to it opens it in Lautta. A link to a website first shows its address and asks, as in PDFs. ([#611])
@@ -36,7 +48,9 @@
 [#533]: https://github.com/muhnschein/lautta/pull/533
 [#534]: https://github.com/muhnschein/lautta/pull/534
 [#605]: https://github.com/muhnschein/lautta/pull/605
+[#607]: https://github.com/muhnschein/lautta/pull/607
 [#611]: https://github.com/muhnschein/lautta/pull/611
+[#613]: https://github.com/muhnschein/lautta/pull/613
 
 ## 1.1.2
 

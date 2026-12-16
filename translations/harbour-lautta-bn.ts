@@ -1019,13 +1019,6 @@
             <numerusform>উত্তর দরকার: %nটি দ্বন্দ্ব</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>স্ক্যান করা হচ্ছে… %nটি আইটেম</numerusform>
-            <numerusform>স্ক্যান করা হচ্ছে… %nটি আইটেম</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>কিউতে আছে</translation>
@@ -2798,6 +2791,20 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>এই ফাইলটি খোলা যাচ্ছে না। এটি এমনভাবে প্যাক করা যা Lautta পড়তে পারে না।</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%nটি আইটেম মুছে ফেলা হবে। এটি পূর্বাবস্থায় ফেরানো যাবে না।</numerusform>
+            <numerusform>%nটি আইটেম মুছে ফেলা হবে। এটি পূর্বাবস্থায় ফেরানো যাবে না।</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>বাকি %nটি আইটেম ট্র্যাশে সরানো হবে।</numerusform>
+            <numerusform>বাকি %nটি আইটেম ট্র্যাশে সরানো হবে।</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

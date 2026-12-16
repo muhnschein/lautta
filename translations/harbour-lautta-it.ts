@@ -1019,13 +1019,6 @@
             <numerusform>Risposta necessaria: %n conflitti</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Analisi… %n elemento</numerusform>
-            <numerusform>Analisi… %n elementi</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>In coda</translation>
@@ -2798,6 +2791,20 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Impossibile aprire questo file. È compresso in un modo che Lautta non riesce a leggere.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n elemento verrà eliminato. Non si può annullare.</numerusform>
+            <numerusform>%n elementi verranno eliminati. Non si può annullare.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n altro elemento verrà spostato nel Cestino.</numerusform>
+            <numerusform>Altri %n elementi verranno spostati nel Cestino.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

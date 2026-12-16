@@ -802,25 +802,58 @@ async fn pdfs_open_and_render_from_any_location() {
     assert_eq!(r[0].kind, RecentKind::Previewed);
 }
 
+fn opened_reads(h: &Home, path: &str) -> usize {
+    h.nas
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("open_read") && c.contains(path))
+        .count()
+}
+
 #[tokio::test]
-async fn a_page_is_rendered_without_opening_first_and_sees_no_stale_copy() {
+async fn a_reopened_pdf_shows_the_changed_file() {
     use lautta_core::app_pdf::PdfFailure;
     use lautta_pdf::sample::{build, page};
     let h = home().await;
     h.nas.add_file("docs/fresh.pdf", &sample_pdf(), 1);
     let u = uri("lautta://nv-nas/docs/fresh.pdf");
+    let first = h.core.open_pdf(&u, None).await.unwrap();
     let p = h.core.pdf_page(&u, 1, 60).await.unwrap();
-    assert_eq!((p.width, p.height), (60, 30), "opened on demand");
+    assert_eq!((p.width, p.height), (60, 30));
     assert_eq!(
         h.core.pdf_page(&u, 2, 60).await.unwrap_err(),
         PdfFailure::Pdf(lautta_pdf::PdfError::NoSuchPage)
     );
     h.nas.add_file("docs/fresh.pdf", &build(&[page(10, 10, "")]), 2);
-    assert_eq!(h.core.open_pdf(&u, None).await.unwrap().pages.len(), 1);
+    let again = h.core.open_pdf(&u, None).await.unwrap();
+    assert_eq!(again.pages.len(), 1);
+    drop(first);
     assert_eq!(
         h.core.pdf_page(&u, 1, 60).await.unwrap_err(),
-        PdfFailure::Pdf(lautta_pdf::PdfError::NoSuchPage)
+        PdfFailure::Pdf(lautta_pdf::PdfError::NoSuchPage),
+        "the newer open"
     );
+}
+
+#[tokio::test]
+async fn a_closed_pdf_is_let_go_and_its_late_pages_never_read_the_file() {
+    use lautta_core::app_pdf::PdfFailure;
+    let h = home().await;
+    h.nas.add_file("docs/closed.pdf", &sample_pdf(), 1);
+    let u = uri("lautta://nv-nas/docs/closed.pdf");
+    let late = |f: PdfFailure| matches!(f, PdfFailure::File(e) if e.kind == ErrorKind::Canceled);
+    assert!(
+        late(h.core.pdf_page(&u, 0, 50).await.unwrap_err()),
+        "never opened"
+    );
+    assert_eq!(opened_reads(&h, "closed.pdf"), 0);
+    let opened = h.core.open_pdf(&u, None).await.unwrap();
+    assert!(h.core.pdf_page(&u, 0, 50).await.is_ok());
+    drop(opened);
+    assert!(late(h.core.pdf_page(&u, 0, 50).await.unwrap_err()));
+    assert!(late(h.core.pdf_page_thumb(&u, 1, 50).await.unwrap_err()));
+    assert!(late(h.core.pdf_links(&u, 0).await.unwrap_err()));
+    assert_eq!(opened_reads(&h, "closed.pdf"), 1, "read once, by the open");
 }
 
 #[tokio::test]
@@ -831,6 +864,7 @@ async fn page_thumbnails_are_small_and_follow_a_changed_file() {
     let h = home().await;
     h.nas.add_file("docs/thumbs-overview.pdf", &sample_pdf(), 1);
     let u = uri("lautta://nv-nas/docs/thumbs-overview.pdf");
+    let first = h.core.open_pdf(&u, None).await.unwrap();
     let tall = h.core.pdf_page_thumb(&u, 0, 300).await.unwrap();
     assert_eq!(
         (tall.width, tall.height),
@@ -847,7 +881,8 @@ async fn page_thumbnails_are_small_and_follow_a_changed_file() {
     );
     h.nas
         .add_file("docs/thumbs-overview.pdf", &build(&[page(100, 200, "")]), 2);
-    h.core.open_pdf(&u, None).await.unwrap();
+    let _again = h.core.open_pdf(&u, None).await.unwrap();
+    drop(first);
     let changed = h.core.pdf_page_thumb(&u, 0, 300).await.unwrap();
     assert_eq!((changed.width, changed.height), (225, 450));
     assert_eq!(
@@ -889,8 +924,8 @@ async fn unreadable_pdfs_say_why() {
         .await
         .unwrap_err();
     assert!(
-        matches!(page, lautta_core::app_pdf::PdfFailure::File(_)),
-        "{page:?}"
+        matches!(page, lautta_core::app_pdf::PdfFailure::File(ref e) if e.kind == ErrorKind::Canceled),
+        "never opened, so not read: {page:?}"
     );
 }
 
@@ -929,15 +964,8 @@ async fn encrypted_pdfs_open_with_their_password_only() {
             "{wrong:?}"
         );
     }
-    assert_eq!(
-        h.core
-            .open_pdf(&u, Some(LOCKED_PASSWORD))
-            .await
-            .unwrap()
-            .pages
-            .len(),
-        2
-    );
+    let opened = h.core.open_pdf(&u, Some(LOCKED_PASSWORD)).await.unwrap();
+    assert_eq!(opened.pages.len(), 2);
     let p = h.core.pdf_page(&u, 0, 50).await.unwrap();
     assert_eq!((p.width, p.height), (50, 100), "the unlocked document is kept");
 }
@@ -1001,12 +1029,13 @@ async fn pdfs_are_searched_page_by_page_from_the_page_being_read() {
     let h = home().await;
     h.nas.add_file("docs/ferry.pdf", &searchable_pdf(), 1);
     let u = "lautta://nv-nas/docs/ferry.pdf";
+    let _open = h.core.open_pdf(&uri(u), None).await.unwrap();
     let (pages, end) = search_pdf(&h, u, " Lautta ", 2, false).await;
     assert_eq!(end, Ok(()));
     assert_eq!(
         pages,
         [(2, vec![1, 1]), (3, vec![1]), (0, vec![1]), (1, vec![]),],
-        "opened on demand, searched round from page 2"
+        "searched round from page 2"
     );
     let (pages, _) = search_pdf(&h, u, "the lautta", 0, false).await;
     assert_eq!(pages[2], (2, vec![2]), "a phrase across lines has two areas");
@@ -1016,6 +1045,11 @@ async fn pdfs_are_searched_page_by_page_from_the_page_being_read() {
 async fn pdf_searches_stop_when_cancelled_and_blank_ones_never_start() {
     let h = home().await;
     h.nas.add_file("docs/stop.pdf", &searchable_pdf(), 1);
+    let _open = h
+        .core
+        .open_pdf(&uri("lautta://nv-nas/docs/stop.pdf"), None)
+        .await
+        .unwrap();
     let (pages, end) = search_pdf(&h, "lautta://nv-nas/docs/stop.pdf", "lautta", 0, true).await;
     assert_eq!((pages.len(), end), (0, Ok(())), "cancelled before the first page");
     for blank in ["", " \t "] {
@@ -1041,6 +1075,11 @@ async fn a_pdf_search_stops_at_the_hit_limit() {
         .collect();
     let bytes = build(&pages);
     h.nas.add_file("docs/many.pdf", &bytes, 1);
+    let _open = h
+        .core
+        .open_pdf(&uri("lautta://nv-nas/docs/many.pdf"), None)
+        .await
+        .unwrap();
     let (pages, end) = search_pdf(&h, "lautta://nv-nas/docs/many.pdf", "x", 0, false).await;
     assert_eq!(end, Ok(()));
     let hits: usize = pages.iter().map(|(_, h)| h.len()).sum();
@@ -1060,11 +1099,16 @@ async fn an_encrypted_pdf_is_searched_while_it_is_kept() {
     let h = home().await;
     h.nas.add_file("docs/sealed.pdf", LOCKED_AES256, 1);
     let u = "lautta://nv-nas/docs/sealed.pdf";
+    assert_eq!(
+        h.core.open_pdf(&uri(u), None).await.unwrap_err(),
+        PdfFailure::Pdf(PdfError::Encrypted)
+    );
     let (pages, end) = search_pdf(&h, u, "lautta", 0, false).await;
-    assert_eq!((pages.len(), end), (0, Err(PdfFailure::Pdf(PdfError::Encrypted))));
-    let (_, end) = search_pdf(&h, "lautta://nv-nas/docs/gone.pdf", "lautta", 0, false).await;
-    assert!(matches!(end, Err(PdfFailure::File(_))), "{end:?}");
-    h.core.open_pdf(&uri(u), Some(LOCKED_PASSWORD)).await.unwrap();
+    assert!(
+        pages.is_empty() && matches!(end, Err(PdfFailure::File(ref e)) if e.kind == ErrorKind::Canceled),
+        "not open without its password: {end:?}"
+    );
+    let _open = h.core.open_pdf(&uri(u), Some(LOCKED_PASSWORD)).await.unwrap();
     let (pages, end) = search_pdf(&h, u, "lautta", 1, false).await;
     assert_eq!(end, Ok(()));
     assert_eq!(
@@ -1094,14 +1138,14 @@ async fn pdfs_have_their_outline_and_links() {
     let h = home().await;
     h.nas.add_file("docs/linked.pdf", &doc.build(), 1);
     let u = uri("lautta://nv-nas/docs/linked.pdf");
+    let opened = h.core.open_pdf(&u, None).await.unwrap();
     let links = h.core.pdf_links(&u, 0).await.unwrap();
     assert_eq!(
         links.iter().map(|l| l.target.clone()).collect::<Vec<_>>(),
         [
             LinkTarget::Page { index: 1, top: None },
             LinkTarget::Uri("https://example.org/x".into())
-        ],
-        "opened on demand"
+        ]
     );
     assert_eq!((links[1].area.x, links[1].area.y), (0.5, 0.5));
     assert!(h.core.pdf_links(&u, 1).await.unwrap().is_empty());
@@ -1110,7 +1154,7 @@ async fn pdfs_have_their_outline_and_links() {
         PdfFailure::Pdf(lautta_pdf::PdfError::NoSuchPage)
     );
     assert_eq!(
-        h.core.open_pdf(&u, None).await.unwrap().outline,
+        opened.outline,
         [
             OutlineItem {
                 title: "Start".into(),

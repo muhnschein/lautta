@@ -117,6 +117,13 @@ pub fn local_stamp(path: &Path) -> Result<(u64, i64)> {
     Ok((m.len(), ms))
 }
 
+fn refresh_path(file: &Path) -> PathBuf {
+    let mut name = OsString::from(".");
+    name.push(file.file_name().unwrap_or_default());
+    name.push(".refresh");
+    file.with_file_name(name)
+}
+
 fn name_of(remote: &Uri) -> Result<Vec<u8>> {
     remote
         .name()
@@ -240,10 +247,7 @@ impl WorkingCopies {
             provider.stat(&c.remote.path, true, Lane::Interactive),
         )
         .await?;
-        let mut name = OsString::from(".");
-        name.push(c.local_path.file_name().unwrap_or_default());
-        name.push(".refresh");
-        let temp = c.local_path.with_file_name(name);
+        let temp = refresh_path(&c.local_path);
         let path = temp.clone();
         let file = blocking(move || {
             Ok(std::fs::OpenOptions::new() // NOSONAR
@@ -311,14 +315,10 @@ impl WorkingCopies {
     async fn discard_files(&self, file: &Path) {
         let (file, root) = (file.to_owned(), self.paths.opened_dir());
         let removed = blocking(move || {
-            let dir = file.parent().map(Path::to_owned);
-            match dir {
-                Some(d) if d.parent() == Some(root.as_path()) => {
-                    std::fs::remove_dir_all(d)?; // NOSONAR
-                }
-                _ => {
-                    let _ = std::fs::remove_file(&file); // NOSONAR
-                }
+            let _ = std::fs::remove_file(refresh_path(&file)); // NOSONAR
+            let _ = std::fs::remove_file(&file); // NOSONAR
+            if let Some(dir) = file.parent().filter(|d| d.parent() == Some(root.as_path())) {
+                let _ = std::fs::remove_dir(dir); // NOSONAR
             }
             Ok(())
         })
@@ -664,6 +664,37 @@ mod tests {
         assert!(r.wc.expire().await.unwrap().is_empty());
         r.clock.advance(EXPIRY_MS);
         assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn expiry_keeps_files_saved_next_to_the_opened_copy() {
+        let r = rig();
+        r.remote.add_file("report.odt", b"hello", 5000);
+        let c = r.wc.open_for_view(&r.remote, &uri("report.odt")).await.unwrap();
+        let dir = c.local_path.parent().unwrap().to_owned();
+        std::fs::write(dir.join("edited.txt"), b"mine").unwrap();
+        std::fs::write(refresh_path(&c.local_path), b"half").unwrap();
+        r.clock.advance(EXPIRY_MS);
+        assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["edited.txt"], "only the opened copy and its marker go");
+        assert_eq!(std::fs::read(dir.join("edited.txt")).unwrap(), b"mine");
+    }
+
+    #[tokio::test]
+    async fn expiry_removes_the_folder_of_an_opened_copy_left_alone() {
+        let r = rig();
+        r.remote.add_file("report.odt", b"hello", 5000);
+        let c = r.wc.open_for_view(&r.remote, &uri("report.odt")).await.unwrap();
+        r.clock.advance(EXPIRY_MS);
+        assert_eq!(r.wc.expire().await.unwrap().len(), 1);
+        let opened = AppPaths::new(r.home.path()).opened_dir();
+        assert!(!c.local_path.parent().unwrap().exists());
+        assert!(opened.exists(), "the Opened folder itself stays");
+        assert!(r.wc.list().await.unwrap().is_empty());
     }
 
     #[tokio::test]
