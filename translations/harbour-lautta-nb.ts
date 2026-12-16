@@ -1019,13 +1019,6 @@
             <numerusform>Trenger svar: %n konflikter</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Skanner… %n element</numerusform>
-            <numerusform>Skanner… %n elementer</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>I kø</translation>
@@ -2802,6 +2795,20 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>Gjenoppretter standard</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n element slettes. Dette kan ikke angres.</numerusform>
+            <numerusform>%n elementer slettes. Dette kan ikke angres.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n annet element flyttes til papirkurven.</numerusform>
+            <numerusform>%n andre elementer flyttes til papirkurven.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

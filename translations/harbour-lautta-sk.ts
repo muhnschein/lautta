@@ -1048,14 +1048,6 @@
             <numerusform>Vyžaduje odpoveď: %n konfliktov</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Prehľadáva sa… %n položka</numerusform>
-            <numerusform>Prehľadáva sa… %n položky</numerusform>
-            <numerusform>Prehľadáva sa… %n položiek</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Vo fronte</translation>
@@ -2861,6 +2853,22 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>Obnovujú sa predvolené</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n položka sa odstráni. Toto sa nedá vrátiť späť.</numerusform>
+            <numerusform>%n položky sa odstránia. Toto sa nedá vrátiť späť.</numerusform>
+            <numerusform>%n položiek sa odstráni. Toto sa nedá vrátiť späť.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Ďalšia %n položka sa presunie do koša.</numerusform>
+            <numerusform>Ďalšie %n položky sa presunú do koša.</numerusform>
+            <numerusform>Ďalších %n položiek sa presunie do koša.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

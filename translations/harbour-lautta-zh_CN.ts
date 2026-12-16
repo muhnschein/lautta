@@ -990,12 +990,6 @@
             <numerusform>需要你决定：%n 个冲突</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>正在扫描… %n 个项目</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>排队中</translation>
@@ -2743,6 +2737,18 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>正在恢复默认设置</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n 个项目将被删除。此操作无法撤销。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>其余 %n 个项目将移到回收站。</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

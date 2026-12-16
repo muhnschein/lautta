@@ -71,7 +71,7 @@ pub struct ActivityBar {
 fn urgency(state: TransferState) -> u8 {
     match state {
         TransferState::Waiting(WaitReason::Question) => 0,
-        TransferState::Running | TransferState::Scanning => 1,
+        TransferState::Running => 1,
         TransferState::Queued => 2,
         TransferState::Waiting(_) => 3,
         _ => 4,
@@ -205,7 +205,6 @@ mod tests {
     fn each_unfinished_state_has_its_mode() {
         let cases = [
             (Queued, BarMode::Running),
-            (Scanning, BarMode::Running),
             (Running, BarMode::Running),
             (Paused, BarMode::Paused),
             (Waiting(WaitReason::Network), BarMode::Waiting),
@@ -240,7 +239,7 @@ mod tests {
         assert_eq!(view(&mut bar, &tasks[..3], 0), (BarMode::Running, Some(3), 3));
         assert_eq!(view(&mut bar, &tasks[..2], 0), (BarMode::Waiting, Some(2), 2));
         assert_eq!(
-            view(&mut bar, &[t(8, Scanning, 4), t(4, Running, 4)], 0),
+            view(&mut bar, &[t(8, Running, 4), t(4, Running, 4)], 0),
             (BarMode::Running, Some(4), 2)
         );
     }

@@ -1019,13 +1019,6 @@
             <numerusform>Vaatii vastauksen: %n ristiriitaa</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Kartoitetaan… %n kohde</numerusform>
-            <numerusform>Kartoitetaan… %n kohdetta</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Jonossa</translation>
@@ -2802,6 +2795,20 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>Palautetaan oletukset</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n kohde poistetaan. Tätä ei voi perua.</numerusform>
+            <numerusform>%n kohdetta poistetaan. Tätä ei voi perua.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n muu kohde siirretään roskakoriin.</numerusform>
+            <numerusform>%n muuta kohdetta siirretään roskakoriin.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

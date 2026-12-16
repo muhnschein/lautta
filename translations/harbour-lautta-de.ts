@@ -1019,13 +1019,6 @@
             <numerusform>Antwort nötig: %n Konflikte</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Erfasse… %n Element</numerusform>
-            <numerusform>Erfasse… %n Elemente</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>In Warteschlange</translation>
@@ -2802,6 +2795,20 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>Standard wird wiederhergestellt</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n Element wird gelöscht. Das lässt sich nicht rückgängig machen.</numerusform>
+            <numerusform>%n Elemente werden gelöscht. Das lässt sich nicht rückgängig machen.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n weiteres Element wird in den Papierkorb verschoben.</numerusform>
+            <numerusform>%n weitere Elemente werden in den Papierkorb verschoben.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

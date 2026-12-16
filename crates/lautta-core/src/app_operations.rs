@@ -131,6 +131,14 @@ impl PendingPlans {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct DeleteSummary {
+    pub lost: usize,
+    pub name: String,
+    pub place: String,
+    pub trashed: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RenamePair {
     pub from: String,
@@ -388,6 +396,26 @@ fn left_out_items(root: &Uri, dest: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
 }
 
 impl Core {
+    pub fn delete_summary(&self, items: &[Uri]) -> DeleteSummary {
+        let (trashed, lost): (Vec<&Uri>, Vec<&Uri>) = items.iter().partition(|u| self.deletes_to_trash(u));
+        let place = match lost.split_first() {
+            Some((first, rest)) if rest.iter().all(|u| u.location == first.location) => {
+                self.locations.name(&first.location).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        let name = match lost.as_slice() {
+            [one] => one.name().map_or_else(|| place.clone(), display_name),
+            _ => String::new(),
+        };
+        DeleteSummary {
+            lost: lost.len(),
+            name,
+            place,
+            trashed: trashed.len(),
+        }
+    }
+
     pub fn display_path(&self, uri: &Uri) -> String {
         let mut parts = vec![self
             .location(&uri.location)

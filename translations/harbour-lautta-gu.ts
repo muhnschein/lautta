@@ -1019,13 +1019,6 @@
             <numerusform>જવાબ જોઈએ: %n ટકરાવ</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>સ્કૅન થઈ રહ્યું છે… %n આઇટમ</numerusform>
-            <numerusform>સ્કૅન થઈ રહ્યું છે… %n આઇટમ્સ</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>કતારમાં</translation>
@@ -2802,6 +2795,20 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>ડિફૉલ્ટ પુનઃસ્થાપિત કરવામાં આવે છે</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n આઇટમ કાઢી નાખવામાં આવશે. આ પાછું લઈ શકાતું નથી.</numerusform>
+            <numerusform>%n આઇટમ્સ કાઢી નાખવામાં આવશે. આ પાછું લઈ શકાતું નથી.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>બાકીની %n આઇટમ કચરાપેટીમાં ખસેડવામાં આવશે.</numerusform>
+            <numerusform>બાકીની %n આઇટમ્સ કચરાપેટીમાં ખસેડવામાં આવશે.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

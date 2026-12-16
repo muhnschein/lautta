@@ -1019,13 +1019,6 @@
             <numerusform>Antwoord nodig: %n conflicten</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Scannen… %n item</numerusform>
-            <numerusform>Scannen… %n items</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>In wachtrij</translation>
@@ -2802,6 +2795,20 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>Standaardwaarden worden hersteld</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n item wordt verwijderd. Dit kan niet ongedaan worden gemaakt.</numerusform>
+            <numerusform>%n items worden verwijderd. Dit kan niet ongedaan worden gemaakt.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n ander item wordt naar Prullenbak verplaatst.</numerusform>
+            <numerusform>%n andere items worden naar Prullenbak verplaatst.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

@@ -990,12 +990,6 @@
             <numerusform>需要回答：%n 個衝突</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>正在掃描… %n 個項目</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>已排入佇列</translation>
@@ -2743,6 +2737,18 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>正在還原預設值</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n 個項目將被刪除。此操作無法復原。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>其餘 %n 個項目將移到垃圾桶。</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

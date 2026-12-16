@@ -990,12 +990,6 @@
             <numerusform>Yanıt gerekiyor: %n çakışma</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Taranıyor… %n öğe</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Sırada</translation>
@@ -2743,6 +2737,18 @@
     <message id="lautta-home-layout-restoring">
         <source>Restoring defaults</source>
         <translation>Varsayılanlar geri yükleniyor</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n öğe silinecek. Bu geri alınamaz.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Diğer %n öğe çöp kutusuna taşınacak.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>
