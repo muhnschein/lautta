@@ -113,6 +113,22 @@ fn name_of(remote: &Uri) -> Result<Vec<u8>> {
         .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "the location root is not a file"))
 }
 
+struct Unfinished(Option<PathBuf>);
+
+impl Unfinished {
+    fn done(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        if let Some(dir) = self.0.take() {
+            let _ = std::fs::remove_dir_all(dir); // NOSONAR
+        }
+    }
+}
+
 fn unique_dir(base: &Path, now_ms: i64) -> Result<PathBuf> {
     std::fs::create_dir_all(base)?;
     for n in 0..1000u32 {
@@ -159,20 +175,19 @@ impl WorkingCopies {
         let name = name_of(remote)?;
         let now = self.clock.now_ms();
         let base = self.paths.opened_dir();
-        let (path, file) = blocking(move || {
+        let (dir, path, file) = blocking(move || {
             let dir = unique_dir(&base, now)?;
             let path = dir.join(OsStr::from_bytes(&name));
             let file = std::fs::OpenOptions::new() // NOSONAR
                 .write(true)
                 .create_new(true)
                 .open(&path)?;
-            Ok((path, file))
+            Ok((dir, path, file))
         })
         .await?;
-        if let Err(e) = download(provider, remote, file, &path, entry.size).await {
-            self.discard_files(&path).await;
-            return Err(e);
-        }
+        let unfinished = Unfinished(Some(dir));
+        download(provider, remote, file, &path, entry.size).await?;
+        unfinished.done();
         self.insert(remote, &path).await
     }
 
@@ -501,6 +516,28 @@ mod tests {
         let opened = AppPaths::new(r.home.path()).opened_dir();
         assert_eq!(std::fs::read_dir(opened).unwrap().count(), 0, "no leftovers");
         assert!(r.wc.list().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_open_dropped_mid_download_leaves_no_partial_copy() {
+        let r = rig();
+        r.remote.add_file("movie.mkv", b"frames", 1);
+        let hold = r.remote.hold_next("download_into", "movie.mkv");
+        let wc = r.wc.clone();
+        let remote = r.remote.clone();
+        let opening = tokio::spawn(async move { wc.open_for_view(&remote, &uri("movie.mkv")).await });
+        hold.reached.await.unwrap();
+        let opened = AppPaths::new(r.home.path()).opened_dir();
+        assert_eq!(
+            std::fs::read_dir(&opened).unwrap().count(),
+            1,
+            "the copy is being made"
+        );
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        assert_eq!(std::fs::read_dir(&opened).unwrap().count(), 0, "no leftovers");
+        assert!(r.wc.list().await.unwrap().is_empty());
+        drop(hold.release);
     }
 
     #[tokio::test]

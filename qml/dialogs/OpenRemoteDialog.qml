@@ -15,6 +15,7 @@ Page {
 
     readonly property string fileName: App.nameOf(uri)
     property bool working: true
+    property int fetching: -1
     property bool done
     property string errorKind
     property string errorMessage
@@ -32,7 +33,7 @@ Page {
     function start() {
         working = true
         errorKind = ""
-        App.prepareExternal(uri)
+        fetching = App.prepareExternal(uri)
     }
 
     function finish(fileUrl) {
@@ -71,6 +72,7 @@ Page {
 
     allowedOrientations: Orientation.All
     Component.onCompleted: begin()
+    Component.onDestruction: if (working) App.cancelExternal(fetching)
 
     ViewerTools { id: tools }
 
