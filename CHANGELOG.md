@@ -43,6 +43,10 @@
 - Going back from "Getting …" now stops fetching the server file, and leaves no partial copy behind. ([#611])
 - Server photo thumbnails are sharp at every size: the camera's small preview inside a photo is used only where it is big enough, or while battery saving is on. ([#611])
 - Thumbnails get saved again after the phone ran out of space, and Clear cache really starts the thumbnail store afresh. ([#611])
+- With Fast search on for a server, files you rename, move, copy or delete there in Lautta show up under their new name in search soon after, instead of up to six hours later. ([#618])
+- Fast search no longer lists files inside folders a Windows share marks as hidden, such as $RECYCLE.BIN, while hidden files are off. ([#618])
+- A server Fast search can't reach is tried again after a while or when your network or settings change, instead of on every change of the battery level. Lautta also no longer wakes up for screen and lock changes in the background, and listens to battery and charger news only from the phone itself. ([#618])
+- After "Clear app data", Fast search builds its list of names again and keeps it, instead of losing it when Lautta closes. ([#618])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -62,6 +66,7 @@
 [#610]: https://github.com/muhnschein/lautta/pull/610
 [#611]: https://github.com/muhnschein/lautta/pull/611
 [#613]: https://github.com/muhnschein/lautta/pull/613
+[#618]: https://github.com/muhnschein/lautta/pull/618
 
 ## 1.1.2
 

@@ -751,6 +751,9 @@ impl Core {
         remove_contents(&self.paths.trash_dir())?;
         remove_contents(&self.paths.cache_dir())?;
         self.forget_thumbnails();
+        if let Some(index) = &self.index {
+            index.reset()?;
+        }
         remove_tree(&self.paths.data_dir().join("netvfs"))
     }
 

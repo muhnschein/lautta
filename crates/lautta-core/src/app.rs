@@ -227,6 +227,7 @@ impl Core {
             trash,
         };
         let core = Arc::new(core);
+        crate::app_index::follow_changes(&core);
         if let Some(client) = client {
             spawn_network_sync(&core, &client);
             spawn_bridge_sync(&core, client);
@@ -536,6 +537,7 @@ impl Core {
 
     pub fn invalidate(&self, dir: &Uri) {
         let _ = self.dircache.invalidate(dir);
+        self.index_mark_changed(std::slice::from_ref(dir));
     }
 
     pub fn set_location_status(&self, id: &str, status: LocationStatus, attention: Option<String>) {
