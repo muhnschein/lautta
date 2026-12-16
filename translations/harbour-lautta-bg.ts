@@ -1019,13 +1019,6 @@
             <numerusform>Нужен е отговор: %n конфликта</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Сканиране… %n елемент</numerusform>
-            <numerusform>Сканиране… %n елемента</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>На опашка</translation>
@@ -2850,6 +2843,20 @@
     <message id="lautta-err-unreadable-unnamed">
         <source>Lautta couldn&apos;t read this.</source>
         <translation>Lautta не можа да прочете това.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n елемент ще се изтрие. Това не може да бъде отменено.</numerusform>
+            <numerusform>%n елемента ще се изтрият. Това не може да бъде отменено.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Още %n елемент ще се премести в кошчето.</numerusform>
+            <numerusform>Още %n елемента ще се преместят в кошчето.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

@@ -1019,13 +1019,6 @@
             <numerusform>മറുപടി വേണം: %n വൈരുദ്ധ്യങ്ങൾ</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>സ്കാൻ ചെയ്യുന്നു… %n ഇനം</numerusform>
-            <numerusform>സ്കാൻ ചെയ്യുന്നു… %n ഇനങ്ങൾ</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>ക്യൂവിലാണ്</translation>
@@ -2850,6 +2843,20 @@
     <message id="lautta-err-unreadable-unnamed">
         <source>Lautta couldn&apos;t read this.</source>
         <translation>Lautta-യ്ക്ക് ഇത് വായിക്കാനായില്ല.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n ഇനം ഇല്ലാതാക്കും. ഇത് പഴയപടിയാക്കാനാകില്ല.</numerusform>
+            <numerusform>%n ഇനങ്ങൾ ഇല്ലാതാക്കും. ഇത് പഴയപടിയാക്കാനാകില്ല.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>ബാക്കി %n ഇനം ട്രാഷിലേക്ക് മാറ്റും.</numerusform>
+            <numerusform>ബാക്കി %n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റും.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

@@ -1019,13 +1019,6 @@
             <numerusform>Behöver ett svar: %n konflikter</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Söker igenom… %n objekt</numerusform>
-            <numerusform>Söker igenom… %n objekt</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>I kö</translation>
@@ -2850,6 +2843,20 @@
     <message id="lautta-err-unreadable-unnamed">
         <source>Lautta couldn&apos;t read this.</source>
         <translation>Lautta kunde inte läsa detta.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n objekt tas bort. Det går inte att ångra.</numerusform>
+            <numerusform>%n objekt tas bort. Det går inte att ångra.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>%n annat objekt flyttas till papperskorgen.</numerusform>
+            <numerusform>%n andra objekt flyttas till papperskorgen.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

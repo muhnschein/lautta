@@ -1019,13 +1019,6 @@
             <numerusform>ਜਵਾਬ ਚਾਹੀਦਾ ਹੈ: %n ਟਕਰਾਅ</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>ਸਕੈਨ ਜਾਰੀ… %n ਆਈਟਮ</numerusform>
-            <numerusform>ਸਕੈਨ ਜਾਰੀ… %n ਆਈਟਮਾਂ</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>ਕਤਾਰ ਵਿੱਚ</translation>
@@ -2850,6 +2843,20 @@
     <message id="lautta-err-unreadable-unnamed">
         <source>Lautta couldn&apos;t read this.</source>
         <translation>Lautta ਇਸ ਨੂੰ ਪੜ੍ਹ ਨਹੀਂ ਸਕਿਆ।</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n ਆਈਟਮ ਹਟਾ ਦਿੱਤੀ ਜਾਵੇਗੀ। ਇਸ ਨੂੰ ਵਾਪਸ ਨਹੀਂ ਲਿਆ ਜਾ ਸਕਦਾ।</numerusform>
+            <numerusform>%n ਆਈਟਮਾਂ ਹਟਾ ਦਿੱਤੀਆਂ ਜਾਣਗੀਆਂ। ਇਸ ਨੂੰ ਵਾਪਸ ਨਹੀਂ ਲਿਆ ਜਾ ਸਕਦਾ।</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>ਬਾਕੀ %n ਆਈਟਮ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀ ਜਾਵੇਗੀ।</numerusform>
+            <numerusform>ਬਾਕੀ %n ਆਈਟਮਾਂ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀਆਂ ਜਾਣਗੀਆਂ।</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

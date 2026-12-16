@@ -1019,13 +1019,6 @@
             <numerusform>సమాధానం కావాలి: %n వైరుధ్యాలు</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>స్కాన్ చేస్తోంది… %n అంశం</numerusform>
-            <numerusform>స్కాన్ చేస్తోంది… %n అంశాలు</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>క్యూలో ఉంది</translation>
@@ -2850,6 +2843,20 @@
     <message id="lautta-err-unreadable-unnamed">
         <source>Lautta couldn&apos;t read this.</source>
         <translation>Lautta దీన్ని చదవలేకపోయింది.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n అంశం తొలగించబడుతుంది. దీన్ని తిరిగి తీసుకోలేరు.</numerusform>
+            <numerusform>%n అంశాలు తొలగించబడతాయి. దీన్ని తిరిగి తీసుకోలేరు.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>మిగిలిన %n అంశం ట్రాష్‌కు తరలించబడుతుంది.</numerusform>
+            <numerusform>మిగిలిన %n అంశాలు ట్రాష్‌కు తరలించబడతాయి.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

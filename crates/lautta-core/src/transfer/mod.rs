@@ -15,7 +15,7 @@ use crate::uri::Uri;
 use async_trait::async_trait;
 
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use engine::{Engine, EngineConfig, EngineDeps};
+pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges};
 pub use model::{
     ItemState, Transfer, TransferId, TransferItem, TransferOptions, TransferState, TransferSummary,
     WaitReason,

@@ -1048,14 +1048,6 @@
             <numerusform>Vyžaduje odpověď: %n konfliktů</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>Prohledávání… %n položka</numerusform>
-            <numerusform>Prohledávání… %n položky</numerusform>
-            <numerusform>Prohledávání… %n položek</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>Ve frontě</translation>
@@ -2909,6 +2901,22 @@
     <message id="lautta-err-unreadable-unnamed">
         <source>Lautta couldn&apos;t read this.</source>
         <translation>Lautta to nedokázala přečíst.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n položka bude smazána. Tuto akci nelze vrátit zpět.</numerusform>
+            <numerusform>%n položky budou smazány. Tuto akci nelze vrátit zpět.</numerusform>
+            <numerusform>%n položek bude smazáno. Tuto akci nelze vrátit zpět.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>Další %n položka bude přesunuta do koše.</numerusform>
+            <numerusform>Další %n položky budou přesunuty do koše.</numerusform>
+            <numerusform>Dalších %n položek bude přesunuto do koše.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>
