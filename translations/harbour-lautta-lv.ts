@@ -2850,6 +2850,10 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>Nevar atvērt šo datni. Tā ir saspiesta veidā, ko Lautta nevar nolasīt.</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>Atjauno noklusējumus</translation>
+    </message>
     <message id="lautta-delete-permanent-places" numerus="yes">
         <source>%n items will be deleted. This can&apos;t be undone.</source>
         <translation>

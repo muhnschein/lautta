@@ -211,6 +211,7 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
 
 struct MovedDir {
     src: Uri,
+    dst: Uri,
     is_link: bool,
 }
 
@@ -227,6 +228,7 @@ fn moved_dirs(items: &[TransferItem]) -> Vec<MovedDir> {
         .filter(|i| i.plan.link_target.is_none() || all_done_below(&i.plan.src))
         .map(|i| MovedDir {
             src: i.plan.src.clone(),
+            dst: i.plan.dst.clone(),
             is_link: i.plan.link_target.is_some(),
         })
         .collect()
@@ -1057,8 +1059,13 @@ impl Inner {
             } else {
                 p.remove_dir(&dir.src.path).await
             };
-            if let Err(e) = removed {
-                log::debug!("source folder stays: {e}");
+            match removed {
+                Ok(()) => {
+                    if let Some(moves) = &self.deps.moves {
+                        moves.moved(&dir.src, &dir.dst);
+                    }
+                }
+                Err(e) => log::debug!("source folder stays: {e}"),
             }
         }
     }
@@ -1161,7 +1168,10 @@ impl Inner {
             live.waits = 0;
         }
         self.write_item(live, pick.seq);
-        if state == ItemState::Done {
+        let plan = &live.t.items[pick.seq as usize].plan;
+        let not_moved_yet =
+            live.t.kind == OperationKind::Move && (plan.kind == Kind::Dir || plan.keep_source);
+        if state == ItemState::Done && !not_moved_yet {
             self.report_move(live, pick.seq);
         }
         if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {

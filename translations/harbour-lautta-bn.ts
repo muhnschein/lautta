@@ -2792,6 +2792,10 @@
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>এই ফাইলটি খোলা যাচ্ছে না। এটি এমনভাবে প্যাক করা যা Lautta পড়তে পারে না।</translation>
     </message>
+    <message id="lautta-home-layout-restoring">
+        <source>Restoring defaults</source>
+        <translation>ডিফল্ট ফিরিয়ে আনা হচ্ছে</translation>
+    </message>
     <message id="lautta-delete-permanent-places" numerus="yes">
         <source>%n items will be deleted. This can&apos;t be undone.</source>
         <translation>

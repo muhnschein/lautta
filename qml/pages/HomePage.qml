@@ -203,6 +203,7 @@ Page {
             readonly property bool locked: kind === "volume" && model.status === "locked"
             readonly property bool notMounted: unmounted || locked
             readonly property string drive: model.drive || ""
+            readonly property bool driveBusy: drive.length > 0 && Bridge.busyDrives.indexOf(drive) >= 0
             property int heldId: -1
             readonly property string subtitle: {
                 switch (kind) {
@@ -220,7 +221,7 @@ Page {
                                                                           model.connectionError, drive,
                                                                           Bridge.busyDrives)
             readonly property bool hasMenu: kind === "favourite" || kind === "folder"
-                                            || (kind === "volume" && (!locked || page.storageSettings))
+                                            || (kind === "volume" && (page.storageSettings || menuOpen || !(locked || (unmounted && driveBusy))))
                                             || kind === "account"
 
             contentHeight: strip ? stripLoader.height
@@ -386,7 +387,7 @@ Page {
                     }
 
                     MenuItem {
-                        visible: row.unmounted
+                        visible: row.unmounted && !row.driveBusy
                         //% "Mount"
                         text: qsTrId("lautta-home-mount")
                         onClicked: Bridge.mountDrive(row.drive, model.name)
@@ -399,7 +400,7 @@ Page {
                         onClicked: page.openFavourite(model.uri)
                     }
                     MenuItem {
-                        visible: row.kind === "volume" && !row.notMounted && row.drive.length > 0
+                        visible: row.kind === "volume" && !row.notMounted && row.drive.length > 0 && !row.driveBusy
                         //% "Unmount"
                         text: qsTrId("lautta-home-unmount")
                         onClicked: Bridge.unmountDrive(row.drive, model.name)

@@ -49,6 +49,10 @@
 - After "Clear app data", Fast search builds its list of names again and keeps it, instead of losing it when Lautta closes. ([#618])
 - When netvfs is removed while Lautta is open, Lautta goes back to working on its own in about half a minute, instead of showing "Network locations are unavailable" for good. If netvfs stays installed but stops answering, Lautta tries five times and then waits until you tap Retry or come back to the app, instead of trying every 15 seconds. ([#608])
 - Lautta without netvfs no longer looks for it every 30 seconds while open. It notices by itself when netvfs is installed. ([#608])
+- Tapping a drive on Home again while it is still mounting no longer opens it twice. Mount and Unmount are hidden while a drive is busy. ([#612])
+- "Restore defaults" in Settings › Browse page now waits a moment with an undo, like the other resets, before it puts back hidden rows and their order. ([#612])
+- A favourite you move to another place, such as from Documents to Downloads, to an SD card or to another server, now follows it, instead of pointing at the old place. ([#612])
+- The "Network locations are unavailable" notice with its Retry button stays at the top of the servers after you have reordered them. ([#612])
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
 [#511]: https://github.com/muhnschein/lautta/pull/511
@@ -68,6 +72,7 @@
 [#609]: https://github.com/muhnschein/lautta/pull/609
 [#610]: https://github.com/muhnschein/lautta/pull/610
 [#611]: https://github.com/muhnschein/lautta/pull/611
+[#612]: https://github.com/muhnschein/lautta/pull/612
 [#613]: https://github.com/muhnschein/lautta/pull/613
 [#618]: https://github.com/muhnschein/lautta/pull/618
 
