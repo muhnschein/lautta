@@ -1019,13 +1019,6 @@
             <numerusform>பதில் தேவை: %n முரண்பாடுகள்</numerusform>
         </translation>
     </message>
-    <message id="lautta-xfr-scanning" numerus="yes">
-        <source>Scanning… %n items</source>
-        <translation>
-            <numerusform>ஸ்கேன் செய்கிறது… %n உருப்படி</numerusform>
-            <numerusform>ஸ்கேன் செய்கிறது… %n உருப்படிகள்</numerusform>
-        </translation>
-    </message>
     <message id="lautta-xfr-queued">
         <source>Queued</source>
         <translation>வரிசையில் உள்ளது</translation>
@@ -2798,6 +2791,20 @@
     <message id="lautta-err-unknown-packing-unnamed">
         <source>Can&apos;t open this file. It&apos;s packed in a way Lautta can&apos;t read.</source>
         <translation>இந்தக் கோப்பைத் திறக்க முடியவில்லை. இது Lautta படிக்க முடியாத முறையில் பேக் செய்யப்பட்டுள்ளது.</translation>
+    </message>
+    <message id="lautta-delete-permanent-places" numerus="yes">
+        <source>%n items will be deleted. This can&apos;t be undone.</source>
+        <translation>
+            <numerusform>%n உருப்படி நீக்கப்படும். இதைச் செயல்தவிர்க்க முடியாது.</numerusform>
+            <numerusform>%n உருப்படிகள் நீக்கப்படும். இதைச் செயல்தவிர்க்க முடியாது.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-delete-permanent-rest-trash" numerus="yes">
+        <source>%n other items will be moved to Trash.</source>
+        <translation>
+            <numerusform>மீதமுள்ள %n உருப்படி குப்பைத்தொட்டிக்கு நகர்த்தப்படும்.</numerusform>
+            <numerusform>மீதமுள்ள %n உருப்படிகள் குப்பைத்தொட்டிக்கு நகர்த்தப்படும்.</numerusform>
+        </translation>
     </message>
 </context>
 </TS>
