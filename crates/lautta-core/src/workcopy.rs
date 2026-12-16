@@ -123,8 +123,12 @@ impl Unfinished {
 
 impl Drop for Unfinished {
     fn drop(&mut self) {
-        if let Some(dir) = self.0.take() {
-            let _ = std::fs::remove_dir_all(dir); // NOSONAR
+        if let Some(path) = self.0.take() {
+            let _ = if path.is_dir() {
+                std::fs::remove_dir_all(path) // NOSONAR
+            } else {
+                std::fs::remove_file(path) // NOSONAR
+            };
         }
     }
 }
@@ -187,8 +191,9 @@ impl WorkingCopies {
         .await?;
         let unfinished = Unfinished(Some(dir));
         download(provider, remote, file, &path, entry.size).await?;
+        let made = self.insert(remote, &path).await?;
         unfinished.done();
-        self.insert(remote, &path).await
+        Ok(made)
     }
 
     async fn reuse(&self, remote: &Uri) -> Result<Option<WorkingCopy>> {
@@ -227,16 +232,11 @@ impl WorkingCopies {
                 .open(path)?)
         })
         .await?;
-        let (from, to) = (temp.clone(), c.local_path.clone());
-        let fetched = match download(provider, &c.remote, file, &temp, entry.size).await {
-            Ok(()) => blocking(move || Ok(std::fs::rename(from, to)?)).await, // NOSONAR
-            Err(e) => Err(e),
-        };
-        if let Err(e) = fetched {
-            let path = temp.clone();
-            let _ = blocking(move || Ok(std::fs::remove_file(path)?)).await; // NOSONAR
-            return Err(e);
-        }
+        let unfinished = Unfinished(Some(temp.clone()));
+        download(provider, &c.remote, file, &temp, entry.size).await?;
+        let (from, to) = (temp, c.local_path.clone());
+        blocking(move || Ok(std::fs::rename(from, to)?)).await?; // NOSONAR
+        unfinished.done();
         self.refetched(c.id).await
     }
 
@@ -611,6 +611,34 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(dir, [v.local_path.file_name().unwrap().to_owned()], "no leftover");
+    }
+
+    #[tokio::test]
+    async fn a_refresh_dropped_mid_download_leaves_the_previous_copy_whole() {
+        let r = rig();
+        r.remote.add_file("pic.jpg", b"v1", 1000);
+        let v = r.wc.open_for_view(&r.remote, &uri("pic.jpg")).await.unwrap();
+        r.remote.add_file("pic.jpg", b"version two", 2000);
+        let hold = r.remote.hold_next("download_into", "pic.jpg");
+        let wc = r.wc.clone();
+        let remote = r.remote.clone();
+        let opening = tokio::spawn(async move { wc.open_for_view(&remote, &uri("pic.jpg")).await });
+        hold.reached.await.unwrap();
+        let folder = v.local_path.parent().unwrap();
+        assert_eq!(
+            std::fs::read_dir(folder).unwrap().count(),
+            2,
+            "the refresh is being made"
+        );
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        assert_eq!(std::fs::read(&v.local_path).unwrap(), b"v1");
+        let dir: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(dir, [v.local_path.file_name().unwrap().to_owned()], "no leftover");
+        drop(hold.release);
     }
 
     #[tokio::test]
