@@ -5,7 +5,7 @@ use lautta_pdf::{PageSize, RenderedPage};
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub const MAX_PAGE_THUMB_WIDTH: u32 = 400;
 pub const PAGE_THUMB_CACHE_BYTES: usize = 8 * 1024 * 1024;
@@ -46,7 +46,7 @@ struct Kept {
 }
 
 pub struct PageThumbs {
-    gate: Semaphore,
+    gate: Arc<Semaphore>,
     budget: usize,
     kept: Mutex<Kept>,
 }
@@ -60,7 +60,7 @@ impl Default for PageThumbs {
 impl PageThumbs {
     pub fn with_budget(budget: usize) -> Self {
         PageThumbs {
-            gate: Semaphore::new(1),
+            gate: Arc::new(Semaphore::new(1)),
             budget,
             kept: Mutex::default(),
         }
@@ -119,7 +119,7 @@ impl PageThumbs {
         version: Arc<str>,
         page: usize,
         width: u32,
-        render: impl FnOnce() -> F,
+        render: impl FnOnce(OwnedSemaphorePermit) -> F,
     ) -> Result<Arc<RenderedPage>, PdfFailure>
     where
         F: Future<Output = Result<RenderedPage, PdfFailure>>,
@@ -135,7 +135,7 @@ impl PageThumbs {
         if self.is_refused(&version, page) {
             return Err(PdfFailure::Pdf(lautta_pdf::PdfError::Invalid));
         }
-        let _turn = self.gate.acquire().await.map_err(|e| {
+        let turn = Arc::clone(&self.gate).acquire_owned().await.map_err(|e| {
             PdfFailure::File(crate::error::Error::new(
                 crate::error::ErrorKind::Internal,
                 e.to_string(),
@@ -144,7 +144,7 @@ impl PageThumbs {
         if let Some(hit) = self.cached(&key) {
             return Ok(hit);
         }
-        match render().await {
+        match render(turn).await {
             Ok(drawn) => {
                 let drawn = Arc::new(drawn);
                 self.store(key, &drawn);
@@ -247,7 +247,7 @@ mod tests {
         let runs = AtomicUsize::new(0);
         for _ in 0..3 {
             let page = thumbs
-                .make(v("a"), 2, 100, || async {
+                .make(v("a"), 2, 100, |_| async {
                     runs.fetch_add(1, Ordering::SeqCst);
                     Ok(drawn(100, 150))
                 })
@@ -257,14 +257,14 @@ mod tests {
         }
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         thumbs
-            .make(v("a"), 2, 120, || async {
+            .make(v("a"), 2, 120, |_| async {
                 runs.fetch_add(1, Ordering::SeqCst);
                 Ok(drawn(120, 180))
             })
             .await
             .unwrap();
         thumbs
-            .make(v("b"), 2, 100, || async {
+            .make(v("b"), 2, 100, |_| async {
                 runs.fetch_add(1, Ordering::SeqCst);
                 Ok(drawn(100, 150))
             })
@@ -287,7 +287,7 @@ mod tests {
             let runs = &runs;
             async move {
                 thumbs
-                    .make(v("a"), page, 10, || async {
+                    .make(v("a"), page, 10, |_| async {
                         runs.fetch_add(1, Ordering::SeqCst);
                         Ok(drawn(10, 10))
                     })
@@ -316,7 +316,7 @@ mod tests {
     async fn a_page_larger_than_the_budget_is_drawn_but_not_kept() {
         let thumbs = PageThumbs::with_budget(100);
         let page = thumbs
-            .make(v("a"), 0, 10, || async { Ok(drawn(10, 10)) })
+            .make(v("a"), 0, 10, |_| async { Ok(drawn(10, 10)) })
             .await
             .unwrap();
         assert_eq!(page.width, 10);
@@ -329,7 +329,7 @@ mod tests {
         let runs = AtomicUsize::new(0);
         for _ in 0..2 {
             let res = thumbs
-                .make(v("a"), 4, 100, || async {
+                .make(v("a"), 4, 100, |_| async {
                     runs.fetch_add(1, Ordering::SeqCst);
                     Err(PdfFailure::Pdf(PdfError::Invalid))
                 })
@@ -339,10 +339,10 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert!(thumbs.is_refused("a", 4));
         assert!(!thumbs.is_refused("a", 3) && !thumbs.is_refused("b", 4));
-        let other = thumbs.make(v("a"), 4, 50, || async { Ok(drawn(50, 70)) }).await;
+        let other = thumbs.make(v("a"), 4, 50, |_| async { Ok(drawn(50, 70)) }).await;
         assert!(other.is_err(), "refused at any width");
         let changed = thumbs
-            .make(v("b"), 4, 100, || async { Ok(drawn(100, 150)) })
+            .make(v("b"), 4, 100, |_| async { Ok(drawn(100, 150)) })
             .await;
         assert!(changed.is_ok(), "a changed file is tried again");
     }
@@ -351,14 +351,14 @@ mod tests {
     async fn a_file_error_is_not_a_verdict_on_the_page() {
         let thumbs = PageThumbs::default();
         let res = thumbs
-            .make(v("a"), 0, 100, || async {
+            .make(v("a"), 0, 100, |_| async {
                 Err(PdfFailure::File(Error::kind(ErrorKind::ConnectionLost)))
             })
             .await;
         assert!(res.is_err());
         assert!(!thumbs.is_refused("a", 0));
         assert!(thumbs
-            .make(v("a"), 0, 100, || async { Ok(drawn(100, 150)) })
+            .make(v("a"), 0, 100, |_| async { Ok(drawn(100, 150)) })
             .await
             .is_ok());
     }
@@ -368,13 +368,48 @@ mod tests {
         let thumbs = PageThumbs::default();
         for page in 0..=MAX_REFUSED_PAGES {
             let _ = thumbs
-                .make(v("a"), page, 10, || async {
+                .make(v("a"), page, 10, |_| async {
                     Err(PdfFailure::Pdf(PdfError::Invalid))
                 })
                 .await;
         }
         assert!(!thumbs.is_refused("a", 0));
         assert!(thumbs.is_refused("a", 1) && thumbs.is_refused("a", MAX_REFUSED_PAGES));
+    }
+
+    #[tokio::test]
+    async fn a_dropped_request_keeps_the_turn_until_its_render_ends() {
+        let thumbs = Arc::new(PageThumbs::default());
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let first = tokio::spawn({
+            let thumbs = Arc::clone(&thumbs);
+            async move {
+                thumbs
+                    .make(v("a"), 0, 10, move |turn| {
+                        let render = tokio::task::spawn_blocking(move || {
+                            let _turn = turn;
+                            let _ = started.send(());
+                            let _ = released.recv();
+                            drawn(10, 10)
+                        });
+                        async move { Ok(render.await.unwrap()) }
+                    })
+                    .await
+            }
+        });
+        has_started.await.unwrap();
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        assert_eq!(thumbs.gate.available_permits(), 0, "the render still runs");
+        release.send(()).unwrap();
+        let next = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            thumbs.make(v("a"), 1, 10, |_| async { Ok(drawn(10, 10)) }),
+        )
+        .await
+        .expect("the turn comes back once the render ends");
+        assert!(next.is_ok());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -393,7 +428,8 @@ mod tests {
             );
             tasks.push(tokio::spawn(async move {
                 thumbs
-                    .make(v("a"), page, 10, move || async move {
+                    .make(v("a"), page, 10, move |turn| async move {
+                        let _turn = turn;
                         let inside = now.fetch_add(1, Ordering::SeqCst) + 1;
                         most.fetch_max(inside, Ordering::SeqCst);
                         let _ = wait.wait_for(|go| *go).await;
