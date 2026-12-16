@@ -100,7 +100,7 @@ fn check_parts(loc: &str, items: &[WireCheckItem]) -> Vec<std::ops::Range<usize>
     let (mut start, mut used) = (0, 0);
     for (i, item) in items.iter().enumerate() {
         let size = item.path.len() + item.etag.len() + CHECK_ITEM_BYTES;
-        if i - start == MAX_CHECK_ITEMS || used + size > room {
+        if i > start && (i - start == MAX_CHECK_ITEMS || used + size > room) {
             parts.push(start..i);
             start = i;
             used = 0;
@@ -716,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn check_parts_of_worst_padded_items_are_as_full_as_the_call_body_limit_allows() {
+    fn check_parts_of_long_items_are_as_full_as_the_call_body_limit_allows() {
         for (path, etag) in [(4096, 1024), (4093, 1021)] {
             let item = WireCheckItem {
                 path: vec![b'p'; path],
@@ -746,6 +746,12 @@ mod tests {
             check_parts("account:1", &vec![item; 1025]),
             vec![0..1024, 1024..1025]
         );
+        let huge = WireCheckItem {
+            path: vec![b'p'; MAX_CALL_BODY],
+            etag: Vec::new(),
+            mtime_ms: -1,
+        };
+        assert_eq!(check_parts("account:1", &[huge]), vec![0..1]);
     }
 
     fn int(o: &Opts, k: &str) -> Option<i64> {

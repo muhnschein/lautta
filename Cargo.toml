@@ -16,7 +16,7 @@ license = "LGPL-2.1-or-later"
 publish = false
 
 [workspace.dependencies]
-netvfs-bridge-proto = { path = "/home/user/netvfs/rust/netvfs-bridge-proto" }
+netvfs-bridge-proto = { git = "https://github.com/muhnschein/netvfs", rev = "e86962307e8e520b52c42a75b149ea1dd81a6499" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
