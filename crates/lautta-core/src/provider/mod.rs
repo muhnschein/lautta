@@ -262,6 +262,7 @@ pub trait Provider: Send + Sync {
     async fn sync(&self, _path: &VPath) -> Result<()> {
         Ok(())
     }
+    async fn settle(&self) {}
 }
 
 pub async fn list_all(provider: &dyn Provider, dir: &VPath, lane: Lane) -> Result<Vec<Entry>> {

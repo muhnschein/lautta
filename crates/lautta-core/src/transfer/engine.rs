@@ -894,6 +894,7 @@ impl Inner {
                 continue;
             };
             if let Ok(dst) = self.deps.resolver.provider(&item.plan.dst.location) {
+                dst.settle().await;
                 exec::cleanup_temp(
                     &*dst,
                     &ItemJob {

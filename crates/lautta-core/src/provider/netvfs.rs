@@ -303,6 +303,12 @@ impl Provider for NetvfsProvider {
         self.upload_from(reader, path, opts, no_progress()).await
     }
 
+    async fn settle(&self) {
+        if let Ok(link) = self.link() {
+            link.settled().await;
+        }
+    }
+
     async fn remove_file(&self, path: &VPath) -> Result<()> {
         rpc(self
             .link()?

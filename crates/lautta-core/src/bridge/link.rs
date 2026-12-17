@@ -12,7 +12,10 @@ use netvfs_bridge_proto::{
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-use tokio::sync::{mpsc, oneshot};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot, watch};
+
+const SETTLE_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobOutcome {
@@ -51,6 +54,7 @@ pub struct Link {
     conn: Connection,
     lists: Registry<ListEvent>,
     jobs: Registry<JobEvent>,
+    settling: watch::Sender<usize>,
 }
 
 impl Link {
@@ -59,6 +63,7 @@ impl Link {
             conn,
             lists: Registry::default(),
             jobs: Registry::default(),
+            settling: watch::Sender::new(0),
         })
     }
 
@@ -119,6 +124,34 @@ impl Link {
                 let _ = link.proxy().cancel(id).await;
             });
         }
+    }
+
+    fn settle_later(self: &Arc<Self>, id: u32) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            self.forget(Kind::Job, id);
+            return;
+        };
+        let mut rx = self.jobs.subscribe(id);
+        let settling = Settling::new(self);
+        rt.spawn(async move {
+            let link = settling.link.clone();
+            let _ = link.proxy().cancel(id).await;
+            let ended = async {
+                while let Some(event) = rx.recv().await {
+                    if matches!(event, JobEvent::Finished(_)) {
+                        return;
+                    }
+                }
+            };
+            let _ = tokio::time::timeout(SETTLE_WAIT, ended).await;
+            link.forget(Kind::Job, id);
+            drop(settling);
+        });
+    }
+
+    pub(crate) async fn settled(&self) {
+        let mut rx = self.settling.subscribe();
+        let _ = rx.wait_for(|n| *n == 0).await;
     }
 
     async fn start<F>(self: &Arc<Self>, kind: Kind, call: F) -> Result<RequestGuard>
@@ -278,10 +311,31 @@ impl RequestGuard {
 
 impl Drop for RequestGuard {
     fn drop(&mut self) {
-        self.link.forget(self.kind, self.id);
-        if !self.done {
-            self.link.cancel_later(self.id);
+        match (self.done, self.kind) {
+            (false, Kind::Job) => self.link.settle_later(self.id),
+            (false, Kind::List) => {
+                self.link.forget(self.kind, self.id);
+                self.link.cancel_later(self.id);
+            }
+            (true, _) => self.link.forget(self.kind, self.id),
         }
+    }
+}
+
+struct Settling {
+    link: Arc<Link>,
+}
+
+impl Settling {
+    fn new(link: &Arc<Link>) -> Settling {
+        link.settling.send_modify(|n| *n = n.saturating_add(1));
+        Settling { link: link.clone() }
+    }
+}
+
+impl Drop for Settling {
+    fn drop(&mut self) {
+        self.link.settling.send_modify(|n| *n = n.saturating_sub(1));
     }
 }
 
@@ -314,6 +368,35 @@ mod tests {
             total: 2,
         });
         assert_eq!(link.jobs.len(), 0, "signals of the dropped job are ignored");
+    }
+
+    #[tokio::test]
+    async fn a_dropped_job_keeps_the_link_settling_until_its_end_arrives_not_just_the_cancel_reply() {
+        let fake = FakeBridge::new();
+        let link = Link::new(fake.connect().await.unwrap());
+        let rx = link.jobs.subscribe(9);
+        drop((rx, RequestGuard::new(&link, Kind::Job, 9)));
+        let mut settled = Box::pin(link.settled());
+        crate::wait::eventually("the cancel", || !fake.calls_of("Cancel").is_empty()).await;
+        link.route(Signal::JobProgress {
+            job: 9,
+            done: 1,
+            total: 2,
+        });
+        let mut count = link.settling.subscribe();
+        let still = tokio::time::timeout(Duration::from_millis(300), count.wait_for(|n| *n == 0)).await;
+        assert!(still.is_err(), "settled before the job ended");
+        assert!(futures_util::FutureExt::now_or_never(&mut settled).is_none());
+        link.route(Signal::JobFinished {
+            job: 9,
+            error: "Canceled".into(),
+            message: String::new(),
+            extra: HashMap::new(),
+        });
+        tokio::time::timeout(Duration::from_secs(10), settled)
+            .await
+            .unwrap();
+        assert_eq!(link.jobs.len(), 0, "the ended job is forgotten");
     }
 
     #[test]

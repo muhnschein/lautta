@@ -12,6 +12,7 @@ use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus};
 use lautta_core::ops::OperationKind;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
+use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::Uri;
 use netvfs_bridge_proto::fake::{FakeBridge, InfoValue};
@@ -432,4 +433,36 @@ async fn server_recents_hide_when_lautta_last_listed_their_folder_without_them()
         ["later.jpg", "a.jpg"],
         "opened after that listing: kept"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_canceled_upload_leaves_no_temporary_on_the_server() {
+    let fake = fake_with_files().await;
+    fake.set_chunk_size(64 << 10);
+    fake.set_latency(std::time::Duration::from_millis(50));
+    let (home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    std::fs::write(home.path().join("Documents/big.bin"), vec![7u8; 4 << 20]).unwrap();
+    let started = core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![Uri::parse("lautta://user-documents/big.bin").unwrap()],
+            Uri::parse("lautta://nv-account:1/photos").unwrap(),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("one file starts at once")
+    };
+    core.engine.wait_for(id, |s| s.bytes_done > 0).await.unwrap();
+    fake.clear_calls();
+    core.engine.cancel(id).unwrap();
+    let temp = [&b"photos/"[..], &temp_name_for(b"big.bin", id, 0)].concat();
+    eventually("the temporary removed after the upload ended", || {
+        fake.running_jobs() == 0
+            && !fake.calls_of("RemoveFile").is_empty()
+            && !fake.exists("account:1", &temp)
+    })
+    .await;
+    assert!(!fake.exists("account:1", b"photos/big.bin"));
 }
