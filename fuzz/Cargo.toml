@@ -13,7 +13,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 lautta-core = { path = "../crates/lautta-core" }
 lautta-pdf = { path = "../crates/lautta-pdf" }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+netvfs-bridge-proto = { git = "https://github.com/muhnschein/netvfs", rev = "faf78a9b965f3d57fe2ae4236144c9eb4e5859bd", features = ["fake"] }
+tokio = { version = "1", features = ["rt-multi-thread", "signal", "time"] }
 tempfile = "3"
 
 [workspace]
@@ -66,6 +67,13 @@ bench = false
 [[bin]]
 name = "embedded"
 path = "fuzz_targets/embedded.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "write_ops"
+path = "fuzz_targets/write_ops.rs"
 test = false
 doc = false
 bench = false

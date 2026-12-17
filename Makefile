@@ -10,9 +10,9 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check cover-lanes-check changelog-check check fmt-check clippy test coverage mutants mutants-diff mutants-paths clippy-report rpm check-rpm clean
+.PHONY: translations translations-check comments-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-diff mutants-paths clippy-report rpm check-rpm clean
 
-check: fmt-check comments-check cover-lanes-check changelog-check translations-check clippy test
+check: fmt-check comments-check cover-lanes-check changelog-check fuzz-pin-check translations-check clippy test
 
 comments-check:
 	python3 tools/no_comments_test.py
@@ -25,6 +25,11 @@ cover-lanes-check:
 changelog-check:
 	python3 tools/changelog_test.py
 	python3 tools/changelog.py --check
+
+fuzz-pin-check:
+	@pin() { grep -o 'muhnschein/netvfs", rev = "[0-9a-f]*"' "$$1"; }; \
+	test -n "$$(pin Cargo.toml)" && test "$$(pin Cargo.toml)" = "$$(pin fuzz/Cargo.toml)" || \
+		{ echo "fuzz-pin-check: fuzz/Cargo.toml pins another netvfs-bridge-proto than Cargo.toml"; exit 1; }
 
 fmt-check:
 	$(CARGO) fmt --all -- --check
