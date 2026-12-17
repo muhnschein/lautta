@@ -117,6 +117,10 @@ fn rig_with(
     }
 }
 
+async fn begin(r: &Rig, p: Plan) -> TransferId {
+    r.engine.add(p, "", TransferOptions::default()).await.unwrap()
+}
+
 async fn settled(e: &Engine, id: TransferId) -> TransferSummary {
     tokio::time::timeout(Duration::from_secs(10), e.wait_for(id, |s| s.state.is_finished()))
         .await
@@ -222,15 +226,7 @@ async fn move_across_locations_verifies_then_removes_sources_and_folders() {
         item(LOCAL, "d/e", REMOTE, "d/e", Kind::Dir, 0),
         item(LOCAL, "d/e/f2", REMOTE, "d/e/f2", Kind::File, 2),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Move, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, items)).await;
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Completed, "{s:?}");
     assert_eq!(r.remote.read_file("d/e/f2").unwrap(), b"22");
@@ -293,11 +289,7 @@ fn folder_move_across(r: &Rig, files: &[&str]) -> Plan {
 #[tokio::test]
 async fn a_folder_moved_across_places_is_reported_after_its_files_once_its_source_is_gone() {
     let (r, seen) = rig_seeing_moves();
-    let id = r
-        .engine
-        .add(folder_move_across(&r, &["f"]), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, folder_move_across(&r, &["f"])).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert!(r.local.paths().is_empty());
     let src = |p: &str| Uri::new(LOCAL, vp(p)).to_string();
@@ -314,7 +306,7 @@ async fn a_folder_move_with_a_file_that_failed_reports_only_what_moved() {
     let plan = folder_move_across(&r, &["a", "b"]);
     r.local
         .fail_next("stat", "d/b", Error::kind(ErrorKind::PermissionDenied));
-    let id = r.engine.add(plan, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, plan).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
     assert!(r.local.exists("d/b"));
     assert_eq!(
@@ -344,7 +336,7 @@ async fn a_file_a_move_only_copies_is_not_reported_as_moved() {
     let (r, seen) = rig_seeing_moves();
     let mut plan = folder_move_across(&r, &["a", "kept"]);
     plan.items[2].keep_source = true;
-    let id = r.engine.add(plan, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, plan).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert!(r.local.exists("d/kept"));
     assert_eq!(r.remote.read_file("d/kept").unwrap(), b"12345");
@@ -357,7 +349,7 @@ async fn a_folder_move_retried_after_a_failed_file_reports_the_folder_last() {
     let plan = folder_move_across(&r, &["a", "b"]);
     r.local
         .fail_next("stat", "d/b", Error::kind(ErrorKind::PermissionDenied));
-    let id = r.engine.add(plan, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, plan).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
     r.engine.retry_failed(id).unwrap();
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
@@ -374,15 +366,7 @@ async fn a_move_keeps_a_folder_that_still_holds_something() {
         item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
         item(LOCAL, "d/f1", REMOTE, "d/f1", Kind::File, 5),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Move, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, items)).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.local.paths(), vec!["d", "d/other"]);
 }
@@ -396,15 +380,7 @@ async fn same_location_folder_move_is_a_single_rename() {
         item(LOCAL, "d", LOCAL, "target/d", Kind::Dir, 0),
         item(LOCAL, "d/f1", LOCAL, "target/d/f1", Kind::File, 5),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Move, LOCAL, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Move, LOCAL, items)).await;
     let s = settled(&r.engine, id).await;
     assert_eq!((s.state, s.items_done), (TransferState::Completed, 2));
     assert_eq!(r.local.read_file("target/d/f1").unwrap(), b"11111");
@@ -425,15 +401,7 @@ async fn a_folder_move_whose_rename_crosses_devices_moves_its_planned_children_o
         if planned {
             items.push(item(LOCAL, "d/f1", LOCAL, "target/d/f1", Kind::File, 5));
         }
-        let id = r
-            .engine
-            .add(
-                plan(OperationKind::Move, LOCAL, items),
-                "",
-                TransferOptions::default(),
-            )
-            .await
-            .unwrap();
+        let id = begin(&r, plan(OperationKind::Move, LOCAL, items)).await;
         let s = settled(&r.engine, id).await;
         if planned {
             assert_eq!(s.state, TransferState::Completed);
@@ -465,11 +433,7 @@ async fn transient_errors_back_off_one_two_four_seconds() {
         r.local.fail_next("stat", "f", Error::kind(ErrorKind::TimedOut));
     }
     let start = tokio::time::Instant::now();
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Completed);
     let waited = start.elapsed();
@@ -492,15 +456,7 @@ async fn a_failing_item_does_not_stop_the_rest_and_can_be_retried() {
         item(LOCAL, "bad", REMOTE, "bad", Kind::File, 5),
         item(LOCAL, "good", REMOTE, "good", Kind::File, 5),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Failed);
     assert_eq!((s.items_done, s.items_failed), (1, 1), "completed with 1 failure");
@@ -528,11 +484,7 @@ async fn permanent_errors_fail_at_once_and_remove_the_partial_file() {
     r.local.add_file("f", b"12345", 1);
     r.local
         .fail_next("download_into", "f", Error::kind(ErrorKind::PermissionDenied));
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Failed);
     let downloads = r
@@ -553,11 +505,7 @@ async fn a_lost_bridge_makes_the_transfer_wait_and_resume_by_itself() {
         r.local
             .fail_next("stat", "f", Error::kind(ErrorKind::ConnectionLost));
     }
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     let s = in_state(&r.engine, id, TransferState::Waiting(WaitReason::Bridge)).await;
     assert_eq!(s.items_failed, 0, "waiting is not failing");
     assert!(!r.remote.exists("f"));
@@ -580,11 +528,7 @@ async fn a_server_outage_longer_than_the_retries_resumes_by_itself() {
         for _ in 0..9 {
             r.local.fail_next("stat", "f", Error::kind(kind));
         }
-        let id = r
-            .engine
-            .add(copy_one("f"), "", TransferOptions::default())
-            .await
-            .unwrap();
+        let id = begin(&r, copy_one("f")).await;
         let s = settled(&r.engine, id).await;
         assert_eq!(s.state, TransferState::Completed, "{kind:?}");
         assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
@@ -605,11 +549,7 @@ async fn a_transfer_stays_waiting_for_a_while_when_the_network_goes_down_meanwhi
         r.local
             .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
     }
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
     r.engine.network_available(false);
     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -637,22 +577,18 @@ async fn a_finished_item_starts_the_waits_over() {
             .fail_next("stat", "d/f", Error::kind(ErrorKind::NetworkUnreachable));
     }
     let started = tokio::time::Instant::now();
-    let id = r
-        .engine
-        .add(
-            plan(
-                OperationKind::Copy,
-                REMOTE,
-                vec![
-                    item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
-                    item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
-                ],
-            ),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(
+        &r,
+        plan(
+            OperationKind::Copy,
+            REMOTE,
+            vec![
+                item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+                item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
+            ],
+        ),
+    )
+    .await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     let took = started.elapsed();
     assert!(
@@ -674,11 +610,7 @@ async fn a_wait_cut_short_by_the_bridge_leaves_the_next_wait_its_full_length() {
             .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
     }
     let started = tokio::time::Instant::now();
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
     r.engine.bridge_available(true);
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
@@ -701,11 +633,7 @@ async fn a_transfer_paused_while_it_waits_stays_paused_after_the_wait() {
         r.local
             .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
     }
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
     r.engine.pause(id).unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -727,30 +655,22 @@ async fn transfers_added_while_the_bridge_is_down_wait_for_it() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
     r.engine.bridge_available(false);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     assert_eq!(
         r.engine.get(id).unwrap().state,
         TransferState::Waiting(WaitReason::Bridge)
     );
     assert!(!r.engine.is_busy(), "nothing to keep the device awake for");
     r.local.add_file("local-only", b"x", 1);
-    let local_only = r
-        .engine
-        .add(
-            plan(
-                OperationKind::Copy,
-                LOCAL,
-                vec![item(LOCAL, "local-only", LOCAL, "copy", Kind::File, 1)],
-            ),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let local_only = begin(
+        &r,
+        plan(
+            OperationKind::Copy,
+            LOCAL,
+            vec![item(LOCAL, "local-only", LOCAL, "copy", Kind::File, 1)],
+        ),
+    )
+    .await;
     assert_eq!(
         settled(&r.engine, local_only).await.state,
         TransferState::Completed
@@ -764,11 +684,7 @@ async fn network_loss_waits_with_its_own_reason() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
     r.engine.network_available(false);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     assert_eq!(
         r.engine.get(id).unwrap().state,
         TransferState::Waiting(WaitReason::Network)
@@ -798,7 +714,7 @@ async fn a_vanished_volume_waits_until_it_is_back() {
         vec![item(LOCAL, "f", LOCAL, "g", Kind::File, 5)],
     );
     r.engine.volume_present(LOCAL, false);
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     assert_eq!(
         r.engine.get(id).unwrap().state,
         TransferState::Waiting(WaitReason::Volume)
@@ -821,7 +737,7 @@ async fn a_retried_item_continues_its_own_partial_file_when_capable() {
         REMOTE,
         vec![item(LOCAL, "big", REMOTE, "big", Kind::File, 10)],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     assert_eq!(id, 1);
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("big").unwrap(), b"0123456789");
@@ -849,7 +765,7 @@ async fn a_new_transfer_never_continues_a_partial_file_left_by_an_earlier_one() 
         REMOTE,
         vec![item(LOCAL, "big", REMOTE, "big", Kind::File, 10)],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     assert_eq!(id, 1);
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("big").unwrap(), b"0123456789");
@@ -868,7 +784,7 @@ async fn restarts_the_file_when_the_destination_cannot_resume() {
         REMOTE,
         vec![item(LOCAL, "big", REMOTE, "big", Kind::File, 10)],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("big").unwrap(), b"0123456789");
 }
@@ -879,11 +795,7 @@ async fn an_existing_destination_asks_and_replace_answers_it() {
     r.local.add_file("f", b"new!!", 1);
     r.remote.add_file("f", b"old", 1);
     let mut rx = r.engine.subscribe();
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     assert_eq!(
         r.remote.read_file("f").unwrap(),
@@ -918,11 +830,7 @@ async fn a_cancelled_transfer_has_no_questions_and_refuses_answers() {
     let r = rig();
     r.local.add_file("f", b"new!!", 1);
     r.remote.add_file("f", b"old", 1);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     r.engine.cancel(id).unwrap();
 
@@ -940,22 +848,14 @@ async fn keep_both_and_skip() {
     let r = rig();
     r.local.add_file("f", b"new!!", 1);
     r.remote.add_file("f", b"old", 1);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     r.engine.answer(id, 0, ConflictChoice::KeepBoth, false).unwrap();
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("f").unwrap(), b"old");
     assert_eq!(r.remote.read_file("f 2").unwrap(), b"new!!");
 
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     r.engine.answer(id, 0, ConflictChoice::Skip, false).unwrap();
     let s = settled(&r.engine, id).await;
@@ -977,15 +877,7 @@ async fn apply_to_all_answers_the_other_open_and_future_questions() {
         .iter()
         .map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5))
         .collect();
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     tokio::time::timeout(Duration::from_secs(10), async {
         while r.engine.questions(id).unwrap().len() < 2 {
@@ -1013,15 +905,7 @@ async fn answering_skip_on_a_folder_skips_what_is_inside() {
         item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
         item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     let q = &r.engine.questions(id).unwrap()[0].1;
     assert!(q.choices.contains(&ConflictChoice::Merge));
@@ -1040,15 +924,7 @@ async fn keep_both_on_a_folder_moves_the_children_along() {
         item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
         item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     r.engine.answer(id, 0, ConflictChoice::KeepBoth, false).unwrap();
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
@@ -1065,15 +941,7 @@ async fn merge_answer_for_folders() {
         item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
         item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
     r.engine.answer(id, 0, ConflictChoice::Merge, false).unwrap();
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
@@ -1098,11 +966,7 @@ async fn cancel_during_backoff_stops_the_transfer_and_removes_the_partial_file()
     let temp = String::from_utf8(temp_name_for(b"f", 1, 0)).unwrap();
     r.remote.add_file(&temp, b"he", 1);
     r.local.fail_next("stat", "f", Error::kind(ErrorKind::TimedOut));
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while r.engine.items(id).unwrap()[0].attempts == 0 {
             tokio::task::yield_now().await;
@@ -1138,11 +1002,7 @@ async fn pause_during_backoff_and_resume_completes() {
     );
     r.local.add_file("f", b"hello", 1);
     r.local.fail_next("stat", "f", Error::kind(ErrorKind::TimedOut));
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while r.engine.items(id).unwrap()[0].attempts == 0 {
             tokio::task::yield_now().await;
@@ -1175,7 +1035,7 @@ async fn pause_all_and_resume_all() {
             LOCAL,
             vec![item(LOCAL, n, LOCAL, &format!("out-{n}"), Kind::File, 5)],
         );
-        ids.push(r.engine.add(p, "", TransferOptions::default()).await.unwrap());
+        ids.push(begin(&r, p).await);
     }
     r.engine.pause_all();
     for id in &ids {
@@ -1208,7 +1068,7 @@ async fn reordering_changes_which_transfer_starts_first() {
             LOCAL,
             vec![item(LOCAL, n, LOCAL, &format!("out-{n}"), Kind::File, 5)],
         );
-        ids.push(r.engine.add(p, "", TransferOptions::default()).await.unwrap());
+        ids.push(begin(&r, p).await);
     }
     let positions = |e: &Engine| -> Vec<TransferId> { e.list().iter().map(|s| s.id).collect() };
     assert_eq!(positions(&r.engine), ids);
@@ -1245,15 +1105,7 @@ async fn deletes_children_first_and_can_use_the_trasher() {
         item(LOCAL, "d/e/f", LOCAL, "d/e/f", Kind::File, 5),
         item(LOCAL, "d/g", LOCAL, "d/g", Kind::File, 1),
     ];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Delete, LOCAL, items.clone()),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Delete, LOCAL, items.clone())).await;
     let s = settled(&r.engine, id).await;
     assert_eq!((s.state, s.items_done), (TransferState::Completed, 4), "{s:?}");
     assert!(r.local.paths().is_empty());
@@ -1300,11 +1152,7 @@ async fn persistence_reload_brings_unfinished_transfers_back_paused() {
     r.local.add_file("done", b"hello", 1);
     r.local.add_file("ask", b"new!!", 1);
     r.remote.add_file("ask", b"old", 1);
-    let done = r
-        .engine
-        .add(copy_one("done"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let done = begin(&r, copy_one("done")).await;
     settled(&r.engine, done).await;
     let ask = r
         .engine
@@ -1351,11 +1199,7 @@ async fn auto_resume_runs_unfinished_work_after_a_restart() {
     let r = rig_on(db.clone(), MemoryProvider::default(), MemoryProvider::default());
     r.local.add_file("f", b"hello", 1);
     r.engine.volume_present(LOCAL, false);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     r.engine.flush().await;
     let r2 = rig_on(db, r.local.clone(), r.remote.clone());
     assert_eq!(r2.engine.load(true).await.unwrap(), 1);
@@ -1370,11 +1214,7 @@ async fn failed_transfers_reload_with_their_items_for_retry() {
     r.local.add_file("f", b"hello", 1);
     r.local
         .fail_next("download_into", "f", Error::kind(ErrorKind::PermissionDenied));
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
     r.engine.flush().await;
     let r2 = rig_on(db, r.local.clone(), r.remote.clone());
@@ -1390,11 +1230,7 @@ async fn history_is_purged_after_the_retention() {
     let db = Db::open_in_memory().unwrap();
     let r = rig_on(db.clone(), MemoryProvider::default(), MemoryProvider::default());
     r.local.add_file("f", b"hello", 1);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     settled(&r.engine, id).await;
     r.clock.advance(29 * 86_400_000);
     assert_eq!(r.engine.purge_history().await.unwrap(), 0);
@@ -1413,11 +1249,7 @@ async fn history_is_purged_after_the_retention() {
 async fn forgetting_history_rows() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     settled(&r.engine, id).await;
     r.engine.forget(id).unwrap();
     assert!(r.engine.get(id).is_none());
@@ -1445,11 +1277,7 @@ async fn progress_events_count_bytes_up_to_the_file_size() {
     );
     r.local.add_file("f", b"hello", 1);
     let mut rx = r.engine.subscribe();
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     settled(&r.engine, id).await;
     let bytes: Vec<u64> = drain(&mut rx)
         .into_iter()
@@ -1478,7 +1306,7 @@ async fn progress_and_speed_go_on_after_the_clock_jumps_back() {
             item(LOCAL, "f2", REMOTE, "f2", Kind::File, 5),
         ],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     hold.reached.await.unwrap();
     tokio::time::timeout(
         Duration::from_secs(10),
@@ -1518,7 +1346,7 @@ async fn items_since_hands_out_only_the_items_that_changed() {
             .map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5))
             .collect(),
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     let first = r.engine.items_since(id, 0).unwrap();
     assert!(first.all);
     let names: Vec<String> = first.items.iter().map(|i| i.plan.src.path.display()).collect();
@@ -1551,18 +1379,10 @@ async fn items_since_hands_out_only_the_items_that_changed() {
 async fn items_since_hands_out_every_item_of_a_transfer_newer_than_the_reader() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
-    let a = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let a = begin(&r, copy_one("f")).await;
     settled(&r.engine, a).await;
     let seen = r.engine.items_since(a, 0).unwrap().rev;
-    let b = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let b = begin(&r, copy_one("f")).await;
     let fresh = r.engine.items_since(b, seen).unwrap();
     assert!(fresh.all, "a reader of another transfer gets all of this one");
     assert_eq!(fresh.items.len(), 1);
@@ -1576,7 +1396,7 @@ async fn unknown_locations_fail_the_item_not_the_engine() {
         "nowhere",
         vec![item(LOCAL, "f", "nowhere", "f", Kind::File, 5)],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     let s = settled(&r.engine, id).await;
     assert_eq!((s.state, s.items_failed), (TransferState::Failed, 1));
     assert!(r.engine.items(id).unwrap()[0]
@@ -1619,15 +1439,7 @@ async fn the_local_limit_caps_parallel_items_at_two() {
             5,
         ));
     }
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, LOCAL, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, LOCAL, items)).await;
     let running = r
         .engine
         .items(id)
@@ -1655,15 +1467,7 @@ async fn a_remote_limit_applies_to_remote_destinations() {
             5,
         ));
     }
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     let running = r
         .engine
         .items(id)
@@ -1679,11 +1483,7 @@ async fn a_remote_limit_applies_to_remote_destinations() {
 async fn persisted_rows_follow_the_state_changes() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     settled(&r.engine, id).await;
     r.engine.flush().await;
     let (state, done, finished): (String, i64, Option<i64>) =
@@ -1913,7 +1713,7 @@ async fn pause_during_last_step(op: &str, path: &str, p: Plan) {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
     let hold = r.remote.hold_next(op, path);
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     hold.reached.await.unwrap();
     r.engine.pause(id).unwrap();
     assert_eq!(r.engine.get(id).unwrap().state, TransferState::Paused);
@@ -1958,7 +1758,7 @@ async fn a_folder_item_is_saved_as_started_before_its_folder_is_made() {
         REMOTE,
         vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(*saved.lock().unwrap(), Some(true));
 }
@@ -1980,7 +1780,7 @@ async fn a_folder_kept_both_while_running_is_saved_under_its_new_name_before_it_
         REMOTE,
         vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)],
     );
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     let asking = settled_or_asking(&r.engine, id).await;
     assert_eq!(asking.state, TransferState::Waiting(WaitReason::Question));
     r.engine.answer(id, 0, ConflictChoice::KeepBoth, false).unwrap();
@@ -2001,7 +1801,7 @@ async fn a_copy_restarted_after_a_crash_does_not_ask_about_the_folder_it_made() 
         ],
     );
     let hold = r.remote.hold_next("make_dir", "d");
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     hold.reached.await.unwrap();
 
     let r2 = rig_on(r.db.clone(), r.local.clone(), r.remote.clone());
@@ -2067,11 +1867,7 @@ async fn a_final_rename_that_fails_and_retries_can_be_paused_again() {
     let temp = String::from_utf8(temp_name_for(b"f", 1, 0)).unwrap();
     r.remote
         .fail_next("rename", &temp, Error::kind(ErrorKind::TimedOut));
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while r.engine.items(id).unwrap()[0].attempts == 0 {
             tokio::task::yield_now().await;
@@ -2325,11 +2121,7 @@ async fn stuck_in_backoff_with_a_partial(r: &Rig, name: &str) -> (TransferId, St
     let temp = String::from_utf8(temp_name_for(name.as_bytes(), 1, 0)).unwrap();
     r.remote.add_file(&temp, b"he", 1);
     r.local.fail_next("stat", name, Error::kind(ErrorKind::TimedOut));
-    let id = r
-        .engine
-        .add(copy_one(name), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(r, copy_one(name)).await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while r.engine.items(id).unwrap()[0].attempts == 0 {
             tokio::task::yield_now().await;
@@ -2409,11 +2201,7 @@ async fn an_undone_cancel_lets_the_next_start_resume_the_transfer() {
 async fn a_pending_cancel_needs_an_unfinished_transfer() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     settled(&r.engine, id).await;
     assert_eq!(
         r.engine.set_cancel_pending(id, true).unwrap_err().kind,
@@ -2434,15 +2222,7 @@ async fn an_item_the_planner_already_failed_never_runs_and_retry_leaves_it_faile
     let mut odd = item(LOCAL, "odd", REMOTE, "odd", Kind::File, 5);
     odd.failure = Some("InvalidName: FTP cannot carry this name".into());
     let items = vec![odd, item(LOCAL, "good", REMOTE, "good", Kind::File, 5)];
-    let id = r
-        .engine
-        .add(
-            plan(OperationKind::Copy, REMOTE, items),
-            "",
-            TransferOptions::default(),
-        )
-        .await
-        .unwrap();
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Failed);
     assert_eq!((s.items_done, s.items_failed), (1, 1));
@@ -2483,7 +2263,7 @@ async fn a_folder_moves_onto_another_mount_in_the_same_place_with_its_contents()
     )
     .await
     .unwrap();
-    let id = r.engine.add(p, "", TransferOptions::default()).await.unwrap();
+    let id = begin(&r, p).await;
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Completed, "{:?}", r.engine.items(id));
     assert_eq!(r.local.read_file("card/trip/a.jpg").as_deref(), Some(&b"aaa"[..]));
@@ -2500,11 +2280,7 @@ async fn a_halted_engine_drops_its_running_items_keeps_their_state_and_starts_no
     r.local.add_file("f", b"hello", 1);
     r.local.add_file("g", b"hello", 1);
     let hold = r.remote.hold_next("stat", "f");
-    let id = r
-        .engine
-        .add(copy_one("f"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let id = begin(&r, copy_one("f")).await;
     hold.reached.await.unwrap();
     let before = r.engine.items(id).unwrap()[0].state;
     r.engine.halt();
@@ -2514,11 +2290,7 @@ async fn a_halted_engine_drops_its_running_items_keeps_their_state_and_starts_no
         .expect("running copy is dropped");
     assert_eq!(r.engine.get(id).unwrap().state, TransferState::Running);
     assert_eq!(r.engine.items(id).unwrap()[0].state, before);
-    let later = r
-        .engine
-        .add(copy_one("g"), "", TransferOptions::default())
-        .await
-        .unwrap();
+    let later = begin(&r, copy_one("g")).await;
     assert_eq!(r.engine.get(later).unwrap().state, TransferState::Queued);
     assert!(!r.remote.exists("f") && !r.remote.exists("g"));
 }
