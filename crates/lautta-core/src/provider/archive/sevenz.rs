@@ -326,11 +326,11 @@ impl Solid {
         if !self.worth_spilling(block) {
             return copy_member(archive_file()?, &self.archive, index, out, password, stop);
         }
-        if self.spilled.as_ref().is_none_or(|s| s.index != block) {
-            self.spilled = None;
-            self.spilled = Some(self.spill(block, archive_file()?, how)?);
-        }
-        let spilled = self.spilled.as_ref().expect("block just spilled");
+        let spilled = match self.spilled.take().filter(|s| s.index == block) {
+            Some(kept) => kept,
+            None => self.spill(block, archive_file()?, how)?,
+        };
+        let spilled = self.spilled.insert(spilled);
         match spilled.members.get(name) {
             Some(&(at, len)) => {
                 let mut range = super::FileRange::new(Arc::clone(&spilled.file), at, len);
@@ -509,6 +509,50 @@ mod tests {
         assert!(solid.spilled.is_none(), "a stopped spill is not kept");
         assert_eq!(copy(&mut solid, false), Ok(b"beta".to_vec()));
         assert!(solid.spilled.is_some());
+    }
+
+    fn two_solid_blocks(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("blocks.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        w.set_content_methods(vec![
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into()
+        ]);
+        for (names, texts) in [(["a", "b"], ["alpha", "beta"]), (["c", "d"], ["gamma", "delta"])] {
+            let entries = names
+                .into_iter()
+                .map(sevenz_rust2::ArchiveEntry::new_file)
+                .collect();
+            let readers = texts.into_iter().map(|t| t.as_bytes().into()).collect();
+            w.push_archive_entries(entries, readers).unwrap();
+        }
+        w.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn a_read_from_another_solid_block_swaps_the_spill() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = two_solid_blocks(dir.path());
+        let mut solid = Solid::open(File::open(&path).unwrap(), None).unwrap();
+        let mut read = |name: &str| {
+            let mut out = Vec::new();
+            let stop = AtomicBool::new(false);
+            let how = Unpacking {
+                dir: dir.path(),
+                room: &Room::default(),
+                password: None,
+                stop: &stop,
+            };
+            solid
+                .copy(name, &mut out, || Ok(File::open(&path)?), &how)
+                .unwrap();
+            let block = solid.spilled.as_ref().map(|s| s.index);
+            (String::from_utf8(out).unwrap(), block)
+        };
+        assert_eq!(read("b"), ("beta".to_owned(), Some(0)));
+        assert_eq!(read("d"), ("delta".to_owned(), Some(1)));
+        assert_eq!(read("c"), ("gamma".to_owned(), Some(1)));
+        assert_eq!(read("a"), ("alpha".to_owned(), Some(0)));
     }
 
     #[test]
