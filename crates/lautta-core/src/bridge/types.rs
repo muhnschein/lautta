@@ -28,10 +28,6 @@ impl BridgeStatus {
     pub fn is_ready(self) -> bool {
         self == BridgeStatus::Ready
     }
-
-    pub fn is_reconnecting(self) -> bool {
-        self == BridgeStatus::Reconnecting
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -396,8 +392,6 @@ mod tests {
     fn status_helpers() {
         assert!(BridgeStatus::Ready.is_ready());
         assert!(!BridgeStatus::ConsentUnknown.is_ready());
-        assert!(BridgeStatus::Reconnecting.is_reconnecting());
-        assert!(!BridgeStatus::Ready.is_reconnecting());
     }
 
     #[test]

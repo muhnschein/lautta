@@ -25,7 +25,6 @@ const KB: u64 = 1_000;
 
 pub const SEARCH_TYPES: [&str; 7] = ["folder", "image", "video", "audio", "document", "archive", "text"];
 pub const SIZE_PRESETS: [&str; 6] = ["any", "gt1m", "gt10m", "gt100m", "lt100k", "lt1m"];
-pub const DATE_PRESETS: [&str; 5] = ["any", "today", "week", "month", "year"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SearchRequest {

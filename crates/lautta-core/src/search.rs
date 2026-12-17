@@ -416,11 +416,6 @@ impl SearchOptions {
         self.progress = Some(progress);
         self
     }
-
-    pub fn with_walker(mut self, walker: Arc<dyn TreeWalker>) -> SearchOptions {
-        self.walker = Some(walker);
-        self
-    }
 }
 
 pub async fn search(

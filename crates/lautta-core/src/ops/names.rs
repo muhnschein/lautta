@@ -101,16 +101,6 @@ fn numbered_name(name: &[u8], is_dir: bool, taken: &dyn Fn(&[u8]) -> bool) -> Ve
         .unwrap_or_else(|| candidate(KEEP_BOTH_TRIES + 1))
 }
 
-pub fn is_case_only_rename(a: &[u8], b: &[u8]) -> bool {
-    if a == b {
-        return false;
-    }
-    match (std::str::from_utf8(a), std::str::from_utf8(b)) {
-        (Ok(x), Ok(y)) => x.to_lowercase() == y.to_lowercase(),
-        _ => a.eq_ignore_ascii_case(b),
-    }
-}
-
 fn is_device_name(stem: &str) -> bool {
     let upper = stem.to_ascii_uppercase();
     if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
@@ -275,16 +265,6 @@ mod tests {
         assert_eq!(keep_both_name(b"a.b", &all), b"a 100001.b");
         let last = |n: &[u8]| n != b"a 100000";
         assert_eq!(keep_both_name(b"a", &last), b"a 100000");
-    }
-
-    #[test]
-    fn case_only() {
-        assert!(is_case_only_rename(b"a.TXT", b"a.txt"));
-        assert!(is_case_only_rename("É".as_bytes(), "é".as_bytes()));
-        assert!(!is_case_only_rename(b"a", b"a"));
-        assert!(!is_case_only_rename(b"a", b"b"));
-        assert!(is_case_only_rename(b"A\xff", b"a\xff"));
-        assert!(!is_case_only_rename(b"A\xff", b"a\xfe"));
     }
 
     #[test]

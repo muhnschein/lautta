@@ -1045,41 +1045,6 @@ pub fn viewer_of(name: &[u8], mime: &str, local: Option<&Path>) -> Viewer {
 
 const TEXT_SNIFF_MAX_CONTROL_PERCENT: usize = 2;
 
-pub fn sniff(head: &[u8]) -> Option<&'static str> {
-    const MAGIC: &[(&[u8], &str)] = &[
-        (b"\x89PNG\r\n\x1a\n", "image/png"),
-        (b"\xff\xd8\xff", "image/jpeg"),
-        (b"GIF87a", "image/gif"),
-        (b"GIF89a", "image/gif"),
-        (b"%PDF-", "application/pdf"),
-        (b"PK\x03\x04", "application/zip"),
-        (b"PK\x05\x06", "application/zip"),
-        (b"\x1f\x8b", "application/gzip"),
-        (b"\xfd7zXZ\x00", "application/x-xz"),
-        (b"BZh", "application/x-bzip2"),
-        (b"\x28\xb5\x2f\xfd", "application/zstd"),
-        (b"7z\xbc\xaf\x27\x1c", "application/x-7z-compressed"),
-        (b"SQLite format 3\x00", "application/vnd.sqlite3"),
-        (b"ID3", "audio/mpeg"),
-        (b"\xff\xfb", "audio/mpeg"),
-        (b"\xff\xf3", "audio/mpeg"),
-        (b"\xff\xf2", "audio/mpeg"),
-        (b"OggS", "audio/ogg"),
-        (b"fLaC", "audio/flac"),
-        (b"\x7fELF", "application/x-executable"),
-    ];
-    if let Some((_, mime)) = MAGIC.iter().find(|(m, _)| head.starts_with(m)) {
-        return Some(mime);
-    }
-    if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" {
-        return Some("image/webp");
-    }
-    if head.len() >= 8 && &head[4..8] == b"ftyp" {
-        return Some("video/mp4");
-    }
-    looks_like_text(head).then_some("text/plain")
-}
-
 pub(crate) fn looks_like_text(head: &[u8]) -> bool {
     if head.is_empty() {
         return false;
@@ -1732,10 +1697,7 @@ mod tests {
         ] {
             assert_eq!(category_from_mime(mime), category, "{mime}");
         }
-        assert_eq!(
-            category_from_mime(sniff(b"\x7fELF\x02\x01\x01").unwrap()),
-            Executable
-        );
+        assert_eq!(category_from_mime("application/x-executable"), Executable);
     }
 
     #[test]
@@ -1990,43 +1952,16 @@ mod tests {
     }
 
     #[test]
-    fn sniff_magic() {
-        let cases: [(&[u8], &str); 16] = [
-            (b"\x89PNG\r\n\x1a\n....", "image/png"),
-            (b"\xff\xd8\xff\xe0", "image/jpeg"),
-            (b"GIF89a..", "image/gif"),
-            (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
-            (b"%PDF-1.7", "application/pdf"),
-            (b"PK\x03\x04rest", "application/zip"),
-            (b"\x1f\x8b\x08", "application/gzip"),
-            (b"\xfd7zXZ\x00x", "application/x-xz"),
-            (b"BZh91AY", "application/x-bzip2"),
-            (b"\x28\xb5\x2f\xfd\x00", "application/zstd"),
-            (b"7z\xbc\xaf\x27\x1c\x00", "application/x-7z-compressed"),
-            (b"SQLite format 3\x00\x10", "application/vnd.sqlite3"),
-            (b"ID3\x04", "audio/mpeg"),
-            (b"OggS\x00", "audio/ogg"),
-            (b"\x00\x00\x00\x18ftypmp42", "video/mp4"),
-            (b"\x7fELF\x02", "application/x-executable"),
-        ];
-        for (bytes, mime) in cases {
-            assert_eq!(sniff(bytes), Some(mime), "{bytes:?}");
-        }
-        assert_eq!(sniff(b"fLaC\x00"), Some("audio/flac"));
-        assert_eq!(sniff(b"\xff\xfb\x90"), Some("audio/mpeg"));
-    }
-
-    #[test]
-    fn sniff_text_heuristic() {
-        assert_eq!(sniff(b"hello world\nline two\n"), Some("text/plain"));
-        assert_eq!(sniff("caf\u{e9} \u{2603}".as_bytes()), Some("text/plain"));
+    fn text_heuristic() {
+        assert!(looks_like_text(b"hello world\nline two\n"));
+        assert!(looks_like_text("caf\u{e9} \u{2603}".as_bytes()));
         let snow = "ab\u{2603}".as_bytes();
-        assert_eq!(sniff(&snow[..snow.len() - 1]), Some("text/plain"));
-        assert_eq!(sniff(b""), None);
-        assert_eq!(sniff(b"abc\x00def"), None);
-        assert_eq!(sniff(b"abc\xffdef"), None);
-        assert_eq!(sniff(&[0x01, 0x02, 0x03, 0x04]), None);
-        assert_eq!(sniff(&"\u{2603}".as_bytes()[..2]), None);
+        assert!(looks_like_text(&snow[..snow.len() - 1]));
+        assert!(!looks_like_text(b""));
+        assert!(!looks_like_text(b"abc\x00def"));
+        assert!(!looks_like_text(b"abc\xffdef"));
+        assert!(!looks_like_text(&[0x01, 0x02, 0x03, 0x04]));
+        assert!(!looks_like_text(&"\u{2603}".as_bytes()[..2]));
     }
 
     #[test]
