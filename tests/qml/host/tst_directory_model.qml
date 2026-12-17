@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -38,11 +39,8 @@ Item {
         return null
     }
 
-    function wait(ms) { tools.pump(ms) }
-
     function until(cond, what) {
-        for (var i = 0; i < 400 && !cond(); ++i)
-            tools.pump(25)
+        Wait.until(tools.pump, cond)
         check(cond(), "timed out waiting for " + what)
     }
 
@@ -246,9 +244,7 @@ Item {
         check(dir.descending && dir.viewMode === "grid", "so does the folder on screen")
         same(names(rep), [before[0]].concat(before.slice(1).reverse()), "its rows are in the new order")
         check(row(rep, "Beta.png").thumb === "", "what was set for the folder alone stays")
-        App.setSetting("remorse_seconds", JSON.stringify(7))
-        wait(300)
-        check(dir.viewMode === "grid" && dir.descending, "other settings change nothing")
+        otherSettingsChangeNothing()
         App.setSetting("sort_descending", JSON.stringify(false))
         App.setSetting("view_mode", JSON.stringify("list"))
         App.setSetting("remorse_seconds", JSON.stringify(5))
@@ -257,6 +253,12 @@ Item {
         same(names(rep), before, "the rows are back in name order")
         dir.setViewPrefs(JSON.stringify({ thumbnails: true }))
         open.destroy()
+    }
+
+    function otherSettingsChangeNothing() {
+        App.setSetting("remorse_seconds", JSON.stringify(7))
+        tools.pump(300)
+        check(dir.viewMode === "grid" && dir.descending, "other settings change nothing")
     }
 
     function testFirstListingFollowsSettings() {
@@ -277,6 +279,12 @@ Item {
         opened.destroy()
     }
 
+    function serverThumbnailsOffLeaveNoLocalPdfWithout(want) {
+        check(App.setSetting("thumbnails_remote", JSON.stringify(false)), "thumbnails from servers off")
+        tools.pump(300)
+        check(row(rep, "Doc.pdf").thumb === want, "a local PDF is not a server's")
+    }
+
     function testPdfThumbnails() {
         install("two-pages.pdf", "Doc.pdf")
         until(function () { return row(rep, "Doc.pdf") !== null }, "Doc.pdf listed")
@@ -288,11 +296,8 @@ Item {
               "a local PDF has the system's thumbnail of its file: " + want)
         same(row(rep, "Doc.pdf").mime, "application/pdf", "with the type the system draws PDFs by")
         check(row(rep, "Beta.png").thumb.indexOf("file://") === 0, "as local pictures have")
-        check(App.setSetting("thumbnails_remote", JSON.stringify(false)), "thumbnails from servers off")
-        wait(300)
-        check(row(rep, "Doc.pdf").thumb === want, "a local PDF is not a server's")
+        serverThumbnailsOffLeaveNoLocalPdfWithout(want)
         App.setSetting("thumbnails_remote", JSON.stringify(true))
-        wait(300)
         dir.setViewPrefs(JSON.stringify({ thumbnails: false }))
         check(row(rep, "Doc.pdf").thumb === "", "no thumbnails in the folder: no PDF thumbnail")
         dir.setViewPrefs(JSON.stringify({ thumbnails: true }))

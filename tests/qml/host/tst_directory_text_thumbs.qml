@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -14,8 +15,7 @@ Item {
     }
 
     function waitFor(cond, what) {
-        for (var t = 0; t < 30000 && !cond(); t += 20)
-            tools.pump(20)
+        Wait.until(tools.pump, cond)
         check(cond(), what)
     }
 
@@ -102,7 +102,7 @@ Item {
         check(row("a.jpg").text === "" && row("Sub").text === "", "nor other files and folders")
     }
 
-    function testAskingAgain() {
+    function testAskingAgainChangesNothing() {
         var before = root.changes
         for (var i = 0; i < 3; ++i)
             ask("notes.txt")
@@ -122,7 +122,7 @@ Item {
               "made again: " + row("notes.txt").text)
     }
 
-    function testCancelled() {
+    function testCancelledShowsNothingAndKeepsWhatIsMade() {
         ask("README.md")
         thumbs.cancelPreview(root.base + "README.md")
         tools.pump(300)
@@ -136,7 +136,7 @@ Item {
         check(row("README.md").text !== "" && root.changes === before, "a made one stays when its cell goes")
     }
 
-    function testSwitchedOff() {
+    function testSwitchedOffMakesNothing() {
         check(thumbs.setViewPrefs(JSON.stringify({ thumbnails: false })), "thumbnails off")
         check(!row("run.sh").has && row("run.sh").text === "", "no text thumbnail with thumbnails off")
         var before = root.changes
@@ -151,10 +151,10 @@ Item {
         thumbs.dataChanged.connect(function () { root.changes += 1 })
         testWhoHasOne()
         testMade()
-        testAskingAgain()
+        testAskingAgainChangesNothing()
         testChangedFile()
-        testCancelled()
-        testSwitchedOff()
+        testCancelledShowsNothingAndKeepsWhatIsMade()
+        testSwitchedOffMakesNothing()
         reachedEnd = true
     }
 }

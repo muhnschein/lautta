@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -37,8 +38,7 @@ Item {
     }
 
     function waitIdle() {
-        for (var i = 0; i < 3000 && model.running; ++i)
-            support.spin(10)
+        Wait.until(support.spin, function () { return !model.running })
         check(!model.running, "search finished")
     }
 
@@ -74,6 +74,13 @@ Item {
         var started = model.start()
         waitIdle()
         return started
+    }
+
+    function cancelledSearchFindsNothingMore() {
+        var before = model.hitCount
+        support.spin(300)
+        check(model.hitCount === before, "no hits after cancel: " + before + " -> " + model.hitCount)
+        check(rows.count === before, "no rows after cancel")
     }
 
     Component.onCompleted: {
@@ -155,10 +162,7 @@ Item {
         check(model.start(), "start for cancel")
         model.cancel()
         check(!model.running, "cancel stops at once")
-        var before = model.hitCount
-        support.spin(300)
-        check(model.hitCount === before, "no hits after cancel: " + before + " -> " + model.hitCount)
-        check(rows.count === before, "no rows after cancel")
+        cancelledSearchFindsNothingMore()
 
         model.query = "thes"
         model.rememberSearch()

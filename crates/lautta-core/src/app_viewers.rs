@@ -1398,7 +1398,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_seek_reads_there_first_and_fetches_on_from_there() {
+    async fn a_seek_reads_there_first_then_fetches_on_but_no_further_than_ahead() {
         let h = Gated::new(20 << 20, OPEN);
         let r = ReadAhead::new(h.clone()).unwrap();
         r.read(0, 4096).await.unwrap();
@@ -1429,7 +1429,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_fetch_stops_at_an_early_end_of_file() {
+    async fn a_fetch_stops_at_an_early_end_of_file_and_never_asks_again() {
         let h = Gated::new(1 << 20, OPEN);
         h.missing.store(2 << 20, Ordering::Relaxed);
         let r = ReadAhead::new(h.clone()).unwrap();
@@ -1530,7 +1530,7 @@ mod tests {
         h.until(|c| c.len() == 2).await;
         drop(r);
         h.gate.add_permits(OPEN - 1);
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        crate::wait::eventually("the fetch to let go of the file", || Arc::strong_count(&h) == 1).await;
         assert_eq!(h.calls().len(), 2);
     }
 

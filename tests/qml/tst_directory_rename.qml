@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/dialogs"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: win
@@ -50,8 +51,7 @@ ApplicationWindow {
         expect(field[0].selectedText === "draft-v7", "selected without the extension: " + field[0].selectedText)
         expect(!field[0].errorHighlight && dialog.canAccept === false, "the old name is no error, nor a rename")
         field[0].text = "taken.md"
-        for (var i = 0; i < 200 && !dialog.taken; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return dialog.taken })
         expect(field[0].errorHighlight && field[0].label !== field[0].placeholderText && !dialog.canAccept,
                "a taken name is an error in the label: " + field[0].label)
         field[0].text = "fresh.odt"

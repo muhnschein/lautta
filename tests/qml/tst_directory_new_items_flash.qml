@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -31,8 +32,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 1200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 

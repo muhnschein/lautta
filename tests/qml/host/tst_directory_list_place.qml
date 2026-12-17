@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/directory"
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -35,8 +36,7 @@ Item {
         for (var k = 1; k <= 8; ++k)
             tools.mouse(list, "move", 100, fromY + (toY - fromY) * k / 8)
         tools.mouse(list, "release", 100, toY)
-        for (var i = 0; i < 200 && list.moving; ++i)
-            tools.pump(25)
+        Wait.until(tools.pump, function () { return !list.moving })
     }
 
     function publish() {

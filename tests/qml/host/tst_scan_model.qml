@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/scan/ScanMath.js" as ScanMath
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -20,8 +21,7 @@ Item {
     }
 
     function until(cond, what) {
-        for (var i = 0; i < 600 && !cond(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, cond)
         check(cond(), "waited for: " + what)
     }
 

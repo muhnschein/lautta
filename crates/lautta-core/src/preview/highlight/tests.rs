@@ -763,13 +763,9 @@ async fn a_job_not_ready_comes_back_and_finishes_later() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_that_overruns_its_time_is_dropped() {
     let (job, go) = gated_job(Instant::now() + Duration::from_millis(50));
-    let late = go.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(30));
-        let _ = late.send(());
-    });
-    assert!(job.finish().await.is_none());
+    let finished = tokio::time::timeout(Duration::from_secs(30), job.finish()).await;
     go.send(()).unwrap();
+    assert!(finished.expect("finish gives up at the deadline").is_none());
 }
 
 #[tokio::test]
