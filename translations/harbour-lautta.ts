@@ -372,10 +372,6 @@
         <source>About Lautta</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-compress-default-name">
         <source>Compressed</source>
         <oldsource>Archive</oldsource>

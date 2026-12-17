@@ -607,10 +607,6 @@
         <source>Go back</source>
         <translation>Кире кайтырга</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Фонда эшли</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Кысылган файл булдырылды</translation>

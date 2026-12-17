@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>Palaa takaisin</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Käynnissä taustalla</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Pakattu tiedosto luotu</translation>

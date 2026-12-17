@@ -607,10 +607,6 @@
         <source>Go back</source>
         <translation>Quay lại</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Đang chạy nền</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Đã tạo tệp nén</translation>

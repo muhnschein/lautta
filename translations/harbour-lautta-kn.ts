@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>ಹಿಂತಿರುಗಿ</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಚಲಿಸುತ್ತಿದೆ</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>ಸಂಕುಚಿತ ಫೈಲ್ ರಚಿಸಲಾಗಿದೆ</translation>

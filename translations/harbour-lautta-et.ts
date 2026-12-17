@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>Mine tagasi</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Töötab taustal</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Tihendatud fail loodud</translation>

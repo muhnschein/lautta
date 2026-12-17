@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>Gå tilbage</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Kører i baggrunden</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Komprimeret fil oprettet</translation>
