@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -115,8 +116,7 @@ ApplicationWindow {
     Component.onCompleted: {
         App.setSetting("show_hidden", JSON.stringify(false))
         pictures.createFolder("ViewerOpenDecode")
-        for (var i = 0; i < 200 && pictures.indexOf(pictures.uri + "ViewerOpenDecode") < 0; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return pictures.indexOf(pictures.uri + "ViewerOpenDecode") >= 0 })
         if (!(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a.jpg")
               && tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), opened)
               && tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "c.jpg")))

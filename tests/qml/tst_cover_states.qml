@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../../qml/cover"
 import "../../qml/pages"
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: win
@@ -116,9 +117,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 400 && !stuck && !done(); ++i)
-            tools.pump(50)
-        stuck = stuck || !done()
+        stuck = stuck || !Wait.until(tools.pump, done, 20)
         return expect(!stuck, "timed out waiting for " + what)
     }
 
@@ -262,9 +261,13 @@ ApplicationWindow {
         var shownAgain = named(frame, "coverLanes")
         if (!expect(shownAgain.length === 1, "shown again, the lanes are back"))
             return
-        var still = pose(shownAgain[0])
+        nothingMovesOnTheCoverInItsFirstSecond(shownAgain[0])
+    }
+
+    function nothingMovesOnTheCoverInItsFirstSecond(lanes) {
+        var still = pose(lanes)
         tools.pump(1000)
-        expect(pose(shownAgain[0]) === still, "nothing moves on the cover in its first second: " + still + " then " + pose(shownAgain[0]))
+        expect(pose(lanes) === still, "nothing moves on the cover in its first second: " + still + " then " + pose(lanes))
     }
 
     function checkFolder() {

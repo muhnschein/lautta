@@ -6,6 +6,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
 import "../../qml/components/FileIcons.js" as FileIcons
+import "wait.js" as Wait
 
 QtQuick.Window {
     id: window
@@ -217,8 +218,7 @@ QtQuick.Window {
 
     Component.onCompleted: {
         pictures.createFolder("ViewerOpen")
-        for (var i = 0; i < 200 && pictures.indexOf(pictures.uri + "ViewerOpen") < 0; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return pictures.indexOf(pictures.uri + "ViewerOpen") >= 0 })
         if (pictures.indexOf(pictures.uri + "ViewerOpen") < 0)
             console.error("FAILED: folder ViewerOpen not made")
         if (!(tools.installFixture(Qt.resolvedUrl("host/fixtures/large-photo.jpg"), "lautta://user-pictures/ViewerOpen/one.jpg")

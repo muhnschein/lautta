@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(dead_code)]
 
+#[path = "../wait/mod.rs"]
+mod wait;
+
 use lautta_core::bridge::{BridgeClient, BridgeConfig, BridgeStatus};
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::netvfs::NetvfsProvider;
 use netvfs_bridge_proto::fake::{FakeBridge, Listener};
 use std::time::Duration;
 use tempfile::TempDir;
+pub use wait::eventually;
 
 pub const ACCOUNT: &str = "nv-account:1";
 
@@ -100,14 +104,4 @@ pub async fn status(client: &BridgeClient, want: BridgeStatus) {
         "bridge status never became {want:?}, still {:?}",
         client.status()
     );
-}
-
-pub async fn eventually(what: &str, mut cond: impl FnMut() -> bool) {
-    for _ in 0..3000 {
-        if cond() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("timed out waiting for {what}");
 }

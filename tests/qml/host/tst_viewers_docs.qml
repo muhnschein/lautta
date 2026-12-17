@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -32,9 +33,7 @@ Item {
     }
 
     function settle(o) {
-        for (var i = 0; i < 1200 && o.loading; ++i)
-            tools.pump(25)
-        tools.pump(25)
+        Wait.until(tools.pump, function () { return !o.loading })
     }
 
     ViewerTools { id: tools }
@@ -52,8 +51,7 @@ Item {
 
     function waitForColours(document, uri) {
         document.uri = uri
-        for (var waited = 0; waited < 300 && (document.loading || !document.highlighted); ++waited)
-            tools.pump(100)
+        Wait.until(tools.pump, function () { return !document.loading && document.highlighted })
     }
 
     Component.onCompleted: {
@@ -117,8 +115,7 @@ Item {
         settle(big)
         check(big.loaded && !big.highlighted, "a big script comes plain first")
         var states = root.bigStates
-        for (var late = 0; late < 600 && !big.highlighted; ++late)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return big.highlighted })
         check(root.bigColoured, "then coloured, bindings told")
         check(root.bigStates === states, "late colours leave text and rows be: " + (root.bigStates - states) + " changes")
 

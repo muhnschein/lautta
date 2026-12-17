@@ -52,7 +52,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Local checks
 
 - Host deps (Ubuntu 24.04): `./tools/ci/install-host-deps.sh [nextest] [coverage] [mutants] [cross]`: Qt 5 dev files, `lupdate`, pinned Rust 1.95; extras = pinned cargo-nextest (`make test` runs 32 tests at once; without it `cargo test`), cargo-llvm-cov, cargo-mutants, `libc6-i386`.
-- `make check` = rustfmt, comment lint, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real Lautta types, offscreen, no Silica). Fake bridge (netvfs `netvfs-bridge-proto`, git dependency pinned by commit, feature `fake`) stands in for netvfs.
+- `make check` = rustfmt, comment lint, test-wait lint, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real Lautta types, offscreen, no Silica). Fake bridge (netvfs `netvfs-bridge-proto`, git dependency pinned by commit, feature `fake`) stands in for netvfs.
 - Page tests (`tests/qml/tst_*.qml`, real Silica, Qt 5.6) run only on SDK target: `make rpm && make check-rpm` (docker, `libc6-i386`; also Harbour validator, linked libs, installability) or `tools/sdk-qml-check.sh` against running SDK container. QML change → run one, or say only CI did.
 - Missing tool (docker, cargo-mutants) → step skipped locally. Say which; CI runs all.
 - Local failure → rerun on untouched `main` before calling it environment.
@@ -67,6 +67,7 @@ Every added or changed test, before push:
 
 - Honest: fails when behaviour its name claims breaks; "Done means" step 3 proves it. No assert that cannot fail: tautology, check of own setup, assert in branch or loop that may not run, discarded result, timeout read as answer (`timeout(recv) → None` ≠ channel closed).
 - Waits on signal or condition only. No sleep, `pump(N)`, wall-clock assert. Timeout = hang guard: seconds for work of milliseconds. Fixed wait only for "nothing happens", where no event exists; test name says so.
+- `make check` runs `tools/test_waits.py`: sleep, `pump(N)`, `spin(N)` in test code only in shared helpers (Rust `crates/lautta-core/tests/wait/mod.rs`: `eventually`; QML `tests/qml/wait.js`: `Wait.until`), on a paused tokio clock, or in function whose name has `nothing`, `never`, `no`, `not`, `none`, `stay`, `stays`, `only`. Poll a condition → shared helper, no own loop.
 - Waits for event only step under test makes. Not one an earlier step also makes (stale `.part` delete before copy), not one that may come twice (file write = several inotify events; `mkdir` = one), not thread name set after spawn.
 - Parallel-safe: passes alone and among 32 others (`make test`). Own tempdir; no fixed port or path, shared HOME/XDG, env or cwd change shared with other tests, global state across tests. Few inotify instances and threads (128 per user).
 - Runner stalls any thread any time for hundreds of ms: test still passes. Async or timing-sensitive test → `cargo nextest run -j 32 --stress-count 20 <filter>` on loaded host, or stall injected at race point; say which.

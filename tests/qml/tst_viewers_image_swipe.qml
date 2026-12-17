@@ -5,6 +5,7 @@ import QtTest 1.0
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 QtQuick.Window {
     id: window
@@ -162,8 +163,7 @@ QtQuick.Window {
 
     Component.onCompleted: {
         pictures.createFolder("ViewerSwipe")
-        for (var i = 0; i < 200 && pictures.indexOf(pictures.uri + "ViewerSwipe") < 0; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return pictures.indexOf(pictures.uri + "ViewerSwipe") >= 0 })
         if (pictures.indexOf(pictures.uri + "ViewerSwipe") < 0)
             console.error("FAILED: folder ViewerSwipe not made")
         if (!(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), "lautta://user-pictures/ViewerSwipe/one.jpg")

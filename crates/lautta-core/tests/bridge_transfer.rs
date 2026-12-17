@@ -400,9 +400,10 @@ async fn a_connection_lost_during_a_transfer_fails_it_as_connection_lost() {
     let src = local_source(&rig, "src.bin", DATA).await;
     let provider = rig.provider();
     let target = p("x.bin");
-    let upload = provider.upload_from(read_only(&src), &target, WriteOptions::default(), no_progress());
+    let (sink, seen) = recorder();
+    let upload = provider.upload_from(read_only(&src), &target, WriteOptions::default(), sink);
     let kill = async {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        eventually("the upload under way", || !seen.lock().unwrap().is_empty()).await;
         rig.fake.disconnect_clients().await;
     };
     let (result, ()) = tokio::join!(upload, kill);

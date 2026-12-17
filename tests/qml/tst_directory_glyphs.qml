@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../../qml/components"
 import "../../qml/components/directory"
 import "../../qml/components/FileIcons.js" as FileIcons
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -42,8 +43,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 

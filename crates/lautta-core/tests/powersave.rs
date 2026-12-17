@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+mod wait;
+
 use futures_util::StreamExt;
 use lautta_core::app::Core;
 use lautta_core::index::sched::Conditions;
@@ -7,6 +9,7 @@ use lautta_core::locations::LocationRegistry;
 use lautta_core::paths::AppPaths;
 use std::sync::Arc;
 use std::time::Duration;
+use wait::eventually;
 use zbus::connection::Builder;
 use zbus::{Connection, Guid, MessageStream};
 
@@ -53,13 +56,7 @@ async fn emit<T: serde::Serialize + zbus::Type>(mce: &Connection, member: &str, 
 }
 
 async fn until(core: &Core, on: bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while core.power_save() != on {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("power save never became {on}"));
+    eventually(&format!("power save {on}"), || core.power_save() == on).await;
 }
 
 #[tokio::test]
@@ -118,13 +115,7 @@ async fn the_app_follows_battery_saving_on_the_bus_it_is_given() {
 
 async fn until_index(core: &Core, what: &str, holds: impl Fn(Conditions) -> bool) {
     let index = core.index.as_ref().unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !holds(index.conditions()) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("search never saw {what}"));
+    eventually(&format!("search to see {what}"), || holds(index.conditions())).await;
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -12,8 +13,7 @@ Item {
     }
 
     function settle(model) {
-        for (var i = 0; i < 1200 && model.loading; ++i)
-            tools.pump(25)
+        Wait.until(tools.pump, function () { return !model.loading })
     }
 
     ViewerTools { id: tools }
