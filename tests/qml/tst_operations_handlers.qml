@@ -130,7 +130,28 @@ ApplicationWindow {
         waitFor(function () { return !pageStack.busy }, "the page to close")
     }
 
+    function noticeOf(item) {
+        var parts = item.resources
+        for (var i = 0; i < parts.length; ++i) {
+            if (parts[i].show !== undefined && parts[i].text !== undefined)
+                return parts[i]
+        }
+        return null
+    }
+
+    function checkAStartedTaskShowsNoNotice() {
+        var notice = noticeOf(handlers)
+        if (!expect(notice !== null && notice.text === "", "the handlers hold one notice, still empty"))
+            return
+        Operations.started(41)
+        Operations.jobStarted(42)
+        expect(notice.text === "", "a started task shows a notice: " + notice.text)
+        Operations.failed("NotFound", "", "lautta://user-documents/t152/gone.txt", false)
+        expect(notice.text !== "", "a failed task shows no notice")
+    }
+
     Component.onCompleted: {
+        checkAStartedTaskShowsNoNotice()
         checkFailureNamesTheItemNotItsPath()
         checkLockedWhileDialogCloses()
         checkSummaryWhileDialogCloses()

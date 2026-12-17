@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>തിരികെ പോകുക</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>പശ്ചാത്തലത്തിൽ പ്രവർത്തിക്കുന്നു</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>കംപ്രസ് ചെയ്ത ഫയൽ സൃഷ്ടിച്ചു</translation>

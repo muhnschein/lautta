@@ -623,10 +623,6 @@
         <source>Go back</source>
         <translation>Zpět</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Běží na pozadí</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Komprimovaný soubor vytvořen</translation>

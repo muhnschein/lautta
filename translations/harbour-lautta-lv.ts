@@ -623,10 +623,6 @@
         <source>Go back</source>
         <translation>Atgriezties</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Darbojas fonā</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Saspiesta datne izveidota</translation>

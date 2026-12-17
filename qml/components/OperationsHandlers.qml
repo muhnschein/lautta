@@ -40,11 +40,6 @@ Item {
         })
     }
 
-    function background() {
-        //% "Running in the background"
-        show(qsTrId("lautta-ops-background"))
-    }
-
     Notice {
         id: notice
     }
@@ -69,8 +64,6 @@ Item {
                 handlers.askPassword(uri, wrong)
         }
         onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject, reading)))
-        onStarted: handlers.background()
-        onJobStarted: handlers.background()
         onJobFinished: {
             if (ok)
                 //% "Compressed file created"

@@ -607,10 +607,6 @@
         <source>Go back</source>
         <translation>返回</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>正在背景執行</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>已建立壓縮檔</translation>

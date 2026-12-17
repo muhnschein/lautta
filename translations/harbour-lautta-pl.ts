@@ -623,10 +623,6 @@
         <source>Go back</source>
         <translation>Wróć</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Działa w tle</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Utworzono plik skompresowany</translation>

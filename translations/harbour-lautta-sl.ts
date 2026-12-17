@@ -631,10 +631,6 @@
         <source>Go back</source>
         <translation>Nazaj</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>Izvaja se v ozadju</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>Stisnjena datoteka ustvarjena</translation>

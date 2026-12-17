@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>ਵਾਪਸ ਜਾਓ</translation>
     </message>
-    <message id="lautta-ops-background">
-        <source>Running in the background</source>
-        <translation>ਪਿਛੋਕੜ ਵਿੱਚ ਚੱਲ ਰਿਹਾ ਹੈ</translation>
-    </message>
     <message id="lautta-ops-compressed-created">
         <source>Compressed file created</source>
         <translation>ਕੰਪਰੈੱਸ ਕੀਤੀ ਫ਼ਾਈਲ ਬਣਾਈ ਗਈ</translation>
