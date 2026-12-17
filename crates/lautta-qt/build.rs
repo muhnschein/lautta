@@ -10,17 +10,17 @@ fn qmake_query(var: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-fn qt_path(env: &str, query: &str) -> String {
+fn qt_path(env: &str, query: &str) -> Result<String, String> {
     std::env::var(env)
         .ok()
         .filter(|v| !v.is_empty())
         .or_else(|| qmake_query(query))
-        .unwrap_or_else(|| panic!("set {env} or put qmake in PATH"))
+        .ok_or_else(|| format!("set {env} or put qmake in PATH"))
 }
 
-fn main() {
-    let include = qt_path("QT_INCLUDE_PATH", "QT_INSTALL_HEADERS");
-    let libs = qt_path("QT_LIBRARY_PATH", "QT_INSTALL_LIBS");
+fn main() -> Result<(), String> {
+    let include = qt_path("QT_INCLUDE_PATH", "QT_INSTALL_HEADERS")?;
+    let libs = qt_path("QT_LIBRARY_PATH", "QT_INSTALL_LIBS")?;
     let sailfish = std::env::var("CARGO_FEATURE_SAILFISH").is_ok();
 
     let mut config = cpp_build::Config::new();
@@ -53,4 +53,5 @@ fn main() {
     println!("cargo:rerun-if-env-changed=QT_LIBRARY_PATH");
     println!("cargo:rerun-if-env-changed=SAILFISHAPP_INCLUDE_PATH");
     println!("cargo:rerun-if-changed=src");
+    Ok(())
 }

@@ -457,19 +457,21 @@ impl Inner {
                         .spill
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if spill.is_none() {
-                        let comp = match self.format {
-                            ArchiveFormat::Tar(c) | ArchiveFormat::Single(c) => c,
-                            _ => Compression::None,
-                        };
-                        *spill = Some(tarfmt::Spill::new(
-                            self.cache_file()?,
-                            comp,
-                            &self.cache_dir,
-                            &self.room,
-                        )?);
-                    }
-                    let spill = spill.as_mut().expect("spill just set");
+                    let spill = match spill.as_mut() {
+                        Some(open) => open,
+                        None => {
+                            let comp = match self.format {
+                                ArchiveFormat::Tar(c) | ArchiveFormat::Single(c) => c,
+                                _ => Compression::None,
+                            };
+                            spill.insert(tarfmt::Spill::new(
+                                self.cache_file()?,
+                                comp,
+                                &self.cache_dir,
+                                &self.room,
+                            )?)
+                        }
+                    };
                     spill.fetch(*offset, node.size, || self.cache_file(), stop)?
                 };
                 let copied = io::copy(&mut FileRange::new(file, at, node.size), out).map_err(from_io)?;
@@ -484,19 +486,17 @@ impl Inner {
                     .solid
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if solid.is_none() {
-                    *solid = Some(sevenz::Solid::open(self.cache_file()?, self.password.as_ref())?);
-                }
+                let solid = match solid.as_mut() {
+                    Some(open) => open,
+                    None => solid.insert(sevenz::Solid::open(self.cache_file()?, self.password.as_ref())?),
+                };
                 let how = sevenz::Unpacking {
                     dir: &self.cache_dir,
                     room: &self.room,
                     password: self.password.as_ref(),
                     stop,
                 };
-                solid
-                    .as_mut()
-                    .expect("solid just set")
-                    .copy(name, out, || self.cache_file(), &how)
+                solid.copy(name, out, || self.cache_file(), &how)
             }
         }
     }

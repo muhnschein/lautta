@@ -18,7 +18,7 @@ In this order; later step only once earlier ones hold:
 2. Tests added for it (regression test per bug).
 3. Tests proven to bite: each fails with change reverted or mutated. Report how (e.g. "22/22 mutations caught"); name what headless tests can't prove. Change touches a mutated file (`make -s mutants-paths`) → `make mutants-diff MUTANTS_DIFF=<diff>` clean.
 4. `make check` green locally.
-5. PR CI green: CI (host checks, mutants on changed lines, RPM), SonarQube (quality gate, new-code coverage, zero open issues or hotspots: `tools/ci/sonar-issues.py`), CodeQL.
+5. PR CI green: CI (host checks, mutants on changed lines, cargo-deny, RPM), SonarQube (quality gate, new-code coverage, zero open issues or hotspots: `tools/ci/sonar-issues.py`), CodeQL.
 6. Device: CI job "Sailfish OS 5.2 aarch64 RPM" builds it on every push; run that RPM on test phone (see "Device tests"); give user the `harbour-lautta-aarch64` artifact link of the green run and the evidence. Needs newer netvfs → link those RPMs too, say install order.
 7. With RPM: outline briefly what merging this PR risks and how you mitigated it.
 
@@ -59,7 +59,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 - Iterating → run only what change touches: `cargo test -p lautta-core <filter>`, host QML `cargo test -p lautta-qt --features netvfs-bridge-proto/fake --test qml_host`, page tests `tools/sdk-qml-check.sh tests/qml/tst_<page>.qml`. Before every push: full `make check`. CI runs everything (docs-only PR or push to main: no build or test jobs, CodeQL actions only; `tools/ci/changes.sh`).
 - Gates catch device-only breakage (Qt 5.6 QML, Harbour rules of `doc/PROJECT.md` "Platform", linked libs, validator). Gate red → fix code, never loosen gate. New validator warning only if unavoidable, listed with reason in `doc/harbour-warnings.md`.
 - Mutant exclusion (`.cargo/mutants.toml`) only with proof it changes no observable behaviour, in commit body and PR.
-- New dependency must earn its keep: well maintained, widely used, more than someone's pet project, builds at Rust 1.95, pure Rust preferred, native links only to Harbour's allowed libraries (`doc/PROJECT.md`). Say why in PR. `Cargo.lock` via `cargo +stable update -p <crate>` (CONTRIBUTING-CODE.md "Toolchain").
+- New dependency must earn its keep: well maintained, widely used, more than someone's pet project, builds at Rust 1.95, pure Rust preferred, native links only to Harbour's allowed libraries (`doc/PROJECT.md`), `cargo deny --locked check` clean (new licence, second version, ignored advisory only with reason in `deny.toml`). Say why in PR. `Cargo.lock` via `cargo +stable update -p <crate>` (CONTRIBUTING-CODE.md "Toolchain").
 
 ## New tests
 
