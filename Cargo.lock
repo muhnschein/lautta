@@ -1185,7 +1185,7 @@ checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 [[package]]
 name = "netvfs-bridge-proto"
 version = "2.0.2"
-source = "git+https://github.com/muhnschein/netvfs?rev=e86962307e8e520b52c42a75b149ea1dd81a6499#e86962307e8e520b52c42a75b149ea1dd81a6499"
+source = "git+https://github.com/muhnschein/netvfs?rev=faf78a9b965f3d57fe2ae4236144c9eb4e5859bd#faf78a9b965f3d57fe2ae4236144c9eb4e5859bd"
 dependencies = [
  "futures-lite",
  "netvfs-vfs",
@@ -1199,7 +1199,7 @@ dependencies = [
 [[package]]
 name = "netvfs-vfs"
 version = "2.0.2"
-source = "git+https://github.com/muhnschein/netvfs?rev=e86962307e8e520b52c42a75b149ea1dd81a6499#e86962307e8e520b52c42a75b149ea1dd81a6499"
+source = "git+https://github.com/muhnschein/netvfs?rev=faf78a9b965f3d57fe2ae4236144c9eb4e5859bd#faf78a9b965f3d57fe2ae4236144c9eb4e5859bd"
 dependencies = [
  "tokio",
  "zeroize",
