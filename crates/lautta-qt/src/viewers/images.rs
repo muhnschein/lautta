@@ -288,12 +288,6 @@ cpp! {{
     }
 }}
 
-/// # Safety
-/// `engine` must point to a live `QQmlEngine`.
-pub unsafe fn register_image_providers(engine: *mut c_void) {
-    cpp!(unsafe [engine as "QQmlEngine*"] { lauttaRegisterImageProviders(engine); })
-}
-
 const KIND_THUMB: i32 = 0;
 const KIND_PDF: i32 = 2;
 const KIND_COVER: i32 = 3;

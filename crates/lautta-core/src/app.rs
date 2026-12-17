@@ -540,10 +540,6 @@ impl Core {
         let _ = self.dircache.invalidate(dir);
         self.index_mark_changed(std::slice::from_ref(dir));
     }
-
-    pub fn set_location_status(&self, id: &str, status: LocationStatus, attention: Option<String>) {
-        self.locations.set_status(id, status, attention);
-    }
 }
 
 fn watch_volumes(locations: &LocationRegistry) -> Option<VolumeWatcher> {

@@ -137,10 +137,6 @@ impl VPath {
     pub fn display(&self) -> String {
         String::from_utf8_lossy(&self.0).into_owned()
     }
-
-    pub fn is_lossy(&self) -> bool {
-        std::str::from_utf8(&self.0).is_err()
-    }
 }
 
 pub fn validate_name(name: &[u8]) -> Result<()> {
@@ -222,8 +218,6 @@ mod tests {
     #[test]
     fn non_utf8_is_lossy() {
         let x = VPath::parse(b"caf\xe9").unwrap();
-        assert!(x.is_lossy());
         assert_eq!(x.display(), "caf\u{fffd}");
-        assert!(!p("café").is_lossy());
     }
 }

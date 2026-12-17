@@ -161,10 +161,6 @@ impl ItemState {
         .find(|i| i.name() == s)
         .unwrap_or(ItemState::Pending)
     }
-
-    pub fn is_settled(self) -> bool {
-        matches!(self, ItemState::Done | ItemState::Skipped | ItemState::Failed)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -654,16 +650,6 @@ mod tests {
         p.totals.dirs = 3;
         let t = Transfer::from_plan(1, p, "", TransferOptions::default(), 0);
         assert_eq!(t.title, "Move 7 items");
-    }
-
-    #[test]
-    fn settled_items_need_no_more_work() {
-        for s in [ItemState::Done, ItemState::Skipped, ItemState::Failed] {
-            assert!(s.is_settled(), "{s:?}");
-        }
-        for s in [ItemState::Pending, ItemState::Running, ItemState::NeedsAnswer] {
-            assert!(!s.is_settled(), "{s:?}");
-        }
     }
 
     #[test]

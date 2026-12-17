@@ -190,11 +190,6 @@ impl Error {
         Error::new(kind, String::new())
     }
 
-    pub fn with_detail(mut self, detail: impl Into<String>) -> Error {
-        self.detail = Some(detail.into());
-        self
-    }
-
     pub fn is(&self, kind: ErrorKind) -> bool {
         self.kind == kind
     }

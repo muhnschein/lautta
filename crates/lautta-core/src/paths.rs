@@ -54,10 +54,6 @@ impl AppPaths {
         self.cache_dir().join("names.db")
     }
 
-    pub fn dircache_dir(&self) -> PathBuf {
-        self.cache_dir().join("dircache")
-    }
-
     pub fn scan_dir(&self) -> PathBuf {
         self.cache_dir().join("scan")
     }

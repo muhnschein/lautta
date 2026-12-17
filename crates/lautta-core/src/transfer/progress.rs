@@ -63,21 +63,6 @@ impl RateEstimator {
     }
 }
 
-pub fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,12 +141,5 @@ mod tests {
         assert!(r.rate() > 0);
         r.reset();
         assert_eq!(r.rate(), 0);
-    }
-
-    #[test]
-    fn byte_formatting() {
-        assert_eq!(format_bytes(999), "999 B");
-        assert_eq!(format_bytes(1500), "1.5 kB");
-        assert_eq!(format_bytes(4_000_000_000), "4.0 GB");
     }
 }

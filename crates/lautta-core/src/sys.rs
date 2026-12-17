@@ -147,10 +147,6 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
 }
 
-pub fn rename_exchange(a: &Path, b: &Path) -> io::Result<()> {
-    renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE).map_err(Into::into)
-}
-
 pub fn is_flag_unsupported(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(code)
         if [Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP].iter().any(|k| k.raw_os_error() == code))
@@ -311,22 +307,6 @@ mod tests {
         std::fs::write(&a, "x").unwrap();
         rename_noreplace(&a, &b).unwrap();
         assert!(b.exists() && !a.exists());
-    }
-
-    #[test]
-    fn exchange_swaps_contents() {
-        let d = tmp();
-        let (a, b) = (d.path().join("a"), d.path().join("b"));
-        std::fs::write(&a, "A").unwrap();
-        std::fs::write(&b, "B").unwrap();
-        rename_exchange(&a, &b).unwrap();
-        assert_eq!(std::fs::read(&a).unwrap(), b"B");
-        assert_eq!(std::fs::read(&b).unwrap(), b"A");
-        let missing = d.path().join("missing");
-        assert_eq!(
-            rename_exchange(&a, &missing).unwrap_err().kind(),
-            io::ErrorKind::NotFound
-        );
     }
 
     #[test]
