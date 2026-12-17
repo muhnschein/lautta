@@ -241,9 +241,46 @@ fn is_archive(name: &[u8]) -> bool {
         .any(|kind| name.ends_with(kind.extension().as_bytes()))
 }
 
+fn without_keep_both_numbers(name: &[u8]) -> Vec<u8> {
+    let mut plain = Vec::with_capacity(name.len());
+    let mut at = 0;
+    while at < name.len() {
+        let digits = name[at + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let after = at + 1 + digits;
+        if name[at] == b' ' && digits > 0 && name.get(after).is_none_or(|b| *b == b'.') {
+            at = after;
+        } else {
+            plain.push(name[at]);
+            at += 1;
+        }
+    }
+    plain
+}
+
+fn lifted(uri: &Uri, depth: usize) -> Uri {
+    let mut lifted = uri.clone();
+    while lifted.path.depth() > depth {
+        match lifted.parent() {
+            Some(parent) => lifted = parent,
+            None => break,
+        }
+    }
+    lifted
+}
+
+fn same_or_keep_both_twin(x: &Uri, y: &Uri) -> bool {
+    let depth = x.path.depth().min(y.path.depth());
+    let (x, y) = (lifted(x, depth), lifted(y, depth));
+    match (x.name(), y.name()) {
+        (Some(a), Some(b)) => {
+            x.parent() == y.parent() && without_keep_both_numbers(a) == without_keep_both_numbers(b)
+        }
+        _ => x == y,
+    }
+}
+
 fn touches(a: &[Uri], b: &[Uri]) -> bool {
-    a.iter()
-        .any(|x| b.iter().any(|y| x.is_inside(y) || y.is_inside(x)))
+    a.iter().any(|x| b.iter().any(|y| same_or_keep_both_twin(x, y)))
 }
 
 fn loses_what_it_replaces(choice: ConflictChoice) -> bool {
