@@ -1114,6 +1114,35 @@ async fn reading_every_entry_of_a_solid_7z_reads_it_about_once() {
 }
 
 #[tokio::test]
+async fn reading_every_entry_of_a_packed_tar_unpacks_it_about_once() {
+    if !measured_in_own_process("reading_every_entry_of_a_packed_tar_unpacks_it_about_once") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let blobs: Vec<Vec<u8>> = (0..100).map(|i| noise(20_000, 23 + i)).collect();
+    let names: Vec<String> = (0..100).map(|i| format!("f{i:03}")).collect();
+    let files: Vec<(&str, &[u8])> = names
+        .iter()
+        .zip(&blobs)
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    let data = compressed(Compression::Gzip, &tar_bytes(&files));
+    let p = open_named("packed.tar.gz", &data, tmp.path()).await.unwrap();
+    let before = bytes_read_by_process();
+    for (name, want) in names.iter().zip(&blobs) {
+        assert_eq!(&read_entry(&p, name).await, want, "{name}");
+    }
+    let read = bytes_read_by_process() - before;
+    let unpacked: u64 = blobs.iter().map(|b| b.len() as u64).sum();
+    assert!(
+        read < 3 * (data.len() as u64 + unpacked),
+        "reading {} entries of a {}-byte packed tar read {read} bytes",
+        names.len(),
+        data.len()
+    );
+}
+
+#[tokio::test]
 async fn a_damaged_solid_7z_still_reads_the_entries_before_the_damage() {
     let tmp = tempfile::tempdir().unwrap();
     let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(20_000, 50 + i)).collect();

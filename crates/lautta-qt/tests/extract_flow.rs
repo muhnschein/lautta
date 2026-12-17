@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 const FLOW: &str = r#"
 import QtQuick 2.6
