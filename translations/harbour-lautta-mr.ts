@@ -2858,5 +2858,17 @@
             <numerusform>उरलेले %n आयटम कचरापेटीत हलवले जातील.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>सर्व्हर पाथ कॉपी करा</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>स्थानिक पाथ कॉपी करा</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>कॉपी केले</translation>
+    </message>
 </context>
 </TS>

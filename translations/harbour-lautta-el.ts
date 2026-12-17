@@ -2858,5 +2858,17 @@
             <numerusform>%n ακόμη στοιχεία θα μετακινηθούν στον κάδο απορριμμάτων.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Αντιγραφή διαδρομής διακομιστή</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Αντιγραφή τοπικής διαδρομής</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Αντιγράφηκε</translation>
+    </message>
 </context>
 </TS>

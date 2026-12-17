@@ -2918,5 +2918,17 @@
             <numerusform>Ще %n елементів буде переміщено у Кошик.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Копіювати шлях на сервері</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Копіювати локальний шлях</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Скопійовано</translation>
+    </message>
 </context>
 </TS>

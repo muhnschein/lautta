@@ -2858,5 +2858,17 @@
             <numerusform>বাকি %nটি আইটেম ট্র্যাশে সরানো হবে।</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>সার্ভারের পাথ কপি করুন</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>লোকাল পাথ কপি করুন</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>কপি করা হয়েছে</translation>
+    </message>
 </context>
 </TS>

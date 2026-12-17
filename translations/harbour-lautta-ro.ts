@@ -2918,5 +2918,17 @@
             <numerusform>Încă %n de elemente vor fi mutate în coșul de gunoi.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Copiază calea de pe server</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Copiază calea locală</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Copiat</translation>
+    </message>
 </context>
 </TS>

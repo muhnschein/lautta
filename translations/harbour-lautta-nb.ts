@@ -2858,5 +2858,17 @@
             <numerusform>%n andre elementer flyttes til papirkurven.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopier serversti</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopier lokal sti</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Kopiert</translation>
+    </message>
 </context>
 </TS>

@@ -6,7 +6,7 @@ use lautta_core::org::RecentKind;
 use lautta_core::paths::AppPaths;
 use lautta_core::Uri;
 use netvfs_bridge_proto::access::Level;
-use netvfs_bridge_proto::fake::{Consent, Failure, FakeBridge, FakeDrive};
+use netvfs_bridge_proto::fake::{Consent, Failure, FakeBridge, FakeDrive, InfoValue};
 use netvfs_bridge_proto::methods::{FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS};
 use qmetaobject::*;
 use std::os::unix::fs::PermissionsExt;
@@ -32,6 +32,7 @@ struct FakeWorld {
     setAttention: qt_method!(fn(&self, id: QString, attention: QString)),
     setState: qt_method!(fn(&self, id: QString, state: QString, error: QString)),
     addAccount: qt_method!(fn(&self, n: i32, name: QString)),
+    addAccountAt: qt_method!(fn(&self, n: i32, url: QString, path: QString)),
     locationKnown: qt_method!(fn(&self, id: QString) -> bool),
     removeAccount: qt_method!(fn(&self, id: QString)),
     setAccess: qt_method!(fn(&self, id: QString, level: QString)),
@@ -83,6 +84,17 @@ impl FakeWorld {
 
     fn addAccount(&self, n: i32, name: QString) {
         run(fake().add_account(n, "sftp", &name.to_string(), "office.home"));
+    }
+
+    fn addAccountAt(&self, n: i32, url: QString, path: QString) {
+        let info = vec![
+            ("kind".to_owned(), InfoValue::Str("account".into())),
+            ("host".to_owned(), InfoValue::Str("office.home".into())),
+            ("path".to_owned(), InfoValue::Bytes(path.to_string().into_bytes())),
+            ("url".to_owned(), InfoValue::Str(url.to_string())),
+            ("accountId".to_owned(), InfoValue::Int(n)),
+        ];
+        run(fake().add_location(&format!("account:{n}"), "sftp", "Office", info));
     }
 
     fn locationKnown(&self, id: QString) -> bool {
