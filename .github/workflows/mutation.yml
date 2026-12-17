@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.crates == 'qt' && 4 || 10 }}
+      max-parallel: ${{ inputs.crates == 'qt' && 4 || 6 }}
       matrix:
         shard: ${{ fromJSON(needs.changed.outputs.shards) }}
     steps:
