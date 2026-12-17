@@ -3,7 +3,6 @@
 mod bridge_support;
 
 use bridge_support::{eventually, Rig};
-use lautta_bridge_proto::fake::Failure;
 use lautta_core::bridge::Network;
 use lautta_core::entry::{cap, EntryFlags, Kind};
 use lautta_core::error::ErrorKind;
@@ -14,6 +13,7 @@ use lautta_core::provider::{
     RenameMode,
 };
 use lautta_core::vpath::VPath;
+use netvfs_bridge_proto::fake::Failure;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -536,7 +536,7 @@ async fn reads_are_capped_at_one_mebibyte() {
 }
 
 fn without_read_handles(rig: &Rig) {
-    let flags: Vec<&str> = lautta_bridge_proto::fake::DEFAULT_CAPS
+    let flags: Vec<&str> = netvfs_bridge_proto::fake::DEFAULT_CAPS
         .iter()
         .copied()
         .filter(|f| *f != "ReadHandles")
@@ -903,13 +903,33 @@ async fn more_folders_than_one_call_takes_are_sent_in_parts_and_a_failed_call_fa
 }
 
 #[tokio::test]
+async fn a_check_too_big_for_a_released_bridge_is_sent_in_parts() {
+    let rig = Rig::ready().await;
+    let provider = rig.provider();
+    let segment = "s".repeat(200);
+    let many: Vec<KnownFolder> = (0..64)
+        .map(|i| {
+            known(
+                &format!("{i}/{}", vec![segment.as_str(); 15].join("/")),
+                None,
+                None,
+            )
+        })
+        .collect();
+    let checks = provider.check_folders(&many, T0, Lane::Bulk).await.unwrap();
+    assert_eq!(checks.len(), 64);
+    assert!(checks.iter().all(|c| outcome(c) == "failed NotFound"));
+    assert_eq!(rig.fake.calls_of("Check").len(), 2);
+}
+
+#[tokio::test]
 async fn a_server_is_crawled_through_check_and_deep_etags_skip_what_did_not_change() {
     let rig = Rig::ready().await;
     for path in ["a/x/1.txt", "a/y/deep/2.txt", "b/3.txt", "b/z/4.txt", "top.txt"] {
         rig.fake.put_file("account:1", path.as_bytes(), b"x");
     }
     rig.fake.set_deep_etags("account:1", true);
-    let mut flags: Vec<&str> = lautta_bridge_proto::fake::DEFAULT_CAPS.to_vec();
+    let mut flags: Vec<&str> = netvfs_bridge_proto::fake::DEFAULT_CAPS.to_vec();
     flags.push("DeepETags");
     rig.fake.set_capabilities("account:1", &flags, &["sha256"], 255);
     let provider = rig.provider();

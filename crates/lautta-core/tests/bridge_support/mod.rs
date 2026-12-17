@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(dead_code)]
 
-use lautta_bridge_proto::fake::{FakeBridge, Listener};
 use lautta_core::bridge::{BridgeClient, BridgeConfig, BridgeStatus};
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::netvfs::NetvfsProvider;
+use netvfs_bridge_proto::fake::{FakeBridge, Listener};
 use std::time::Duration;
 use tempfile::TempDir;
 

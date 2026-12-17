@@ -5,18 +5,17 @@ use super::{
     Lane, ProgressSink, Provider, ReadHandle, ReadOptions, RenameMode, SpaceInfo, WriteOptions,
 };
 use crate::bridge::convert::{capabilities_from_wire, entry_from_wire, finished_error};
-use crate::bridge::feature;
 use crate::bridge::link::{rpc, JobOutcome, Link};
 use crate::bridge::{bridge_id, location_id, BridgeClient, Level};
+use crate::bridge::{FEATURE_CHECK, FEATURE_SEARCH};
 use crate::entry::{cap, system_time_to_ms, Capabilities, Entry};
 use crate::error::{Error, ErrorKind, Result};
 use crate::uri::LocationId;
 use crate::vpath::VPath;
 use async_trait::async_trait;
-use lautta_bridge_proto::Fd;
-use lautta_bridge_proto::{
-    Opts, OptsBuilder, WireCheckItem, WireCheckResult, WireWalkItem, MAX_CHECK_ITEMS, MAX_READ_BYTES,
-};
+use netvfs_bridge_proto::limits::{MAX_CALL_BODY, MAX_CHECK_ITEMS, MAX_READ};
+use netvfs_bridge_proto::Fd;
+use netvfs_bridge_proto::{Opts, OptsBuilder, WireCheckItem, WireCheckResult, WireWalkItem};
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::fd::OwnedFd;
@@ -90,6 +89,28 @@ impl BridgeClient {
     pub fn provider(&self, location: &str) -> NetvfsProvider {
         NetvfsProvider::new(self.clone(), location)
     }
+}
+
+const CHECK_CALL_BYTES: usize = 32;
+const CHECK_ITEM_BYTES: usize = 26;
+
+fn check_parts(loc: &str, items: &[WireCheckItem]) -> Vec<std::ops::Range<usize>> {
+    let room = MAX_CALL_BODY - CHECK_CALL_BYTES - loc.len();
+    let mut parts = Vec::new();
+    let (mut start, mut used) = (0, 0);
+    for (i, item) in items.iter().enumerate() {
+        let size = item.path.len() + item.etag.len() + CHECK_ITEM_BYTES;
+        if i > start && (i - start == MAX_CHECK_ITEMS || used + size > room) {
+            parts.push(start..i);
+            start = i;
+            used = 0;
+        }
+        used += size;
+    }
+    if start < items.len() {
+        parts.push(start..items.len());
+    }
+    parts
 }
 
 fn upload_opts(opts: &WriteOptions) -> Opts {
@@ -215,28 +236,28 @@ impl Provider for NetvfsProvider {
         now_ms: i64,
         lane: Lane,
     ) -> Result<Vec<FolderCheck>> {
-        if !self.client.offers(feature::CHECK) {
+        if !self.client.offers(FEATURE_CHECK) {
             return Ok(check_one_by_one(self, folders, now_ms, lane).await);
         }
         let link = self.link()?;
+        let items: Vec<WireCheckItem> = folders
+            .iter()
+            .map(|f| WireCheckItem {
+                path: self.wire(&f.path),
+                etag: f.etag.clone().unwrap_or_default(),
+                mtime_ms: f.modified_ms.unwrap_or(-1),
+            })
+            .collect();
         let mut out = Vec::with_capacity(folders.len());
-        for chunk in folders.chunks(MAX_CHECK_ITEMS) {
-            let items: Vec<WireCheckItem> = chunk
-                .iter()
-                .map(|f| WireCheckItem {
-                    path: self.wire(&f.path),
-                    etag: f.etag.clone().unwrap_or_default(),
-                    mtime_ms: f.modified_ms.unwrap_or(-1),
-                })
-                .collect();
-            let results = link.check(&self.loc, &items, lane).await?;
-            out.extend(folder_checks(chunk.len(), results));
+        for part in check_parts(&self.loc, &items) {
+            let results = link.check(&self.loc, &items[part.clone()], lane).await?;
+            out.extend(folder_checks(part.len(), results));
         }
         Ok(out)
     }
 
     async fn search_names(&self, root: &VPath, text: &str, limit: u32) -> Result<Vec<(VPath, Entry)>> {
-        if !self.client.offers(feature::SEARCH) || !self.capabilities().raw.contains(cap::SEARCH) {
+        if !self.client.offers(FEATURE_SEARCH) || !self.capabilities().raw.contains(cap::SEARCH) {
             return Err(Error::new(ErrorKind::Unsupported, "this server cannot search"));
         }
         let found = self
@@ -550,7 +571,7 @@ impl ReadHandle for RangedReadHandle {
         if max == 0 || self.size.is_some_and(|s| offset >= s) {
             return Ok(Vec::new());
         }
-        let max = max.min(MAX_READ_BYTES as usize);
+        let max = max.min(MAX_READ as usize);
         let mut last = self.last.lock().await;
         if let Some(hit) = last.as_ref().and_then(|r| r.slice(offset, max)) {
             return Ok(hit);
@@ -660,7 +681,7 @@ impl ReadHandle for NetvfsReadHandle {
         }
         let offset =
             i64::try_from(offset).map_err(|_| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
-        let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ_BYTES);
+        let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ);
         self.stamp().await;
         let handle = self.handle.load(Ordering::Acquire);
         match self.read_from(handle, offset, want).await {
@@ -696,8 +717,84 @@ impl Drop for NetvfsReadHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lautta_bridge_proto::{value_bool, value_i64, value_str};
+    use netvfs_bridge_proto::{value_bool, value_i64, value_str};
     use std::time::{Duration, UNIX_EPOCH};
+
+    fn check_body(loc: &str, items: &[WireCheckItem]) -> usize {
+        zbus::Message::method_call("/org/netvfs/Bridge", "Check")
+            .build(&(loc, items, "interactive"))
+            .unwrap()
+            .body()
+            .len()
+    }
+
+    #[test]
+    fn check_parts_cover_every_item_in_order_and_stay_under_the_call_body_limit() {
+        let long_loc = "l".repeat(64);
+        for loc in ["account:1", long_loc.as_str()] {
+            for path in [0, 1, 3, 7, 200, 1021, 4096] {
+                for etag in [0, 1, 5, 1001, 1024] {
+                    let item = WireCheckItem {
+                        path: vec![b'p'; path],
+                        etag: vec![b'e'; etag],
+                        mtime_ms: -1,
+                    };
+                    let items = vec![item; MAX_CHECK_ITEMS + 1];
+                    let parts = check_parts(loc, &items);
+                    let mut next = 0;
+                    for part in &parts {
+                        assert_eq!(part.start, next);
+                        assert!(!part.is_empty() && part.len() <= MAX_CHECK_ITEMS);
+                        assert!(
+                            check_body(loc, &items[part.clone()]) <= MAX_CALL_BODY,
+                            "{loc} {path} {etag}"
+                        );
+                        next = part.end;
+                    }
+                    assert_eq!(next, items.len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn check_parts_of_long_items_are_as_full_as_the_call_body_limit_allows() {
+        for (path, etag) in [(4096, 1024), (4093, 1021)] {
+            let item = WireCheckItem {
+                path: vec![b'p'; path],
+                etag: vec![b'e'; etag],
+                mtime_ms: -1,
+            };
+            let items = vec![item; MAX_CHECK_ITEMS];
+            let parts = check_parts("account:1", &items);
+            assert!(parts.len() > 2);
+            for full in &parts[..parts.len() - 1] {
+                let one_more = &items[full.start..=full.end];
+                assert!(check_body("account:1", one_more) > MAX_CALL_BODY, "{path} {etag}");
+            }
+        }
+    }
+
+    #[test]
+    fn small_checks_go_in_parts_of_up_to_1024_items() {
+        let item = WireCheckItem {
+            path: b"a".to_vec(),
+            etag: Vec::new(),
+            mtime_ms: -1,
+        };
+        assert!(check_parts("account:1", &[]).is_empty());
+        assert_eq!(check_parts("account:1", &vec![item.clone(); 1024]), vec![0..1024]);
+        assert_eq!(
+            check_parts("account:1", &vec![item; 1025]),
+            vec![0..1024, 1024..1025]
+        );
+        let huge = WireCheckItem {
+            path: vec![b'p'; MAX_CALL_BODY],
+            etag: Vec::new(),
+            mtime_ms: -1,
+        };
+        assert_eq!(check_parts("account:1", &[huge]), vec![0..1]);
+    }
 
     fn int(o: &Opts, k: &str) -> Option<i64> {
         o.get(k).and_then(value_i64)

@@ -3,12 +3,12 @@
 mod bridge_support;
 
 use bridge_support::{eventually, Rig};
-use lautta_bridge_proto::fake::JobFailure;
 use lautta_core::error::ErrorKind;
 use lautta_core::provider::{
     no_progress, Disposition, Lane, ProgressSink, Provider, ReadOptions, WriteOptions,
 };
 use lautta_core::vpath::VPath;
+use netvfs_bridge_proto::fake::JobFailure;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
@@ -174,12 +174,12 @@ async fn a_resume_must_match_the_destination() {
         .upload_from(read_only(&src), &p("part.bin"), at(3), no_progress())
         .await
         .unwrap_err();
-    assert_eq!(e.kind, ErrorKind::InvalidArgument);
+    assert_eq!(e.kind, ErrorKind::ProtocolError);
     let e = provider
         .upload_from(read_only(&src), &p("missing.bin"), at(4), no_progress())
         .await
         .unwrap_err();
-    assert_eq!(e.kind, ErrorKind::InvalidArgument);
+    assert_eq!(e.kind, ErrorKind::NotFound);
     assert_eq!(rig.fake.file("account:1", b"part.bin").unwrap(), b"0123");
 }
 

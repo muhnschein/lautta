@@ -2,7 +2,7 @@
 
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, EntryFlags, Kind};
 use crate::error::{Error, ErrorKind};
-use lautta_bridge_proto::{BridgeError, WireCapabilities, WireEntry};
+use netvfs_bridge_proto::{BridgeError, WireCapabilities, WireEntry};
 use std::collections::{BTreeSet, HashMap};
 
 pub fn map_error(e: BridgeError) -> Error {
@@ -29,7 +29,7 @@ pub fn map_error(e: BridgeError) -> Error {
 pub fn finished_error(
     name: &str,
     message: &str,
-    extra: &HashMap<String, lautta_bridge_proto::OwnedVariant>,
+    extra: &HashMap<String, netvfs_bridge_proto::OwnedVariant>,
 ) -> Option<Error> {
     BridgeError::from_bare(name, message, extra).map(map_error)
 }
@@ -103,7 +103,13 @@ mod tests {
         assert_eq!(e.detail.as_deref(), Some("server busy"));
         assert_eq!(e.retry_after_ms, Some(900));
         assert_eq!(
-            map_error(BridgeError::remote("Brandnew", "")).kind,
+            map_error(BridgeError::Remote {
+                name: "org.netvfs.Error.Brandnew".into(),
+                message: String::new(),
+                detail: None,
+                retry_after_ms: None,
+            })
+            .kind,
             ErrorKind::ProtocolError
         );
         assert_eq!(

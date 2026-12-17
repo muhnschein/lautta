@@ -19,10 +19,11 @@ docker exec "$container" mkdir -p "$work" /home/mersdk/shared
 
 if [[ "$build" == yes ]]; then
     lock_sum=$(sha256sum "$root/Cargo.lock" | cut -c1-16)
-    if ! docker exec "$container" test -f "/home/mersdk/shared/vendor-$lock_sum.ok"; then
+    if ! docker exec "$container" test -f "/home/mersdk/shared/vendor-$lock_sum.ok" -a -f /home/mersdk/shared/vendor.toml; then
         tmp=$(mktemp -d)
-        (cd "$root" && cargo +stable vendor --locked --versioned-dirs -q "$tmp/vendor" > /dev/null)
-        tar -C "$tmp" -cf - vendor | docker exec -i -u 0 "$container" bash -c \
+        (cd "$root" && cargo +stable vendor --locked --versioned-dirs "$tmp/vendor" 2> /dev/null) |
+            sed 's#^directory = .*#directory = "/home/mersdk/shared/vendor"#' > "$tmp/vendor.toml"
+        tar -C "$tmp" -cf - vendor vendor.toml | docker exec -i -u 0 "$container" bash -c \
             "rm -rf /home/mersdk/shared/vendor && tar -C /home/mersdk/shared -xf - && chown -R mersdk /home/mersdk/shared && touch /home/mersdk/shared/vendor-$lock_sum.ok"
         rm -rf "$tmp"
     fi
@@ -30,7 +31,7 @@ if [[ "$build" == yes ]]; then
         set -euo pipefail
         cd '$work/src'
         mkdir -p .cargo-home
-        printf '[source.crates-io]\nreplace-with = \"v\"\n[source.v]\ndirectory = \"/home/mersdk/shared/vendor\"\n' > .cargo-home/config.toml
+        cp /home/mersdk/shared/vendor.toml .cargo-home/config.toml
         export CARGO_HOME=\$PWD/.cargo-home CARGO_TARGET_DIR=/home/mersdk/shared/target-$name QT_INCLUDE_PATH=/usr/include/qt5 QT_LIBRARY_PATH=/usr/lib64 CARGO_INCREMENTAL=0
         export RUSTFLAGS='-C link-arg=-Wl,--as-needed'
         built=no

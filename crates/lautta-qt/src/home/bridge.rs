@@ -3,7 +3,7 @@
 use super::{error_parts, Guard};
 use crate::runtime::{core, handle, spawn_then};
 use lautta_core::app::Core;
-use lautta_core::bridge::{feature, BridgeStatus};
+use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer, QSingletonInit, QVariant, QVariantList};
@@ -95,7 +95,7 @@ impl Bridge {
             Some(b) => (
                 b.status(),
                 b.bridge_version().unwrap_or_default(),
-                b.offers(feature::STORAGE_SETTINGS),
+                b.offers(FEATURE_STORAGE_SETTINGS),
             ),
             None => (BridgeStatus::Absent, String::new(), false),
         };

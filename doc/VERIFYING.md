@@ -44,7 +44,8 @@ clone under `~/.cache/lautta-verify`, never in your tree: ~4 GB, checks for
 - Build environment: SDK image pinned by digest (`Makefile` `SDK_IMAGE`:
   cross compiler, sysroot, Qt, rpm); Rust pinned (`rust-toolchain.toml`).
   Packaged in the image at a fixed path.
-- Inputs pinned: `Cargo.lock` (crates by checksum), `third_party/qttypes` and
+- Inputs pinned: `Cargo.lock` (crates by checksum, netvfs's
+  `netvfs-bridge-proto` by git commit), `third_party/qttypes` and
   `third_party/cpp_common` in the tree.
 
 CI checks it for releases: job "RPM rebuild from a fresh clone" runs

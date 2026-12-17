@@ -133,11 +133,11 @@ class Strip(unittest.TestCase):
 
 
 class Scope(unittest.TestCase):
-    def test_third_party_and_mirrors_excluded(self):
+    def test_third_party_and_gallery_excluded(self):
         paths = list(nc.tracked())
         self.assertIn("Makefile", paths)
         self.assertIn("qml/harbour-lautta.qml", paths)
-        self.assertFalse([p for p in paths if p.startswith(("third_party/", "tests/bridge-contract/"))])
+        self.assertFalse([p for p in paths if p.startswith("third_party/")])
         self.assertFalse([p for p in paths if p.startswith("qml/components/viewers/gallery/")])
 
     def test_unknown_formats_unchecked(self):

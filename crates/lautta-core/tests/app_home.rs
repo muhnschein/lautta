@@ -3,10 +3,9 @@
 mod bridge_support;
 
 use bridge_support::{config, eventually, status};
-use lautta_bridge_proto::fake::{Consent, FakeBridge, FakeDrive, Listener};
 use lautta_core::app::Core;
 use lautta_core::app_home::{LayoutRow, RecentLook, RecentTile, Row, SECTION_KIND};
-use lautta_core::bridge::{feature, BridgeStatus, Level};
+use lautta_core::bridge::{BridgeStatus, Level, FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS};
 use lautta_core::date_group::DateGroup;
 use lautta_core::home_layout::SECTION_ITEM;
 use lautta_core::locations::LocationRegistry;
@@ -15,6 +14,7 @@ use lautta_core::paths::AppPaths;
 use lautta_core::settings::{LocationPrefs, Settings};
 use lautta_core::volumes::VolumeWords;
 use lautta_core::{ErrorKind, Uri};
+use netvfs_bridge_proto::fake::{Consent, FakeBridge, FakeDrive, Listener};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -684,7 +684,7 @@ async fn servers_follow_the_bridge() {
 
 async fn drives_env() -> (FakeBridge, Env) {
     let fake = FakeBridge::new();
-    fake.set_features(Some(&[feature::STORAGE_SETTINGS, feature::DRIVES]));
+    fake.set_features(Some(&[FEATURE_STORAGE_SETTINGS, FEATURE_DRIVES]));
     fake.set_drives(vec![
         FakeDrive::new("sda1", "", "usb", 8).with_uuid("1234-ABCD"),
         FakeDrive::new("mmcblk1p1", "CARD", "sd", 64),
@@ -1068,7 +1068,7 @@ async fn nearby_servers_prefill_the_connect_form() {
     let (fake, e) = ready_env().await;
     let client = e.core.bridge.clone().unwrap();
     client.discover(true).await.unwrap();
-    fake.set_nearby(vec![lautta_bridge_proto::WireNearby {
+    fake.set_nearby(vec![netvfs_bridge_proto::WireNearby {
         name: "raspberrypi".into(),
         provider: "sftp".into(),
         host: "raspberrypi.local".into(),

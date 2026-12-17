@@ -28,12 +28,10 @@ What Lautta is: `PROJECT.md`. UI: design canvas in `../design` (one `.dc.html` a
 
 ```
 crates/lautta-core           no Qt; providers, operations, transfers, persistence
-crates/lautta-bridge-proto   org.netvfs.Bridge1 types + zbus proxy + fake bridge (feature "fake")
 crates/lautta-pdf            PDF parsing, rendering, text (hayro)
 crates/lautta-qt             qmetaobject models/facades, C++ glue (SailfishApp, MediaSource)
 crates/harbour-lautta        binary (exported C main)
 qml/                         pages/, components/, dialogs/, viewers/, cover/
-tests/bridge-contract        netvfs's protocol contract, kept identical to netvfs
 ```
 
 Shared core types: `Error`/`ErrorKind` (error.rs), `VPath` (vpath.rs), `Entry`/`Kind`/`EntryFlags`/`Capabilities`/`cap::*` (entry.rs), `Uri`/`LocationId` (uri.rs), `Db` (db.rs), `AppPaths` (paths.rs), `Provider`/`ReadHandle`/`ProviderResolver` (provider/mod.rs), `Plan`/`PlanItem`/`Conflict`/`ConflictChoice`/`OperationKind` (ops/mod.rs).
