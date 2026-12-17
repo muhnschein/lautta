@@ -966,9 +966,7 @@ impl Inner {
                 (TransferState::Waiting(cur), Some(r)) if cur != r && cur != WaitReason::Question => {
                     self.set_state(st, id, TransferState::Waiting(r))
                 }
-                (TransferState::Waiting(cur), None) if cur != WaitReason::Question => {
-                    self.set_state(st, id, TransferState::Queued)
-                }
+                (TransferState::Waiting(cur), None) if cur != WaitReason::Question => self.leave_wait(st, id),
                 _ => Ok(()),
             };
             if let Err(e) = outcome {
@@ -976,6 +974,18 @@ impl Inner {
             }
         }
         self.pump(st);
+    }
+
+    fn leave_wait(self: &Arc<Self>, st: &mut State, id: TransferId) -> Result<()> {
+        let asking = st.live.get(&id).is_some_and(|l| l.t.questions().next().is_some());
+        let to = if asking {
+            TransferState::Waiting(WaitReason::Question)
+        } else {
+            TransferState::Queued
+        };
+        self.set_state(st, id, to)?;
+        self.maybe_finish(st, id);
+        Ok(())
     }
 
     fn renumber(&self, st: &mut State) {
@@ -1381,7 +1391,7 @@ impl Inner {
         if !due {
             return;
         }
-        if let Err(e) = self.set_state(&mut st, id, TransferState::Queued) {
+        if let Err(e) = self.leave_wait(&mut st, id) {
             log::debug!("try again {id}: {e}");
         }
         self.pump(&mut st);
