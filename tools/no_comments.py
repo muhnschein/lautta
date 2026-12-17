@@ -16,7 +16,6 @@ EXCLUDED_PREFIXES = (
     "tests/qml/host/fixtures/",
     "crates/lautta-core/tests/fixtures/",
     "doc/",
-    "design/",
     "store/",
     "translations/",
 )

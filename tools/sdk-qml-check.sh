@@ -14,7 +14,7 @@ fi
 
 work=/home/mersdk/w/$name
 docker exec "$container" mkdir -p "$work" /home/mersdk/shared
-(cd "$root" && git ls-files -z --cached --others --exclude-standard | grep -zv '^design/' | tar --null -T - -cf -) |
+(cd "$root" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) |
     docker exec -i -u 0 "$container" bash -c "rm -rf '$work/src' && mkdir -p '$work/src' && tar -C '$work/src' -xf - && chown -R mersdk '$work'"
 
 if [[ "$build" == yes ]]; then
