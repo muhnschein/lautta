@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -15,8 +16,7 @@ Item {
     }
 
     function waitFor(cond, what) {
-        for (var t = 0; t < 30000 && !cond(); t += 20)
-            tools.pump(20)
+        Wait.until(tools.pump, cond)
         check(cond(), what)
     }
 
@@ -53,7 +53,7 @@ Item {
         check(thumb.text.indexOf("#!/bin/sh\n") === 0, "a script's first line: " + thumb.text)
     }
 
-    function testSwitchedFast() {
+    function testSwitchedFastShowsOnlyTheLast() {
         thumb.uri = root.base + "notes.txt"
         thumb.uri = root.base + "run.sh"
         thumb.uri = root.base + "notes.txt"
@@ -75,7 +75,7 @@ Item {
     Component.onCompleted: {
         testMade()
         testOtherFile()
-        testSwitchedFast()
+        testSwitchedFastShowsOnlyTheLast()
         testNone()
         reachedEnd = true
     }

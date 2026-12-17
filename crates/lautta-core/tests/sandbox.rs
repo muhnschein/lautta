@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod wait;
+
 use lautta_core::app::Core;
 use lautta_core::app_home::Row;
 use lautta_core::locations::LocationRegistry;
@@ -11,6 +13,7 @@ use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
+use wait::eventually;
 
 const DAY: i64 = 86_400;
 
@@ -67,16 +70,6 @@ async fn sandbox() -> Sandbox {
 fn row<'a>(rows: &'a [Row], section: &str, kind: &str, name: &str) -> Option<&'a Row> {
     rows.iter()
         .find(|r| r.section == section && r.kind == kind && r.name == name)
-}
-
-async fn eventually(what: &str, cond: impl Fn() -> bool) {
-    for _ in 0..3000 {
-        if cond() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("timed out waiting for {what}");
 }
 
 fn project(dir: &Path) -> SystemTime {

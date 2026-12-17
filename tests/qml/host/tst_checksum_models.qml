@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/operations/Json.js" as Json
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -20,8 +21,7 @@ Item {
     }
 
     function until(cond, what) {
-        for (var i = 0; i < 400 && !cond(); ++i)
-            pump.pump(25)
+        Wait.until(pump.pump, cond)
         check(cond(), "timed out waiting for " + what)
     }
 

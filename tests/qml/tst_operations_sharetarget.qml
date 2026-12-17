@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/directory"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: test
@@ -67,8 +68,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 400 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 
@@ -353,6 +353,13 @@ ApplicationWindow {
         leave()
     }
 
+    function aHeldTileSelectsNothing(view, folder) {
+        tools.mouse(folder, "press", folder.width / 2, folder.height / 2)
+        tools.pump(1500)
+        expect(!view.selecting, "a tile held for a second and a half selects nothing: there is no selection here")
+        tools.mouse(folder, "release", folder.width / 2, folder.height / 2 - 2 * folder.height)
+    }
+
     function checkGrid() {
         App.setSetting("view_mode", JSON.stringify("grid"))
         var page = share([App.localUrl(shared)])
@@ -365,10 +372,7 @@ ApplicationWindow {
         if (folder && file) {
             expect(folder.enabled && folder.opacity === 1, "a grid follows View options: folders can be entered")
             expect(!file.enabled && file.opacity < 1, "and files are only shown")
-            tools.mouse(folder, "press", folder.width / 2, folder.height / 2)
-            tools.pump(1500)
-            expect(!view.selecting, "a tile held for a second and a half selects nothing: there is no selection here")
-            tools.mouse(folder, "release", folder.width / 2, folder.height / 2 - 2 * folder.height)
+            aHeldTileSelectsNothing(view, folder)
         }
         named(named(page, "folderBand"), "crumbHome").clicked(null)
         expect(view.atRoot && !view.flickable.visible, "Locations stand in for the grid too")

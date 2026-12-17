@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -22,9 +23,7 @@ Item {
     }
 
     function until(cond, ms) {
-        for (var i = 0; i < ms / 10 && !cond(); ++i)
-            support.spin(10)
-        return cond()
+        return Wait.until(support.spin, cond, ms / 1000)
     }
 
     Component.onCompleted: {

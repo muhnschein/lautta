@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -16,13 +17,11 @@ Item {
     }
 
     function read(info) {
-        for (var i = 0; i < 600 && info.loading; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return !info.loading })
     }
 
     function settle(item) {
-        for (var i = 0; i < 600 && item.status === Image.Loading; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return item.status !== Image.Loading })
     }
 
     ViewerTools { id: tools }

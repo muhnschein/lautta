@@ -81,7 +81,7 @@ async fn attempts_over_real_sockets_never_come_before_their_backoff() {
 }
 
 #[tokio::test]
-async fn going_to_the_background_during_the_backoff_holds_the_next_attempt() {
+async fn going_to_the_background_during_the_backoff_makes_no_more_attempts() {
     let rig = Rig::ready_with(quick_backoff).await;
     rig.fake.set_accepting(false);
     rig.fake.disconnect_clients().await;
@@ -107,7 +107,6 @@ async fn a_poke_skips_the_remaining_wait() {
     rig.fake.set_accepting(false);
     rig.fake.disconnect_clients().await;
     status(&rig.client, BridgeStatus::Reconnecting).await;
-    sleep(ms(100)).await;
     rig.fake.set_accepting(true);
     rig.client.poke();
     let t0 = Instant::now();
@@ -377,7 +376,7 @@ async fn a_first_contact_that_fails_is_tried_on_the_backoff_then_waits() {
     fake.add_account(1, "fake", "Fake 1", "fake.example").await;
     fake.set_accepting(false);
     let rig = Rig::with_fake(fake, true, |c| c).await;
-    eventually_paused(|| rig.client.connection_attempts() == 1).await;
+    eventually("the first attempt", || rig.client.connection_attempts() == 1).await;
     let t0 = Instant::now();
     for (k, due) in [1u64, 3, 7, 15, 30].into_iter().enumerate() {
         tokio::time::sleep_until(t0 + secs(due) - ms(100)).await;
@@ -389,16 +388,6 @@ async fn a_first_contact_that_fails_is_tried_on_the_backoff_then_waits() {
     sleep(secs(3600)).await;
     assert_eq!(rig.client.connection_attempts(), 6, "no try after the last");
     assert!(rig.client.locations().is_empty());
-}
-
-async fn eventually_paused(mut cond: impl FnMut() -> bool) {
-    for _ in 0..1000 {
-        if cond() {
-            return;
-        }
-        sleep(ms(1)).await;
-    }
-    panic!("never happened");
 }
 
 #[tokio::test(start_paused = true)]

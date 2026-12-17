@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: win
@@ -26,8 +27,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 
@@ -164,13 +164,11 @@ ApplicationWindow {
         var anchor = cell(held)
         var y = grid.height - panelHeight() - 4
         tools.mouse(anchor, "move", anchor.width / 2, anchor.height / 2 + 10)
-        tools.pump(30)
         var p = anchor.mapFromItem(grid, grid.width / 2, y)
         tools.mouse(anchor, "move", p.x, p.y)
         var top = grid.contentY
         var gone = function () { return bottomOf(grid, anchor) < grid.contentY - grid.cacheBuffer }
-        for (var i = 0; i < 200 && !gone(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, gone)
         expect(grid.contentY > top + anchor.height * 2, "holding near the bottom scrolls: " + top + " -> " + grid.contentY)
         var picked = selected()
         expect(picked.length > 8 && picked[0] === held && picked[picked.length - 1] === picked.length + held - 1,

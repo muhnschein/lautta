@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import QtMultimedia 5.6 as MM
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -24,8 +25,7 @@ Item {
     }
 
     function until(done) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(25)
+        Wait.until(tools.pump, done)
     }
 
     ViewerTools { id: tools }

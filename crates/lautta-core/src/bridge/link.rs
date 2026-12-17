@@ -306,12 +306,7 @@ mod tests {
         assert!(futures_util::FutureExt::now_or_never(&mut start).is_none());
         drop(start);
         reply.send(9).unwrap();
-        for _ in 0..3000 {
-            if !fake.calls_of("Cancel").is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        crate::wait::eventually("the cancel", || !fake.calls_of("Cancel").is_empty()).await;
         assert_eq!(fake.calls_of("Cancel").len(), 1);
         link.route(Signal::JobProgress {
             job: 9,

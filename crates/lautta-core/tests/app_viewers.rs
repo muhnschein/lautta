@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod wait;
+
 use lautta_core::app::Core;
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::org::recents::{RecentKind, RecentsFilter};
@@ -9,6 +11,7 @@ use lautta_core::preview::markdown::Style;
 use lautta_core::provider::memory::MemoryProvider;
 use lautta_core::{ErrorKind, Uri};
 use std::sync::Arc;
+use wait::eventually;
 
 struct Home {
     _dir: tempfile::TempDir,
@@ -419,13 +422,10 @@ fn block_queue(jobs: &lautta_core::thumbs::ThumbJobs) -> Arc<tokio::sync::Semaph
 }
 
 async fn queue_drained(jobs: &lautta_core::thumbs::ThumbJobs) {
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        while jobs.queued("nv-nas") + jobs.running("nv-nas") > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+    eventually("the queue drained", || {
+        jobs.queued("nv-nas") + jobs.running("nv-nas") == 0
     })
-    .await
-    .expect("queue drained within 30 s");
+    .await;
 }
 
 #[tokio::test]

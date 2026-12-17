@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/viewers/gallery"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -102,8 +103,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         pictures.createFolder("ViewerNeighboursWait")
-        for (var i = 0; i < 200 && pictures.indexOf(pictures.uri + "ViewerNeighboursWait") < 0; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return pictures.indexOf(pictures.uri + "ViewerNeighboursWait") >= 0 })
         for (var n = 0; n < 8; ++n) {
             var uri = folder + "p" + n + ".jpg"
             var fixture = n === 7 ? "host/fixtures/data.bin" : "host/fixtures/photo.jpg"

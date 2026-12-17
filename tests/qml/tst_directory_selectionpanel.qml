@@ -10,6 +10,7 @@ import "../../qml/components/search"
 import "../../qml/components/transfers"
 import "../../qml/components/FileIcons.js" as FileIcons
 import "../../qml/pages"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: win
@@ -69,8 +70,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 
@@ -189,13 +189,16 @@ ApplicationWindow {
         var before = drawn(sel)
         panelButton(sel, qsTrId("lautta-dir-sel-done")).clicked(null)
         expect(!view.selecting && view.model.selectedCount === 0, "Stop selecting ends it")
-        for (var i = 0; i < 20 && (i === 0 || sel.visibleSize > 0); ++i) {
-            if (i === 0)
-                expect(sel.visibleSize > 0, "the panel is still on screen as it leaves")
-            same(ids(sel.buttons), full, "fading out after Stop selecting, step " + i)
-            same(drawn(sel), before, "and it draws them, step " + i)
-            tools.pump(20)
-        }
+        expect(sel.visibleSize > 0, "the panel is still on screen as it leaves")
+        var step = 0
+        Wait.until(tools.pump, function () {
+            if (step > 0 && sel.visibleSize <= 0)
+                return true
+            same(ids(sel.buttons), full, "fading out after Stop selecting, step " + step)
+            same(drawn(sel), before, "and it draws them, step " + step)
+            ++step
+            return false
+        })
         waitFor(function () { return gone(sel) }, "the panel to leave")
 
         view.startSelection()
