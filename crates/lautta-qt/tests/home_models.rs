@@ -158,6 +158,7 @@ impl QSingletonInit for FakeWorld {
 }
 
 const SCRIPT: &str = include_str!("home_models.qml");
+const WAIT: &str = concat!("file://", env!("CARGO_MANIFEST_DIR"), "/../../tests/qml/wait.js");
 
 #[test]
 fn home_models_follow_the_core_and_the_bridge() {
@@ -201,7 +202,7 @@ fn home_models_follow_the_core_and_the_bridge() {
     let file = home.path().join("scenario.qml");
     std::fs::write(
         &file,
-        format!("import QtQuick 2.6\nimport Lautta 1.0\nimport FakeWorld 1.0\n{SCRIPT}"),
+        format!("import QtQuick 2.6\nimport Lautta 1.0\nimport FakeWorld 1.0\nimport \"{WAIT}\" as Wait\n{SCRIPT}"),
     )
     .unwrap();
     let rc = lautta_qt::qml_check(&[file.display().to_string()]);

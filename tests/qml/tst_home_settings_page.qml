@@ -6,6 +6,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/home"
+import "wait.js" as Wait
 
 QtQuick.Window {
     id: window
@@ -340,8 +341,7 @@ QtQuick.Window {
 
     Component.onCompleted: {
         favourites.add("lautta://user-documents/", "Docs", "")
-        for (var i = 0; i < 200 && favourites.idOf("lautta://user-documents/") === -1; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return favourites.idOf("lautta://user-documents/") !== -1 })
         if (favourites.idOf("lautta://user-documents/") === -1)
             console.error("FAILED: the favourite is stored")
         page = app.pageStack.push(pageComponent, {}, PageStackAction.Immediate)

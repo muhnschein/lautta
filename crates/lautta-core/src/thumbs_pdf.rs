@@ -148,6 +148,7 @@ impl PdfThumbs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wait::eventually;
     use lautta_pdf::sample::{build, page, LOCKED_AES256, LOCKED_RC4};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -523,11 +524,10 @@ mod tests {
         assert_eq!(pdfs.refused.lock().unwrap().len(), MAX_REFUSED);
     }
 
-    async fn settle() {
+    async fn let_spawned_tasks_run() {
         for _ in 0..20 {
             tokio::task::yield_now().await;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
     struct Probe {
@@ -550,17 +550,6 @@ mod tests {
         }
     }
 
-    async fn spin_until(cond: impl Fn() -> bool) {
-        let spin = async {
-            while !cond() {
-                tokio::task::yield_now().await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(30), spin)
-            .await
-            .expect("condition within 30 s");
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn only_one_render_runs_at_a_time() {
         let (release, wait) = std::sync::mpsc::channel();
@@ -577,8 +566,8 @@ mod tests {
                 tokio::spawn(async move { pdfs.exclusive(job).await })
             })
             .collect();
-        spin_until(|| probe.started.load(Ordering::SeqCst) > 0).await;
-        settle().await;
+        eventually("a render started", || probe.started.load(Ordering::SeqCst) > 0).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
         assert_eq!(
             probe.started.load(Ordering::SeqCst),
             1,
@@ -586,7 +575,7 @@ mod tests {
         );
         for done in 1..=4 {
             release.send(()).unwrap();
-            spin_until(|| {
+            eventually("the next render", || {
                 probe.started.load(Ordering::SeqCst) >= (done + 1).min(4)
                     && probe.running.load(Ordering::SeqCst) <= 1
             })
@@ -625,13 +614,12 @@ mod tests {
                 .await
             })
         };
-        settle().await;
+        let_spawned_tasks_run().await;
         second.abort();
         assert!(second.await.unwrap_err().is_cancelled());
         release.send(()).unwrap();
         first.await.unwrap().unwrap();
         pdfs.exclusive(|| ()).await.unwrap();
-        settle().await;
         assert_eq!(
             ran.load(Ordering::SeqCst),
             0,

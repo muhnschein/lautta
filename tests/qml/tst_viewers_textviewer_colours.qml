@@ -4,6 +4,7 @@ import QtQuick.Window 2.2 as QtQuick
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 QtQuick.Window {
     id: window
@@ -192,10 +193,9 @@ QtQuick.Window {
         tools.installFixture(Qt.resolvedUrl("host/fixtures/markup.xyz"), "lautta://user-documents/markup.xyz")
         tools.installFixture(Qt.resolvedUrl("host/fixtures/rows.sh"), "lautta://user-documents/rows.sh")
         warmUp.uri = "lautta://user-documents/script.sh"
-        var waited = 0
-        for (; waited < 300 && (warmUp.loading || !warmUp.highlighted); ++waited)
-            tools.pump(100)
-        console.log("the grammar took " + waited * 100 + " ms, coloured: " + warmUp.highlighted)
+        var began = Date.now()
+        Wait.until(tools.pump, function () { return !warmUp.loading && warmUp.highlighted })
+        console.log("the grammar took " + (Date.now() - began) + " ms, coloured: " + warmUp.highlighted)
         page = app.pageStack.push(scriptPage, {}, PageStackAction.Immediate)
     }
 

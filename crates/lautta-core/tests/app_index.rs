@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod wait;
+
 use lautta_core::app::Core;
 use lautta_core::app_search::{ScopeEvent, SearchRequest, SearchScope};
 use lautta_core::entry::Capabilities;
@@ -17,6 +19,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
+use wait::eventually;
 
 struct Home {
     _dir: tempfile::TempDir,
@@ -405,13 +408,7 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
     .expect("the charger keeps the device crawl going");
     let _ = hold.release.send(());
     let listed = |c: &String| c.starts_with("list ");
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while !nas.calls().iter().any(listed) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the held folder finishes");
+    eventually("the held folder to finish", || nas.calls().iter().any(listed)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let calls = nas.calls();
     assert!(

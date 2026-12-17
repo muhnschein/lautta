@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -36,8 +37,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         if (!done())
             console.error("FAILED: timed out waiting for " + what)
         return done()
@@ -68,6 +68,11 @@ ApplicationWindow {
     }
 
     function reopen() {
+        aPageInTheMiddleIsNotWhereItReopens()
+        thePageAtTheTopIsWhereItReopens()
+    }
+
+    function aPageInTheMiddleIsNotWhereItReopens() {
         var uri = install("strips.pdf")
         var view = show(uri)
         var viewer = pageStack.currentPage
@@ -81,14 +86,15 @@ ApplicationWindow {
         pageStack.pop(null, PageStackAction.Immediate)
         checkTop("strips.pdf", show(uri), "reopened")
         pageStack.pop(null, PageStackAction.Immediate)
+    }
 
+    function thePageAtTheTopIsWhereItReopens() {
         var reading = install("searchable.pdf")
         show(reading).positionViewAtIndex(1, ListView.Beginning)
         probe.uri = reading
         waitFor(function() {
             probe.reload()
-            for (var i = 0; i < 200 && probe.loading; ++i)
-                tools.pump(50)
+            Wait.until(tools.pump, function () { return !probe.loading })
             return probe.lastPage === 1
         }, "page 2 kept: " + probe.lastPage)
         pageStack.pop(null, PageStackAction.Immediate)

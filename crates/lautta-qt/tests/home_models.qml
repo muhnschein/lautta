@@ -229,12 +229,12 @@ Item {
     }
 
     function run() {
-        while (stage < steps.length) {
-            var before = stage
+        Wait.until(FakeWorld.pump, function () {
             tick()
-            if (stage === before)
-                FakeWorld.pump(25)
-        }
+            return stage >= steps.length
+        }, 3600)
+        if (stage < steps.length)
+            console.error("FAILED: the scenario timed out")
         console.log("DONE")
     }
 

@@ -68,6 +68,10 @@ pub mod panics;
 pub mod powersave;
 pub mod settings;
 
+#[cfg(test)]
+#[path = "../tests/wait/mod.rs"]
+mod wait;
+
 pub use error::{Error, ErrorKind, Result};
 pub use uri::{LocationId, Uri};
 pub use vpath::VPath;

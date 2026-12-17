@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: win
@@ -23,8 +24,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 
@@ -336,10 +336,12 @@ ApplicationWindow {
         var page = pageStack.currentPage
         var view = viewOf(page)
         var f = view.flickable
-        for (var i = 0; i < 200 && !listed(view, count); ++i) {
+        Wait.until(tools.pump, function () {
+            if (listed(view, count))
+                return true
             expect(f.contentY === f.originY, label + ": at the top while it loads: " + f.contentY + " vs " + f.originY)
-            tools.pump(10)
-        }
+            return false
+        })
         waitFor(settled, "the page to settle")
         expect(listed(view, count), label + ": listed")
         expect(f.contentY === f.originY && f.originY === 0, label + ": at the top once listed: " + f.contentY + " vs " + f.originY)

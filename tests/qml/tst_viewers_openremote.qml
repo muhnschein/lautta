@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/dialogs"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -14,11 +15,18 @@ ApplicationWindow {
     ViewerTools { id: tools }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         if (!done())
             console.error("FAILED: timed out waiting for " + what)
         return done()
+    }
+
+    function nothingIsPoppedWhileCovered(cover) {
+        tools.pump(500)
+        if (pageStack.currentPage === cover && pageStack.depth === 3)
+            return true
+        console.error("FAILED: nothing is popped while a page covers Getting page, depth " + pageStack.depth)
+        return false
     }
 
     Component.onCompleted: {
@@ -58,12 +66,8 @@ ApplicationWindow {
         var cover = pageStack.push(coverComponent, {}, PageStackAction.Immediate)
         if (!waitFor(function () { return window.fetchedUrls.length === 1 }, "a file got under a page pushed on top"))
             return
-        for (var i = 0; i < 10; ++i)
-            tools.pump(50)
-        if (pageStack.currentPage !== cover || pageStack.depth !== 3) {
-            console.error("FAILED: nothing is popped while a page covers Getting page, depth " + pageStack.depth)
+        if (!nothingIsPoppedWhileCovered(cover))
             return
-        }
         pageStack.pop(page, PageStackAction.Immediate)
         if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close once back on top"))
             return

@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/directory/ContextActions.js" as Actions
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -38,8 +39,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + (typeof what === "function" ? what() : what))
     }
 
