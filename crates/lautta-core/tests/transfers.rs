@@ -2294,3 +2294,66 @@ async fn a_halted_engine_drops_its_running_items_keeps_their_state_and_starts_no
     assert_eq!(r.engine.get(later).unwrap().state, TransferState::Queued);
     assert!(!r.remote.exists("f") && !r.remote.exists("g"));
 }
+
+fn move_one() -> Plan {
+    plan(
+        OperationKind::Move,
+        REMOTE,
+        vec![item(LOCAL, "f", REMOTE, "f", Kind::File, 5)],
+    )
+}
+
+#[tokio::test]
+async fn a_move_whose_source_removal_fails_once_still_removes_the_source() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    r.local
+        .fail_next("remove_file", "f", Error::kind(ErrorKind::ConnectionLost));
+    let id = begin(&r, move_one()).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r.engine.items(id));
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+    assert!(
+        !r.local.exists("f"),
+        "a moved file does not stay where it came from"
+    );
+    let uploads = r
+        .remote
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("rename "))
+        .count();
+    assert_eq!(
+        uploads,
+        1,
+        "the file is put in place once: {:?}",
+        r.remote.calls()
+    );
+}
+
+#[tokio::test]
+async fn a_move_closed_just_before_its_source_is_removed_removes_it_after_the_restart() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let hold = r.remote.hold_next("sync", "f");
+    let id = begin(&r, move_one()).await;
+    tokio::time::timeout(Duration::from_secs(10), hold.reached)
+        .await
+        .expect("the move reaches the step after the file is in place")
+        .unwrap();
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+    assert!(r.local.exists("f"));
+    r.engine.halt();
+    r.engine.flush().await;
+
+    let r2 = rig_on(r.db.clone(), r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(true).await.unwrap(), 1);
+    let s = settled_or_asking(&r2.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r2.engine.items(id));
+    assert_eq!(r2.remote.read_file("f").unwrap(), b"hello");
+    assert!(
+        !r2.local.exists("f"),
+        "a moved file does not stay where it came from"
+    );
+    drop(hold.release);
+}

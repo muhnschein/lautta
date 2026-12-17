@@ -901,6 +901,7 @@ impl Inner {
                         temp_name,
                         fresh: false,
                         children_planned: false,
+                        placed: false,
                     },
                 )
                 .await;
@@ -1474,8 +1475,27 @@ impl Inner {
         st.sched.requeue(id, [(seq, barrier)]);
     }
 
+    fn mark_placed(&self, pick: ItemRef) {
+        let mut st = self.lock();
+        let Some(live) = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq)) else {
+            return;
+        };
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
+            item.placed = true;
+        }
+        self.write_item(live, pick.seq);
+    }
+
+    fn placed(&self, pick: ItemRef) -> bool {
+        let st = self.lock();
+        st.live
+            .get(&pick.transfer)
+            .and_then(|l| l.t.items.get(pick.seq as usize))
+            .is_some_and(|i| i.placed)
+    }
+
     fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
-        let (plan, temp_name, fresh, children_planned, op, options) = {
+        let (plan, temp_name, fresh, placed, children_planned, op, options) = {
             let mut st = self.lock();
             let live = st.live.get_mut(&pick.transfer)?;
             let item = live.t.items.get_mut(pick.seq as usize)?;
@@ -1490,6 +1510,7 @@ impl Inner {
                 item.plan.clone(),
                 item.temp_name.clone().unwrap_or_default(),
                 fresh,
+                item.placed,
                 live.t
                     .items
                     .get(pick.seq as usize + 1)
@@ -1514,6 +1535,8 @@ impl Inner {
             Arc::new(move |done, _| inner.on_progress(pick.transfer, pick.seq, done));
         let inner = self.clone();
         let commit = Arc::new(move |on| inner.commit(pick, on));
+        let inner = self.clone();
+        let mark_placed = Arc::new(move || inner.mark_placed(pick));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
@@ -1525,6 +1548,7 @@ impl Inner {
             trasher: self.deps.trasher.clone(),
             progress,
             commit,
+            placed: mark_placed,
         };
         Some(Prepared {
             env,
@@ -1533,6 +1557,7 @@ impl Inner {
                 temp_name,
                 fresh,
                 children_planned,
+                placed,
             },
         })
     }
@@ -1551,6 +1576,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
+        job.placed = inner.placed(pick);
         match inner.on_result(pick, &mut job, res, attempt) {
             Next::Stop => return,
             Next::Rerun => {}
@@ -1671,6 +1697,7 @@ mod tests {
                 temp_name: Vec::new(),
                 fresh: false,
                 children_planned: false,
+                placed: false,
             };
             tokio::spawn(async move {
                 assert!(!inner.commit(pick, true), "commit");

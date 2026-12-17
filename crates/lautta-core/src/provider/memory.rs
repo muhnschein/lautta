@@ -863,7 +863,9 @@ impl Provider for MemoryProvider {
     }
 
     async fn sync(&self, path: &VPath) -> Result<()> {
-        self.enter("sync", path)
+        self.enter("sync", path)?;
+        self.held("sync", path).await;
+        Ok(())
     }
 }
 
