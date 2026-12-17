@@ -13,7 +13,7 @@ What Lautta is: `PROJECT.md`. UI: `design/STYLE.md` = Silica style kit for desig
 ## Rules
 
 - `make check` passes: `cargo fmt --check`, clippy with all of `clippy::all` denied, host tests.
-- No `unwrap()`/`expect()`/`panic!` outside tests unless it cannot fire; new ones as `expect()` whose message says why. Return `lautta_core::Error` (`crate::error`) with right `ErrorKind`.
+- No `unwrap()`/`expect()`/`panic!` outside tests: clippy `unwrap_used`, `expect_used`, `panic` denied in every crate (`Cargo.toml` lints; `#[cfg(test)]` and `#[test]` code exempt via `clippy.toml`, files in `crates/*/tests/` via `#![allow]` in line 2). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function. Return `lautta_core::Error` (`crate::error`) with right `ErrorKind`.
 - `unsafe` only in `lautta-core::sys` and `lautta-qt`.
 - Unit tests in `#[cfg(test)] mod tests`; cross-module behaviour in `crates/<crate>/tests/`. Tests bite: CI runs `cargo-mutants` on core modules (changed lines per PR, all weekly; `make mutants-diff MUTANTS_DIFF=<file>` locally). New code ≥ 90 % line coverage (Sonar gates 80 %).
 - Fuzzing: `fuzz/` = cargo-fuzz targets for readers of hostile bytes (archives, images, audio tags, text, MP4 boxes, PDF), seeds in `fuzz/seeds/`; panics follow app's rule (`panics::abort_outside_catch`). `tools/ci/fuzz.sh SECONDS [K/N]` (nightly, installs cargo-fuzz). CI `fuzz.yml`: 60 s per target on PRs touching core or PDF, 15 min Tuesday and Friday; corpus minimized (`cargo fuzz cmin`) and kept in actions cache per shard, scheduled and manual runs save it, every run restores it (cache dropped after 7 days unused, hence twice weekly); reproducers as artifact. New reader of file or server bytes → new target.
