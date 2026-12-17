@@ -3,6 +3,14 @@ on:
   schedule:
     - cron: '17 2 * * 1'
   workflow_dispatch:
+    inputs:
+      crates:
+        description: Crates to mutate
+        type: choice
+        default: core
+        options:
+          - core
+          - qt
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -11,7 +19,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mutation-${{ github.ref }}
+  group: mutation-${{ github.ref }}-${{ inputs.crates || 'core' }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
@@ -23,11 +31,16 @@ jobs:
       actions: read
     outputs:
       run: ${{ steps.check.outputs.run }}
+      count: ${{ steps.check.outputs.count }}
+      shards: ${{ steps.check.outputs.shards }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          COUNT: ${{ inputs.crates == 'qt' && 12 || 64 }}
         run: |
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "shards=[$(seq -s , 0 $((COUNT - 1)))]" >> "$GITHUB_OUTPUT"
           last=""
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow mutation.yml --branch main \
@@ -41,30 +54,34 @@ jobs:
           fi
 
   mutation:
-    name: Tests bite (mutation check ${{ matrix.shard }}/8)
+    name: Tests bite (mutation check, ${{ inputs.crates || 'core' }} ${{ matrix.shard }}/${{ needs.changed.outputs.count }})
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: ${{ inputs.crates == 'qt' && 4 || 10 }}
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: ${{ fromJSON(needs.changed.outputs.shards) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91
         with:
-          tool: cargo-mutants@25.0.1
+          tool: cargo-mutants@25.0.1,cargo-nextest@0.9.148
       - name: Install dependencies
         run: ./tools/ci/install-host-deps.sh mutants
       - name: Mutation check
-        run: make mutants MUTANTS_SHARD=${{ matrix.shard }}/8
+        env:
+          TARGET: ${{ inputs.crates == 'qt' && 'mutants-qt' || 'mutants' }}
+          SHARD: ${{ matrix.shard }}/${{ needs.changed.outputs.count }}
+        run: make "$TARGET" MUTANTS_SHARD="$SHARD"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: failure()
+        if: always()
         with:
-          name: mutants-${{ matrix.shard }}
+          name: mutants-${{ inputs.crates || 'core' }}-${{ matrix.shard }}
           path: mutants.out/*.txt
 
   report:
@@ -81,7 +98,7 @@ jobs:
           BODY: >-
             The weekly mutation check failed on main at ${{ github.sha }}:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
-            Each failed shard uploads the missed mutants (mutants.out/*.txt) as an artifact.
+            Each shard uploads its caught, missed and timed out mutants (mutants.out/*.txt) as an artifact.
         run: |
           open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" \
             --json number --jq '.[0].number // ""')

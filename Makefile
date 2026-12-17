@@ -10,7 +10,7 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check cover-lanes-check changelog-check check fmt-check clippy test coverage mutants mutants-diff mutants-paths clippy-report rpm check-rpm clean
+.PHONY: translations translations-check comments-check cover-lanes-check changelog-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths clippy-report rpm check-rpm clean
 
 check: fmt-check comments-check cover-lanes-check changelog-check translations-check clippy test
 
@@ -55,18 +55,19 @@ clippy-report:
 
 MUTANTS_SHARD ?= 0/1
 MUTANTS_DIFF ?= mutants.diff
-MUTANTS_PATHS = crates/lautta-core/src/ops/plan.rs crates/lautta-core/src/ops/conflict.rs \
-	crates/lautta-core/src/transfer/scheduler.rs crates/lautta-core/src/transfer/model.rs \
-	crates/lautta-core/src/transfer/store.rs crates/lautta-core/src/transfer/conflict.rs \
-	crates/lautta-core/src/activity.rs crates/lautta-core/src/app_pdf.rs \
-	crates/lautta-pdf/src/lib.rs crates/lautta-pdf/src/text.rs crates/lautta-pdf/src/nav.rs
-MUTANTS_ARGS = --no-shuffle -j 2 --timeout 300 -p lautta-core -p lautta-pdf $(addprefix -f ,$(MUTANTS_PATHS))
+MUTANTS_PATHS = crates/lautta-core/src crates/lautta-pdf/src
+MUTANTS_COMMON = --no-shuffle -j 2 --timeout 300 --test-tool nextest
+MUTANTS_ARGS = $(MUTANTS_COMMON) -p lautta-core -p lautta-pdf
+MUTANTS_TEST_ARGS = --max-fail=1:immediate
 
 mutants:
-	$(CARGO) mutants $(MUTANTS_ARGS) --shard $(MUTANTS_SHARD)
+	$(CARGO) mutants $(MUTANTS_ARGS) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
+
+mutants-qt:
+	QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
 
 mutants-diff:
-	$(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF)
+	$(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS)
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)
