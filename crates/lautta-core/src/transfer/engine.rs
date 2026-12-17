@@ -966,7 +966,7 @@ impl Inner {
                 (TransferState::Waiting(cur), Some(r)) if cur != r && cur != WaitReason::Question => {
                     self.set_state(st, id, TransferState::Waiting(r))
                 }
-                (TransferState::Waiting(cur), None) if cur != WaitReason::Question => self.leave_wait(st, id),
+                (TransferState::Waiting(_), None) => self.leave_wait(st, id),
                 _ => Ok(()),
             };
             if let Err(e) = outcome {
@@ -983,7 +983,9 @@ impl Inner {
         } else {
             TransferState::Queued
         };
-        self.set_state(st, id, to)?;
+        if st.live.get(&id).is_some_and(|l| l.t.state != to) {
+            self.set_state(st, id, to)?;
+        }
         self.maybe_finish(st, id);
         Ok(())
     }
