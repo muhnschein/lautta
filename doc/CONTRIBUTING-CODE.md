@@ -1,6 +1,6 @@
 # Code conventions
 
-What Lautta is: `PROJECT.md`. UI: design canvas in `../design` (one `.dc.html` artboard per screen; `design/STYLE.md` = Silica style kit).
+What Lautta is: `PROJECT.md`. UI: `design/STYLE.md` = Silica style kit for design canvas; artboards live outside repo.
 
 ## Toolchain
 

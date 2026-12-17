@@ -74,7 +74,7 @@ Every added or changed test, before push:
 ## UI and words
 
 - Silica stock components only, built like existing pages; idioms in `design/STYLE.md` (pulley, no push-up menu, remorse, dialog pages). Jolla app has same feature (e.g. Gallery's image viewer) → match it. Feature references: Harbour File Browser, Transmit/Cyberduck, iOS Files.
-- "Design first" / "no PR yet" → artboard on design canvas (`design/canvas/project/*.dc.html`, kit `design/STYLE.md`), wait for approval, then code.
+- "Design first" / "no PR yet" → artboard on design canvas (kit `design/STYLE.md`; boards live outside repo), wait for approval, then code.
 - Every string `qsTrId()` with `//%` engineering English; error text as `doc/PROJECT.md` "Words on screen". Changed strings → `make translations`, fill every language catalogue (`doc/TRANSLATING.md`; `make check` fails on drift or gap). A count in a text → one `%n` plural string, never "(s)"; `make translations` adds its English singular (read the printed pairs).
 - Host QML tests have no Silica; target page tests have no finger, no phone: looks and gestures unproven until device test. Say so.
 - Phone = battery: no always-running animations, timers, polling. Idle in background = 0 % CPU, no timers; only a running transfer keeps device awake. One exception (owner, 2026-11-26): search index may update in background while charging, battery above 50 %, setting "Update while charging" on; lowest priority, off UI thread.
@@ -85,7 +85,7 @@ Every added or changed test, before push:
 - No code comments. None: no why, no issue reference, no TODO, no doc comment, no commented-out code; in Rust, QML, JS, shell, Python, Makefile, YAML, TOML, spec, properties. Names and tests say what code does. `make check` runs `tools/no_comments.py`.
 - No workarounds for this rule, no write-ups of code workarounds: no comment archive, no notes or doc file standing in for comments, no comment text hidden in strings or names. Only an absolutely critical fact (code breaks or regresses without it) gets written down: project memory, one short sentence each, nothing more.
 - Branch from before the ban (lint red after merging `main`): `python3 tools/no_comments.py --fix`, then `cargo fmt --all`.
-- Kept, because a tool reads them: shebang; SPDX line 1 (line 2 after shebang); `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` section right above a `pub unsafe fn` (clippy `missing_safety_doc`). Not checked: `third_party/`, `qml/components/viewers/gallery/`, CodeQL query copy (licences keep their notices), fixtures, `doc/`, `design/`, Markdown.
+- Kept, because a tool reads them: shebang; SPDX line 1 (line 2 after shebang); `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` section right above a `pub unsafe fn` (clippy `missing_safety_doc`). Not checked: `third_party/`, `qml/components/viewers/gallery/`, CodeQL query copy (licences keep their notices), fixtures, `doc/`, Markdown.
 - `doc/*.md`, this file: caveman-full. What is true now and why; keep constraints. No changelog, bug report, history, story (git's job). Existing prose: rewrite what you touch, not more.
 - No specs: code and tests say what it does.
 - `README.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, as short and to the point as possible.
