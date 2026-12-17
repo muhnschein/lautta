@@ -34,6 +34,7 @@ pub struct ItemEnv {
     pub trasher: Option<Arc<dyn Trasher>>,
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
+    pub placed: Arc<dyn Fn() + Send + Sync>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +43,7 @@ pub struct ItemJob {
     pub temp_name: Vec<u8>,
     pub fresh: bool,
     pub children_planned: bool,
+    pub placed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,8 +182,17 @@ async fn same_file(env: &ItemEnv, plan: &PlanItem) -> bool {
     src.is_some() && src == env.dst.file_id(&plan.dst.path).await
 }
 
+async fn remove_moved_source(env: &ItemEnv, plan: &PlanItem) -> Result<()> {
+    env.dst.sync(&plan.dst.path).await?;
+    remove_if_exists(&*env.src, &plan.src.path).await
+}
+
 async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
+    if job.placed && moves_source(env, plan) {
+        remove_moved_source(env, plan).await?;
+        return Ok(Outcome::Done);
+    }
     let can_resume = env.dst.capabilities().has(cap::RESUME_UPLOAD);
     let add_only = add_only(env);
     let existing = match stat_dst(env, &plan.dst.path).await {
@@ -284,8 +295,8 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
     if moves_source(env, plan) {
-        env.dst.sync(&plan.dst.path).await?;
-        remove_if_exists(&*env.src, &plan.src.path).await?;
+        (env.placed)();
+        remove_moved_source(env, plan).await?;
     }
     Ok(())
 }
@@ -895,6 +906,7 @@ mod tests {
             plan,
             fresh: false,
             children_planned: false,
+            placed: false,
         }
     }
 
@@ -910,6 +922,7 @@ mod tests {
             trasher: None,
             progress: no_progress(),
             commit: Arc::new(|_| true),
+            placed: Arc::new(|| {}),
         }
     }
 
@@ -1068,6 +1081,7 @@ mod tests {
             trasher: None,
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
+            placed: Arc::new(|| {}),
         };
         let out = run_item(&e, &job(item("a", "b", Kind::File, 9 << 20))).await;
         assert_eq!(out.unwrap(), Outcome::Done);
@@ -1356,6 +1370,63 @@ mod tests {
             .filter(|c| c.starts_with("checksum"))
             .collect();
         assert_eq!(sums.len(), 2, "both sides were summed: {sums:?}");
+    }
+
+    #[tokio::test]
+    async fn a_moved_file_already_in_place_only_has_its_source_removed() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        dst.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Move);
+        let j = ItemJob {
+            placed: true,
+            ..job(item("a", "a", Kind::File, 4))
+        };
+        assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+        assert!(!src.exists("a"));
+        assert_eq!(dst.calls(), vec!["sync a".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn a_copied_file_marked_in_place_keeps_its_source() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let j = ItemJob {
+            placed: true,
+            ..job(item("a", "a", Kind::File, 4))
+        };
+        assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+        assert!(src.exists("a"));
+        assert_eq!(dst.read_file("a").unwrap(), b"data");
+    }
+
+    #[tokio::test]
+    async fn a_move_reports_the_file_in_place_before_it_removes_the_source() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let (s2, d2, out) = (src.clone(), dst.clone(), seen.clone());
+        let e = ItemEnv {
+            placed: Arc::new(move || {
+                *out.lock().unwrap() = Some((s2.exists("a"), d2.read_file("a")));
+            }),
+            ..env(&src, &dst, false, OperationKind::Move)
+        };
+        run_item(&e, &job(item("a", "a", Kind::File, 4))).await.unwrap();
+        assert_eq!(*seen.lock().unwrap(), Some((true, Some(b"data".to_vec()))));
+        let copy = env(&src, &dst, false, OperationKind::Copy);
+        src.add_file("b", b"data", 1);
+        let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let t2 = told.clone();
+        let copy = ItemEnv {
+            placed: Arc::new(move || t2.store(true, Ordering::SeqCst)),
+            ..copy
+        };
+        run_item(&copy, &job(item("b", "b", Kind::File, 4)))
+            .await
+            .unwrap();
+        assert!(!told.load(Ordering::SeqCst));
     }
 
     #[tokio::test]

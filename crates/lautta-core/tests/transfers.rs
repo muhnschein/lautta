@@ -2295,3 +2295,118 @@ async fn a_halted_engine_drops_its_running_items_keeps_their_state_and_starts_no
     assert_eq!(r.engine.get(later).unwrap().state, TransferState::Queued);
     assert!(!r.remote.exists("f") && !r.remote.exists("g"));
 }
+
+#[tokio::test]
+async fn skipping_the_last_question_while_the_bridge_is_down_finishes_once_it_is_back() {
+    let r = rig();
+    r.local.add_file("f", b"new!!", 1);
+    r.remote.add_file("f", b"old", 1);
+    let id = begin(&r, copy_one("f")).await;
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+    r.engine.bridge_available(false);
+    r.engine.answer(id, 0, ConflictChoice::Skip, false).unwrap();
+    r.engine.bridge_available(true);
+    let s = r.engine.get(id).unwrap();
+    assert_eq!(s.state, TransferState::Completed, "nothing is left to do: {s:?}");
+    assert!(!r.engine.is_busy(), "nothing to keep the device awake for");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_question_is_still_asked_after_another_file_waited_for_the_connection() {
+    let cfg = EngineConfig {
+        wait_retry: Duration::from_millis(100),
+        ..config()
+    };
+    let r = rig_cfg(cfg);
+    r.local.add_file("f", b"new!!", 1);
+    r.local.add_file("g", b"hello", 1);
+    r.remote.add_file("f", b"old", 1);
+    let hold = r.remote.hold_next("stat", "g");
+    for _ in 0..4 {
+        r.local
+            .fail_next("stat", "g", Error::kind(ErrorKind::ConnectionLost));
+    }
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "f", REMOTE, "f", Kind::File, 5),
+            item(LOCAL, "g", REMOTE, "g", Kind::File, 5),
+        ],
+    );
+    let id = begin(&r, p).await;
+    hold.reached.await.unwrap();
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+    drop(hold.release);
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Bridge)).await;
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+    assert_eq!(r.engine.questions(id).unwrap().len(), 1);
+    assert!(!r.engine.is_busy(), "nothing to keep the device awake for");
+    r.engine.answer(id, 0, ConflictChoice::Replace, false).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("f").unwrap(), b"new!!");
+    assert_eq!(r.remote.read_file("g").unwrap(), b"hello");
+}
+
+fn move_one() -> Plan {
+    plan(
+        OperationKind::Move,
+        REMOTE,
+        vec![item(LOCAL, "f", REMOTE, "f", Kind::File, 5)],
+    )
+}
+
+#[tokio::test]
+async fn a_move_whose_source_removal_fails_once_still_removes_the_source() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    r.local
+        .fail_next("remove_file", "f", Error::kind(ErrorKind::ConnectionLost));
+    let id = begin(&r, move_one()).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r.engine.items(id));
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+    assert!(
+        !r.local.exists("f"),
+        "a moved file does not stay where it came from"
+    );
+    let uploads = r
+        .remote
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("rename "))
+        .count();
+    assert_eq!(
+        uploads,
+        1,
+        "the file is put in place once: {:?}",
+        r.remote.calls()
+    );
+}
+
+#[tokio::test]
+async fn a_move_closed_just_before_its_source_is_removed_removes_it_after_the_restart() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let hold = r.remote.hold_next("sync", "f");
+    let id = begin(&r, move_one()).await;
+    tokio::time::timeout(Duration::from_secs(10), hold.reached)
+        .await
+        .expect("the move reaches the step after the file is in place")
+        .unwrap();
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+    assert!(r.local.exists("f"));
+    r.engine.halt();
+    r.engine.flush().await;
+
+    let r2 = rig_on(r.db.clone(), r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(true).await.unwrap(), 1);
+    let s = settled_or_asking(&r2.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r2.engine.items(id));
+    assert_eq!(r2.remote.read_file("f").unwrap(), b"hello");
+    assert!(
+        !r2.local.exists("f"),
+        "a moved file does not stay where it came from"
+    );
+    drop(hold.release);
+}

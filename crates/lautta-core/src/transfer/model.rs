@@ -197,6 +197,8 @@ pub struct ItemExtra {
     pub keep_source: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,6 +210,7 @@ pub struct TransferItem {
     pub temp_name: Option<Vec<u8>>,
     pub attempts: u32,
     pub error: Option<String>,
+    pub placed: bool,
 }
 
 impl TransferItem {
@@ -225,6 +228,7 @@ impl TransferItem {
             resolution: self.plan.resolution,
             keep_source: self.plan.keep_source,
             failure: self.plan.failure.clone(),
+            placed: self.placed,
         }
     }
 }
@@ -341,6 +345,7 @@ impl Transfer {
                 committed: 0,
                 temp_name: None,
                 attempts: 0,
+                placed: false,
             })
             .collect();
         let mut t = Transfer {
