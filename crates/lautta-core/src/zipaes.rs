@@ -111,6 +111,7 @@ enum Ctr {
 }
 
 impl Ctr {
+    #[allow(clippy::expect_used)]
     fn new(strength: Strength, key: &[u8]) -> Ctr {
         let iv = 1u128.to_le_bytes();
         const FITS: &str = "key length follows strength";
@@ -136,6 +137,7 @@ struct Keys {
     check: [u8; CHECK_LEN],
 }
 
+#[allow(clippy::expect_used)]
 fn derive(password: &Password, salt: &[u8], strength: Strength) -> Keys {
     let n = strength.key_len();
     let mut out = Zeroizing::new(vec![0u8; 2 * n + CHECK_LEN]);

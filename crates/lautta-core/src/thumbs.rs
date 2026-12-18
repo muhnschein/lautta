@@ -183,7 +183,7 @@ fn decode_gif(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
         }
     }
     let frame = RgbaImage::from_raw(u32::from(width), u32::from(height), pixels)
-        .expect("buffer holds width * height RGBA pixels");
+        .ok_or_else(|| gif_error("frame buffer does not fit its size"))?;
     image::imageops::replace(&mut screen, &frame, i64::from(left), i64::from(top));
     Ok(DynamicImage::ImageRgba8(screen))
 }
