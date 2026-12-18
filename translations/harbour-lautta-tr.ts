@@ -2798,5 +2798,11 @@
             <numerusform>Diğer %n öğe çöp kutusuna taşınacak.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n atlandı</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

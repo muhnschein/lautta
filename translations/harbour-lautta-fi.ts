@@ -2858,5 +2858,12 @@
             <numerusform>%n muuta kohdetta siirretään roskakoriin.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ohitettu</numerusform>
+            <numerusform>%n ohitettu</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

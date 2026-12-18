@@ -30,9 +30,14 @@ function withArgs(texts, first, second) {
     })
 }
 
+function transferred(r) {
+    return Math.max(0, r.itemsTotal - (r.itemsSkipped || 0))
+}
+
 function forms(r) {
     var one = r.itemsTotal <= 1
     var n = r.itemsTotal
+    var m = transferred(r)
     switch (r.kind) {
     case "copy":
         if (one && r.direction === "download")
@@ -58,7 +63,7 @@ function forms(r) {
                 //% "Copying %n items to %1"
                 qsTrId("lautta-xfr-title-copying-many", n),
                 //% "Copied %n items to %1"
-                qsTrId("lautta-xfr-title-copied-many", n)], r.destName)
+                qsTrId("lautta-xfr-title-copied-many", m)], r.destName)
         break
     case "move":
         if (one)
@@ -75,7 +80,7 @@ function forms(r) {
             //% "Moving %n items to %1"
             qsTrId("lautta-xfr-title-moving-many", n),
             //% "Moved %n items to %1"
-            qsTrId("lautta-xfr-title-moved-many", n)], r.destName)
+            qsTrId("lautta-xfr-title-moved-many", m)], r.destName)
     case "delete":
         if (one)
             return withArgs([
@@ -91,7 +96,7 @@ function forms(r) {
             //% "Deleting %n items"
             qsTrId("lautta-xfr-title-deleting-many", n),
             //% "Deleted %n items"
-            qsTrId("lautta-xfr-title-deleted-many", n)]
+            qsTrId("lautta-xfr-title-deleted-many", m)]
     case "trash":
         if (one)
             return withArgs([
@@ -107,7 +112,7 @@ function forms(r) {
             //% "Moving %n items to trash"
             qsTrId("lautta-xfr-title-trashing-many", n),
             //% "Moved %n items to trash"
-            qsTrId("lautta-xfr-title-trashed-many", n)]
+            qsTrId("lautta-xfr-title-trashed-many", m)]
     case "compress":
         if (one)
             return withArgs([
@@ -123,7 +128,7 @@ function forms(r) {
             //% "Compressing %n items"
             qsTrId("lautta-xfr-title-compressing-many", n),
             //% "Compressed %n items"
-            qsTrId("lautta-xfr-title-compressed-many", n)]
+            qsTrId("lautta-xfr-title-compressed-many", m)]
     case "extract":
         return withArgs([
             //% "Extract %1 to %2"
@@ -144,8 +149,16 @@ function forms(r) {
         qsTrId("lautta-xfr-title-uploaded-one")], r.title, r.destName)
 }
 
+function nothingMoved(r) {
+    return r.itemsTotal > 0 && transferred(r) === 0
+}
+
+function endedForm(r) {
+    return nothingMoved(r) ? IMPERATIVE : ENDED
+}
+
 function title(r) {
-    return forms(r)[r.state === "completed" ? ENDED : IMPERATIVE]
+    return forms(r)[r.state === "completed" ? endedForm(r) : IMPERATIVE]
 }
 
 function titleParts(r) {
@@ -154,7 +167,7 @@ function titleParts(r) {
         for (var key in r)
             marked[key] = r[key]
         marked.destName = dest
-        return forms(marked)[r.state === "completed" ? ENDED : r.state === "running" ? ONGOING : IMPERATIVE]
+        return forms(marked)[r.state === "completed" ? endedForm(r) : r.state === "running" ? ONGOING : IMPERATIVE]
     }, r.destName)
 }
 
@@ -163,7 +176,12 @@ function toServer(direction) {
 }
 
 function ended(r) {
-    return forms(r)[ENDED]
+    return forms(r)[endedForm(r)]
+}
+
+function skipped(r) {
+    //% "%n skipped"
+    return qsTrId("lautta-xfr-skipped", r.itemsSkipped)
 }
 
 function ongoing(r) {
@@ -265,6 +283,8 @@ function outcome(r) {
         return qsTrId("lautta-xfr-failed-of", r.itemsFailed).arg(r.itemsTotal)
     if (r.state === "failed")
         return qsTrId("lautta-xfr-failed")
+    if (r.state === "completed" && r.itemsSkipped > 0)
+        return skipped(r)
     return ""
 }
 
@@ -307,6 +327,8 @@ function historyLine(r) {
     else
         //% "Completed"
         text = qsTrId("lautta-xfr-completed")
+    if (r.state === "completed" && r.itemsSkipped > 0)
+        text += " · " + skipped(r)
     return at.length > 0 ? text + " · " + at : text
 }
 
@@ -446,7 +468,8 @@ function barDetail(mode, s, others, questions) {
     default:
         if (mode === "failed" && s.refusedLevel)
             return refused(s.refusedLevel, s.refusedName)
-        return historyLine({ "state": s.state, "itemsFailed": s.itemsFailed, "itemsDone": s.itemsDone, "finishedMs": -1 })
+        return historyLine({ "state": s.state, "itemsFailed": s.itemsFailed, "itemsDone": s.itemsDone,
+                             "itemsSkipped": s.itemsSkipped, "finishedMs": -1 })
     }
     //% "%n more"
     return others > 0 ? text + " · " + qsTrId("lautta-xfr-bar-more", others) : text

@@ -2858,5 +2858,12 @@
             <numerusform>બાકીની %n આઇટમ્સ કચરાપેટીમાં ખસેડવામાં આવશે.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n છોડી દીધું</numerusform>
+            <numerusform>%n છોડી દીધાં</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

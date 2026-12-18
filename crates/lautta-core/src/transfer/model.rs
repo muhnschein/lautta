@@ -287,6 +287,7 @@ pub struct TransferSummary {
     pub items_total: u64,
     pub items_done: u64,
     pub items_failed: u64,
+    pub items_skipped: u64,
     pub error: Option<String>,
     pub options: TransferOptions,
 }
@@ -306,6 +307,7 @@ pub struct Transfer {
     pub items_total: u64,
     pub items_done: u64,
     pub items_failed: u64,
+    pub items_skipped: u64,
     pub error: Option<String>,
     pub options: TransferOptions,
     pub items: Vec<TransferItem>,
@@ -366,6 +368,7 @@ impl Transfer {
             items_total: 0,
             items_done: 0,
             items_failed: 0,
+            items_skipped: 0,
             error: None,
             options,
             items,
@@ -393,6 +396,11 @@ impl Transfer {
             .filter(|i| matches!(i.state, ItemState::Done | ItemState::Skipped))
             .count() as u64;
         self.items_failed = self.items.iter().filter(|i| i.state == ItemState::Failed).count() as u64;
+        self.items_skipped = self
+            .items
+            .iter()
+            .filter(|i| i.state == ItemState::Skipped)
+            .count() as u64;
         self.bytes_total = self
             .items
             .iter()
@@ -417,6 +425,8 @@ impl Transfer {
         self.items_done = (self.items_done + u64::from(done(to))).saturating_sub(u64::from(done(from)));
         self.items_failed = (self.items_failed + u64::from(to == ItemState::Failed))
             .saturating_sub(u64::from(from == ItemState::Failed));
+        self.items_skipped = (self.items_skipped + u64::from(to == ItemState::Skipped))
+            .saturating_sub(u64::from(from == ItemState::Skipped));
         if to == ItemState::Skipped {
             self.bytes_total = self.bytes_total.saturating_sub(size);
         } else if from == ItemState::Skipped {
@@ -444,6 +454,7 @@ impl Transfer {
             items_total: self.items_total,
             items_done: self.items_done,
             items_failed: self.items_failed,
+            items_skipped: self.items_skipped,
             error: self.error.clone(),
             options: self.options.clone(),
         }
@@ -640,11 +651,17 @@ mod tests {
         t.items[1].state = ItemState::Failed;
         t.recount();
         assert_eq!(
-            (t.items_done, t.items_failed, t.bytes_total, t.bytes_done),
-            (2, 1, 10, 10)
+            (
+                t.items_done,
+                t.items_failed,
+                t.items_skipped,
+                t.bytes_total,
+                t.bytes_done
+            ),
+            (2, 1, 1, 10, 10)
         );
         let s = t.summary();
-        assert_eq!((s.id, s.items_done, s.bytes_done), (7, 2, 10));
+        assert_eq!((s.id, s.items_done, s.items_skipped, s.bytes_done), (7, 2, 1, 10));
         assert_eq!(default_title(OperationKind::Delete, 1), "Delete 1 item");
     }
 
@@ -683,20 +700,26 @@ mod tests {
             (1, ItemState::Failed),
         ];
         let expected = [
-            (0, 0, 60, 0),
-            (1, 0, 60, 10),
-            (2, 0, 40, 10),
-            (2, 1, 40, 10),
-            (2, 0, 40, 10),
-            (3, 0, 40, 40),
-            (2, 0, 40, 30),
-            (1, 0, 60, 30),
-            (1, 1, 60, 30),
+            (0, 0, 0, 60, 0),
+            (1, 0, 0, 60, 10),
+            (2, 0, 1, 40, 10),
+            (2, 1, 1, 40, 10),
+            (2, 0, 1, 40, 10),
+            (3, 0, 1, 40, 40),
+            (2, 0, 1, 40, 30),
+            (1, 0, 0, 60, 30),
+            (1, 1, 0, 60, 30),
         ];
         for ((seq, to), want) in steps.into_iter().zip(expected) {
             t.set_item_state(seq, to);
             assert_eq!(t.items[seq as usize].state, to);
-            let got = (t.items_done, t.items_failed, t.bytes_total, t.bytes_done);
+            let got = (
+                t.items_done,
+                t.items_failed,
+                t.items_skipped,
+                t.bytes_total,
+                t.bytes_done,
+            );
             assert_eq!(got, want, "after {seq} -> {to:?}");
             let mut fresh = t.clone();
             fresh.recount();

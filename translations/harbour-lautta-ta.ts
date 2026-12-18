@@ -2858,5 +2858,12 @@
             <numerusform>மீதமுள்ள %n உருப்படிகள் குப்பைத்தொட்டிக்கு நகர்த்தப்படும்.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n தவிர்க்கப்பட்டது</numerusform>
+            <numerusform>%n தவிர்க்கப்பட்டன</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

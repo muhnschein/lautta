@@ -159,6 +159,9 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE transfers ADD COLUMN cancel_pending INTEGER NOT NULL DEFAULT 0;
     "#,
+    r#"
+    ALTER TABLE transfers ADD COLUMN items_skipped INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -462,11 +465,15 @@ mod tests {
         assert_eq!(old, 0, "no table under the old name");
     }
 
+    fn index_of(column: &str) -> usize {
+        MIGRATIONS.iter().position(|m| m.contains(column)).unwrap()
+    }
+
     #[test]
     fn transfers_from_before_pending_cancels_have_none() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.db");
-        let before = MIGRATIONS.len() - 1;
+        let before = index_of("cancel_pending");
         {
             let c = Connection::open(&path).unwrap();
             for sql in &MIGRATIONS[..before] {
@@ -489,6 +496,35 @@ mod tests {
             })
             .unwrap();
         assert_eq!((title.as_str(), pending), ("t", 0));
+    }
+
+    #[test]
+    fn transfers_from_before_skip_counts_have_none_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.db");
+        let before = index_of("items_skipped");
+        {
+            let c = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..before] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.pragma_update(None, "user_version", before as u32).unwrap();
+            c.execute(
+                "INSERT INTO transfers(kind,title,state,dest_location,dest_uri,position,created_ms,items_total) \
+                 VALUES ('copy','t','completed','l','lautta://l/',1,1,3)",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.version().unwrap(), SCHEMA_VERSION);
+        let (total, skipped): (i64, i64) = db
+            .lock()
+            .query_row("SELECT items_total, items_skipped FROM transfers", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((total, skipped), (3, 0));
     }
 
     #[test]

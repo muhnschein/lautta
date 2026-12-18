@@ -2798,5 +2798,11 @@
             <numerusform>Калган %n элемент Кәрзингә күчереләчәк.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n үткәреп җибәрелде</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

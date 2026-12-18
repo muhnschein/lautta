@@ -2858,5 +2858,12 @@
             <numerusform>ബാക്കി %n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റും.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ഒഴിവാക്കി</numerusform>
+            <numerusform>%n ഒഴിവാക്കി</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>
