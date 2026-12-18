@@ -121,12 +121,13 @@ impl Trash {
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)?;
+        let size = tree_size(path);
         let (stored_name, moved) = self.move_in(path)?;
         let item = TrashItem {
             id: 0,
             original_uri: original_uri.clone(),
             trashed_at: now_secs(),
-            size: tree_size(&self.dir.join(&stored_name)),
+            size,
             stored_name,
             is_dir: st.is_dir(),
             dir: self.dir.clone(),

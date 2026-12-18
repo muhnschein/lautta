@@ -876,3 +876,19 @@ fn what_a_bin_left_in_a_location_is_not_touched() {
     e.trash.empty().unwrap();
     assert_eq!(std::fs::read(bin.join("s-old")).unwrap(), b"keep");
 }
+
+#[test]
+fn the_size_is_taken_before_the_item_leaves_its_folder() {
+    let e = env();
+    let f = e.put("grows.txt", "1234");
+    let trash = Trash {
+        rename: |from, to| {
+            move_without_replace(from, to)?;
+            std::fs::write(to, "123456789").map_err(Into::into)
+        },
+        ..e.trash.clone()
+    };
+    let item = trash.trash(&f, &uri("grows.txt")).unwrap();
+    assert_eq!(item.size, Some(4));
+    assert_eq!(trash.list().unwrap()[0].size, Some(4));
+}
