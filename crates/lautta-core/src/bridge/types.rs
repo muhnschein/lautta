@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::locations::{strip_secrets, ConnectionState, ADDRESS_SET};
+use crate::locations::{strip_secrets, ConnectionState, COPY_SET};
 use crate::paths::AppPaths;
 use crate::uri::LocationId;
 use crate::vpath::VPath;
@@ -190,7 +190,7 @@ impl RemoteLocation {
         let mut out = format!("{scheme}://{authority}");
         for part in parts {
             out.push('/');
-            out.extend(percent_encode(part, ADDRESS_SET));
+            out.extend(percent_encode(part, COPY_SET));
         }
         Some(out)
     }
@@ -397,6 +397,10 @@ mod tests {
         assert_eq!(
             root("smb", Some("smb://[fe80::1]:4445/a%23b/c"), Some(b"c")).as_deref(),
             Some("smb://[fe80::1]:4445/a%23b")
+        );
+        assert_eq!(
+            root("smb", Some("smb://nas.local/a;b/c"), Some(b"c")).as_deref(),
+            Some("smb://nas.local/a%3Bb")
         );
     }
 

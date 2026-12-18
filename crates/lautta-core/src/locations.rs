@@ -51,6 +51,8 @@ pub(crate) const ADDRESS_SET: &AsciiSet = &CONTROLS
     .add(b'{')
     .add(b'}');
 
+pub(crate) const COPY_SET: &AsciiSet = &ADDRESS_SET.add(b';');
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathToCopy {
     Local(String),
@@ -535,7 +537,7 @@ impl LocationRegistry {
         let root = loc.address?;
         Some(PathToCopy::Server(format!(
             "{root}/{}",
-            percent_encode(uri.path.as_bytes(), ADDRESS_SET)
+            percent_encode(uri.path.as_bytes(), COPY_SET)
         )))
     }
 
@@ -1226,6 +1228,35 @@ mod tests {
         assert_eq!(
             e.reg.path_to_copy(&Uri::root("nv-1")),
             Some(PathToCopy::Server("sftp://me@nas.local/".into()))
+        );
+    }
+
+    #[test]
+    fn server_paths_to_copy_escape_semicolons() {
+        let e = env_with(&[]);
+        let mut ftp = Location::remote(
+            "nv-1",
+            LocationKind::Server {
+                provider: "ftps".into(),
+            },
+            "FTP",
+            Some("ftps://me@ftp.example.com".into()),
+        );
+        ftp.address = Some("ftps://me@ftp.example.com".into());
+        e.reg.register(ftp, mem());
+        assert_eq!(
+            e.reg
+                .path_to_copy(&Uri::parse("lautta://nv-1/report%3Btype=i").unwrap()),
+            Some(PathToCopy::Server(
+                "ftps://me@ftp.example.com/report%3Btype=i".into()
+            ))
+        );
+        assert_eq!(
+            e.reg
+                .path_to_copy(&Uri::parse("lautta://nv-1/docs/report%3Btype=i").unwrap()),
+            Some(PathToCopy::Server(
+                "ftps://me@ftp.example.com/docs/report%3Btype=i".into()
+            ))
         );
     }
 
