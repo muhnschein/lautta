@@ -381,7 +381,7 @@ async fn server_recents_hide_once_lautta_deletes_them() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn server_recents_hide_once_lautta_moves_them_off_the_server() {
+async fn server_recents_follow_a_file_lautta_moves_off_the_server() {
     let fake = fake_with_files().await;
     let (_home, core, _l) = core_with(&fake, true).await;
     eventually("server location", || core.location(SERVER).is_some()).await;
@@ -401,7 +401,9 @@ async fn server_recents_hide_once_lautta_moves_them_off_the_server() {
     };
     let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
     assert_eq!(done.state, TransferState::Completed);
-    assert!(recent_names(&core).is_empty());
+    let rows = core.recent_rows(&RecentsFilter::default()).unwrap();
+    let uris: Vec<&str> = rows.iter().map(|r| r.uri.as_str()).collect();
+    assert_eq!(uris, ["lautta://user-documents/a.jpg"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
