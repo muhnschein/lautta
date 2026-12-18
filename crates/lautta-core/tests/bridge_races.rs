@@ -70,3 +70,59 @@ async fn the_apps_copy_of_the_descriptor_is_closed_once_the_bridge_has_it() {
     result.unwrap();
     assert_eq!(rig.fake.file("account:1", b"held.bin").unwrap(), b"abc");
 }
+
+#[tokio::test]
+async fn an_open_dropped_while_the_bridge_answers_closes_its_handle() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    provider.refresh_capabilities().await.unwrap();
+    rig.fake.hold_calls(true);
+    let open = tokio::spawn(async move {
+        provider
+            .open_read(&VPath::parse(b"v.bin").unwrap(), Lane::Interactive)
+            .await
+            .map(|_| ())
+    });
+    eventually("the open to reach the bridge", || {
+        !rig.fake.calls_of("OpenRead").is_empty()
+    })
+    .await;
+    open.abort();
+    assert!(open.await.unwrap_err().is_cancelled());
+    rig.fake.hold_calls(false);
+    eventually("the orphaned handle to close", || {
+        rig.fake.calls_of("Close").len() == 1
+    })
+    .await;
+    assert_eq!(rig.fake.open_handles(), 0);
+}
+
+#[tokio::test]
+async fn a_read_dropped_while_its_lost_handle_reopens_leaves_no_handle_open() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider
+        .open_read(&VPath::parse(b"v.bin").unwrap(), Lane::Interactive)
+        .await
+        .unwrap();
+    assert_eq!(handle.read_at(0, 1).await.unwrap(), b"0");
+    rig.fake.lose_server_connections();
+    rig.fake.set_latency(Duration::from_millis(300));
+    let handle = std::sync::Arc::new(handle);
+    let read = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.read_at(1, 4).await.map(|_| ()) }
+    });
+    eventually("the reopen to reach the bridge", || {
+        rig.fake.calls_of("OpenRead").len() == 2
+    })
+    .await;
+    read.abort();
+    assert!(read.await.unwrap_err().is_cancelled());
+    drop(handle);
+    rig.fake.set_latency(Duration::ZERO);
+    eventually("both handles to close", || rig.fake.calls_of("Close").len() == 2).await;
+    assert_eq!(rig.fake.open_handles(), 0);
+}

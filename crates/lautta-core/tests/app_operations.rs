@@ -1357,6 +1357,31 @@ async fn an_idle_compressed_archive_releases_its_cache_copy() {
 }
 
 #[tokio::test]
+async fn clear_cache_keeps_the_copy_of_an_archive_still_open() {
+    let h = home().await;
+    write(&h.root.join("Documents/notes.txt.gz"), &gz(b"notes"));
+    let stale = h.core.paths.cache_dir().join("archives/archive-1-1");
+    write(&stale, &[0u8; 7]);
+    let (id, hold) = h
+        .core
+        .open_archive(&uri("lautta://user-documents/notes.txt.gz"), None)
+        .await
+        .unwrap();
+    assert_eq!(archive_copies(&h), 1, "the stale copy is swept on open");
+    write(&stale, &[0u8; 7]);
+    let file = Uri::root(id).join(b"notes.txt").unwrap();
+    let freed = h.core.clear_cache().unwrap();
+    assert_eq!(freed, 7, "only the unused copy counts as freed");
+    assert!(!stale.exists());
+    assert_eq!(archive_copies(&h), 1);
+    let reader = h.core.open_reader(&file).await.unwrap();
+    assert_eq!(reader.read_at(0, 5).await.unwrap(), b"notes");
+    drop(reader);
+    drop(hold);
+    assert_eq!(archive_copies(&h), 0, "the last holder removes its copy");
+}
+
+#[tokio::test]
 async fn reopening_a_replaced_archive_shows_its_new_contents() {
     let h = home().await;
     let path = h.root.join("Documents/notes.txt.gz");
