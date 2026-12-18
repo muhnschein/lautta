@@ -2918,5 +2918,17 @@
             <numerusform>Ďalších %n položiek sa presunie do koša.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopírovať cestu na serveri</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopírovať miestnu cestu</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Skopírované</translation>
+    </message>
 </context>
 </TS>

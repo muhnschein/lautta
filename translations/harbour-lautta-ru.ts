@@ -2918,5 +2918,17 @@
             <numerusform>Ещё %n объектов будут перемещены в Корзину.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Копировать путь на сервере</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Копировать локальный путь</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Скопировано</translation>
+    </message>
 </context>
 </TS>

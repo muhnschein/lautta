@@ -63,6 +63,18 @@ ApplicationWindow {
         return out
     }
 
+    function notices() {
+        var out = []
+        findAll(page, function (x) { return x.resources !== undefined }, []).forEach(function (item) {
+            for (var i = 0; i < item.resources.length; ++i) {
+                var r = item.resources[i]
+                if (r.show !== undefined && r.text !== undefined && out.indexOf(r) < 0)
+                    out.push(r)
+            }
+        })
+        return out
+    }
+
     function named(name) {
         var found = findAll(page, function (x) { return x.objectName === name }, [])
         return found.length > 0 ? found[0] : null
@@ -412,6 +424,31 @@ ApplicationWindow {
                 var more = pageStack.currentPage
                 if (pageStack.busy || more.choose === undefined || more.status !== PageStatus.Active)
                     break
+                var lastRow = more.actions[more.actions.length - 1]
+                win.expect(lastRow.id === "copyPath" && lastRow.text === Actions.text("copyPath", { "pathKind": "local" }),
+                           "More actions of one result end with Copy local path: " + JSON.stringify(lastRow))
+                Clipboard.text = ""
+                more.choose("copyPath")
+                win.next()
+                break
+            case 17:
+                if (pageStack.busy || pageStack.currentPage !== win.page)
+                    break
+                var copied = Clipboard.text
+                win.expect(copied.charAt(0) === "/" && copied.slice(-"/Documents/srch_menu/b/note_three.txt".length)
+                           === "/Documents/srch_menu/b/note_three.txt", "Copy local path puts the file's path on the clipboard: " + copied)
+                win.expect(win.results().selectedCount === 0, "Copy local path ends the selection")
+                win.expect(win.notices().filter(function (n) { return n.text === Actions.copiedText() }).length === 1,
+                           "a notice says Copied")
+                win.named("selectResults").clicked(null)
+                win.rowOf(win.base + "b/note_three.txt").clicked(null)
+                win.named("searchSelectionPanel").run("more")
+                win.next()
+                break
+            case 18:
+                var more = pageStack.currentPage
+                if (pageStack.busy || more.choose === undefined || more.status !== PageStatus.Active)
+                    break
                 win.expect(more.actions.length > 0 && more.actions[0].id === "showFolder",
                            "More actions of one result start with Show in folder: "
                            + JSON.stringify(more.actions.map(function (a) { return a.id })))
@@ -419,7 +456,7 @@ ApplicationWindow {
                 more.choose("showFolder")
                 win.next()
                 break
-            case 17:
+            case 19:
                 var folder = pageStack.currentPage
                 if (pageStack.busy || folder.revealUri === undefined || folder.status !== PageStatus.Active)
                     break
@@ -428,7 +465,7 @@ ApplicationWindow {
                 win.expect(win.results().selectedCount === 0, "Show in folder ends the selection")
                 win.next()
                 break
-            case 18:
+            case 20:
                 var gridView = pageStack.currentPage.view
                 win.why = "grid spotlight " + gridView.spotlight
                 if (!win.flashing(win.base + "b/note_three.txt") || gridView.spotlight < 1)

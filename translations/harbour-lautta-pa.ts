@@ -2858,5 +2858,17 @@
             <numerusform>ਬਾਕੀ %n ਆਈਟਮਾਂ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀਆਂ ਜਾਣਗੀਆਂ।</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>ਸਰਵਰ ਪਾਥ ਕਾਪੀ ਕਰੋ</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>ਲੋਕਲ ਪਾਥ ਕਾਪੀ ਕਰੋ</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>ਕਾਪੀ ਕੀਤਾ</translation>
+    </message>
 </context>
 </TS>

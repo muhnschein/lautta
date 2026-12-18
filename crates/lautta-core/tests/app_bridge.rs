@@ -8,7 +8,7 @@ use lautta_core::app::{Core, Started};
 use lautta_core::bridge::Level;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
 use lautta_core::error::ErrorKind;
-use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus};
+use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, PathToCopy};
 use lautta_core::ops::OperationKind;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
@@ -86,6 +86,36 @@ async fn an_absolute_start_folder_is_reached_from_the_server_root() {
     assert_eq!(names, [&b"a.jpg"[..]]);
     let reader = core.open_reader(&start.join(b"a.jpg").unwrap()).await.unwrap();
     assert_eq!(reader.read_at(0, 64).await.unwrap(), b"jpeg bytes");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_path_to_copy_is_its_address_from_the_server_root() {
+    let fake = FakeBridge::new();
+    fake.add_location(
+        "account:1",
+        "sftp",
+        "NAS",
+        vec![
+            ("kind".to_owned(), InfoValue::Str("account".into())),
+            ("host".to_owned(), InfoValue::Str("nas.home".into())),
+            ("path".to_owned(), InfoValue::Bytes(b"/srv/media".to_vec())),
+            (
+                "url".to_owned(),
+                InfoValue::Str("sftp://me:secret@nas.home/srv/media".into()),
+            ),
+            ("accountId".to_owned(), InfoValue::Int(1)),
+        ],
+    )
+    .await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let photo = Uri::parse("lautta://nv-account:1/srv/media/a%20b.jpg").unwrap();
+    assert_eq!(
+        core.locations.path_to_copy(&photo),
+        Some(PathToCopy::Server(
+            "sftp://me@nas.home/srv/media/a%20b.jpg".into()
+        ))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

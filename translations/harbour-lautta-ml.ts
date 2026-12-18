@@ -2858,5 +2858,17 @@
             <numerusform>ബാക്കി %n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റും.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>സെർവർ പാത്ത് പകർത്തുക</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>ലോക്കൽ പാത്ത് പകർത്തുക</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>പകർത്തി</translation>
+    </message>
 </context>
 </TS>

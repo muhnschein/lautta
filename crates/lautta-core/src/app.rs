@@ -609,6 +609,7 @@ fn remote_entries(
                 provider: r.provider.clone(),
             };
             let mut location = Location::remote(r.id.clone(), kind, r.name.clone(), r.url.clone());
+            location.address = r.root_address();
             location.connection = match status {
                 BridgeStatus::Reconnecting => ConnectionState::Connecting,
                 BridgeStatus::Unavailable => ConnectionState::Disconnected,

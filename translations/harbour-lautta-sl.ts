@@ -2978,5 +2978,17 @@
             <numerusform>Še %n elementov bo premaknjenih v Smeti.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopiraj pot na strežniku</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopiraj lokalno pot</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Kopirano</translation>
+    </message>
 </context>
 </TS>

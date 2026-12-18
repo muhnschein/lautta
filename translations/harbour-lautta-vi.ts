@@ -2798,5 +2798,17 @@
             <numerusform>%n mục còn lại sẽ được chuyển vào Thùng rác.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Sao chép đường dẫn máy chủ</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Sao chép đường dẫn cục bộ</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Đã sao chép</translation>
+    </message>
 </context>
 </TS>

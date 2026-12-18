@@ -2858,5 +2858,17 @@
             <numerusform>மீதமுள்ள %n உருப்படிகள் குப்பைத்தொட்டிக்கு நகர்த்தப்படும்.</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>சேவையகப் பாதையை நகலெடு</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>உள்ளூர் பாதையை நகலெடு</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>நகலெடுக்கப்பட்டது</translation>
+    </message>
 </context>
 </TS>

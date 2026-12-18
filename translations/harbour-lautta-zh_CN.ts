@@ -2798,5 +2798,17 @@
             <numerusform>其余 %n 个项目将移到回收站。</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>复制服务器路径</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>复制本地路径</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>已复制</translation>
+    </message>
 </context>
 </TS>
