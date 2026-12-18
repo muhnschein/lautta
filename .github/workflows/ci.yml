@@ -60,6 +60,8 @@ jobs:
         run: ./tools/ci/apt-install-selftest.sh
       - name: verify-rpm usage
         run: ./tools/ci/verify-rpm-test.sh
+      - name: Memory cap
+        run: ./tools/ci/memory-cap-selftest.sh
 
   mutation:
     name: Tests bite (mutation check, changed lines)
@@ -85,13 +87,13 @@ jobs:
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91
         if: steps.diff.outputs.changed == 'true'
         with:
-          tool: cargo-mutants@25.0.1
+          tool: cargo-mutants@25.0.1,cargo-nextest@0.9.148
       - name: Install dependencies
         if: steps.diff.outputs.changed == 'true'
         run: ./tools/ci/install-host-deps.sh mutants
       - name: Mutation check
         if: steps.diff.outputs.changed == 'true'
-        run: make mutants-diff MUTANTS_DIFF="$RUNNER_TEMP/pr.diff"
+        run: ./tools/ci/memory-cap.sh 12G make mutants-diff MUTANTS_DIFF="$RUNNER_TEMP/pr.diff"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
         with:
