@@ -68,13 +68,17 @@ fn skip_past(text: &[u8], from: usize, end: &[u8]) -> usize {
 }
 
 fn tag_end(text: &[u8], from: usize) -> usize {
+    end_of(text, from, b">")
+}
+
+fn end_of(text: &[u8], from: usize, ends: &[u8]) -> usize {
     let mut quote = None;
     for (i, &b) in text[from..].iter().enumerate() {
         match quote {
             Some(q) if b == q => quote = None,
             Some(_) => {}
             None if b == b'"' || b == b'\'' => quote = Some(b),
-            None if b == b'>' => return from + i,
+            None if ends.contains(&b) => return from + i,
             None => {}
         }
     }
@@ -102,8 +106,10 @@ impl Tree {
                 at = skip_past(text, start + 3, b"-->");
             } else if rest.starts_with(b"![CDATA[") {
                 at = skip_past(text, start + 8, b"]]>");
-            } else if rest.starts_with(b"!") || rest.starts_with(b"?") {
-                at = tag_end(text, start).saturating_add(1).min(text.len());
+            } else if rest.starts_with(b"?") {
+                at = skip_past(text, start + 1, b"?>");
+            } else if rest.starts_with(b"!") {
+                at = end_of(text, start, b">[").saturating_add(1).min(text.len());
             } else if rest.starts_with(b"/") {
                 open.pop();
                 at = tag_end(text, start).saturating_add(1).min(text.len());
@@ -574,6 +580,42 @@ mod tests {
         assert_eq!(svg_refusal(comment.as_bytes()), None);
         let cdata = format!("<svg>]]><![CDATA[{deep}]]></svg>");
         assert_eq!(svg_refusal(cdata.as_bytes()), None);
+    }
+
+    fn hidden_behind(quoted: &str, body: &str) -> Vec<u8> {
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\">{quoted}{body}{}</svg>",
+            quoted.replace('a', "b")
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_quote_in_a_processing_instruction_hides_no_nesting_or_uses() {
+        let deep = "<g>".repeat(MAX_SVG_DEPTH + 1) + &"</g>".repeat(MAX_SVG_DEPTH + 1);
+        for quote in ["'", "\""] {
+            let pi = format!("<?a {quote}?>");
+            assert_eq!(
+                svg_refusal(&hidden_behind(&pi, &deep)),
+                Some(SvgRefusal::TooDeep),
+                "{pi}"
+            );
+        }
+        let bomb = String::from_utf8(use_bomb(9, 10)).unwrap();
+        let inner = &bomb[bomb.find('>').unwrap() + 1..bomb.rfind("</svg>").unwrap()];
+        assert_eq!(
+            svg_refusal(&hidden_behind("<?a '?>", inner)),
+            Some(SvgRefusal::TooComplex)
+        );
+    }
+
+    #[test]
+    fn a_quote_in_a_comment_or_instruction_of_a_doctype_hides_no_nesting() {
+        let deep = "<g>".repeat(MAX_SVG_DEPTH + 1);
+        for subset in ["<!-- don't -->", "<?a don't?>", "<!ENTITY x \"]>'\">"] {
+            let svg = format!("<!DOCTYPE svg [ {subset} ]><svg>{deep}</svg>");
+            assert_eq!(svg_refusal(svg.as_bytes()), Some(SvgRefusal::TooDeep), "{subset}");
+        }
     }
 
     #[test]
