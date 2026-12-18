@@ -61,13 +61,13 @@ MUTANTS_ARGS = $(MUTANTS_COMMON) -p lautta-core -p lautta-pdf
 MUTANTS_TEST_ARGS = --max-fail=1:immediate
 
 mutants:
-	$(CARGO) mutants $(MUTANTS_ARGS) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
 
 mutants-qt:
-	QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
+	CARGO_PROFILE_DEV_DEBUG=none QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
 
 mutants-diff:
-	$(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS)
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS)
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)
