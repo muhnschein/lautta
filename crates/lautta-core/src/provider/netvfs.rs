@@ -365,11 +365,11 @@ impl Provider for NetvfsProvider {
         }
         let link = self.link()?;
         let wire = self.wire(path);
-        let opened = rpc(link.proxy().open_read(&self.loc, &wire, lane.wire()).await);
-        let (handle, size) = match opened {
+        let opened = match link.open_read(&self.loc, &wire, lane).await {
             Ok(opened) => opened,
             Err(e) => return Err(self.special_is_not_a_file(path, lane, e).await),
         };
+        let size = opened.size();
         let rt = tokio::runtime::Handle::current();
         let stamping = {
             let (link, loc, wire) = (link.clone(), self.loc.clone(), wire.clone());
@@ -380,7 +380,7 @@ impl Provider for NetvfsProvider {
             loc: self.loc.clone(),
             path: wire,
             lane,
-            handle: AtomicU32::new(handle),
+            handle: AtomicU32::new(opened.keep()),
             reopening: tokio::sync::Mutex::new(()),
             size: u64::try_from(size).ok(),
             stamp: tokio::sync::OnceCell::new(),
@@ -646,16 +646,12 @@ impl NetvfsReadHandle {
         let Some(before) = self.stamp().await else {
             return Err(changed_while_lost());
         };
-        let (handle, size) = rpc(self
-            .link
-            .proxy()
-            .open_read(&self.loc, &self.path, self.lane.wire())
-            .await)?;
+        let opened = self.link.open_read(&self.loc, &self.path, self.lane).await?;
         let now = stamp_of(&self.link, &self.loc, &self.path, self.lane).await;
-        if u64::try_from(size).ok() != self.size || now.as_ref() != Some(before) {
-            self.close_later(handle);
+        if u64::try_from(opened.size()).ok() != self.size || now.as_ref() != Some(before) {
             return Err(changed_while_lost());
         }
+        let handle = opened.keep();
         self.handle.store(handle, Ordering::Release);
         self.close_later(lost);
         Ok(handle)
