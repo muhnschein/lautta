@@ -1809,3 +1809,125 @@ async fn extracting_an_entry_packed_in_an_unknown_way_fails_that_entry_as_unknow
         .collect();
     assert_eq!(failed, [("a.txt".to_owned(), "UnknownPacking".to_owned())]);
 }
+
+#[tokio::test]
+async fn a_leftover_of_an_interrupted_local_compress_blocks_no_later_one() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"content");
+    let src = [uri("lautta://user-documents/a.txt")];
+    let dest = uri("lautta://user-downloads/");
+    let leftover = h.root.join("Downloads/.pack.zip.lautta-part");
+    write(&leftover, b"unfinished");
+    let long = "x".repeat(240);
+    for stem in ["pack", long.as_str()] {
+        let made = h
+            .core
+            .compress_to(&src, &dest, stem, CompressOptions::new(ArchiveKind::Zip))
+            .await
+            .unwrap();
+        assert_eq!(made, dest.join(format!("{stem}.zip").as_bytes()).unwrap());
+    }
+    assert_eq!(std::fs::read(&leftover).unwrap(), b"unfinished");
+    let mut names: Vec<String> = std::fs::read_dir(h.root.join("Downloads"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            ".pack.zip.lautta-part".to_owned(),
+            "pack.zip".into(),
+            format!("{long}.zip")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn remote_compress_never_removes_a_file_it_did_not_create() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let other_client = mem.clone();
+    mem.call_on_next("rename", ".out.zip.lautta-part", move || {
+        other_client.add_file("out.zip", b"keep", 0);
+    });
+    let err = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/f.txt")],
+            &uri("lautta://nas/"),
+            "out",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::AlreadyExists);
+    assert_eq!(mem.read_file("out.zip").as_deref(), Some(b"keep".as_slice()));
+    assert_eq!(mem.paths(), ["out.zip"]);
+}
+
+#[tokio::test]
+async fn a_remote_archive_appears_under_its_name_only_once_complete() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let (probe, record) = (mem.clone(), seen.clone());
+    mem.call_on_next("rename", ".out.zip.lautta-part", move || {
+        let part = probe.read_file(".out.zip.lautta-part").unwrap_or_default();
+        *record.lock().unwrap() = Some((probe.exists("out.zip"), part.starts_with(b"PK")));
+    });
+    let made = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/f.txt")],
+            &uri("lautta://nas/"),
+            "out",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    assert_eq!(made, uri("lautta://nas/out.zip"));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some((false, true)),
+        "(final name taken, part written)"
+    );
+    assert!(mem.read_file("out.zip").unwrap().starts_with(b"PK"));
+    assert_eq!(mem.paths(), ["out.zip"]);
+}
+
+#[tokio::test]
+async fn compress_to_a_server_that_ignores_case_numbers_a_name_taken_in_other_case() {
+    let h = home().await;
+    write(&h.root.join("Documents/Photos/a.jpg"), b"jpeg");
+    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[
+        cap::WRITE,
+        cap::CASE_INSENSITIVE,
+    ])));
+    mem.add_file("photos.zip", b"keep", 0);
+    h.core.locations.register(
+        Location::remote(
+            "smb",
+            LocationKind::Server {
+                provider: "smb".into(),
+            },
+            "Share",
+            None,
+        ),
+        mem.clone(),
+    );
+    let made = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/Photos")],
+            &uri("lautta://smb/"),
+            "Photos",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    assert_eq!(made, uri("lautta://smb/Photos 2.zip"));
+    assert_eq!(mem.read_file("photos.zip").as_deref(), Some(b"keep".as_slice()));
+}

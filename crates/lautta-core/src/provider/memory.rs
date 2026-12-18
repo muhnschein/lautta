@@ -723,7 +723,12 @@ impl Provider for MemoryProvider {
         let offset = opts.offset;
         let data = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
             let mut file = std::fs::File::from(src);
-            file.seek(SeekFrom::Start(offset))?;
+            match file.seek(SeekFrom::Start(offset)) {
+                Err(e) if offset == 0 && e.kind() == std::io::ErrorKind::NotSeekable => {}
+                other => {
+                    other?;
+                }
+            }
             let mut data = Vec::new();
             file.read_to_end(&mut data)?;
             Ok(data)

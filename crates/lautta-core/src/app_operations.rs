@@ -9,10 +9,12 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationKind;
 use crate::mime;
 use crate::ops::conflict as conflict_ops;
-use crate::ops::names::{keep_both_dir_name, keep_both_name, numbered, split_extension};
+use crate::ops::names::{
+    fold_name, keep_both_dir_name, keep_both_name, numbered, split_extension, NameRules,
+};
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::password::Password;
-use crate::provider::{list_all, Disposition, Lane, Provider, WriteOptions};
+use crate::provider::{list_all, local, Disposition, Lane, Provider, RenameMode, WriteOptions};
 use crate::settings::Settings;
 use crate::sys;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
@@ -662,26 +664,27 @@ impl Core {
         }
         let file_name = archive_file_name(name.trim(), opts.kind);
         validate_name(file_name.as_bytes())?;
+        let rules = NameRules::from_capabilities(&provider.capabilities());
         let taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
             .into_iter()
-            .map(|e| e.name)
+            .map(|e| folded(&e.name, rules))
             .collect();
-        let final_name = free_name(file_name.as_bytes(), &taken);
+        let final_name = free_name_by(file_name.as_bytes(), &|n| taken.contains(&folded(n, rules)));
         let target = dest_dir.join(&final_name)?;
-        opts.writing = being_written(&final_name);
         opts.total_hint = self.measure(sources).await.ok().map(|m| m.bytes);
         opts.spool_dir = Some(self.paths.cache_dir());
         match self.locations.to_local_path(&target) {
-            Some(path) => self.compress_local(sources, &path, &opts).await?,
-            None => compress_remote(self, sources, provider.as_ref(), &target, &opts).await?,
+            Some(path) => self.compress_local(sources, &path, opts).await?,
+            None => compress_remote(self, sources, provider.as_ref(), dest_dir, &final_name, opts).await?,
         }
         self.invalidate(dest_dir);
         Ok(target)
     }
 
-    async fn compress_local(&self, sources: &[Uri], path: &Path, opts: &CompressOptions) -> Result<()> {
-        let part = part_path(path);
+    async fn compress_local(&self, sources: &[Uri], path: &Path, mut opts: CompressOptions) -> Result<()> {
+        let part = local::staging_sibling(path);
+        opts.writing = being_written(path, &part);
         let sink = {
             let part = part.clone();
             tokio::task::spawn_blocking(move || {
@@ -693,7 +696,7 @@ impl Core {
             .await
             .map_err(join_err)??
         };
-        let done = compress(&self.locations, sources, sink, opts).await;
+        let done = compress(&self.locations, sources, sink, &opts).await;
         let (from, to) = (part.clone(), path.to_path_buf());
         let failed = done.is_err();
         let finished = tokio::task::spawn_blocking(move || -> Result<()> {
@@ -827,50 +830,72 @@ fn free_dir_name(name: &[u8], taken: &HashSet<Vec<u8>>) -> Vec<u8> {
 }
 
 pub(crate) fn free_name(name: &[u8], taken: &HashSet<Vec<u8>>) -> Vec<u8> {
-    if taken.contains(name) {
-        keep_both_name(name, &|n| taken.contains(n))
+    free_name_by(name, &|n| taken.contains(n))
+}
+
+fn free_name_by(name: &[u8], taken: &dyn Fn(&[u8]) -> bool) -> Vec<u8> {
+    if taken(name) {
+        keep_both_name(name, taken)
     } else {
         name.to_vec()
     }
 }
 
-fn being_written(name: &[u8]) -> Vec<Vec<u8>> {
-    vec![name.to_vec(), part_name(name)]
+fn folded(name: &[u8], rules: NameRules) -> Vec<u8> {
+    if rules.case_insensitive {
+        fold_name(name)
+    } else {
+        name.to_vec()
+    }
+}
+
+fn being_written(path: &Path, part: &Path) -> Vec<Vec<u8>> {
+    [path, part]
+        .iter()
+        .filter_map(|p| p.file_name())
+        .map(|n| n.as_bytes().to_vec())
+        .collect()
 }
 
 fn part_name(name: &[u8]) -> Vec<u8> {
     [b".".as_slice(), name, b".lautta-part"].concat()
 }
 
-fn part_path(path: &Path) -> PathBuf {
-    let name = path.file_name().map(OsStrExt::as_bytes).unwrap_or_default();
-    path.with_file_name(std::ffi::OsStr::from_bytes(&part_name(name)))
-}
-
 async fn compress_remote(
     core: &Core,
     sources: &[Uri],
     provider: &dyn Provider,
-    target: &Uri,
-    opts: &CompressOptions,
+    dest_dir: &Uri,
+    final_name: &[u8],
+    mut opts: CompressOptions,
 ) -> Result<()> {
+    let target = dest_dir.join(final_name)?;
+    let part = dest_dir.join(&part_name(final_name))?;
+    opts.writing = vec![final_name.to_vec(), part_name(final_name)];
     let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
     let sink = std::fs::File::from(write_end);
     let write_opts = WriteOptions {
-        disposition: Disposition::Create,
+        disposition: Disposition::Truncate,
         lane: Lane::Stream,
         ..WriteOptions::default()
     };
     let (packed, uploaded) = tokio::join!(
-        compress(&core.locations, sources, sink, opts),
-        provider.upload_from(read_end, &target.path, write_opts, opts.progress.clone()),
+        compress(&core.locations, sources, sink, &opts),
+        provider.upload_from(read_end, &part.path, write_opts, opts.progress.clone()),
     );
-    let failure = match (packed, uploaded) {
-        (Ok(_), Ok(())) => return Ok(()),
-        (Err(e), _) | (_, Err(e)) => e,
+    let mut placed = match (packed, uploaded) {
+        (Ok(_), Ok(())) => Ok(()),
+        (Err(e), _) | (_, Err(e)) => Err(e),
     };
-    let _ = provider.remove_file(&target.path).await;
-    Err(failure)
+    if placed.is_ok() {
+        placed = provider
+            .rename(&part.path, &target.path, RenameMode::NoReplace)
+            .await;
+    }
+    if placed.is_err() {
+        let _ = provider.remove_file(&part.path).await;
+    }
+    placed
 }
 
 pub fn parse_choice(name: &str) -> Option<ConflictChoice> {

@@ -245,15 +245,26 @@ fn entries_left_out_of_an_archive_become_failed_items_named_where_they_would_hav
 }
 
 #[test]
-fn an_archive_being_written_goes_by_its_name_and_by_its_part_file_name() {
-    let names = being_written("bündel.zip".as_bytes());
-    let part = part_path(Path::new("/x/bündel.zip"));
-    assert_eq!(
-        names,
-        [
-            "bündel.zip".as_bytes().to_vec(),
-            part.file_name().unwrap().as_bytes().to_vec()
-        ]
+fn a_local_archive_is_staged_under_a_short_name_of_its_own_beside_it() {
+    let long = format!("{}.zip", "ü".repeat(120));
+    let path = Path::new("/x").join(&long);
+    let part = local::staging_sibling(&path);
+    assert_ne!(
+        part,
+        local::staging_sibling(&path),
+        "every attempt gets a fresh name"
     );
-    assert_eq!(part, Path::new("/x/.bündel.zip.lautta-part"));
+    assert_eq!(part.parent(), Some(Path::new("/x")));
+    let name = part.file_name().unwrap().as_bytes();
+    assert!(name.starts_with(b"."), "{part:?}");
+    assert!(name.len() < 64, "{part:?}");
+    assert_eq!(being_written(&path, &part), [long.as_bytes(), name]);
+}
+
+#[test]
+fn an_archive_for_a_server_is_written_under_the_part_name_servers_were_tested_with() {
+    assert_eq!(
+        part_name("bündel.zip".as_bytes()),
+        crate::app_scan::scan_part_name("bündel.zip".as_bytes())
+    );
 }
