@@ -6,6 +6,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::fuzzy::{Pattern, Scratch};
 use crate::index::store::IndexedEntry;
 use crate::locations::{Location, LocationKind};
+use crate::provider::archive;
 use crate::search::{
     self, classify_by_extension, MatchMode, SearchHit, SearchOptions, SearchQuery, SearchSummary,
 };
@@ -331,18 +332,28 @@ pub fn dir_size(path: &Path) -> u64 {
 }
 
 fn remove_contents(dir: &Path) -> Result<u64> {
-    let freed = dir_size(dir);
+    remove_contents_but(dir, |_| false)
+}
+
+fn remove_contents_but(dir: &Path, keep: impl Fn(&Path) -> bool) -> Result<u64> {
     let read = match std::fs::read_dir(dir) {
         Ok(r) => r,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(e) => return Err(e.into()),
     };
+    let mut freed = 0;
     for entry in read {
         let entry = entry?;
+        let path = entry.path();
+        if keep(&path) {
+            continue;
+        }
         if entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(entry.path())?;
+            freed += dir_size(&path);
+            std::fs::remove_dir_all(path)?;
         } else {
-            std::fs::remove_file(entry.path())?;
+            freed += entry.metadata().map_or(0, |m| m.len());
+            std::fs::remove_file(path)?;
         }
     }
     Ok(freed)
@@ -736,9 +747,12 @@ impl Core {
         let before = self.cache_sizes();
         remove_contents(&self.paths.thumbs_dir())?;
         self.forget_thumbnails();
-        remove_contents(&self.paths.cache_dir().join("archives"))?;
+        let archives = {
+            let _turn = archive::cache_turn();
+            remove_contents_but(&self.paths.cache_dir().join("archives"), archive::is_held)?
+        };
         self.dircache.clear()?;
-        Ok(before.total())
+        Ok(before.thumbnails + before.listings + archives)
     }
 
     pub fn clear_app_data(&self) -> Result<()> {
