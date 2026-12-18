@@ -5,6 +5,7 @@ import QtTest 1.0
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 QtQuick.Window {
     id: window
@@ -23,8 +24,7 @@ QtQuick.Window {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 
@@ -66,7 +66,7 @@ QtQuick.Window {
         events.mouseRelease(page, page.width - 20, y, Qt.LeftButton, Qt.NoModifier, 15)
     }
 
-    function zoomedEdgeKeepsPdf(viewer, below) {
+    function zoomedEdgeSwipeNeverLeavesPdf(viewer, below) {
         var view = named(viewer, "pdfPages")
         var pan = named(viewer, "pdfPan")
         if (!view || !pan)
@@ -107,7 +107,7 @@ QtQuick.Window {
         waitFor(function () { return viewer.document.loaded && !app.pageStack.busy }, "the PDF")
         named(viewer, "pdfPages").forceLayout()
         named(viewer, "pdfPages").positionViewAtIndex(4, ListView.Beginning)
-        zoomedEdgeKeepsPdf(viewer, below)
+        zoomedEdgeSwipeNeverLeavesPdf(viewer, below)
         if (app.pageStack.depth > 1)
             app.pageStack.pop(below, PageStackAction.Immediate)
         reachedEnd = true

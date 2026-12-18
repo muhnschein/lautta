@@ -34,11 +34,20 @@ cd "$(dirname "$0")/../../fuzz"
 rustup toolchain install nightly --profile minimal
 cargo +nightly install --locked cargo-fuzz@0.13.2
 with_limits() {
-    "$@" -timeout=30 -rss_limit_mb=2048 -malloc_limit_mb=1024 -max_len=262144
+    "$@" -timeout=30 -rss_limit_mb=2048 -malloc_limit_mb=1024 -max_len="$max_len" -detect_leaks="$detect_leaks" \
+        -entropic="$entropic"
 }
 for target in $(cargo +nightly fuzz list | pick "$part"); do
     echo "== $target"
+    case "$target" in
+        write_ops) max_len=128 detect_leaks=0 entropic=0 keep_corpus=0 ;;
+        *) max_len=262144 detect_leaks=1 entropic=1 keep_corpus=1 ;;
+    esac
     mkdir -p "corpus/$target" "seeds/$target"
     with_limits cargo +nightly fuzz run "$target" "corpus/$target" "seeds/$target" -- -max_total_time="$seconds"
-    with_limits cargo +nightly fuzz cmin "$target" "corpus/$target" --
+    if [ "$keep_corpus" = 1 ]; then
+        with_limits cargo +nightly fuzz cmin "$target" "corpus/$target" --
+    else
+        rm -rf "corpus/$target"
+    fi
 done

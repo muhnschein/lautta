@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/directory"
 import "../../qml/components/directory/PathFold.js" as PathFold
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: win
@@ -61,8 +62,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + what)
     }
 

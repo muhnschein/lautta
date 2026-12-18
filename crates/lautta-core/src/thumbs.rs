@@ -710,6 +710,7 @@ mod tests {
     use crate::provider::memory::MemoryProvider;
     use crate::provider::{Lane, Provider};
     use crate::vpath::VPath;
+    use crate::wait::eventually;
     use image::{Rgb, RgbImage, Rgba, RgbaImage};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -1813,11 +1814,12 @@ mod tests {
         }
     }
 
-    async fn settle() {
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    async fn finish_all(jobs: &ThumbJobs, gate: &Notify, loc: &str) {
+        eventually("every job done", || {
+            gate.notify_waiters();
+            jobs.running(loc) + jobs.queued(loc) == 0
+        })
+        .await;
     }
 
     fn started(p: &Probe) -> Vec<String> {
@@ -1832,22 +1834,17 @@ mod tests {
         for name in ["a", "b", "c", "d", "e"] {
             assert!(jobs.request(name, "loc", gated(&p, name, Arc::clone(&gate))));
         }
-        settle().await;
+        eventually("two started", || started(&p).len() >= 2).await;
         assert_eq!(started(&p), ["a", "b"], "the first two start at once");
         assert_eq!((jobs.running("loc"), jobs.queued("loc")), (2, 3));
         gate.notify_one();
-        settle().await;
+        eventually("a third started", || started(&p).len() >= 3).await;
         assert_eq!(
             started(&p).last().map(String::as_str),
             Some("e"),
             "the newest request goes next"
         );
-        gate.notify_waiters();
-        settle().await;
-        gate.notify_waiters();
-        settle().await;
-        gate.notify_waiters();
-        settle().await;
+        finish_all(&jobs, &gate, "loc").await;
         assert_eq!(started(&p).len(), 5);
         assert!(p.peak.load(Ordering::SeqCst) <= 2);
         assert_eq!((jobs.running("loc"), jobs.queued("loc")), (0, 0));
@@ -1865,13 +1862,11 @@ mod tests {
                 gated(&p, &format!("k{i}"), Arc::clone(&gate)),
             );
         }
-        settle().await;
+        eventually("four started", || started(&p).len() >= 4).await;
         assert_eq!((jobs.running("one"), jobs.queued("one")), (2, 1));
         assert_eq!((jobs.running("two"), jobs.queued("two")), (2, 0));
-        gate.notify_waiters();
-        settle().await;
-        gate.notify_waiters();
-        settle().await;
+        finish_all(&jobs, &gate, "one").await;
+        finish_all(&jobs, &gate, "two").await;
     }
 
     #[tokio::test]
@@ -1881,21 +1876,20 @@ mod tests {
         let gate = Arc::new(Notify::new());
         assert!(jobs.request("k", "loc", gated(&p, "k", Arc::clone(&gate))));
         assert!(!jobs.request("k", "loc", gated(&p, "dup", Arc::clone(&gate))));
-        settle().await;
+        eventually("k started", || !started(&p).is_empty()).await;
         assert!(
             !jobs.request("k", "loc", gated(&p, "dup", Arc::clone(&gate))),
             "still running"
         );
         gate.notify_waiters();
-        settle().await;
+        eventually("k done", || jobs.running("loc") == 0).await;
         assert!(
             jobs.request("k", "loc", gated(&p, "again", Arc::clone(&gate))),
             "free again"
         );
-        settle().await;
+        eventually("again started", || started(&p).len() >= 2).await;
         assert_eq!(started(&p), ["k", "again"]);
-        gate.notify_waiters();
-        settle().await;
+        finish_all(&jobs, &gate, "loc").await;
     }
 
     #[tokio::test]
@@ -1906,15 +1900,12 @@ mod tests {
         for name in ["a", "b", "c", "d"] {
             jobs.request(name, "loc", gated(&p, name, Arc::clone(&gate)));
         }
-        settle().await;
+        eventually("two started", || started(&p).len() >= 2).await;
         assert!(jobs.cancel("c"));
         assert!(!jobs.cancel("c"), "already gone");
         assert!(!jobs.cancel("never-requested"));
         assert_eq!(jobs.queued("loc"), 1);
-        gate.notify_waiters();
-        settle().await;
-        gate.notify_waiters();
-        settle().await;
+        finish_all(&jobs, &gate, "loc").await;
         assert_eq!(started(&p), ["a", "b", "d"], "c never ran");
     }
 
@@ -1926,19 +1917,17 @@ mod tests {
         for name in ["a", "b", "c"] {
             jobs.request(name, "loc", gated(&p, name, Arc::clone(&gate)));
         }
-        settle().await;
+        eventually("two started", || started(&p).len() >= 2).await;
         assert_eq!(started(&p), ["a", "b"]);
         assert!(jobs.cancel("a"));
-        settle().await;
+        eventually("a third started", || started(&p).len() >= 3).await;
         assert_eq!(
             started(&p),
             ["a", "b", "c"],
             "the waiting job took the freed slot"
         );
         assert_eq!(jobs.running("loc"), 2);
-        gate.notify_waiters();
-        settle().await;
-        assert_eq!(jobs.running("loc"), 0);
+        finish_all(&jobs, &gate, "loc").await;
     }
 
     #[tokio::test]
@@ -1949,8 +1938,7 @@ mod tests {
         jobs.request("a", "loc", gated(&p, "a", Arc::clone(&gate)));
         assert_eq!(jobs.running("loc"), 1, "started, not yet run");
         assert!(jobs.cancel("a"));
-        settle().await;
-        assert_eq!(jobs.running("loc"), 0);
+        eventually("the slot freed", || jobs.running("loc") == 0).await;
         assert!(started(&p).is_empty(), "a never ran");
     }
 
@@ -1967,7 +1955,7 @@ mod tests {
             for name in ["a", "b", "c"] {
                 jobs.request(name, "loc", gated(&p, name, Arc::clone(&gate)));
             }
-            settle().await;
+            eventually("two started", || started(&p).len() >= 2).await;
         });
         drop(rt);
         assert_eq!(started(&p), ["a", "b"], "c never ran");
@@ -1981,7 +1969,6 @@ mod tests {
             let _ = tx.send(42);
         });
         assert_eq!(rx.await.unwrap(), 42);
-        settle().await;
-        assert_eq!(jobs.running("loc"), 0);
+        eventually("the slot freed", || jobs.running("loc") == 0).await;
     }
 }

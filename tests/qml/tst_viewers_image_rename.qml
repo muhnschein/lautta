@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -128,8 +129,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         listing.createFolder("ViewerRename")
-        for (var i = 0; i < 200 && listing.indexOf(listing.uri + "ViewerRename") < 0; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return listing.indexOf(listing.uri + "ViewerRename") >= 0 })
         if (listing.indexOf(listing.uri + "ViewerRename") < 0)
             console.error("FAILED: folder ViewerRename not made")
         if (!(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a.jpg")

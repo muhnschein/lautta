@@ -10,13 +10,17 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check cover-lanes-check changelog-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths clippy-report rpm check-rpm clean
+.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths clippy-report rpm check-rpm clean
 
-check: fmt-check comments-check cover-lanes-check changelog-check translations-check clippy test
+check: fmt-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check translations-check clippy test
 
 comments-check:
 	python3 tools/no_comments_test.py
 	python3 tools/no_comments.py
+
+waits-check:
+	python3 tools/test_waits_test.py
+	python3 tools/test_waits.py
 
 cover-lanes-check:
 	python3 tools/cover_lanes_test.py
@@ -25,6 +29,11 @@ cover-lanes-check:
 changelog-check:
 	python3 tools/changelog_test.py
 	python3 tools/changelog.py --check
+
+fuzz-pin-check:
+	@pin() { grep -o 'muhnschein/netvfs", rev = "[0-9a-f]*"' "$$1"; }; \
+	test -n "$$(pin Cargo.toml)" && test "$$(pin Cargo.toml)" = "$$(pin fuzz/Cargo.toml)" || \
+		{ echo "fuzz-pin-check: fuzz/Cargo.toml pins another netvfs-bridge-proto than Cargo.toml"; exit 1; }
 
 fmt-check:
 	$(CARGO) fmt --all -- --check
@@ -45,6 +54,7 @@ coverage:
 	mkdir -p coverage
 	QT_QPA_PLATFORM=offscreen $(CARGO) llvm-cov --workspace $(HOST_FEATURES) --lcov --output-path coverage/lcov.info
 	python3 -m coverage run --data-file=coverage/python.data --include='tools/*' tools/no_comments_test.py
+	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/test_waits_test.py
 	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/cover_lanes_test.py
 	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/changelog_test.py
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml

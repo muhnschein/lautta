@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -13,11 +14,8 @@ Item {
             console.error("FAILED: " + what)
     }
 
-    function wait(ms) { tools.pump(ms) }
-
     function until(cond, what) {
-        for (var i = 0; i < 400 && !cond(); ++i)
-            tools.pump(25)
+        Wait.until(tools.pump, cond)
         check(cond(), "timed out waiting for " + what)
     }
 
@@ -106,7 +104,7 @@ Item {
         counts.requestCount(root.base + "nothing")
         counts.requestCount("lautta://user-documents/Mixed")
         counts.requestCount("garbage")
-        wait(300)
+        tools.pump(300)
         check(row("fresh.txt") !== null && row("fresh.txt").items === -1, "a file has no count")
         check(counts.count === 4, "nothing else appeared: " + counts.count)
         check(root.changes === before, "nothing was counted for them: " + (root.changes - before))
@@ -134,11 +132,11 @@ Item {
         check(row("Mixed").items === 3, "the folder was counted again: " + row("Mixed").items)
     }
 
-    function testAskingAgain() {
+    function testAskingAgainChangesNothing() {
         var before = root.changes
         for (var i = 0; i < 3; ++i)
             counts.requestCount(root.base + "Mixed")
-        wait(300)
+        tools.pump(300)
         check(root.changes === before, "asking again changed " + (root.changes - before) + " times")
         check(row("Mixed").items === 3, "the count stands: " + row("Mixed").items)
     }
@@ -212,7 +210,7 @@ Item {
         testNotFolders()
         testHiddenFiles()
         testChangedFolder()
-        testAskingAgain()
+        testAskingAgainChangesNothing()
         testHugeFolder()
         testOtherFolder()
         testSameStampElsewhere()

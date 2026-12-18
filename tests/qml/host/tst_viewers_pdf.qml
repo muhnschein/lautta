@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/viewers/PdfText.js" as PdfText
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -16,19 +17,15 @@ Item {
     }
 
     function settle(item) {
-        for (var i = 0; i < 600 && item.status === Image.Loading; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return item.status !== Image.Loading })
     }
 
     function loaded(d) {
-        tools.pump(50)
-        for (var i = 0; i < 600 && d.loading; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return !d.loading })
     }
 
     function searched(d) {
-        for (var i = 0; i < 600 && d.searching; ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return !d.searching })
     }
 
     ViewerTools { id: tools }
@@ -120,11 +117,11 @@ Item {
         check(other.lastPage === -1, "no position yet: " + other.lastPage)
         check(!other.rememberPage(7) && !other.rememberPage(2) && !other.rememberPage(-1), "only pages it has are kept")
         check(other.rememberPage(1), "page 2 is kept")
-        for (var r = 0; r < 60 && other.lastPage !== 1; ++r) {
-            tools.pump(100)
+        Wait.until(tools.pump, function () {
             other.reload()
             loaded(other)
-        }
+            return other.lastPage === 1
+        })
         check(other.lastPage === 1, "position kept: " + other.lastPage)
 
         other.uri = "lautta://user-documents/secret.pdf"
@@ -143,9 +140,7 @@ Item {
         check(other.problem === "encrypted" && !other.wrongPassword, "the password is not kept")
 
         check(JSON.stringify(JSON.parse(doc.outline)) === "[]", "no outline: " + doc.outline)
-        linked.requestLinks(0)
-        tools.pump(100)
-        check(linked.got[0] === undefined, "no links before loading")
+        noLinksBeforeLoading()
         linked.uri = "lautta://user-documents/linked.pdf"
         loaded(linked)
         check(JSON.stringify(JSON.parse(linked.outline))
@@ -155,8 +150,7 @@ Item {
         linked.requestLinks(1)
         linked.requestLinks(2)
         linked.requestLinks(-1)
-        for (var l = 0; l < 600 && (linked.got[0] === undefined || linked.got[1] === undefined); ++l)
-            tools.pump(50)
+        Wait.until(tools.pump, function () { return linked.got[0] !== undefined && linked.got[1] !== undefined })
         var links = linked.got[0] || []
         check(links.length === 2, "two links: " + JSON.stringify(links))
         check(links.length === 2 && links[0].page === 1 && links[0].top === 0.5 && links[0].uri === ""
@@ -167,16 +161,31 @@ Item {
               "web link: " + JSON.stringify(links[1]))
         check(JSON.stringify(linked.got[1]) === "[]", "no links on page 2")
         check(linked.got[2] === undefined && linked.got[-1] === undefined, "no such page")
+        linksOfTheFileBeforeNeverCome()
+
+        closingTests()
+        searchTests()
+        reachedEnd = true
+    }
+
+    function noLinksBeforeLoading() {
+        linked.requestLinks(0)
+        tools.pump(100)
+        check(linked.got[0] === undefined, "no links before loading")
+    }
+
+    function linksOfTheFileBeforeNeverCome() {
         linked.got = {}
         linked.requestLinks(0)
         linked.uri = pdf
         loaded(linked)
         tools.pump(200)
         check(linked.got[0] === undefined, "links of the file before are dropped")
+    }
 
-        closingTests()
-        searchTests()
-        reachedEnd = true
+    function lateResultsOfAStoppedSearchNeverCount() {
+        tools.pump(300)
+        check(found.searchedPages === 0 && found.hitCount === 0, "late results are ignored: " + found.searchedPages)
     }
 
     function closingTests() {
@@ -193,12 +202,12 @@ Item {
         settle(shown)
         check(shown.status === Image.Ready, "a page of the open PDF: " + shown.status)
         viewer.destroy()
-        for (var i = 0; i < 100 && shown.status !== Image.Error; ++i) {
-            tools.pump(50)
+        Wait.until(tools.pump, function () {
             shown.source = ""
             shown.source = page
             settle(shown)
-        }
+            return shown.status === Image.Error
+        })
         check(shown.status === Image.Error, "a closed PDF is let go: " + shown.status)
         shown.destroy()
     }
@@ -247,8 +256,7 @@ Item {
         found.search("lautta", 0)
         found.stopSearch()
         check(!found.searching && found.hitCount === 0, "stopped")
-        tools.pump(300)
-        check(found.searchedPages === 0 && found.hitCount === 0, "late results are ignored: " + found.searchedPages)
+        lateResultsOfAStoppedSearchNeverCount()
 
         found.search("river", 0)
         found.search("the end", 0)

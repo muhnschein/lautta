@@ -21,7 +21,7 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   fuzz:
-    name: Fuzz file readers (${{ matrix.part }}/3)
+    name: Fuzz file readers and operations (${{ matrix.part }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     strategy:

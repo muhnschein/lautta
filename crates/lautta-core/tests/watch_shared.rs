@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod wait;
+
 use lautta_core::app::Core;
 use lautta_core::locations::LocationRegistry;
 use lautta_core::paths::AppPaths;
 use lautta_core::watch::WatchEvent;
 use std::path::Path;
 use std::time::Duration;
+use wait::eventually;
 
 fn inotify_instances() -> usize {
     std::fs::read_dir("/proc/self/fd")
@@ -27,16 +30,6 @@ fn watch_threads() -> Vec<String> {
         .collect()
 }
 
-async fn eventually(what: &str, cond: impl Fn() -> bool) {
-    for _ in 0..3000 {
-        if cond() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("timed out waiting for {what}");
-}
-
 fn asleep(task: &str) -> bool {
     let stat = std::fs::read_to_string(Path::new(task).join("stat")).unwrap();
     stat.rsplit_once(") ")
@@ -53,7 +46,7 @@ fn context_switches(task: &str) -> u64 {
 }
 
 #[tokio::test]
-async fn open_folders_share_one_inotify_instance_and_an_idle_thread() {
+async fn open_folders_share_one_inotify_instance_whose_idle_threads_never_wake() {
     let home = tempfile::tempdir().unwrap();
     let paths = AppPaths::new(home.path());
     let media = home.path().join("media");

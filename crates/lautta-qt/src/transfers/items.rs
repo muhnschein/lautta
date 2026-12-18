@@ -346,6 +346,7 @@ mod tests {
             temp_name: None,
             attempts: 0,
             error: error.map(str::to_owned),
+            placed: false,
         }
     }
 

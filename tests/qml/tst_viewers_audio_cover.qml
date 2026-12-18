@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: window
@@ -11,8 +12,7 @@ ApplicationWindow {
     ViewerTools { id: tools }
 
     function waitFor(done, what) {
-        for (var i = 0; i < 200 && !done(); ++i)
-            tools.pump(50)
+        Wait.until(tools.pump, done)
         if (!done())
             console.error("FAILED: timed out waiting for " + what)
         return done()

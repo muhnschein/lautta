@@ -901,6 +901,7 @@ impl Inner {
                         temp_name,
                         fresh: false,
                         children_planned: false,
+                        placed: false,
                     },
                 )
                 .await;
@@ -965,9 +966,7 @@ impl Inner {
                 (TransferState::Waiting(cur), Some(r)) if cur != r && cur != WaitReason::Question => {
                     self.set_state(st, id, TransferState::Waiting(r))
                 }
-                (TransferState::Waiting(cur), None) if cur != WaitReason::Question => {
-                    self.set_state(st, id, TransferState::Queued)
-                }
+                (TransferState::Waiting(_), None) => self.leave_wait(st, id),
                 _ => Ok(()),
             };
             if let Err(e) = outcome {
@@ -975,6 +974,20 @@ impl Inner {
             }
         }
         self.pump(st);
+    }
+
+    fn leave_wait(self: &Arc<Self>, st: &mut State, id: TransferId) -> Result<()> {
+        let asking = st.live.get(&id).is_some_and(|l| l.t.questions().next().is_some());
+        let to = if asking {
+            TransferState::Waiting(WaitReason::Question)
+        } else {
+            TransferState::Queued
+        };
+        if st.live.get(&id).is_some_and(|l| l.t.state != to) {
+            self.set_state(st, id, to)?;
+        }
+        self.maybe_finish(st, id);
+        Ok(())
     }
 
     fn renumber(&self, st: &mut State) {
@@ -1380,7 +1393,7 @@ impl Inner {
         if !due {
             return;
         }
-        if let Err(e) = self.set_state(&mut st, id, TransferState::Queued) {
+        if let Err(e) = self.leave_wait(&mut st, id) {
             log::debug!("try again {id}: {e}");
         }
         self.pump(&mut st);
@@ -1474,8 +1487,27 @@ impl Inner {
         st.sched.requeue(id, [(seq, barrier)]);
     }
 
+    fn mark_placed(&self, pick: ItemRef) {
+        let mut st = self.lock();
+        let Some(live) = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq)) else {
+            return;
+        };
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
+            item.placed = true;
+        }
+        self.write_item(live, pick.seq);
+    }
+
+    fn placed(&self, pick: ItemRef) -> bool {
+        let st = self.lock();
+        st.live
+            .get(&pick.transfer)
+            .and_then(|l| l.t.items.get(pick.seq as usize))
+            .is_some_and(|i| i.placed)
+    }
+
     fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
-        let (plan, temp_name, fresh, children_planned, op, options) = {
+        let (plan, temp_name, fresh, placed, children_planned, op, options) = {
             let mut st = self.lock();
             let live = st.live.get_mut(&pick.transfer)?;
             let item = live.t.items.get_mut(pick.seq as usize)?;
@@ -1490,6 +1522,7 @@ impl Inner {
                 item.plan.clone(),
                 item.temp_name.clone().unwrap_or_default(),
                 fresh,
+                item.placed,
                 live.t
                     .items
                     .get(pick.seq as usize + 1)
@@ -1514,6 +1547,8 @@ impl Inner {
             Arc::new(move |done, _| inner.on_progress(pick.transfer, pick.seq, done));
         let inner = self.clone();
         let commit = Arc::new(move |on| inner.commit(pick, on));
+        let inner = self.clone();
+        let mark_placed = Arc::new(move || inner.mark_placed(pick));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
@@ -1525,6 +1560,7 @@ impl Inner {
             trasher: self.deps.trasher.clone(),
             progress,
             commit,
+            placed: mark_placed,
         };
         Some(Prepared {
             env,
@@ -1533,6 +1569,7 @@ impl Inner {
                 temp_name,
                 fresh,
                 children_planned,
+                placed,
             },
         })
     }
@@ -1551,6 +1588,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
+        job.placed = inner.placed(pick);
         match inner.on_result(pick, &mut job, res, attempt) {
             Next::Stop => return,
             Next::Rerun => {}
@@ -1671,6 +1709,7 @@ mod tests {
                 temp_name: Vec::new(),
                 fresh: false,
                 children_planned: false,
+                placed: false,
             };
             tokio::spawn(async move {
                 assert!(!inner.commit(pick, true), "commit");

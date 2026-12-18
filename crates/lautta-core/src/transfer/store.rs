@@ -341,6 +341,7 @@ fn read_item(r: &Row<'_>) -> Result<TransferItem> {
         temp_name: r.get(8)?,
         attempts: r.get(10)?,
         error: r.get(11)?,
+        placed: extra.placed,
     })
 }
 
@@ -397,6 +398,7 @@ mod tests {
         .unwrap();
         assert_eq!(extra.mtime_ms, Some(5));
         assert!(!extra.keep_source);
+        assert!(!extra.placed);
     }
 
     #[test]
@@ -412,6 +414,7 @@ mod tests {
         t.items[0].temp_name = Some(b".x.lautta-1.part".to_vec());
         t.items[0].committed = 4;
         t.items[0].attempts = 3;
+        t.items[0].placed = true;
         t.items[0].error = Some("boom".into());
         t.state = TransferState::Waiting(crate::transfer::WaitReason::Volume);
         t.options.verify_checksums = true;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Lautta 1.0
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -35,8 +36,7 @@ Item {
     }
 
     function waitIdle() {
-        for (var i = 0; i < 3000 && model.running; ++i)
-            support.spin(10)
+        Wait.until(support.spin, function () { return !model.running })
         check(!model.running, "search finished")
     }
 

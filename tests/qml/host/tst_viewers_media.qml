@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/ErrorText.js" as ErrorText
 import "../../../qml/components/viewers"
+import "../wait.js" as Wait
 
 Item {
     id: root
@@ -14,8 +15,7 @@ Item {
     }
 
     function until(done) {
-        for (var i = 0; i < 1200 && !done(); ++i)
-            tools.pump(25)
+        Wait.until(tools.pump, done)
     }
 
     ViewerTools { id: tools }
@@ -25,6 +25,11 @@ Item {
     MediaSource { id: deepCopy; preferDownload: true }
     MediaPlayback { id: deep }
     MediaPlayback { id: device }
+
+    function nothingMovesTheWaitingSeekWhileStopped() {
+        tools.pump(600)
+        check(streaming.position === 5000, "nothing moves the waiting seek while stopped: " + streaming.position)
+    }
 
     Component.onCompleted: {
         check(tools.installFixture(Qt.resolvedUrl("fixtures/data.bin"), "lautta://user-documents/a.mp3"), "fixture")
@@ -60,8 +65,7 @@ Item {
         check(!streaming.playing && streaming.state === "stopped", "not playing")
         streaming.seek(5000)
         check(streaming.position === 5000, "a seek on a stopped stream waits for playback: " + streaming.position)
-        tools.pump(600)
-        check(streaming.position === 5000, "nothing moves the waiting seek while stopped: " + streaming.position)
+        nothingMovesTheWaitingSeekWhileStopped()
         check(streaming.local && streaming.mode === "stream" && !streaming.downloading,
               "a device file streams: " + streaming.local + " " + streaming.mode)
         streaming.uri = "lautta://user-documents/missing.mp3"
