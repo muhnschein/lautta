@@ -879,7 +879,12 @@ async fn compress_remote(
     let part_name = server_part_name(final_name);
     let part = dest_dir.join(&part_name)?;
     opts.writing = vec![final_name.to_vec(), part_name];
-    create_empty_part(provider, &part).await?;
+    if let Err(e) = create_empty_part(provider, &part).await {
+        if e.kind != ErrorKind::AlreadyExists {
+            remove_if_empty(provider, &part).await;
+        }
+        return Err(e);
+    }
     let mut placed = write_part(core, sources, provider, &part, &opts).await;
     if placed.is_ok() {
         placed = provider
@@ -904,6 +909,16 @@ async fn create_empty_part(provider: &dyn Provider, part: &Uri) -> Result<()> {
     provider
         .upload_from(read_end, &part.path, write_opts, no_progress())
         .await
+}
+
+async fn remove_if_empty(provider: &dyn Provider, part: &Uri) {
+    let empty = provider
+        .stat(&part.path, false, Lane::Stream)
+        .await
+        .is_ok_and(|entry| entry.size == Some(0));
+    if empty {
+        let _ = provider.remove_file(&part.path).await;
+    }
 }
 
 async fn write_part(

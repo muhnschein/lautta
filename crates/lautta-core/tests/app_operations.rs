@@ -1980,13 +1980,11 @@ async fn remote_compress_keeps_a_part_file_it_found_already_there() {
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     let other = mem.clone();
-    mem.call_on_next_of_any_path("upload_from", move |part| {
-        other.add_file(part, b"other upload", 0)
-    });
+    mem.call_on_next_of_any_path("upload_from", move |part| other.add_file(part, b"", 0));
     let err = compress_f_to_nas(&h).await.unwrap_err();
     assert_eq!(err.kind, ErrorKind::AlreadyExists);
     let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
-    assert_eq!(left, [b"other upload".to_vec()]);
+    assert_eq!(left, [Vec::<u8>::new()]);
 }
 
 #[tokio::test]
@@ -2002,6 +2000,20 @@ async fn remote_compress_keeps_another_writers_part_file_when_the_link_drops() {
     assert!(compress_f_to_nas(&h).await.is_err());
     let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
     assert_eq!(left, [b"other upload".to_vec()]);
+}
+
+#[tokio::test]
+async fn remote_compress_removes_the_empty_part_a_failed_create_left() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        server.add_file(part, b"", 0);
+        server.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
+    });
+    assert!(compress_f_to_nas(&h).await.is_err());
+    assert_eq!(mem.paths(), Vec::<String>::new());
 }
 
 #[tokio::test]
