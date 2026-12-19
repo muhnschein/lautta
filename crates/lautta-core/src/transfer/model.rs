@@ -468,37 +468,56 @@ impl Transfer {
         self.items.iter().filter(|i| i.state == ItemState::NeedsAnswer)
     }
 
+    pub fn subtree(&self, at: usize) -> std::ops::Range<usize> {
+        if self.items[at].plan.kind != Kind::Dir {
+            return at + 1..at + 1;
+        }
+        let below = self.items[at + 1..]
+            .iter()
+            .take_while(|it| self.is_below(it, &self.items[at]))
+            .count();
+        at + 1..at + 1 + below
+    }
+
     pub fn folders_with_every_file_skipped(&self) -> Vec<u32> {
-        let mut open: Vec<(usize, bool, bool)> = Vec::new();
+        let mut open: Vec<(usize, bool)> = Vec::new();
         let mut found = Vec::new();
-        let mut close = |at: usize, has_file: bool, all_skipped: bool| {
+        let close = |open: &mut Vec<(usize, bool)>, found: &mut Vec<u32>, at: usize, all_skipped: bool| {
             let dir = &self.items[at];
-            if has_file && all_skipped && dir.state == ItemState::Done {
+            let has_content = self
+                .items
+                .get(at + 1)
+                .is_some_and(|next| self.is_below(next, dir));
+            let emptied = has_content && all_skipped && dir.state == ItemState::Done;
+            if emptied {
                 found.push(dir.seq);
+            }
+            if let Some(parent) = open.last_mut() {
+                parent.1 &= emptied || dir.state == ItemState::Skipped;
             }
         };
         for (index, item) in self.items.iter().enumerate() {
-            while let Some(&(at, has_file, all_skipped)) = open.last() {
-                let root = &self.items[at].plan.src;
-                if item.plan.src.path != root.path && item.plan.src.is_inside(root) {
+            while let Some(&(at, all_skipped)) = open.last() {
+                if self.is_below(item, &self.items[at]) {
                     break;
                 }
                 open.pop();
-                close(at, has_file, all_skipped);
+                close(&mut open, &mut found, at, all_skipped);
             }
             if item.plan.kind == Kind::Dir {
-                open.push((index, false, true));
-            } else {
-                for dir in &mut open {
-                    dir.1 = true;
-                    dir.2 &= item.state == ItemState::Skipped;
-                }
+                open.push((index, true));
+            } else if let Some(parent) = open.last_mut() {
+                parent.1 &= item.state == ItemState::Skipped;
             }
         }
-        while let Some((at, has_file, all_skipped)) = open.pop() {
-            close(at, has_file, all_skipped);
+        while let Some((at, all_skipped)) = open.pop() {
+            close(&mut open, &mut found, at, all_skipped);
         }
         found
+    }
+
+    fn is_below(&self, item: &TransferItem, dir: &TransferItem) -> bool {
+        item.plan.dst.path != dir.plan.dst.path && item.plan.dst.is_inside(&dir.plan.dst)
     }
 
     pub fn landed(&self) -> Vec<Uri> {
@@ -712,6 +731,15 @@ mod tests {
             plan_item("g", "g", Kind::File, 1),
             plan_item("h", "h", Kind::Dir, 0),
             plan_item("h/y", "h/y", Kind::File, 1),
+            plan_item("k", "k", Kind::Dir, 0),
+            plan_item("k/empty", "k/empty", Kind::Dir, 0),
+            plan_item("m", "m", Kind::Dir, 0),
+            plan_item("m/new", "m/new", Kind::Dir, 0),
+            plan_item("m/z", "m/z", Kind::File, 1),
+            plan_item("links/photos", "p", Kind::Dir, 0),
+            plan_item("Pictures/me", "p/me", Kind::File, 1),
+            plan_item("other/p", "p", Kind::Dir, 0),
+            plan_item("other/p/q", "p/q", Kind::File, 1),
         ];
         let mut t = Transfer::from_plan(
             1,
@@ -732,11 +760,20 @@ mod tests {
             ItemState::Skipped,
             ItemState::Failed,
             ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Done,
         ];
         for (seq, s) in states.into_iter().enumerate() {
             t.set_item_state(u32::try_from(seq).unwrap(), s);
         }
-        assert_eq!(t.folders_with_every_file_skipped(), vec![2, 0]);
+        assert_eq!(t.folders_with_every_file_skipped(), vec![2, 0, 11, 16]);
     }
 
     #[test]

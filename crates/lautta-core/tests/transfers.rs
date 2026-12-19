@@ -2515,3 +2515,91 @@ async fn a_move_closed_just_before_its_source_is_removed_removes_it_after_the_re
     );
     drop(hold.release);
 }
+
+#[tokio::test]
+async fn keep_both_on_a_followed_link_folder_takes_its_files_to_the_new_name() {
+    use lautta_core::ops::plan::{PlanOptions, Planner};
+    let local = MemoryProvider::default().rooted_at("/home/u");
+    local.add_symlink("Documents/links/photos", "../../Pictures");
+    local.add_file("Pictures/me.jpg", b"private", 1);
+    let r = rig_on(Db::open_in_memory().unwrap(), local, MemoryProvider::default());
+    r.remote.add_dir("d/photos");
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(r.local.clone()))
+        .with(REMOTE, Arc::new(r.remote.clone()));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let p = Planner::plan(
+        OperationKind::Copy,
+        vec![Uri::new(LOCAL, vp("Documents/links/photos"))],
+        Uri::new(REMOTE, vp("d")),
+        &resolver,
+        &PlanOptions::default(),
+        &cancel,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    let id = begin(&r, p).await;
+    let asks = || r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == 0);
+    wait::eventually("a question about the folder", asks).await;
+    r.engine.answer(id, 0, ConflictChoice::KeepBoth, false).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("d/photos 2/me.jpg").unwrap(), b"private");
+    assert!(!r.remote.exists("d/photos/me.jpg"));
+}
+
+#[tokio::test]
+async fn a_merged_folder_whose_only_folder_was_skipped_counts_as_skipped() {
+    let r = rig();
+    r.local.add_dir("d/empty");
+    r.remote.add_dir("d/empty");
+    let p = plan(
+        OperationKind::Move,
+        REMOTE,
+        vec![
+            item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+            item(LOCAL, "d/empty", REMOTE, "d/empty", Kind::Dir, 0),
+        ],
+    );
+    let id = begin(&r, p).await;
+    let asks = |seq: u32| r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == seq);
+    wait::eventually("a question about the folder", || asks(0)).await;
+    r.engine.answer(id, 0, ConflictChoice::Merge, false).unwrap();
+    wait::eventually("a question about the inner folder", || asks(1)).await;
+    r.engine.answer(id, 1, ConflictChoice::Skip, false).unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_total, s.items_skipped),
+        (TransferState::Completed, 2, 2)
+    );
+    assert!(r.local.exists("d/empty"), "nothing moved");
+}
+
+#[tokio::test]
+async fn a_merged_folder_that_gained_a_new_empty_folder_still_counts_as_moved() {
+    let r = rig();
+    r.local.add_dir("d/new");
+    r.local.add_file("d/a", b"new!!", 1);
+    r.remote.add_file("d/a", b"old!!", 1);
+    let p = plan(
+        OperationKind::Move,
+        REMOTE,
+        vec![
+            item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+            item(LOCAL, "d/a", REMOTE, "d/a", Kind::File, 5),
+            item(LOCAL, "d/new", REMOTE, "d/new", Kind::Dir, 0),
+        ],
+    );
+    let id = begin(&r, p).await;
+    let asks = |seq: u32| r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == seq);
+    wait::eventually("a question about the folder", || asks(0)).await;
+    r.engine.answer(id, 0, ConflictChoice::Merge, false).unwrap();
+    wait::eventually("a question about its file", || asks(1)).await;
+    r.engine.answer(id, 1, ConflictChoice::Skip, false).unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_total, s.items_skipped),
+        (TransferState::Completed, 3, 1)
+    );
+    assert!(r.remote.exists("d/new"));
+}

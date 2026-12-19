@@ -1293,7 +1293,7 @@ impl Inner {
             return false;
         };
         let old = live.t.items[pick.seq as usize].plan.dst.clone();
-        let root = live.t.items[pick.seq as usize].plan.src.clone();
+        let below = live.t.subtree(pick.seq as usize);
         let mut touched = vec![pick.seq];
         for item in &mut live.t.items {
             if item.seq == pick.seq {
@@ -1308,11 +1308,7 @@ impl Inner {
                 job.plan = item.plan.clone();
                 job.temp_name = item.temp_name.clone().unwrap_or_default();
                 job.fresh = true;
-            } else if item.state == ItemState::Pending
-                && item.plan.src.path != root.path
-                && item.plan.src.is_inside(&root)
-                && item.plan.dst.is_inside(&old)
-            {
+            } else if item.state == ItemState::Pending && below.contains(&(item.seq as usize)) {
                 let rel = item.plan.dst.path.strip_prefix(&old.path).unwrap_or_default();
                 item.plan.dst = Uri::new(new_dst.location.clone(), new_dst.path.join_path(&rel));
                 touched.push(item.seq);
