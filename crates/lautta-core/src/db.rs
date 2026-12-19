@@ -161,6 +161,10 @@ const MIGRATIONS: &[&str] = &[
     "#,
     r#"
     ALTER TABLE transfers ADD COLUMN items_skipped INTEGER NOT NULL DEFAULT 0;
+    UPDATE transfers SET items_skipped = (
+        SELECT COUNT(*) FROM transfer_items
+        WHERE transfer_items.transfer_id = transfers.id AND transfer_items.state = 'skipped'
+    );
     "#,
 ];
 
@@ -499,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn transfers_from_before_skip_counts_have_none_skipped() {
+    fn transfers_from_before_skip_counts_count_their_skipped_items() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.db");
         let before = index_of("items_skipped");
@@ -515,6 +519,14 @@ mod tests {
                 [],
             )
             .unwrap();
+            for (seq, state) in ["skipped", "done", "skipped"].iter().enumerate() {
+                c.execute(
+                    "INSERT INTO transfer_items(transfer_id,seq,src_uri,dst_uri,kind,state) \
+                     VALUES (1,?,'lautta://l/a','lautta://l/b','file',?)",
+                    rusqlite::params![seq as i64, state],
+                )
+                .unwrap();
+            }
         }
         let db = Db::open(&path).unwrap();
         assert_eq!(db.version().unwrap(), SCHEMA_VERSION);
@@ -524,7 +536,7 @@ mod tests {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .unwrap();
-        assert_eq!((total, skipped), (3, 0));
+        assert_eq!((total, skipped), (3, 2));
     }
 
     #[test]

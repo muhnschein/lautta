@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod wait;
+
 use lautta_core::db::Db;
 use lautta_core::entry::Entry;
 use lautta_core::entry::{cap, Capabilities, Kind};
@@ -1762,6 +1764,109 @@ async fn a_folder_item_is_saved_as_started_before_its_folder_is_made() {
     let id = begin(&r, p).await;
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(*saved.lock().unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn keep_both_on_a_running_folder_leaves_a_same_named_folder_where_it_was() {
+    let r = rig();
+    r.local.add_file("x/Camera/a", b"aaaaa", 1);
+    r.local.add_file("y/Camera/b", b"bbbbb", 1);
+    r.remote.add_dir("dst/Camera");
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "x/Camera", REMOTE, "dst/Camera", Kind::Dir, 0),
+            item(LOCAL, "x/Camera/a", REMOTE, "dst/Camera/a", Kind::File, 5),
+            item(LOCAL, "y/Camera", REMOTE, "dst/Camera", Kind::Dir, 0),
+            item(LOCAL, "y/Camera/b", REMOTE, "dst/Camera/b", Kind::File, 5),
+        ],
+    );
+    let id = begin(&r, p).await;
+    let asks = |seq: u32| r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == seq);
+    wait::eventually("a question about the first folder", || asks(0)).await;
+    r.engine.answer(id, 0, ConflictChoice::KeepBoth, false).unwrap();
+    wait::eventually("a question about the second folder", || asks(2)).await;
+    let items = r.engine.items(id).unwrap();
+    let dsts: Vec<String> = items[2..].iter().map(|i| i.plan.dst.path.display()).collect();
+    assert_eq!(dsts, ["dst/Camera", "dst/Camera/b"]);
+    r.engine.answer(id, 2, ConflictChoice::Merge, false).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("dst/Camera 2/a").unwrap(), b"aaaaa");
+    assert_eq!(r.remote.read_file("dst/Camera/b").unwrap(), b"bbbbb");
+    assert!(!r.remote.exists("dst/Camera 2/b"));
+}
+
+#[tokio::test]
+async fn a_merged_folder_whose_files_were_all_skipped_counts_as_skipped() {
+    let r = rig();
+    r.local.add_file("d/a", b"new!!", 1);
+    r.remote.add_file("d/a", b"old!!", 1);
+    let p = plan(
+        OperationKind::Move,
+        REMOTE,
+        vec![
+            item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+            item(LOCAL, "d/a", REMOTE, "d/a", Kind::File, 5),
+        ],
+    );
+    let id = begin(&r, p).await;
+    let asks = |seq: u32| r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == seq);
+    wait::eventually("a question about the folder", || asks(0)).await;
+    r.engine.answer(id, 0, ConflictChoice::Merge, false).unwrap();
+    wait::eventually("a question about its file", || asks(1)).await;
+    r.engine.answer(id, 1, ConflictChoice::Skip, false).unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_total, s.items_skipped),
+        (TransferState::Completed, 2, 2)
+    );
+    assert!(r.local.exists("d/a"), "nothing moved");
+    assert_eq!(r.remote.read_file("d/a").unwrap(), b"old!!");
+}
+
+#[tokio::test]
+async fn a_failed_task_retried_after_the_update_keeps_its_earlier_skips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lautta.db");
+    let r = rig_on(
+        Db::open(&path).unwrap(),
+        MemoryProvider::default(),
+        MemoryProvider::default(),
+    );
+    r.local.add_file("bad", b"12345", 1);
+    r.local.add_file("keep", b"new!!", 1);
+    r.remote.add_file("keep", b"old!!", 1);
+    for _ in 0..4 {
+        r.local.fail_next("stat", "bad", Error::kind(ErrorKind::TimedOut));
+    }
+    let items = vec![
+        item(LOCAL, "bad", REMOTE, "bad", Kind::File, 5),
+        item(LOCAL, "keep", REMOTE, "keep", Kind::File, 5),
+    ];
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
+    let asks = || r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == 1);
+    wait::eventually("a question about keep", asks).await;
+    r.engine.answer(id, 1, ConflictChoice::Skip, false).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    r.engine.flush().await;
+    r.db.lock()
+        .execute_batch(&format!(
+            "ALTER TABLE transfers DROP COLUMN items_skipped; PRAGMA user_version = {};",
+            lautta_core::db::SCHEMA_VERSION - 1
+        ))
+        .unwrap();
+
+    let r2 = rig_on(Db::open(&path).unwrap(), r.local.clone(), r.remote.clone());
+    r2.engine.load(false).await.unwrap();
+    r2.engine.retry_failed(id).unwrap();
+    let s = settled(&r2.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_done, s.items_skipped),
+        (TransferState::Completed, 2, 1)
+    );
+    assert_eq!(r2.remote.read_file("bad").unwrap(), b"12345");
+    assert_eq!(r2.remote.read_file("keep").unwrap(), b"old!!");
 }
 
 #[tokio::test]

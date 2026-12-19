@@ -468,6 +468,39 @@ impl Transfer {
         self.items.iter().filter(|i| i.state == ItemState::NeedsAnswer)
     }
 
+    pub fn folders_with_every_file_skipped(&self) -> Vec<u32> {
+        let mut open: Vec<(usize, bool, bool)> = Vec::new();
+        let mut found = Vec::new();
+        let mut close = |at: usize, has_file: bool, all_skipped: bool| {
+            let dir = &self.items[at];
+            if has_file && all_skipped && dir.state == ItemState::Done {
+                found.push(dir.seq);
+            }
+        };
+        for (index, item) in self.items.iter().enumerate() {
+            while let Some(&(at, has_file, all_skipped)) = open.last() {
+                let root = &self.items[at].plan.src;
+                if item.plan.src.path != root.path && item.plan.src.is_inside(root) {
+                    break;
+                }
+                open.pop();
+                close(at, has_file, all_skipped);
+            }
+            if item.plan.kind == Kind::Dir {
+                open.push((index, false, true));
+            } else {
+                for dir in &mut open {
+                    dir.1 = true;
+                    dir.2 &= item.state == ItemState::Skipped;
+                }
+            }
+        }
+        while let Some((at, has_file, all_skipped)) = open.pop() {
+            close(at, has_file, all_skipped);
+        }
+        found
+    }
+
     pub fn landed(&self) -> Vec<Uri> {
         let mut out: Vec<Uri> = self
             .items
@@ -663,6 +696,47 @@ mod tests {
         let s = t.summary();
         assert_eq!((s.id, s.items_done, s.items_skipped, s.bytes_done), (7, 2, 1, 10));
         assert_eq!(default_title(OperationKind::Delete, 1), "Delete 1 item");
+    }
+
+    #[test]
+    fn only_folders_whose_every_file_was_skipped_are_found() {
+        let items = vec![
+            plan_item("d", "d", Kind::Dir, 0),
+            plan_item("d/a", "d/a", Kind::File, 1),
+            plan_item("d/sub", "d/sub", Kind::Dir, 0),
+            plan_item("d/sub/b", "d/sub/b", Kind::File, 1),
+            plan_item("e", "e", Kind::Dir, 0),
+            plan_item("e/c", "e/c", Kind::File, 1),
+            plan_item("e/x", "e/x", Kind::File, 1),
+            plan_item("empty", "empty", Kind::Dir, 0),
+            plan_item("g", "g", Kind::File, 1),
+            plan_item("h", "h", Kind::Dir, 0),
+            plan_item("h/y", "h/y", Kind::File, 1),
+        ];
+        let mut t = Transfer::from_plan(
+            1,
+            plan(OperationKind::Move, items),
+            "t",
+            TransferOptions::default(),
+            0,
+        );
+        let states = [
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Failed,
+            ItemState::Skipped,
+        ];
+        for (seq, s) in states.into_iter().enumerate() {
+            t.set_item_state(u32::try_from(seq).unwrap(), s);
+        }
+        assert_eq!(t.folders_with_every_file_skipped(), vec![2, 0]);
     }
 
     #[test]
