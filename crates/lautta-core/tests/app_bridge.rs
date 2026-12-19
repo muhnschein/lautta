@@ -218,7 +218,13 @@ async fn a_file_the_level_hides_is_kept_beside_the_copy() {
     let Started::Transfer(id) = started.map_err(|e| format!("{e:?}")).unwrap() else {
         panic!("no conflict the user could see")
     };
-    let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        core.engine.wait_for(id, |s| s.state.is_finished()),
+    )
+    .await
+    .expect("the upload finishes")
+    .unwrap();
     assert_eq!(done.state, TransferState::Completed);
     assert_eq!(
         fake.file("account:1", b"photos/a.jpg").as_deref(),

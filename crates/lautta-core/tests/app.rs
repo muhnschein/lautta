@@ -113,12 +113,13 @@ async fn favourites_follow_moves() {
     let Started::Transfer(id) = started else {
         panic!("small plans start at once")
     };
-    let done = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        h.core.engine.wait_for(id, |s| s.state.is_finished()),
+    )
+    .await
+    .expect("the move finishes")
+    .unwrap();
     assert_eq!(done.state, TransferState::Completed);
     let favourites = h.core.favourites.list().unwrap();
     assert_eq!(favourites.len(), 1);
