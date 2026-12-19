@@ -2858,5 +2858,12 @@
             <numerusform>%n andre elementer flyttes til papirkurven.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n hoppet over</numerusform>
+            <numerusform>%n hoppet over</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

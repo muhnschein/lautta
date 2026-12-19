@@ -287,6 +287,7 @@ pub struct TransferSummary {
     pub items_total: u64,
     pub items_done: u64,
     pub items_failed: u64,
+    pub items_skipped: u64,
     pub error: Option<String>,
     pub options: TransferOptions,
 }
@@ -306,6 +307,7 @@ pub struct Transfer {
     pub items_total: u64,
     pub items_done: u64,
     pub items_failed: u64,
+    pub items_skipped: u64,
     pub error: Option<String>,
     pub options: TransferOptions,
     pub items: Vec<TransferItem>,
@@ -366,6 +368,7 @@ impl Transfer {
             items_total: 0,
             items_done: 0,
             items_failed: 0,
+            items_skipped: 0,
             error: None,
             options,
             items,
@@ -393,6 +396,11 @@ impl Transfer {
             .filter(|i| matches!(i.state, ItemState::Done | ItemState::Skipped))
             .count() as u64;
         self.items_failed = self.items.iter().filter(|i| i.state == ItemState::Failed).count() as u64;
+        self.items_skipped = self
+            .items
+            .iter()
+            .filter(|i| i.state == ItemState::Skipped)
+            .count() as u64;
         self.bytes_total = self
             .items
             .iter()
@@ -417,6 +425,8 @@ impl Transfer {
         self.items_done = (self.items_done + u64::from(done(to))).saturating_sub(u64::from(done(from)));
         self.items_failed = (self.items_failed + u64::from(to == ItemState::Failed))
             .saturating_sub(u64::from(from == ItemState::Failed));
+        self.items_skipped = (self.items_skipped + u64::from(to == ItemState::Skipped))
+            .saturating_sub(u64::from(from == ItemState::Skipped));
         if to == ItemState::Skipped {
             self.bytes_total = self.bytes_total.saturating_sub(size);
         } else if from == ItemState::Skipped {
@@ -444,6 +454,7 @@ impl Transfer {
             items_total: self.items_total,
             items_done: self.items_done,
             items_failed: self.items_failed,
+            items_skipped: self.items_skipped,
             error: self.error.clone(),
             options: self.options.clone(),
         }
@@ -455,6 +466,58 @@ impl Transfer {
 
     pub fn questions(&self) -> impl Iterator<Item = &TransferItem> {
         self.items.iter().filter(|i| i.state == ItemState::NeedsAnswer)
+    }
+
+    pub fn subtree(&self, at: usize) -> std::ops::Range<usize> {
+        if self.items[at].plan.kind != Kind::Dir {
+            return at + 1..at + 1;
+        }
+        let below = self.items[at + 1..]
+            .iter()
+            .take_while(|it| self.is_below(it, &self.items[at]))
+            .count();
+        at + 1..at + 1 + below
+    }
+
+    pub fn folders_with_every_file_skipped(&self) -> Vec<u32> {
+        let mut open: Vec<(usize, bool)> = Vec::new();
+        let mut found = Vec::new();
+        let close = |open: &mut Vec<(usize, bool)>, found: &mut Vec<u32>, at: usize, all_skipped: bool| {
+            let dir = &self.items[at];
+            let has_content = self
+                .items
+                .get(at + 1)
+                .is_some_and(|next| self.is_below(next, dir));
+            let emptied = has_content && all_skipped && dir.state == ItemState::Done;
+            if emptied {
+                found.push(dir.seq);
+            }
+            if let Some(parent) = open.last_mut() {
+                parent.1 &= emptied || dir.state == ItemState::Skipped;
+            }
+        };
+        for (index, item) in self.items.iter().enumerate() {
+            while let Some(&(at, all_skipped)) = open.last() {
+                if self.is_below(item, &self.items[at]) {
+                    break;
+                }
+                open.pop();
+                close(&mut open, &mut found, at, all_skipped);
+            }
+            if item.plan.kind == Kind::Dir {
+                open.push((index, true));
+            } else if let Some(parent) = open.last_mut() {
+                parent.1 &= item.state == ItemState::Skipped;
+            }
+        }
+        while let Some((at, all_skipped)) = open.pop() {
+            close(&mut open, &mut found, at, all_skipped);
+        }
+        found
+    }
+
+    fn is_below(&self, item: &TransferItem, dir: &TransferItem) -> bool {
+        item.plan.dst.path != dir.plan.dst.path && item.plan.dst.is_inside(&dir.plan.dst)
     }
 
     pub fn landed(&self) -> Vec<Uri> {
@@ -640,12 +703,77 @@ mod tests {
         t.items[1].state = ItemState::Failed;
         t.recount();
         assert_eq!(
-            (t.items_done, t.items_failed, t.bytes_total, t.bytes_done),
-            (2, 1, 10, 10)
+            (
+                t.items_done,
+                t.items_failed,
+                t.items_skipped,
+                t.bytes_total,
+                t.bytes_done
+            ),
+            (2, 1, 1, 10, 10)
         );
         let s = t.summary();
-        assert_eq!((s.id, s.items_done, s.bytes_done), (7, 2, 10));
+        assert_eq!((s.id, s.items_done, s.items_skipped, s.bytes_done), (7, 2, 1, 10));
         assert_eq!(default_title(OperationKind::Delete, 1), "Delete 1 item");
+    }
+
+    #[test]
+    fn only_folders_whose_every_file_was_skipped_are_found() {
+        let items = vec![
+            plan_item("d", "d", Kind::Dir, 0),
+            plan_item("d/a", "d/a", Kind::File, 1),
+            plan_item("d/sub", "d/sub", Kind::Dir, 0),
+            plan_item("d/sub/b", "d/sub/b", Kind::File, 1),
+            plan_item("e", "e", Kind::Dir, 0),
+            plan_item("e/c", "e/c", Kind::File, 1),
+            plan_item("e/x", "e/x", Kind::File, 1),
+            plan_item("empty", "empty", Kind::Dir, 0),
+            plan_item("g", "g", Kind::File, 1),
+            plan_item("h", "h", Kind::Dir, 0),
+            plan_item("h/y", "h/y", Kind::File, 1),
+            plan_item("k", "k", Kind::Dir, 0),
+            plan_item("k/empty", "k/empty", Kind::Dir, 0),
+            plan_item("m", "m", Kind::Dir, 0),
+            plan_item("m/new", "m/new", Kind::Dir, 0),
+            plan_item("m/z", "m/z", Kind::File, 1),
+            plan_item("links/photos", "p", Kind::Dir, 0),
+            plan_item("Pictures/me", "p/me", Kind::File, 1),
+            plan_item("other/p", "p", Kind::Dir, 0),
+            plan_item("other/p/q", "p/q", Kind::File, 1),
+        ];
+        let mut t = Transfer::from_plan(
+            1,
+            plan(OperationKind::Move, items),
+            "t",
+            TransferOptions::default(),
+            0,
+        );
+        let states = [
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Failed,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Skipped,
+            ItemState::Done,
+            ItemState::Done,
+        ];
+        for (seq, s) in states.into_iter().enumerate() {
+            t.set_item_state(u32::try_from(seq).unwrap(), s);
+        }
+        assert_eq!(t.folders_with_every_file_skipped(), vec![2, 0, 11, 16]);
     }
 
     #[test]
@@ -683,20 +811,26 @@ mod tests {
             (1, ItemState::Failed),
         ];
         let expected = [
-            (0, 0, 60, 0),
-            (1, 0, 60, 10),
-            (2, 0, 40, 10),
-            (2, 1, 40, 10),
-            (2, 0, 40, 10),
-            (3, 0, 40, 40),
-            (2, 0, 40, 30),
-            (1, 0, 60, 30),
-            (1, 1, 60, 30),
+            (0, 0, 0, 60, 0),
+            (1, 0, 0, 60, 10),
+            (2, 0, 1, 40, 10),
+            (2, 1, 1, 40, 10),
+            (2, 0, 1, 40, 10),
+            (3, 0, 1, 40, 40),
+            (2, 0, 1, 40, 30),
+            (1, 0, 0, 60, 30),
+            (1, 1, 0, 60, 30),
         ];
         for ((seq, to), want) in steps.into_iter().zip(expected) {
             t.set_item_state(seq, to);
             assert_eq!(t.items[seq as usize].state, to);
-            let got = (t.items_done, t.items_failed, t.bytes_total, t.bytes_done);
+            let got = (
+                t.items_done,
+                t.items_failed,
+                t.items_skipped,
+                t.bytes_total,
+                t.bytes_done,
+            );
             assert_eq!(got, want, "after {seq} -> {to:?}");
             let mut fresh = t.clone();
             fresh.recount();

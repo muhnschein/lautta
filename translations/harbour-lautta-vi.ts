@@ -2798,5 +2798,11 @@
             <numerusform>%n mục còn lại sẽ được chuyển vào Thùng rác.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

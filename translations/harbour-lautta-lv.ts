@@ -2918,5 +2918,13 @@
             <numerusform>Vēl %n vienumu tiks pārvietots uz miskasti.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Izlaists: %n</numerusform>
+            <numerusform>Izlaists: %n</numerusform>
+            <numerusform>Izlaists: %n</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

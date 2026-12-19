@@ -1088,6 +1088,12 @@ impl Inner {
             return;
         };
         live.finalizer = None;
+        if matches!(live.t.kind, OperationKind::Copy | OperationKind::Move) {
+            for seq in live.t.folders_with_every_file_skipped() {
+                live.t.set_item_state(seq, ItemState::Skipped);
+                self.write_item(live, seq);
+            }
+        }
         let failed = live.t.items_failed;
         live.t.error = (failed > 0).then(|| format!("{failed} items failed"));
         let to = if failed > 0 {
@@ -1287,6 +1293,7 @@ impl Inner {
             return false;
         };
         let old = live.t.items[pick.seq as usize].plan.dst.clone();
+        let below = live.t.subtree(pick.seq as usize);
         let mut touched = vec![pick.seq];
         for item in &mut live.t.items {
             if item.seq == pick.seq {
@@ -1301,7 +1308,7 @@ impl Inner {
                 job.plan = item.plan.clone();
                 job.temp_name = item.temp_name.clone().unwrap_or_default();
                 job.fresh = true;
-            } else if item.state == ItemState::Pending && item.plan.dst.is_inside(&old) {
+            } else if item.state == ItemState::Pending && below.contains(&(item.seq as usize)) {
                 let rel = item.plan.dst.path.strip_prefix(&old.path).unwrap_or_default();
                 item.plan.dst = Uri::new(new_dst.location.clone(), new_dst.path.join_path(&rel));
                 touched.push(item.seq);

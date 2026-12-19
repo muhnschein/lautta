@@ -287,6 +287,58 @@ async fn unfinished_transfers_come_back_paused_or_resumed() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn a_finished_copy_remembers_how_many_items_were_skipped() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"new a");
+    write(&h.root.join("Documents/b.txt"), b"new b");
+    write(&h.root.join("Documents/c.txt"), b"new c");
+    write(&h.root.join("Downloads/b.txt"), b"old b");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            ["a.txt", "b.txt", "c.txt"]
+                .iter()
+                .map(|n| uri(&format!("lautta://user-documents/{n}")))
+                .collect(),
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copies start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| s.state == TransferState::Waiting(WaitReason::Question))
+        .await
+        .unwrap();
+    let asked = h.core.question_list(id).unwrap();
+    let item = u32::try_from(asked[0]["item"].as_i64().unwrap()).unwrap();
+    h.core.answer_question(id, item, "Skip", false).unwrap();
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(
+        (done.state, done.items_total, done.items_skipped),
+        (TransferState::Completed, 3, 1)
+    );
+    assert_eq!(std::fs::read(h.root.join("Downloads/b.txt")).unwrap(), b"old b");
+    h.core.engine.flush().await;
+
+    let reopened = open(&h.paths, &h.root).await;
+    reopened.start_transfers(false).await.unwrap();
+    let rows = reopened.transfer_rows(&ProgressBook::default());
+    assert_eq!(
+        (rows[0].group, rows[0].summary.items_skipped),
+        (TransferGroup::History, 1)
+    );
+}
+
 async fn finished_move(h: &Home, sources: Vec<Uri>, dest: Uri) -> TransferState {
     let started = h
         .core

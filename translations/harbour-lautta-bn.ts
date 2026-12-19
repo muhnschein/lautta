@@ -2858,5 +2858,12 @@
             <numerusform>বাকি %nটি আইটেম ট্র্যাশে সরানো হবে।</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%nটি এড়িয়ে যাওয়া হয়েছে</numerusform>
+            <numerusform>%nটি এড়িয়ে যাওয়া হয়েছে</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

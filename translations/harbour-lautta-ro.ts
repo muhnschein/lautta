@@ -2918,5 +2918,13 @@
             <numerusform>Încă %n de elemente vor fi mutate în coșul de gunoi.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Omise: %n</numerusform>
+            <numerusform>Omise: %n</numerusform>
+            <numerusform>Omise: %n</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

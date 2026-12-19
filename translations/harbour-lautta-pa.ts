@@ -2858,5 +2858,12 @@
             <numerusform>ਬਾਕੀ %n ਆਈਟਮਾਂ ਰੱਦੀ ਵਿੱਚ ਭੇਜੀਆਂ ਜਾਣਗੀਆਂ।</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ਛੱਡਿਆ</numerusform>
+            <numerusform>%n ਛੱਡੇ</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>
