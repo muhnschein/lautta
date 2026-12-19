@@ -14,7 +14,7 @@ use crate::ops::names::{
 };
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::password::Password;
-use crate::provider::{list_all, local, Disposition, Lane, Provider, RenameMode, WriteOptions};
+use crate::provider::{list_all, local, no_progress, Disposition, Lane, Provider, RenameMode, WriteOptions};
 use crate::settings::Settings;
 use crate::sys;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
@@ -879,32 +879,52 @@ async fn compress_remote(
     let part_name = server_part_name(final_name);
     let part = dest_dir.join(&part_name)?;
     opts.writing = vec![final_name.to_vec(), part_name];
-    let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
-    let sink = std::fs::File::from(write_end);
-    let write_opts = WriteOptions {
-        disposition: Disposition::Create,
-        lane: Lane::Stream,
-        ..WriteOptions::default()
-    };
-    let (packed, uploaded) = tokio::join!(
-        compress(&core.locations, sources, sink, &opts),
-        provider.upload_from(read_end, &part.path, write_opts, opts.progress.clone()),
-    );
-    let part_is_ours = !matches!(&uploaded, Err(e) if e.kind == ErrorKind::AlreadyExists);
-    let mut placed = match (packed, uploaded) {
-        (Ok(_), Ok(())) => Ok(()),
-        (_, Err(e)) if !part_is_ours => Err(e),
-        (Err(e), _) | (_, Err(e)) => Err(e),
-    };
+    create_empty_part(provider, &part).await?;
+    let mut placed = write_part(core, sources, provider, &part, &opts).await;
     if placed.is_ok() {
         placed = provider
             .rename(&part.path, &target.path, RenameMode::NoReplace)
             .await;
     }
-    if placed.is_err() && part_is_ours {
+    if placed.is_err() {
         let _ = provider.remove_file(&part.path).await;
     }
     placed
+}
+
+async fn create_empty_part(provider: &dyn Provider, part: &Uri) -> Result<()> {
+    let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
+    drop(write_end);
+    let write_opts = WriteOptions {
+        disposition: Disposition::Create,
+        size: Some(0),
+        lane: Lane::Stream,
+        ..WriteOptions::default()
+    };
+    provider
+        .upload_from(read_end, &part.path, write_opts, no_progress())
+        .await
+}
+
+async fn write_part(
+    core: &Core,
+    sources: &[Uri],
+    provider: &dyn Provider,
+    part: &Uri,
+    opts: &CompressOptions,
+) -> Result<()> {
+    let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
+    let sink = std::fs::File::from(write_end);
+    let write_opts = WriteOptions {
+        disposition: Disposition::Truncate,
+        lane: Lane::Stream,
+        ..WriteOptions::default()
+    };
+    let (packed, uploaded) = tokio::join!(
+        compress(&core.locations, sources, sink, opts),
+        provider.upload_from(read_end, &part.path, write_opts, opts.progress.clone()),
+    );
+    packed.and(uploaded)
 }
 
 pub fn parse_choice(name: &str) -> Option<ConflictChoice> {

@@ -140,7 +140,7 @@ async fn a_compress_on_a_server_uploads_on_a_lane_its_own_reads_never_wait_on() 
             .map(|c| c.lane.clone())
             .collect()
     };
-    assert_eq!(lanes_of("Upload"), ["stream"]);
+    assert_eq!(lanes_of("Upload"), ["stream", "stream"]);
     let walk: Vec<String> = ["List", "Stat", "OpenRead"]
         .into_iter()
         .flat_map(lanes_of)

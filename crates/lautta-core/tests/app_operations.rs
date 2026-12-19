@@ -1990,6 +1990,21 @@ async fn remote_compress_keeps_a_part_file_it_found_already_there() {
 }
 
 #[tokio::test]
+async fn remote_compress_keeps_another_writers_part_file_when_the_link_drops() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let other = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        other.add_file(part, b"other upload", 0);
+        other.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
+    });
+    assert!(compress_f_to_nas(&h).await.is_err());
+    let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
+    assert_eq!(left, [b"other upload".to_vec()]);
+}
+
+#[tokio::test]
 async fn remote_compress_of_a_long_name_stays_within_the_name_limit() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
@@ -2011,7 +2026,8 @@ async fn remote_compress_of_a_long_name_stays_within_the_name_limit() {
         .into_iter()
         .filter_map(|c| c.strip_prefix("upload_from ").map(str::to_owned))
         .collect();
-    assert_eq!(written.len(), 1);
+    assert_eq!(written.len(), 2);
+    assert_eq!(written[0], written[1]);
     assert!(
         written[0].trim_start_matches('/').len() <= 255,
         "{}",
