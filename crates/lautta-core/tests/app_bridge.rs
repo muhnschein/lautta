@@ -435,3 +435,35 @@ async fn server_recents_hide_when_lautta_last_listed_their_folder_without_them()
         "opened after that listing: kept"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compress_to_a_server_that_ignores_case_asks_it_before_naming_the_archive() {
+    let fake = fake_with_files().await;
+    fake.set_capabilities("account:1", &["CaseInsensitive"], &[], 255);
+    fake.put_file("account:1", b"photos/photos.zip", b"keep");
+    let (home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    std::fs::create_dir_all(home.path().join("Documents/Photos")).unwrap();
+    std::fs::write(home.path().join("Documents/Photos/b.jpg"), b"jpeg").unwrap();
+    let made = core
+        .compress_to(
+            &[Uri::parse("lautta://user-documents/Photos").unwrap()],
+            &Uri::parse("lautta://nv-account:1/photos").unwrap(),
+            "Photos",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        made,
+        Uri::parse("lautta://nv-account:1/photos/Photos 2.zip").unwrap()
+    );
+    assert_eq!(
+        fake.file("account:1", b"photos/photos.zip").as_deref(),
+        Some(&b"keep"[..])
+    );
+    assert!(fake
+        .file("account:1", b"photos/Photos 2.zip")
+        .unwrap()
+        .starts_with(b"PK"));
+}

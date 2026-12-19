@@ -664,7 +664,7 @@ impl Core {
         }
         let file_name = archive_file_name(name.trim(), opts.kind);
         validate_name(file_name.as_bytes())?;
-        let rules = NameRules::from_capabilities(&provider.capabilities());
+        let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
         let taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
             .into_iter()
