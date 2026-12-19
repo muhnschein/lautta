@@ -94,7 +94,7 @@ async fn compress_local_then_extract_round_trip() {
     let parts: Vec<_> = std::fs::read_dir(h.root.join("Downloads"))
         .unwrap()
         .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".lautta-part"))
+        .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
         .collect();
     assert!(parts.is_empty(), "no partial files stay");
 
@@ -1849,7 +1849,7 @@ async fn remote_compress_never_removes_a_file_it_did_not_create() {
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     let other_client = mem.clone();
-    mem.call_on_next("rename", ".out.zip.lautta-part", move || {
+    mem.call_on_next_of_any_path("rename", move |_| {
         other_client.add_file("out.zip", b"keep", 0);
     });
     let err = h
@@ -1874,9 +1874,9 @@ async fn a_remote_archive_appears_under_its_name_only_once_complete() {
     let mem = nas(&h);
     let seen = Arc::new(std::sync::Mutex::new(None));
     let (probe, record) = (mem.clone(), seen.clone());
-    mem.call_on_next("rename", ".out.zip.lautta-part", move || {
-        let part = probe.read_file(".out.zip.lautta-part").unwrap_or_default();
-        *record.lock().unwrap() = Some((probe.exists("out.zip"), part.starts_with(b"PK")));
+    mem.call_on_next_of_any_path("rename", move |part| {
+        let written = probe.read_file(part).unwrap_or_default();
+        *record.lock().unwrap() = Some((probe.exists("out.zip"), written.starts_with(b"PK")));
     });
     let made = h
         .core
@@ -1930,4 +1930,91 @@ async fn compress_to_a_server_that_ignores_case_numbers_a_name_taken_in_other_ca
         .unwrap();
     assert_eq!(made, uri("lautta://smb/Photos 2.zip"));
     assert_eq!(mem.read_file("photos.zip").as_deref(), Some(b"keep".as_slice()));
+}
+
+async fn compress_f_to_nas(h: &Home) -> lautta_core::Result<Uri> {
+    h.core
+        .compress_to(
+            &[uri("lautta://user-documents/f.txt")],
+            &uri("lautta://nas/"),
+            "out",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn remote_compress_leaves_another_writers_part_file_alone() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    mem.add_file(".out.zip.lautta-part", b"other upload", 0);
+    let (faulty, uploads) = (mem.clone(), Arc::new(std::sync::Mutex::new(Vec::new())));
+    let seen = uploads.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        seen.lock().unwrap().push(part.to_owned());
+        faulty.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
+    });
+    assert!(compress_f_to_nas(&h).await.is_err());
+    let seen = uploads.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        seen.lock().unwrap().push(part.to_owned())
+    });
+    compress_f_to_nas(&h).await.unwrap();
+    let uploads = uploads.lock().unwrap().clone();
+    assert_eq!(uploads.len(), 2);
+    assert_ne!(
+        uploads[0], uploads[1],
+        "each compress writes a part file of its own"
+    );
+    assert_eq!(
+        mem.read_file(".out.zip.lautta-part").as_deref(),
+        Some(b"other upload".as_slice())
+    );
+    assert_eq!(mem.paths(), [".out.zip.lautta-part", "out.zip"]);
+}
+
+#[tokio::test]
+async fn remote_compress_keeps_a_part_file_it_found_already_there() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let other = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        other.add_file(part, b"other upload", 0)
+    });
+    let err = compress_f_to_nas(&h).await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::AlreadyExists);
+    let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
+    assert_eq!(left, [b"other upload".to_vec()]);
+}
+
+#[tokio::test]
+async fn remote_compress_of_a_long_name_stays_within_the_name_limit() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let stem = "x".repeat(251);
+    let made = h
+        .core
+        .compress_to(
+            &[uri("lautta://user-documents/f.txt")],
+            &uri("lautta://nas/"),
+            &stem,
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    assert_eq!(made, uri(&format!("lautta://nas/{stem}.zip")));
+    let written: Vec<String> = mem
+        .calls()
+        .into_iter()
+        .filter_map(|c| c.strip_prefix("upload_from ").map(str::to_owned))
+        .collect();
+    assert_eq!(written.len(), 1);
+    assert!(
+        written[0].trim_start_matches('/').len() <= 255,
+        "{}",
+        written[0].len()
+    );
 }

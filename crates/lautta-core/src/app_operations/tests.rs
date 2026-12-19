@@ -262,9 +262,24 @@ fn a_local_archive_is_staged_under_a_short_name_of_its_own_beside_it() {
 }
 
 #[test]
-fn an_archive_for_a_server_is_written_under_the_part_name_servers_were_tested_with() {
-    assert_eq!(
-        part_name("bündel.zip".as_bytes()),
-        crate::app_scan::scan_part_name("bündel.zip".as_bytes())
+fn an_archive_for_a_server_is_staged_under_a_fresh_bounded_name_servers_were_tested_with() {
+    let long = format!("{}.zip", "x".repeat(251));
+    let (a, b) = (
+        server_part_name(long.as_bytes()),
+        server_part_name(long.as_bytes()),
     );
+    assert_ne!(a, b, "every compress gets a part file of its own");
+    assert!(a.len() <= 255, "{}", a.len());
+    let shape = |n: &[u8]| {
+        let n = String::from_utf8(n.to_vec()).unwrap();
+        let token = n
+            .strip_prefix(&format!(".{}.lautta-", &long[..200]))?
+            .strip_suffix(".partial")?
+            .to_owned();
+        Some(token.len() == 8 && token.bytes().all(|c| c.is_ascii_hexdigit()))
+    };
+    assert_eq!(shape(&a), Some(true), "{}", String::from_utf8_lossy(&a));
+    assert!(String::from_utf8(server_part_name(b"a.zip"))
+        .unwrap()
+        .starts_with(".a.zip.lautta-"));
 }

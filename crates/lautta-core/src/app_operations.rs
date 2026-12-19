@@ -18,6 +18,7 @@ use crate::provider::{list_all, local, Disposition, Lane, Provider, RenameMode, 
 use crate::settings::Settings;
 use crate::sys;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
+use crate::transfer::exec::temp_name_for;
 use crate::transfer::TransferId;
 use crate::trash::TrashItem;
 use crate::uri::Uri;
@@ -25,6 +26,7 @@ use crate::vpath::{display_name, validate_name};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -857,8 +859,12 @@ fn being_written(path: &Path, part: &Path) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn part_name(name: &[u8]) -> Vec<u8> {
-    [b".".as_slice(), name, b".lautta-part"].concat()
+fn server_part_name(name: &[u8]) -> Vec<u8> {
+    static STATE: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let token = STATE.get_or_init(Default::default).hash_one(n);
+    temp_name_for(name, i64::from_ne_bytes(token.to_ne_bytes()), 0)
 }
 
 async fn compress_remote(
@@ -870,12 +876,13 @@ async fn compress_remote(
     mut opts: CompressOptions,
 ) -> Result<()> {
     let target = dest_dir.join(final_name)?;
-    let part = dest_dir.join(&part_name(final_name))?;
-    opts.writing = vec![final_name.to_vec(), part_name(final_name)];
+    let part_name = server_part_name(final_name);
+    let part = dest_dir.join(&part_name)?;
+    opts.writing = vec![final_name.to_vec(), part_name];
     let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
     let sink = std::fs::File::from(write_end);
     let write_opts = WriteOptions {
-        disposition: Disposition::Truncate,
+        disposition: Disposition::Create,
         lane: Lane::Stream,
         ..WriteOptions::default()
     };
@@ -883,8 +890,10 @@ async fn compress_remote(
         compress(&core.locations, sources, sink, &opts),
         provider.upload_from(read_end, &part.path, write_opts, opts.progress.clone()),
     );
+    let part_is_ours = !matches!(&uploaded, Err(e) if e.kind == ErrorKind::AlreadyExists);
     let mut placed = match (packed, uploaded) {
         (Ok(_), Ok(())) => Ok(()),
+        (_, Err(e)) if !part_is_ours => Err(e),
         (Err(e), _) | (_, Err(e)) => Err(e),
     };
     if placed.is_ok() {
@@ -892,7 +901,7 @@ async fn compress_remote(
             .rename(&part.path, &target.path, RenameMode::NoReplace)
             .await;
     }
-    if placed.is_err() {
+    if placed.is_err() && part_is_ours {
         let _ = provider.remove_file(&part.path).await;
     }
     placed

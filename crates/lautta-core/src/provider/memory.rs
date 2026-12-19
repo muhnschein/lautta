@@ -34,6 +34,7 @@ enum Node {
 }
 
 type Callback = Box<dyn FnOnce() + Send>;
+type PathCallback = Box<dyn FnOnce(&str) + Send>;
 
 #[derive(Default)]
 struct State {
@@ -43,6 +44,7 @@ struct State {
     checksums: HashMap<VPath, Vec<u8>>,
     holds: HashMap<(String, VPath), (oneshot::Sender<()>, oneshot::Receiver<()>)>,
     callbacks: HashMap<(String, VPath), Callback>,
+    any_path_callbacks: HashMap<String, PathCallback>,
     root_at: Vec<u8>,
     deep_etags: bool,
     hides_links: bool,
@@ -226,6 +228,10 @@ impl MemoryProvider {
             .insert((op.to_owned(), Self::vp(path)), Box::new(f));
     }
 
+    pub fn call_on_next_of_any_path(&self, op: &str, f: impl FnOnce(&str) + Send + 'static) {
+        self.lock().any_path_callbacks.insert(op.to_owned(), Box::new(f));
+    }
+
     pub fn hold_next(&self, op: &str, path: &str) -> Hold {
         let (reached_tx, reached) = oneshot::channel();
         let (release, release_rx) = oneshot::channel();
@@ -265,6 +271,10 @@ impl MemoryProvider {
         let callback = self.lock().callbacks.remove(&(op.to_owned(), path.clone()));
         if let Some(f) = callback {
             f();
+        }
+        let any_path = self.lock().any_path_callbacks.remove(op);
+        if let Some(f) = any_path {
+            f(&path.display());
         }
         let mut st = self.lock();
         st.calls.push(format!("{op} {}", path.display()));
