@@ -468,15 +468,12 @@ impl Transfer {
         self.items.iter().filter(|i| i.state == ItemState::NeedsAnswer)
     }
 
-    pub fn subtree(&self, at: usize) -> std::ops::Range<usize> {
-        if self.items[at].plan.kind != Kind::Dir {
-            return at + 1..at + 1;
-        }
+    pub fn subtree_end(&self, at: usize) -> usize {
         let below = self.items[at + 1..]
             .iter()
             .take_while(|it| self.is_below(it, &self.items[at]))
             .count();
-        at + 1..at + 1 + below
+        at + 1 + below
     }
 
     pub fn folders_with_every_file_skipped(&self) -> Vec<u32> {

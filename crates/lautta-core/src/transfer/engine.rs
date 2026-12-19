@@ -1293,7 +1293,7 @@ impl Inner {
             return false;
         };
         let old = live.t.items[pick.seq as usize].plan.dst.clone();
-        let below = live.t.subtree(pick.seq as usize);
+        let below = pick.seq as usize..live.t.subtree_end(pick.seq as usize);
         let mut touched = vec![pick.seq];
         for item in &mut live.t.items {
             if item.seq == pick.seq {
