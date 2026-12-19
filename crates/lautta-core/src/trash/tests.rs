@@ -892,3 +892,42 @@ fn the_size_is_taken_before_the_item_leaves_its_folder() {
     assert_eq!(item.size, Some(4));
     assert_eq!(trash.list().unwrap()[0].size, Some(4));
 }
+
+fn stopped_while_trashing(e: &Env, path: &Path, rename: RenameFn) -> Trash {
+    let stopping = Trash {
+        rename,
+        ..e.trash.clone()
+    };
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        stopping.trash(path, &uri("note.txt"))
+    }));
+    assert!(stopped.is_err(), "the stop happened");
+    let reopened = Trash::new(e.trash.dir().to_owned(), e.trash.db.clone());
+    reopened.tidy().unwrap();
+    reopened
+}
+
+#[test]
+fn a_stop_right_after_the_move_into_the_trash_keeps_the_item_in_recently_deleted() {
+    let e = env();
+    let path = e.put("note.txt", "only copy");
+    let reopened = stopped_while_trashing(&e, &path, |from, to| {
+        move_without_replace(from, to)?;
+        panic!("stopped after the move")
+    });
+    assert!(!path.exists());
+    let items = reopened.list().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].original_uri, uri("note.txt"));
+    assert_eq!(reopened.restore(items[0].id, &e.resolve()).unwrap(), path);
+    assert_eq!(std::fs::read(&path).unwrap(), b"only copy");
+}
+
+#[test]
+fn a_stop_right_before_the_move_into_the_trash_leaves_the_item_in_its_folder_only() {
+    let e = env();
+    let path = e.put("note.txt", "only copy");
+    let reopened = stopped_while_trashing(&e, &path, |_, _| panic!("stopped before the move"));
+    assert_eq!(std::fs::read(&path).unwrap(), b"only copy");
+    assert_eq!(reopened.list().unwrap(), []);
+}

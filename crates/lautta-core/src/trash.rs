@@ -121,40 +121,31 @@ impl Trash {
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)?;
-        let size = tree_size(path);
-        let (stored_name, moved) = self.move_in(path)?;
-        let item = TrashItem {
+        let mut item = TrashItem {
             id: 0,
             original_uri: original_uri.clone(),
             trashed_at: now_secs(),
-            size,
-            stored_name,
+            size: tree_size(path),
+            stored_name: String::new(),
             is_dir: st.is_dir(),
             dir: self.dir.clone(),
         };
-        let id = match self.insert_row(&item) {
-            Ok(id) => id,
-            Err(e) => {
-                let _ = match moved {
-                    Moved::Renamed => std::fs::rename(item.stored_path(), path).map_err(Into::into),
-                    Moved::Copied => remove_stored(&item.stored_path()),
-                };
-                return Err(e);
-            }
-        };
-        if moved == Moved::Copied {
-            remove_tree(path)?;
-        }
-        Ok(TrashItem { id, ..item })
-    }
-
-    fn move_in(&self, path: &Path) -> Result<(String, Moved)> {
         for _ in 0..NAME_ATTEMPTS {
-            let name = unique_name("");
-            match self.put(path, &self.dir.join(&name)) {
-                Ok(moved) => return Ok((name, moved)),
-                Err(e) if e.kind == ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
+            item.stored_name = unique_name("");
+            let id = self.insert_row(&item)?;
+            match self.put(path, &item.stored_path()) {
+                Ok(moved) => {
+                    if moved == Moved::Copied {
+                        remove_tree(path)?;
+                    }
+                    return Ok(TrashItem { id, ..item });
+                }
+                Err(e) => {
+                    let _ = self.delete_row(id);
+                    if e.kind != ErrorKind::AlreadyExists {
+                        return Err(e);
+                    }
+                }
             }
         }
         Err(Error::new(ErrorKind::Internal, "no unique trash name"))
@@ -350,7 +341,13 @@ impl Trash {
 
     pub fn tidy(&self) -> Result<()> {
         let _turn = self.turn();
-        remove_partials(&self.dir)
+        remove_partials(&self.dir)?;
+        for item in self.list()? {
+            if !exists(&item.stored_path()) {
+                self.delete_row(item.id)?;
+            }
+        }
+        Ok(())
     }
 }
 
