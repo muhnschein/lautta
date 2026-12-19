@@ -149,6 +149,10 @@ where
     blocking(move || f(&stop)).await
 }
 
+pub(crate) fn staging_sibling(path: &Path) -> PathBuf {
+    leftovers::sibling(path, Leftover::Copy)
+}
+
 fn list_blocking(
     real: &Path,
     builder: &EntryBuilder,

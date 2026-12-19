@@ -973,3 +973,62 @@ async fn heap_is_trimmed_once_each_time_the_app_goes_to_the_background() {
     h.core.set_app_active(false);
     assert_eq!(h.core.heap_trims(), 2);
 }
+
+async fn move_into_downloads(h: &Home, item: &str) {
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Move,
+            vec![uri(item)],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small moves start at once")
+    };
+    let done = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(done.state, TransferState::Completed, "{done:?}");
+}
+
+#[tokio::test]
+async fn a_pdf_moved_to_another_place_keeps_its_recents_entry_and_page() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.pdf"), b"pdf");
+    let src = uri("lautta://user-documents/a.pdf");
+    h.core.recents.record(&src, "a.pdf", RecentKind::Opened).unwrap();
+    h.core.recents.set_page(&src, 5).unwrap();
+    move_into_downloads(&h, "lautta://user-documents/a.pdf").await;
+    assert!(h.root.join("Downloads/a.pdf").is_file());
+    let dst = uri("lautta://user-downloads/a.pdf");
+    assert_eq!(
+        (recent_names(&h.core), h.core.recents.page(&dst).unwrap()),
+        (vec![recent("a.pdf", "lautta://user-downloads/a.pdf")], Some(5))
+    );
+    assert_eq!(h.core.recents.page(&src).unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_folder_moved_to_another_place_takes_its_recents_and_pages_to_that_place() {
+    let h = home().await;
+    write(&h.root.join("Documents/Books/b.pdf"), b"pdf");
+    let src = uri("lautta://user-documents/Books/b.pdf");
+    h.core.recents.record(&src, "b.pdf", RecentKind::Opened).unwrap();
+    h.core.recents.set_page(&src, 7).unwrap();
+    move_into_downloads(&h, "lautta://user-documents/Books").await;
+    assert!(!h.root.join("Documents/Books").exists());
+    h.core.recents.purge_location("user-documents").unwrap();
+    let dst = uri("lautta://user-downloads/Books/b.pdf");
+    assert_eq!(
+        (recent_names(&h.core), h.core.recents.page(&dst).unwrap()),
+        (
+            vec![recent("b.pdf", "lautta://user-downloads/Books/b.pdf")],
+            Some(7)
+        )
+    );
+}

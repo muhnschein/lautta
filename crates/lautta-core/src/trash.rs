@@ -49,6 +49,7 @@ enum Moved {
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
 type SyncFn = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
+type StatFn = fn(&Path) -> std::io::Result<sys::FileStat>;
 
 #[derive(Clone)]
 pub struct Trash {
@@ -58,6 +59,7 @@ pub struct Trash {
     rename: RenameFn,
     room: Room,
     sync: SyncFn,
+    stat: StatFn,
 }
 
 pub fn now_secs() -> i64 {
@@ -92,6 +94,7 @@ impl Trash {
             rename: move_without_replace,
             room: Room::default(),
             sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
+            stat: |path| sys::stat(path, false),
         }
     }
 
@@ -121,39 +124,31 @@ impl Trash {
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)?;
-        let (stored_name, moved) = self.move_in(path)?;
-        let item = TrashItem {
+        let mut item = TrashItem {
             id: 0,
             original_uri: original_uri.clone(),
             trashed_at: now_secs(),
-            size: tree_size(&self.dir.join(&stored_name)),
-            stored_name,
+            size: tree_size(path),
+            stored_name: String::new(),
             is_dir: st.is_dir(),
             dir: self.dir.clone(),
         };
-        let id = match self.insert_row(&item) {
-            Ok(id) => id,
-            Err(e) => {
-                let _ = match moved {
-                    Moved::Renamed => std::fs::rename(item.stored_path(), path).map_err(Into::into),
-                    Moved::Copied => remove_stored(&item.stored_path()),
-                };
-                return Err(e);
-            }
-        };
-        if moved == Moved::Copied {
-            remove_tree(path)?;
-        }
-        Ok(TrashItem { id, ..item })
-    }
-
-    fn move_in(&self, path: &Path) -> Result<(String, Moved)> {
         for _ in 0..NAME_ATTEMPTS {
-            let name = unique_name("");
-            match self.put(path, &self.dir.join(&name)) {
-                Ok(moved) => return Ok((name, moved)),
-                Err(e) if e.kind == ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
+            item.stored_name = unique_name("");
+            let id = self.insert_row(&item)?;
+            match self.put(path, &item.stored_path()) {
+                Ok(moved) => {
+                    if moved == Moved::Copied {
+                        remove_tree(path)?;
+                    }
+                    return Ok(TrashItem { id, ..item });
+                }
+                Err(e) => {
+                    let _ = self.delete_row(id);
+                    if e.kind != ErrorKind::AlreadyExists {
+                        return Err(e);
+                    }
+                }
             }
         }
         Err(Error::new(ErrorKind::Internal, "no unique trash name"))
@@ -269,7 +264,7 @@ impl Trash {
         let _turn = self.turn();
         let item = self.get(id)?;
         let stored = item.stored_path();
-        if !exists(&stored) {
+        if self.is_gone(&stored)? {
             self.delete_row(id)?;
             return Err(Error::new(ErrorKind::NotFound, "the trashed item is gone"));
         }
@@ -349,7 +344,23 @@ impl Trash {
 
     pub fn tidy(&self) -> Result<()> {
         let _turn = self.turn();
-        remove_partials(&self.dir)
+        remove_partials(&self.dir)?;
+        for item in self.list()? {
+            match self.is_gone(&item.stored_path()) {
+                Ok(true) => self.delete_row(item.id)?,
+                Ok(false) => {}
+                Err(e) => log::warn!("a trash item could not be checked: {e}"),
+            }
+        }
+        Ok(())
+    }
+
+    fn is_gone(&self, stored: &Path) -> Result<bool> {
+        match (self.stat)(stored) {
+            Ok(_) => Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(e.into()),
+        }
     }
 }
 
