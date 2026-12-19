@@ -931,3 +931,36 @@ fn a_stop_right_before_the_move_into_the_trash_leaves_the_item_in_its_folder_onl
     assert_eq!(std::fs::read(&path).unwrap(), b"only copy");
     assert_eq!(reopened.list().unwrap(), []);
 }
+
+fn denied(_: &Path) -> std::io::Result<sys::FileStat> {
+    Err(std::io::ErrorKind::PermissionDenied.into())
+}
+
+#[test]
+fn a_trashed_item_that_cannot_be_looked_at_stays_in_recently_deleted_until_it_can() {
+    let e = env();
+    let path = e.put("note.txt", "only copy");
+    let item = e.trash.trash(&path, &uri("note.txt")).unwrap();
+    let blind = Trash {
+        stat: denied,
+        ..e.trash.clone()
+    };
+    blind.tidy().unwrap();
+    let err = blind.restore(item.id, &e.resolve()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::PermissionDenied);
+    let reopened = Trash::new(e.trash.dir().to_owned(), e.trash.db.clone());
+    reopened.tidy().unwrap();
+    assert_eq!(reopened.list().unwrap().len(), 1);
+    assert_eq!(reopened.restore(item.id, &e.resolve()).unwrap(), path);
+    assert_eq!(std::fs::read(&path).unwrap(), b"only copy");
+}
+
+#[test]
+fn tidy_drops_an_item_whose_stored_file_is_gone() {
+    let e = env();
+    let path = e.put("note.txt", "only copy");
+    let item = e.trash.trash(&path, &uri("note.txt")).unwrap();
+    std::fs::remove_file(item.stored_path()).unwrap();
+    e.trash.tidy().unwrap();
+    assert!(e.trash.list().unwrap().is_empty());
+}

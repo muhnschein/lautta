@@ -49,6 +49,7 @@ enum Moved {
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
 type SyncFn = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
+type StatFn = fn(&Path) -> std::io::Result<sys::FileStat>;
 
 #[derive(Clone)]
 pub struct Trash {
@@ -58,6 +59,7 @@ pub struct Trash {
     rename: RenameFn,
     room: Room,
     sync: SyncFn,
+    stat: StatFn,
 }
 
 pub fn now_secs() -> i64 {
@@ -92,6 +94,7 @@ impl Trash {
             rename: move_without_replace,
             room: Room::default(),
             sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
+            stat: |path| sys::stat(path, false),
         }
     }
 
@@ -261,7 +264,7 @@ impl Trash {
         let _turn = self.turn();
         let item = self.get(id)?;
         let stored = item.stored_path();
-        if !exists(&stored) {
+        if self.is_gone(&stored)? {
             self.delete_row(id)?;
             return Err(Error::new(ErrorKind::NotFound, "the trashed item is gone"));
         }
@@ -343,11 +346,21 @@ impl Trash {
         let _turn = self.turn();
         remove_partials(&self.dir)?;
         for item in self.list()? {
-            if !exists(&item.stored_path()) {
-                self.delete_row(item.id)?;
+            match self.is_gone(&item.stored_path()) {
+                Ok(true) => self.delete_row(item.id)?,
+                Ok(false) => {}
+                Err(e) => log::warn!("a trash item could not be checked: {e}"),
             }
         }
         Ok(())
+    }
+
+    fn is_gone(&self, stored: &Path) -> Result<bool> {
+        match (self.stat)(stored) {
+            Ok(_) => Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(e.into()),
+        }
     }
 }
 
