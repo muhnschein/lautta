@@ -1231,11 +1231,19 @@ impl Inner {
             return;
         }
         let root = root_item.plan.src.clone();
+        let by_place = matches!(live.t.kind, OperationKind::Copy | OperationKind::Move);
+        let place = pick.seq as usize..live.t.subtree_end(pick.seq as usize);
         let inside: Vec<u32> = live
             .t
             .items
             .iter()
-            .filter(|i| i.seq != pick.seq && i.plan.src.is_inside(&root))
+            .filter(|i| {
+                if by_place {
+                    place.contains(&(i.seq as usize))
+                } else {
+                    i.seq != pick.seq && i.plan.src.is_inside(&root)
+                }
+            })
             .filter(|i| matches!(i.state, ItemState::Pending | ItemState::NeedsAnswer))
             .map(|i| i.seq)
             .collect();

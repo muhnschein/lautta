@@ -2549,6 +2549,41 @@ async fn keep_both_on_a_followed_link_folder_takes_its_files_to_the_new_name() {
 }
 
 #[tokio::test]
+async fn skip_on_a_followed_link_folder_sends_none_of_its_files() {
+    use lautta_core::ops::plan::{PlanOptions, Planner};
+    let local = MemoryProvider::default().rooted_at("/home/u");
+    local.add_symlink("Documents/links/photos", "../../Pictures");
+    local.add_file("Pictures/me.jpg", b"private", 1);
+    let r = rig_on(Db::open_in_memory().unwrap(), local, MemoryProvider::default());
+    r.remote.add_dir("d/photos");
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(r.local.clone()))
+        .with(REMOTE, Arc::new(r.remote.clone()));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let p = Planner::plan(
+        OperationKind::Copy,
+        vec![Uri::new(LOCAL, vp("Documents/links/photos"))],
+        Uri::new(REMOTE, vp("d")),
+        &resolver,
+        &PlanOptions::default(),
+        &cancel,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    let id = begin(&r, p).await;
+    let asks = || r.engine.questions(id).unwrap().iter().any(|(s, _)| *s == 0);
+    wait::eventually("a question about the folder", asks).await;
+    r.engine.answer(id, 0, ConflictChoice::Skip, false).unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_total, s.items_skipped),
+        (TransferState::Completed, 2, 2)
+    );
+    assert!(!r.remote.exists("d/photos/me.jpg"));
+}
+
+#[tokio::test]
 async fn a_merged_folder_whose_only_folder_was_skipped_counts_as_skipped() {
     let r = rig();
     r.local.add_dir("d/empty");
