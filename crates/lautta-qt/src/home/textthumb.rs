@@ -113,6 +113,7 @@ mod tests {
 
     #[test]
     fn a_thumbnail_shown_elsewhere_stops_its_old_text() {
+        own_process!();
         let (_home, core, _hold) = held_server("nv-qt-thumb-a");
         let mut thumb = TextThumb::default();
         thumb.set_uri(QString::from("lautta://nv-qt-thumb-a/a.txt"));
@@ -123,6 +124,7 @@ mod tests {
 
     #[test]
     fn a_thumbnail_gone_stops_its_text() {
+        own_process!();
         let (_home, core, _hold) = held_server("nv-qt-thumb-b");
         let mut thumb = TextThumb::default();
         thumb.set_uri(QString::from("lautta://nv-qt-thumb-b/a.txt"));

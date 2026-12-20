@@ -113,6 +113,7 @@ mod tests {
 
     #[test]
     fn a_failed_start_says_why() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join("not-a-folder");
         std::fs::write(&file, "x").unwrap();
@@ -124,6 +125,7 @@ mod tests {
 
     #[test]
     fn a_copy_added_after_closing_never_starts() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         for d in ["Documents", "Downloads"] {
             std::fs::create_dir_all(home.path().join(d)).unwrap();

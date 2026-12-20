@@ -183,6 +183,7 @@ mod tests {
 
     #[test]
     fn roles_are_numbered_from_the_user_role() {
+        own_process!();
         let names = role_names(&["a", "b"]);
         assert_eq!(names[&FIRST_ROLE].to_string(), "a");
         assert_eq!(names[&(FIRST_ROLE + 1)].to_string(), "b");
@@ -190,6 +191,7 @@ mod tests {
 
     #[test]
     fn cells_become_plain_values() {
+        own_process!();
         let rows = vec![vec![Cell::s("x"), Cell::Int(7), Cell::Bool(true)]];
         assert_eq!(cell_data(&rows, 0, FIRST_ROLE).to_qstring().to_string(), "x");
         assert_eq!(cell_data(&rows, 0, FIRST_ROLE + 1).to_int(), 7);
@@ -202,6 +204,7 @@ mod tests {
 
     #[test]
     fn a_change_made_before_the_watch_first_runs_is_seen() {
+        own_process!();
         use lautta_core::locations::{Location, LocationKind, LocationRegistry};
         use lautta_core::paths::AppPaths;
         use lautta_core::provider::memory::MemoryProvider;
@@ -257,6 +260,7 @@ mod tests {
 
     #[test]
     fn store_changes_are_signalled() {
+        own_process!();
         let mut rx = store_subscribe();
         store_changed();
         assert!(rx.has_changed().unwrap());

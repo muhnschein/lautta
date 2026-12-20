@@ -458,6 +458,7 @@ mod tests {
 
     #[test]
     fn activity_search_and_volume_words_reach_the_core() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let index = core.index.as_ref().unwrap();

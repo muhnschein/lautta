@@ -663,6 +663,7 @@ mod tests {
 
     #[test]
     fn a_request_that_ends_at_once_leaves_no_canceller() {
+        own_process!();
         let _core = test_core();
         let first = 1u64 << 62;
         let ids = first..first + 2000;
@@ -687,6 +688,7 @@ mod tests {
 
     #[test]
     fn a_canceled_image_request_still_finishes_so_qt_can_delete_it() {
+        own_process!();
         let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/photo.jpg", &test_jpeg(800, 600), 1);
@@ -709,6 +711,7 @@ mod tests {
 
     #[test]
     fn providers_serve_remote_images() {
+        own_process!();
         let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/a.jpg", &test_jpeg(200, 100), 1);
@@ -1048,6 +1051,7 @@ mod tests {
 
     #[test]
     fn a_reply_dropped_unanswered_answers_canceled_and_frees_its_state() {
+        own_process!();
         let state = State::new();
         drop(state.reply());
         assert_eq!((state.error(), state.owners()), ("canceled".to_owned(), 1));
@@ -1055,6 +1059,7 @@ mod tests {
 
     #[test]
     fn a_request_that_fails_answers_with_its_error_and_leaves_no_canceller() {
+        own_process!();
         let id = (1u64 << 61) + 7;
         cancellers()
             .get_or_insert_with(HashMap::new)
@@ -1079,6 +1084,7 @@ mod tests {
 
     #[test]
     fn a_canceled_request_stops_its_work() {
+        own_process!();
         let _core = test_core();
         let id = (1u64 << 61) + 9;
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1096,6 +1102,7 @@ mod tests {
 
     #[test]
     fn closing_the_gallery_forgets_the_images_it_showed() {
+        own_process!();
         let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/a.jpg", b"first", 1);
@@ -1119,6 +1126,7 @@ mod tests {
 
     #[test]
     fn a_gallery_row_shows_its_size_or_none() {
+        own_process!();
         let boxed = QObjectBox::new(GalleryListModel::default());
         let pinned = boxed.pinned();
         pinned.get_or_create_cpp_object();

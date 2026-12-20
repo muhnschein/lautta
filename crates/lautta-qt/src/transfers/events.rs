@@ -63,6 +63,7 @@ mod tests {
 
     #[test]
     fn listeners_see_events_and_are_dropped_when_gone() {
+        own_process!();
         let seen = Rc::new(RefCell::new(Vec::new()));
         let s = seen.clone();
         listen(move |ev| {
@@ -100,6 +101,7 @@ mod tests {
 
     #[test]
     fn a_reload_reaches_every_listener() {
+        own_process!();
         cpp!(unsafe [] {
             static int count = 1;
             static char arg0[] = "events";

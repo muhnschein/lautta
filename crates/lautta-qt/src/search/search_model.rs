@@ -986,6 +986,7 @@ mod tests {
 
     #[test]
     fn a_cut_result_is_searched_again_instead_of_narrowed() {
+        own_process!();
         let longer = SearchRequest {
             text: "notes".into(),
             ..Default::default()
@@ -1015,6 +1016,7 @@ mod tests {
 
     #[test]
     fn ranked_rows_order_by_match_then_length_then_newest_then_name() {
+        own_process!();
         let mut rows = vec![
             row("myreport.txt", 9, "weak"),
             row("Report B.txt", 5, "b"),
@@ -1044,6 +1046,7 @@ mod tests {
 
     #[test]
     fn a_batch_goes_in_as_one_run_per_gap_behind_rows_that_rank_the_same() {
+        own_process!();
         let old = vec![
             row("report.txt", 1, "first"),
             row("report.txt", 1, "second"),
@@ -1082,6 +1085,7 @@ mod tests {
 
     #[test]
     fn rows_past_the_exact_runs_are_left_for_the_tail() {
+        own_process!();
         let old = vec![
             row("report.txt", 1, "o1"),
             row("a report.txt", 1, "o2"),
@@ -1200,6 +1204,7 @@ mod tests {
 
     #[test]
     fn a_batch_slides_into_the_ranked_rows_one_insert_per_gap() {
+        own_process!();
         let mut list = Watched::holding(old_rows());
         merge_ranked(&mut list, new_rows(), 8);
         assert_eq!(uris(&list.rows), MERGED);
@@ -1210,6 +1215,7 @@ mod tests {
 
     #[test]
     fn past_the_exact_runs_the_rows_below_are_replaced_in_one_go() {
+        own_process!();
         for exact in 0..4 {
             let mut list = Watched::holding(old_rows());
             merge_ranked(&mut list, new_rows(), exact);
@@ -1226,6 +1232,7 @@ mod tests {
 
     #[test]
     fn a_first_batch_is_one_insert_and_an_empty_one_is_none() {
+        own_process!();
         let mut list = Watched::default();
         merge_ranked(&mut list, new_rows(), 8);
         assert_eq!(uris(&list.rows), ["n1", "n2", "n3", "n4", "n5", "n6"]);
@@ -1241,6 +1248,7 @@ mod tests {
 
     #[test]
     fn old_rows_that_rank_like_the_first_late_row_stay_in_place() {
+        own_process!();
         let mut list = Watched::holding(old_rows());
         merge_ranked(&mut list, vec![row("a report.txt", 1, "like-o2")], 0);
         assert_eq!(list.seen, ["o1", "o2", "like-o2", "o3", "o4"]);
@@ -1249,6 +1257,7 @@ mod tests {
 
     #[test]
     fn late_rows_that_all_rank_last_go_in_without_a_removal() {
+        own_process!();
         let mut list = Watched::holding(old_rows());
         let new = vec![
             row("report", 1, "top"),
@@ -1262,6 +1271,7 @@ mod tests {
 
     #[test]
     fn rows_a_merge_has_not_reached_yet_still_count_and_show() {
+        own_process!();
         let mut model = SearchModel::default();
         model.rows = vec![row("report", 1, "moved")];
         model.rest = vec![row("report.txt", 1, "next"), row("myreport.txt", 1, "last")].into_iter();
@@ -1275,6 +1285,7 @@ mod tests {
 
     #[test]
     fn merged_rows_keep_old_rows_first_among_equals() {
+        own_process!();
         let old = vec![
             row("report.txt", 1, "old-best"),
             row("a report.txt", 1, "old-word"),
@@ -1336,6 +1347,7 @@ mod tests {
 
     #[test]
     fn a_dropped_model_stops_its_search() {
+        own_process!();
         let flag = Arc::new(AtomicBool::new(false));
         let mut model = SearchModel::default();
         model.cancel_flag = Some(flag.clone());
@@ -1345,6 +1357,7 @@ mod tests {
 
     #[test]
     fn rows_show_each_field_through_its_role() {
+        own_process!();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();
         pinned.get_or_create_cpp_object();
@@ -1402,6 +1415,7 @@ mod tests {
 
     #[test]
     fn a_hit_without_size_or_date_shows_none_and_an_odd_name_shows_lossy() {
+        own_process!();
         let (_home, core) = with_core();
         let root = Uri::parse("lautta://user-documents/").unwrap();
         let groups = vec![SearchGroup {
@@ -1449,6 +1463,7 @@ mod tests {
 
     #[test]
     fn stopping_marks_running_groups_stopped_and_drops_their_late_events() {
+        own_process!();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();
         pinned.get_or_create_cpp_object();
@@ -1470,6 +1485,7 @@ mod tests {
 
     #[test]
     fn rows_for_an_unknown_group_are_dropped() {
+        own_process!();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();
         pinned.get_or_create_cpp_object();
@@ -1488,6 +1504,7 @@ mod tests {
 
     #[test]
     fn a_gone_file_leaves_only_its_own_group() {
+        own_process!();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();
         pinned.get_or_create_cpp_object();
@@ -1510,6 +1527,7 @@ mod tests {
 
     #[test]
     fn a_narrowed_result_keeps_the_error_of_its_only_failed_place() {
+        own_process!();
         let (_home, core) = with_core();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();
@@ -1530,6 +1548,7 @@ mod tests {
 
     #[test]
     fn a_device_search_needs_no_folder_and_a_folder_search_does() {
+        own_process!();
         let (_home, _core) = with_core();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();
@@ -1547,6 +1566,7 @@ mod tests {
 
     #[test]
     fn a_server_folder_search_says_how_deep_it_looks() {
+        own_process!();
         let (_home, core) = with_core();
         core.locations.register(
             Location::remote(
@@ -1582,12 +1602,14 @@ mod tests {
 
     #[test]
     fn only_the_device_has_no_other_places() {
+        own_process!();
         let (_home, _core) = with_core();
         assert!(!SearchModel::default().hasOtherPlaces());
     }
 
     #[test]
     fn a_renamed_file_takes_the_look_of_its_new_name_and_a_folder_stays_a_folder() {
+        own_process!();
         let (_home, _core) = with_core();
         let boxed = QObjectBox::new(SearchModel::default());
         let pinned = boxed.pinned();

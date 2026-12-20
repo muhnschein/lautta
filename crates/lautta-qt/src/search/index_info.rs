@@ -154,6 +154,7 @@ mod tests {
 
     #[test]
     fn each_place_shows_once_with_its_kind() {
+        own_process!();
         use lautta_core::locations::{Location, LocationKind};
         use lautta_core::provider::memory::MemoryProvider;
         use std::sync::Arc;
@@ -213,6 +214,7 @@ mod tests {
 
     #[test]
     fn a_dropped_status_object_stops_following_the_index() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let index = core.index.as_ref().unwrap();
@@ -239,6 +241,7 @@ mod tests {
 
     #[test]
     fn a_full_index_shows_before_waiting_for_wifi_and_the_stored_state() {
+        own_process!();
         let status = |state, waits_for_wifi, no_space| IndexStatus {
             location: "nv-nas".into(),
             name: "NAS".into(),
@@ -256,6 +259,7 @@ mod tests {
 
     #[test]
     fn a_crawl_of_the_phone_alone_shows_as_running() {
+        own_process!();
         use lautta_core::locations::{Location, LocationKind};
         use lautta_core::provider::memory::MemoryProvider;
         use std::sync::Arc;

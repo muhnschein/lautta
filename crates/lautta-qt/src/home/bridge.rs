@@ -276,6 +276,7 @@ mod tests {
 
     #[test]
     fn status_names_are_the_documented_ones() {
+        own_process!();
         assert_eq!(status_name(BridgeStatus::Absent), "absent");
         assert_eq!(status_name(BridgeStatus::ConsentUnknown), "consentUnknown");
         assert_eq!(status_name(BridgeStatus::Ready), "ready");
@@ -286,6 +287,7 @@ mod tests {
 
     #[test]
     fn a_drive_is_busy_once_until_its_call_ends() {
+        own_process!();
         let names = |b: &Busy| b.0.clone();
         let mut busy = Busy::default();
         busy.begin("sda1");
@@ -309,6 +311,7 @@ mod tests {
 
     #[test]
     fn locations_come_from_uris_or_ids() {
+        own_process!();
         assert_eq!(location_id("lautta://nv-account:1/photos"), "nv-account:1");
         assert_eq!(location_id("nv-account:3"), "nv-account:3");
     }
@@ -321,9 +324,9 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let paths = lautta_core::paths::AppPaths::new(home.path());
         let socket = paths.bridge_socket();
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         let core = crate::runtime::init(paths).unwrap();
         crate::wait::eventually_blocking("no bridge yet", || status_of(&core) == BridgeStatus::Absent);
-        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         (home, core, socket)
     }
 
@@ -333,6 +336,7 @@ mod tests {
 
     #[test]
     fn a_poke_looks_for_the_bridge_again() {
+        own_process!();
         let (_home, core, socket) = absent_bridge();
         let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         Bridge::default().poke();
@@ -346,6 +350,7 @@ mod tests {
 
     #[test]
     fn in_the_background_the_app_does_not_look_for_the_bridge() {
+        own_process!();
         let (_home, core, socket) = absent_bridge();
         let mut bridge = Bridge::default();
         bridge.setForeground(false);

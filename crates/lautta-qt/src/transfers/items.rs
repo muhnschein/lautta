@@ -353,6 +353,7 @@ mod tests {
 
     #[test]
     fn item_rows_carry_names_errors_and_progress() {
+        own_process!();
         let d = ItemData::of(&item(ItemState::Failed, Some("NoSpace: full"), 100, 25), false);
         assert_eq!(
             (d.seq, d.name.as_str(), d.kind, d.state),
@@ -375,6 +376,7 @@ mod tests {
 
     #[test]
     fn a_skipped_item_is_complete() {
+        own_process!();
         let d = ItemData::of(&item(ItemState::Skipped, None, 100, 0), false);
         assert_eq!(d.progress(), 1.0);
     }
@@ -402,6 +404,7 @@ mod tests {
 
     #[test]
     fn progress_of_other_transfers_is_ignored() {
+        own_process!();
         let mut model = TransferItemsModel {
             transferId: 5,
             ..Default::default()
@@ -482,6 +485,7 @@ mod tests {
 
     #[test]
     fn rows_show_each_item_through_its_role() {
+        own_process!();
         let t = finished(OperationKind::Copy);
         let model = QObjectBox::new(TransferItemsModel::default());
         let model = model.pinned();
@@ -505,6 +509,7 @@ mod tests {
 
     #[test]
     fn a_delete_names_what_it_deletes() {
+        own_process!();
         let t = finished(OperationKind::Delete);
         let model = QObjectBox::new(TransferItemsModel::default());
         let model = model.pinned();
@@ -515,6 +520,7 @@ mod tests {
 
     #[test]
     fn the_model_follows_its_own_transfer_and_reloads() {
+        own_process!();
         let t = finished(OperationKind::Copy);
         let model = QObjectBox::new(TransferItemsModel::default());
         let model = model.pinned();
@@ -556,6 +562,7 @@ mod tests {
 
     #[test]
     fn only_items_that_failed_while_running_can_be_retried() {
+        own_process!();
         let mut planned = item(ItemState::Failed, Some("LinkLoop: loop"), 0, 0);
         planned.plan.failure = Some("LinkLoop: loop".into());
         let cases = [
@@ -591,6 +598,7 @@ mod tests {
 
     #[test]
     fn a_patch_touches_only_the_rows_that_changed_and_joins_neighbours() {
+        own_process!();
         let mut shown = rows(10);
         let new = [done(7), done(2), done(3), done(4), rows(10)[9].clone()];
         assert_eq!(patch(&mut shown, &new, false), Some(vec![(2, 4), (7, 7)]));
@@ -611,6 +619,7 @@ mod tests {
 
     #[test]
     fn a_patch_gives_up_on_rows_it_does_not_have() {
+        own_process!();
         let mut shown = rows(3);
         assert_eq!(patch(&mut shown, &[done(3)], false), None);
         assert_eq!(patch(&mut shown, &[done(-1)], false), None);
@@ -626,6 +635,7 @@ mod tests {
 
     #[test]
     fn every_role_has_a_value() {
+        own_process!();
         let d = ItemData::default();
         for r in ROLES {
             assert!(d.value(r).is_valid(), "{r}");
@@ -635,6 +645,7 @@ mod tests {
 
     #[test]
     fn summary_describes_a_finished_copy() {
+        own_process!();
         use lautta_core::app::{Core, Started};
         use lautta_core::locations::LocationRegistry;
         use lautta_core::paths::AppPaths;
@@ -680,6 +691,7 @@ mod tests {
     }
     #[test]
     fn summary_names_the_archive_a_finished_extract_read_from() {
+        own_process!();
         use lautta_core::app::{Core, Started};
         use lautta_core::compress::{ArchiveKind, CompressOptions};
         use lautta_core::locations::LocationRegistry;

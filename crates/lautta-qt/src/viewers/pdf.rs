@@ -394,6 +394,7 @@ mod tests {
 
     #[test]
     fn a_closed_document_stops_its_search() {
+        own_process!();
         let flag = Arc::new(AtomicBool::new(false));
         let mut doc = PdfDocument::default();
         doc.search_cancel = Some(flag.clone());
@@ -403,6 +404,7 @@ mod tests {
 
     #[test]
     fn stopping_a_search_outdates_its_answers() {
+        own_process!();
         let mut doc = PdfDocument::default();
         let before = doc.search_generation;
         doc.stop();
@@ -411,6 +413,7 @@ mod tests {
 
     #[test]
     fn a_cleared_document_has_no_size_and_no_last_page() {
+        own_process!();
         let mut doc = PdfDocument::default();
         doc.size = 5.0;
         doc.lastPage = 3;
@@ -420,6 +423,7 @@ mod tests {
 
     #[test]
     fn a_document_of_unknown_size_shows_none() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let nas = MemoryProvider::default();
@@ -450,6 +454,7 @@ mod tests {
 
     #[test]
     fn outline_rows_and_links_without_a_place_say_none() {
+        own_process!();
         let outline: serde_json::Value = serde_json::from_str(&outline_json(&[OutlineItem {
             title: "Intro".into(),
             level: 1,

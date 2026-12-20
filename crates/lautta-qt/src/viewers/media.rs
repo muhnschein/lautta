@@ -837,6 +837,7 @@ mod tests {
 
     #[test]
     fn a_player_playing_at_zero_with_no_length_is_stuck_unless_it_buffers() {
+        own_process!();
         assert!(stuck_at_start("playing", 0, -1, 2));
         assert!(stuck_at_start("playing", 0, 0, 6));
         assert!(!stuck_at_start("playing", 0, -1, STALLED));
@@ -849,6 +850,7 @@ mod tests {
 
     #[test]
     fn the_player_is_watched_only_while_something_can_change() {
+        own_process!();
         assert!(!keeps_polling(false, "paused", false, 0), "paused");
         assert!(!keeps_polling(false, "stopped", false, 0), "ended or stopped");
         assert!(keeps_polling(false, "playing", false, 0));
@@ -868,6 +870,7 @@ mod tests {
 
     #[test]
     fn a_stuck_player_is_given_up_after_ten_seconds_of_polls() {
+        own_process!();
         let polls = u32::try_from(START_LIMIT.as_millis() / POLL.as_millis()).unwrap();
         assert!(!gives_up_after(polls - 1));
         assert!(gives_up_after(polls));
@@ -875,6 +878,7 @@ mod tests {
 
     #[test]
     fn errors_map_to_app_kinds() {
+        own_process!();
         assert_eq!(error_kind(0, 6), "");
         assert_eq!(error_kind(1, 8), "NotPlayable");
         assert_eq!(error_kind(2, 8), "NotPlayable");
@@ -886,6 +890,7 @@ mod tests {
 
     #[test]
     fn a_missing_decoder_while_the_rest_plays_is_not_a_failure() {
+        own_process!();
         for status in [3, 4, 5, 6, 7] {
             assert_eq!(error_kind(2, status), "NoSound", "status {status}");
         }
@@ -903,6 +908,7 @@ mod tests {
 
     #[test]
     fn a_stream_seeks_only_while_its_pipeline_runs() {
+        own_process!();
         assert!(waits_for_playback(true, "stopped"));
         assert!(!waits_for_playback(true, "playing"));
         assert!(!waits_for_playback(true, "paused"));
@@ -921,6 +927,7 @@ mod tests {
 
     #[test]
     fn a_stream_taken_for_a_playlist_is_not_playable_and_not_downloaded() {
+        own_process!();
         for status in [1, 2, 3, 6, 8] {
             assert_eq!(error_kind(6, status), "NotPlayable", "status {status}");
             assert!(!fallback_applies(false, 6, status), "status {status}");
@@ -929,6 +936,7 @@ mod tests {
 
     #[test]
     fn the_player_reports_a_playlist_guess_of_its_current_stream_as_a_failure() {
+        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
         use lautta_core::provider::{Lane, Provider};
         let rt = crate::runtime::handle();
@@ -991,6 +999,7 @@ mod tests {
 
     #[test]
     fn a_source_reads_the_playlist_guess_as_its_player_error() {
+        own_process!();
         app();
         let m = cpp!(unsafe [] -> *mut c_void as "LauttaMedia*" {
             LauttaMedia *m = lauttaMediaNew();
@@ -1005,6 +1014,7 @@ mod tests {
 
     #[test]
     fn a_read_the_stream_could_not_answer_stops_the_player_and_says_why() {
+        own_process!();
         struct Lost;
         #[async_trait::async_trait]
         impl ReadHandle for Lost {
@@ -1059,6 +1069,7 @@ mod tests {
 
     #[test]
     fn states_have_names() {
+        own_process!();
         assert_eq!(state_name(0), "stopped");
         assert_eq!(state_name(1), "playing");
         assert_eq!(state_name(2), "paused");
@@ -1067,6 +1078,7 @@ mod tests {
 
     #[test]
     fn only_device_failures_fall_back_to_a_download() {
+        own_process!();
         assert!(fallback_applies(false, 1, 8) && fallback_applies(false, 2, 8));
         assert!(
             !fallback_applies(false, 3, 8)
@@ -1077,6 +1089,7 @@ mod tests {
 
     #[test]
     fn a_stream_without_sound_or_still_loading_is_not_downloaded() {
+        own_process!();
         assert!(
             !fallback_applies(false, 2, 6),
             "a download lacks the same decoder"
@@ -1086,11 +1099,13 @@ mod tests {
 
     #[test]
     fn a_device_file_is_never_copied_to_play_it() {
+        own_process!();
         assert!(!fallback_applies(true, 1, 8) && !fallback_applies(true, 2, 8));
     }
 
     #[test]
     fn the_device_reads_through_the_reader() {
+        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
         use lautta_core::provider::{Lane, Provider};
         let rt = crate::runtime::handle();
@@ -1167,6 +1182,7 @@ mod tests {
 
     #[test]
     fn a_part_dropped_from_the_cache_is_asked_for_again() {
+        own_process!();
         let file = Paced::new(12 << 20, 12 << 20);
         let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
         let device = new_device(ctx, 12 << 20);
@@ -1192,6 +1208,7 @@ mod tests {
 
     #[test]
     fn a_read_across_two_cached_pieces_comes_back_whole() {
+        own_process!();
         let file = Paced::new(12 << 20, 12 << 20);
         let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
         let device = new_device(ctx, 12 << 20);
@@ -1207,6 +1224,7 @@ mod tests {
 
     #[test]
     fn a_file_that_ends_early_wakes_nobody_after_a_wait() {
+        own_process!();
         let file = Paced::new(1000, 500);
         let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
         let device = new_device(ctx, 1000);
@@ -1225,6 +1243,7 @@ mod tests {
 
     #[test]
     fn a_read_the_reader_has_not_got_yet_never_waits_for_the_file() {
+        own_process!();
         let file = Paced::gated(1000, 1000, 0);
         let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
         let device = new_device(ctx, 1000);
@@ -1242,6 +1261,7 @@ mod tests {
 
     #[test]
     fn a_read_asked_again_before_the_answer_asks_the_file_once_after_a_wait() {
+        own_process!();
         let file = Paced::gated(1000, 1000, 0);
         let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
         let device = new_device(ctx, 1000);
@@ -1263,6 +1283,7 @@ mod tests {
 
     #[test]
     fn a_held_device_reads_nothing_until_a_seek_or_the_release() {
+        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
         use lautta_core::provider::{Lane, Provider};
         let rt = crate::runtime::handle();
@@ -1317,6 +1338,7 @@ mod tests {
 
     #[test]
     fn a_released_reader_is_freed() {
+        own_process!();
         let reader = lost_reader();
         let ctx = reader_ptr(reader.clone());
         assert_eq!(Arc::strong_count(&reader), 2);
@@ -1326,6 +1348,7 @@ mod tests {
 
     #[test]
     fn a_closed_source_frees_its_player() {
+        own_process!();
         app();
         let mut source = MediaSource::default();
         source.ensure_player();

@@ -154,6 +154,7 @@ mod tests {
 
     #[test]
     fn a_server_counts_as_remote_and_each_place_shows_its_state() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join("Documents")).unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();

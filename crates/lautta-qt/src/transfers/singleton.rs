@@ -515,6 +515,7 @@ mod tests {
 
     #[test]
     fn waiting_transfers_can_be_reordered_paused_and_resumed() {
+        own_process!();
         let w = world();
         let t = Transfers::default();
         let (a, b, c) = (w.waiting("a.txt"), w.waiting("b.txt"), w.waiting("c.txt"));
@@ -548,6 +549,7 @@ mod tests {
 
     #[test]
     fn progress_of_a_paused_transfer_is_counted() {
+        own_process!();
         let w = world();
         let mut t = Transfers::default();
         let a = w.waiting("a.txt");
@@ -563,6 +565,7 @@ mod tests {
 
     #[test]
     fn a_failed_copy_can_be_retried() {
+        own_process!();
         let w = world();
         let t = Transfers::default();
         std::fs::write(w.file("Documents/src/gone.txt"), "x").unwrap();
@@ -593,6 +596,7 @@ mod tests {
 
     #[test]
     fn a_transfer_that_only_counts_items_still_reports_each_step() {
+        own_process!();
         let mut t = Transfers::default();
         let mut a = Aggregate {
             active: 1,

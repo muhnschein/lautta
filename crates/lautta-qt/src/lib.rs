@@ -3,6 +3,19 @@
 #![allow(non_snake_case)]
 #![allow(clippy::useless_transmute)]
 
+#[cfg(test)]
+macro_rules! own_process {
+    () => {{
+        fn here() {}
+        if !$crate::own_process::is_child(std::any::type_name_of_val(&here)) {
+            return;
+        }
+    }};
+}
+
+#[cfg(test)]
+mod own_process;
+
 pub mod app;
 pub mod checksum;
 pub mod directory;
@@ -380,6 +393,7 @@ mod tests {
 
     #[test]
     fn the_app_never_shows_before_its_data_is_open() {
+        own_process!();
         let opened = Arc::new(AtomicBool::new(false));
         let done = opened.clone();
         *lock_opening() = Some(std::thread::spawn(move || {

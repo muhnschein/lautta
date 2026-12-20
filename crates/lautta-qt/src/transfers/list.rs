@@ -248,6 +248,7 @@ mod tests {
 
     #[test]
     fn progress_is_a_clamped_fraction() {
+        own_process!();
         let mut r = RowData::default();
         assert_eq!(r.progress(), 0.0);
         r.bytes_total = 200;
@@ -259,6 +260,7 @@ mod tests {
 
     #[test]
     fn rows_carry_their_date_section() {
+        own_process!();
         use lautta_core::app_transfers::{Direction, TransferGroup};
         use lautta_core::date_group::DateGroup;
         use lautta_core::ops::OperationKind;
@@ -301,6 +303,7 @@ mod tests {
 
     #[test]
     fn roles_cover_every_field_name() {
+        own_process!();
         let r = RowData::default();
         for name in ROLES {
             assert!(r.value(name).is_valid(), "role {name} has no value");
@@ -311,11 +314,13 @@ mod tests {
 
     #[test]
     fn counts_beyond_what_qml_holds_stay_at_the_largest() {
+        own_process!();
         assert_eq!((to_i64(5), to_i64(u64::MAX)), (5, i64::MAX));
     }
 
     #[test]
     fn a_row_is_failed_only_when_an_item_failed() {
+        own_process!();
         let mut r = RowData::default();
         assert!(!r.value("failed").to_bool());
         r.items_failed = 1;
@@ -324,6 +329,7 @@ mod tests {
 
     #[test]
     fn a_running_transfer_has_no_time_left_or_end_yet() {
+        own_process!();
         use lautta_core::app_transfers::{Direction, TransferGroup};
         use lautta_core::date_group::DateGroup;
         use lautta_core::ops::OperationKind;
@@ -363,6 +369,7 @@ mod tests {
 
     #[test]
     fn a_refresh_lists_the_transfers_already_there() {
+        own_process!();
         let home = tempfile::tempdir().unwrap();
         for d in ["Documents", "Downloads"] {
             std::fs::create_dir_all(home.path().join(d)).unwrap();
