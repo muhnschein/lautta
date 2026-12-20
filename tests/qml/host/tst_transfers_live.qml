@@ -8,6 +8,7 @@ Item {
     property bool reachedEnd
     property int queuedId: 0
     property int firstId: 0
+    property int secondId: 0
     property var finishedOk: ({})
     property var finishedTimes: ({})
     property var landed: []
@@ -87,6 +88,7 @@ Item {
 
     function testDismissedBarStaysHidden() {
         var id = queue("c.txt")
+        root.secondId = id
         check(until(function () { return root.finishedTimes[id] === 1 }), "the copy finishes")
         check(Transfers.barMode === "done" && Transfers.barTransferId === id, "the bar shows the copy done: " + Transfers.barMode)
         Transfers.dismissBar()
@@ -116,6 +118,13 @@ Item {
     function testCanceledCopyIsNotSaidToFinish() {
         var id = queue("a.txt")
         check(until(function () { return root.asked.indexOf(id) >= 0 }), "the copy asks about a.txt again")
+        check(until(function () { return Transfers.barMode !== "hidden" }), "the bar shows the waiting copy")
+        Transfers.dismissBar()
+        check(Transfers.barMode === "hidden", "a swipe hides the bar of a waiting copy: " + Transfers.barMode)
+        var rows = list.count
+        check(Transfers.removeFromHistory(root.secondId), "a finished copy is removed")
+        check(until(function () { return list.count === rows - 1 }), "the list follows the removal")
+        check(Transfers.barMode === "hidden", "the swiped bar of a waiting copy stays hidden: " + Transfers.barMode)
         check(Transfers.cancel(id), "cancel is accepted")
         check(until(function () { return listRow(id) !== null && listRow(id).st === "canceled" }), "the copy is canceled")
         staysQuietFor(300)

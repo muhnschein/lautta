@@ -439,6 +439,7 @@ mod tests {
         for f in ["a.txt", "b.txt"] {
             std::fs::write(home.path().join("Documents/src").join(f), f).unwrap();
         }
+        std::fs::write(home.path().join("Downloads/a.txt"), "there before").unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let uri = |s: &str| lautta_core::Uri::parse(s).unwrap();
         let (sources, dest) = match kind {
@@ -461,7 +462,14 @@ mod tests {
             core.start_transfers(false).await.unwrap();
             let plan = core.plan(kind, sources, dest).await.unwrap();
             core.engine
-                .add(plan, "t", lautta_core::transfer::TransferOptions::default())
+                .add(
+                    plan,
+                    "t",
+                    lautta_core::transfer::TransferOptions {
+                        resolve_all: Some(lautta_core::ops::ConflictChoice::KeepBoth),
+                        ..lautta_core::transfer::TransferOptions::default()
+                    },
+                )
                 .await
                 .unwrap()
         });
@@ -493,14 +501,21 @@ mod tests {
         model.borrow_mut().set_transfer_id(t.id as i32);
         let m = model.borrow();
         assert_eq!(m.row_count(), 2);
-        assert_eq!(texts(m, "name"), ["a.txt", "b.txt"]);
+        assert_eq!(
+            texts(m, "name"),
+            ["a 2.txt", "b.txt"],
+            "a copy shows the name it made"
+        );
         assert_eq!(texts(m, "state"), ["done", "done"]);
         assert_eq!(texts(m, "kind"), ["file", "file"]);
         assert_eq!(texts(m, "seq"), ["0", "1"]);
         assert_eq!(texts(m, "progress"), ["1", "1"]);
         assert_eq!(
             texts(m, "dst"),
-            ["lautta://user-downloads/a.txt", "lautta://user-downloads/b.txt"]
+            [
+                "lautta://user-downloads/a%202.txt",
+                "lautta://user-downloads/b.txt"
+            ]
         );
         assert_eq!(m.role_names().len(), ROLES.len());
         assert!(m.role_names().keys().all(|r| *r >= FIRST_ROLE));
