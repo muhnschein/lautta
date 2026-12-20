@@ -1803,8 +1803,7 @@ fn sink_reports(skip: u64, writes: &[usize]) -> Vec<u64> {
         assert_eq!(sink.write(&vec![0u8; n]).unwrap(), n);
     }
     sink.finish().unwrap();
-    let reports = seen.lock().unwrap().clone();
-    reports
+    Arc::try_unwrap(seen).unwrap().into_inner().unwrap()
 }
 
 #[test]
