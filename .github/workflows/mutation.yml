@@ -1,7 +1,7 @@
 name: Mutation
 on:
   schedule:
-    - cron: '17 2 * * 1'
+    - cron: '17 1 * * 6'
   workflow_dispatch:
     inputs:
       crates:
@@ -12,7 +12,7 @@ on:
           - core
           - qt
       shards:
-        description: Only these shards, as a list like [26,43]; empty runs all
+        description: Only these shards of one crate, as a list like [3,5]; empty runs all
         type: string
         default: ''
   pull_request:
@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mutation-${{ github.ref }}-${{ inputs.crates || 'core' }}
+  group: mutation-${{ github.ref }}-${{ inputs.crates || 'all' }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
@@ -35,24 +35,33 @@ jobs:
       actions: read
     outputs:
       run: ${{ steps.check.outputs.run }}
-      count: ${{ steps.check.outputs.count }}
-      shards: ${{ steps.check.outputs.shards }}
+      jobs: ${{ steps.check.outputs.jobs }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          COUNT: ${{ inputs.crates == 'qt' && 12 || 64 }}
+          PICKED: ${{ inputs.crates }}
           ONLY: ${{ inputs.shards }}
         run: |
-          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
-          if [ -z "$ONLY" ]; then
-            echo "shards=[$(seq -s , 0 $((COUNT - 1)))]" >> "$GITHUB_OUTPUT"
+          counts='{"core":16,"qt":2}'
+          if [ -n "$PICKED" ]; then
+            crates=$(jq -cn --arg c "$PICKED" '[$c]')
           else
-            picked=$(printf '%s' "$ONLY" | jq -ce --argjson count "$COUNT" \
-              'if type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . >= 0 and . < $count)
-               then . else error("shards must look like [26,43], each below \($count)") end')
-            echo "shards=$picked" >> "$GITHUB_OUTPUT"
+            crates='["core","qt"]'
           fi
+          if [ -n "$ONLY" ]; then
+            count=$(jq -n --argjson counts "$counts" --arg c "$PICKED" '$counts[$c] // 0')
+            picked=$(printf '%s' "$ONLY" | jq -ce --argjson count "$count" \
+              'if type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . >= 0 and . < $count)
+               then . else error("shards must look like [3,5], each below \($count), for one crate") end')
+          else
+            picked=null
+          fi
+          jobs=$(jq -cn --argjson counts "$counts" --argjson crates "$crates" --argjson picked "$picked" \
+            '[$crates[] as $c | range(0; $counts[$c]) as $s
+              | select($picked == null or ($picked | index($s)) != null)
+              | {crates: $c, shard: $s, count: $counts[$c]}]')
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
           last=""
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow mutation.yml --branch main \
@@ -66,16 +75,16 @@ jobs:
           fi
 
   mutation:
-    name: Tests bite (mutation check, ${{ inputs.crates || 'core' }} ${{ matrix.shard }}/${{ needs.changed.outputs.count }})
+    name: Tests bite (mutation check, ${{ matrix.crates }} ${{ matrix.shard }}/${{ matrix.count }})
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.crates == 'qt' && 4 || 6 }}
+      max-parallel: 6
       matrix:
-        shard: ${{ fromJSON(needs.changed.outputs.shards) }}
+        include: ${{ fromJSON(needs.changed.outputs.jobs) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -87,13 +96,13 @@ jobs:
         run: ./tools/ci/install-host-deps.sh mutants
       - name: Mutation check
         env:
-          TARGET: ${{ inputs.crates == 'qt' && 'mutants-qt' || 'mutants' }}
-          SHARD: ${{ matrix.shard }}/${{ needs.changed.outputs.count }}
+          TARGET: ${{ matrix.crates == 'qt' && 'mutants-qt' || 'mutants' }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.count }}
         run: ./tools/ci/memory-cap.sh 12G make "$TARGET" MUTANTS_SHARD="$SHARD"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: mutants-${{ inputs.crates || 'core' }}-${{ matrix.shard }}
+          name: mutants-${{ matrix.crates }}-${{ matrix.shard }}
           path: mutants.out/*.txt
 
   report:
