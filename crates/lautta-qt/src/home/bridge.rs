@@ -335,12 +335,23 @@ mod tests {
     }
 
     #[test]
-    fn a_poke_looks_for_the_bridge_again() {
+    fn a_poke_tries_a_failing_bridge_again_at_once() {
         own_process!();
         let (_home, core, socket) = absent_bridge();
-        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        Bridge::default().poke();
-        crate::wait::eventually_blocking("bridge found", || status_of(&core) == BridgeStatus::Connecting);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                drop(conn);
+            }
+        });
+        let attempts = || core.bridge.as_ref().unwrap().connection_attempts();
+        for tried in 1..=6 {
+            crate::wait::eventually_blocking("a failed try", || {
+                attempts() >= tried && status_of(&core) == BridgeStatus::Absent
+            });
+            Bridge::default().poke();
+        }
+        crate::wait::eventually_blocking("one more try after the last wait", || attempts() >= 7);
     }
 
     fn stays_absent_for(core: &lautta_core::app::Core, ms: u64) -> bool {
