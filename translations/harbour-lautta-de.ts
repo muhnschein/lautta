@@ -2858,5 +2858,12 @@
             <numerusform>%n weitere Elemente werden in den Papierkorb verschoben.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n übersprungen</numerusform>
+            <numerusform>%n übersprungen</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

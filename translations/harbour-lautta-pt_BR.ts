@@ -2858,5 +2858,12 @@
             <numerusform>Outros %n itens serão movidos para a lixeira.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n pulado</numerusform>
+            <numerusform>%n pulados</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

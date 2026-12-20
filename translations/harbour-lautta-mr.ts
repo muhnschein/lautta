@@ -2858,5 +2858,12 @@
             <numerusform>उरलेले %n आयटम कचरापेटीत हलवले जातील.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n वगळले</numerusform>
+            <numerusform>%n वगळले</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

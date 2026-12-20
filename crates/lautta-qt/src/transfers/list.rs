@@ -10,7 +10,7 @@ use qmetaobject::QPointer;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-const ROLES: [&str; 24] = [
+const ROLES: [&str; 25] = [
     "transferId",
     "group",
     "dateGroup",
@@ -25,6 +25,7 @@ const ROLES: [&str; 24] = [
     "itemsDone",
     "itemsTotal",
     "itemsFailed",
+    "itemsSkipped",
     "direction",
     "destination",
     "destName",
@@ -54,6 +55,7 @@ pub(super) struct RowData {
     pub items_done: i64,
     pub items_total: i64,
     pub items_failed: i64,
+    pub items_skipped: i64,
     pub direction: &'static str,
     pub destination: String,
     pub dest_name: String,
@@ -93,6 +95,7 @@ impl RowData {
             "itemsDone" => QVariant::from(self.items_done),
             "itemsTotal" => QVariant::from(self.items_total),
             "itemsFailed" => QVariant::from(self.items_failed),
+            "itemsSkipped" => QVariant::from(self.items_skipped),
             "failed" => QVariant::from(self.items_failed > 0),
             "direction" => s(self.direction),
             "destination" => s(&self.destination),
@@ -124,6 +127,7 @@ pub(super) fn transfer_row(r: &TransferRow) -> RowData {
         items_done: to_i64(s.items_done),
         items_total: to_i64(s.items_total),
         items_failed: to_i64(s.items_failed),
+        items_skipped: to_i64(s.items_skipped),
         direction: r.direction.name(),
         destination: r.dest_address.clone(),
         dest_name: r.dest_name.clone(),
@@ -274,6 +278,7 @@ mod tests {
                 items_total: 1,
                 items_done: 1,
                 items_failed: 0,
+                items_skipped: 0,
                 error: None,
                 options: TransferOptions::default(),
             },

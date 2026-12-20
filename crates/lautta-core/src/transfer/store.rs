@@ -80,7 +80,7 @@ impl Store {
         tx.execute(
             "INSERT INTO transfers(kind,title,state,dest_location,dest_uri,position,created_ms,\
              finished_ms,bytes_total,bytes_done,items_total,items_done,items_failed,\
-             waiting_reason,options,error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             waiting_reason,options,error,items_skipped) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![
                 operation_name(t.kind),
                 t.title,
@@ -98,6 +98,7 @@ impl Store {
                 reason,
                 options_json(&t.options)?,
                 t.error,
+                to_i64(t.items_skipped),
             ],
         )?;
         t.id = tx.last_insert_rowid();
@@ -143,7 +144,7 @@ impl Store {
             let mut stmt = conn.prepare(
                 "SELECT id,kind,title,state,waiting_reason,dest_uri,position,created_ms,\
                  finished_ms,bytes_total,bytes_done,items_total,items_done,items_failed,\
-                 options,error FROM transfers ORDER BY position, id",
+                 options,error,items_skipped FROM transfers ORDER BY position, id",
             )?;
             let rows = stmt.query_map([], read_transfer)?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
@@ -203,7 +204,7 @@ fn write_summary(conn: &Connection, s: &TransferSummary) -> Result<()> {
     let (state, reason) = s.state.to_db();
     conn.prepare_cached(
         "UPDATE transfers SET title=?,state=?,waiting_reason=?,position=?,finished_ms=?,\
-         bytes_total=?,bytes_done=?,items_total=?,items_done=?,items_failed=?,options=?,error=? \
+         bytes_total=?,bytes_done=?,items_total=?,items_done=?,items_failed=?,items_skipped=?,options=?,error=? \
          WHERE id=?",
     )?
     .execute(params![
@@ -217,6 +218,7 @@ fn write_summary(conn: &Connection, s: &TransferSummary) -> Result<()> {
         to_i64(s.items_total),
         to_i64(s.items_done),
         to_i64(s.items_failed),
+        to_i64(s.items_skipped),
         options_json(&s.options)?,
         s.error,
         s.id,
@@ -295,6 +297,7 @@ fn read_transfer(r: &Row<'_>) -> rusqlite::Result<Transfer> {
         items_total: to_u64(r.get(11)?),
         items_done: to_u64(r.get(12)?),
         items_failed: to_u64(r.get(13)?),
+        items_skipped: to_u64(r.get(16)?),
         options: serde_json::from_str(&options).unwrap_or_default(),
         error: r.get(15)?,
         items: Vec::new(),
@@ -416,11 +419,13 @@ mod tests {
         t.items[0].attempts = 3;
         t.items[0].placed = true;
         t.items[0].error = Some("boom".into());
+        t.items[1].state = ItemState::Skipped;
         t.state = TransferState::Waiting(crate::transfer::WaitReason::Volume);
         t.options.verify_checksums = true;
         t.recount();
         t.error = Some("e".into());
         store.update_item(t.id, &t.items[0]).unwrap();
+        store.update_item(t.id, &t.items[1]).unwrap();
         store.update_summary(&t.summary()).unwrap();
         let loaded = store.load_all().unwrap();
         assert_eq!(loaded.len(), 1);

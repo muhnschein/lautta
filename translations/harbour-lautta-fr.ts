@@ -2858,5 +2858,12 @@
             <numerusform>%n autres éléments seront mis à la corbeille.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ignoré</numerusform>
+            <numerusform>%n ignorés</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

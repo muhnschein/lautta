@@ -210,7 +210,7 @@ fn subtree_end(items: &[PlanItem], index: usize) -> usize {
     let root = &items[index].dst;
     let below = items[index + 1..]
         .iter()
-        .take_while(|it| it.dst.is_inside(root))
+        .take_while(|it| it.dst.path != root.path && it.dst.is_inside(root))
         .count();
     index + 1 + below
 }
@@ -701,6 +701,37 @@ mod tests {
         assert!(plan.items[2].conflict.is_none());
         assert_eq!(plan.items[0].resolution, Some(KeepBoth));
         assert!(unresolved(&plan).is_empty());
+    }
+
+    fn two_same_named_folders() -> Plan {
+        plan_of(vec![
+            item("x/c", "dst/c", Kind::Dir, dd()),
+            item("x/c/f", "dst/c/f", Kind::File, None),
+            item("y/c", "dst/c", Kind::Dir, dd()),
+            item("y/c/f", "dst/c/f", Kind::File, ff()),
+        ])
+    }
+
+    #[tokio::test]
+    async fn skip_on_a_folder_leaves_a_same_named_sibling_folder_asking() {
+        let mem = MemoryProvider::default();
+        mem.add_dir("dst/c");
+        let r = resolver(&mem);
+        let mut plan = two_same_named_folders();
+        assert_eq!(resolve(&mut plan, 0, Skip, false, &r).await.unwrap(), 1);
+        assert_eq!(unresolved(&plan), vec![2, 3]);
+    }
+
+    #[tokio::test]
+    async fn keep_both_on_a_folder_leaves_a_same_named_sibling_folder_in_place() {
+        let mem = MemoryProvider::default();
+        mem.add_dir("dst/c");
+        let r = resolver(&mem);
+        let mut plan = two_same_named_folders();
+        resolve(&mut plan, 0, KeepBoth, false, &r).await.unwrap();
+        let dsts: Vec<String> = plan.items.iter().map(|i| i.dst.path.display()).collect();
+        assert_eq!(dsts, vec!["dst/c 2", "dst/c 2/f", "dst/c", "dst/c/f"]);
+        assert_eq!(unresolved(&plan), vec![2, 3]);
     }
 
     #[tokio::test]

@@ -289,6 +289,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "itemsDone": s.items_done,
         "itemsTotal": s.items_total,
         "itemsFailed": s.items_failed,
+        "itemsSkipped": s.items_skipped,
         "createdMs": s.created_ms,
         "finishedMs": s.finished_ms,
         "direction": direction,

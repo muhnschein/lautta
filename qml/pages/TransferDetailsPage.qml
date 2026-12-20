@@ -35,7 +35,8 @@ Page {
             PageHeader {
                 title: page.s ? TransferText.title({
                     kind: page.s.kind, direction: page.s.direction, state: page.s.state,
-                    title: page.s.title, itemsTotal: page.s.itemsTotal, destName: page.s.destName
+                    title: page.s.title, itemsTotal: page.s.itemsTotal, itemsSkipped: page.s.itemsSkipped,
+                    destName: page.s.destName
                 }) : ""
                 description: page.s && page.s.sourceName
                     //% "From %1"
@@ -67,7 +68,7 @@ Page {
                     group: page.finished ? "history" : (page.s.state === "paused" ? "paused" : (page.s.state === "waiting" ? "waiting" : "active")),
                     state: page.s.state, waitReason: page.s.waitReason, bytesDone: page.s.bytesDone,
                     bytesTotal: page.s.bytesTotal, rate: 0, eta: -1, itemsDone: page.s.itemsDone,
-                    itemsTotal: page.s.itemsTotal, itemsFailed: page.s.itemsFailed,
+                    itemsTotal: page.s.itemsTotal, itemsFailed: page.s.itemsFailed, itemsSkipped: page.s.itemsSkipped,
                     finishedMs: page.s.finishedMs === null ? -1 : page.s.finishedMs
                 }, false) : ""
                 color: Theme.secondaryHighlightColor

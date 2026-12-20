@@ -2918,5 +2918,13 @@
             <numerusform>Dalších %n položek bude přesunuto do koše.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Přeskočeno: %n</numerusform>
+            <numerusform>Přeskočeno: %n</numerusform>
+            <numerusform>Přeskočeno: %n</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>
