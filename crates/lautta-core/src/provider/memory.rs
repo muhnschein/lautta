@@ -1168,12 +1168,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_link_to_a_folder_names_its_target_kind() {
+    async fn a_link_names_its_target_kind() {
         let m = MemoryProvider::default();
         m.add_dir("dir");
+        m.add_file("f", b"data", 0);
         m.add_symlink("l", "dir");
+        m.add_symlink("lf", "f");
         let e = m.stat(&vp("l"), false, Lane::Interactive).await.unwrap();
         assert_eq!((e.kind, e.target_kind), (Kind::Symlink, Kind::Dir));
+        let e = m.stat(&vp("lf"), false, Lane::Interactive).await.unwrap();
+        assert_eq!((e.kind, e.target_kind), (Kind::Symlink, Kind::File));
     }
 
     #[tokio::test]
