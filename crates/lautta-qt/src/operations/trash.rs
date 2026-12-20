@@ -240,6 +240,41 @@ mod tests {
     }
 
     #[test]
+    fn rows_show_each_entry_through_its_role() {
+        let model = QObjectBox::new(TrashModel::default());
+        let model = model.pinned();
+        model.get_or_create_cpp_object();
+        let file = TrashEntry {
+            trashed_at: 1_000,
+            days_left: 12,
+            ..entry(Some(5))
+        };
+        let folder = TrashEntry {
+            id: 2,
+            is_dir: true,
+            ..entry(None)
+        };
+        model.borrow_mut().replace(vec![file, folder], 1_000);
+        let m = model.borrow();
+        let names = m.role_names();
+        let value = |row: i32, name: &str| {
+            let (&role, _) = names.iter().find(|(_, n)| n.to_string() == name).unwrap();
+            m.data(m.row_index(row), role)
+        };
+        let text = |row, name| value(row, name).to_qstring().to_string();
+        assert_eq!(text(0, "originalUri"), "lautta://user-documents/n");
+        assert_eq!(text(0, "folderUri"), "lautta://user-documents/");
+        assert_eq!(text(0, "folderName"), "Documents");
+        assert_eq!(
+            (text(0, "isDir"), text(1, "isDir")),
+            ("false".into(), "true".into())
+        );
+        assert_eq!((text(0, "size"), text(1, "size")), ("5".into(), "-1".into()));
+        assert_eq!(text(0, "trashedAt"), "1000");
+        assert_eq!(text(0, "daysLeft"), "12");
+    }
+
+    #[test]
     fn sizes_add_up_and_unknown_counts_as_zero() {
         assert_eq!(total_size(&[]), 0);
         assert_eq!(total_size(&[entry(Some(5)), entry(None), entry(Some(7))]), 12);

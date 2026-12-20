@@ -57,6 +57,7 @@ mod tests {
 
     #[test]
     fn timers_fire_in_the_order_of_their_delays_below_a_second() {
+        own_process!();
         app();
         let fired = Rc::new(RefCell::new(Vec::new()));
         let later = fired.clone();

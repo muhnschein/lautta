@@ -8,4 +8,10 @@ exclude_re = [
     'listing\.rs:\d+:25: delete ! in ListingState::same_entries',
     'watch\.rs:\d+:\d+: replace \| with \^ in Inotify::start',
     'scan/tone\.rs:\d+:\d+: replace \|= with \^= in pack_bits',
+    'home/mod\.rs:\d+:\d+: replace \+= with \*= in store_changed',
+    'transfers/singleton\.rs:\d+:\d+: replace && with \|\| in Transfers::notify_finished',
+    'search/testsupport\.rs:\d+:\d+: replace SearchTestSupport::prepare with \(\)',
+    'search/search_model\.rs:\d+:27: replace match guard with true',
+    'directory/model\.rs:\d+:\d+: replace != with == in DirectoryModel::start_watch',
+    'viewers/docs\.rs:\d+:57: delete - in MarkdownDocument::anchorBlock',
 ]

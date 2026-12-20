@@ -85,6 +85,8 @@ Item {
     }
 
     HomeLayoutModel { id: layout }
+    TransferItemsModel { id: refusedItems }
+    property int refusedId: 0
 
     Repeater {
         id: layoutRows
@@ -616,6 +618,29 @@ Item {
                  FakeWorld.setNetwork("mobile")
              },
              function() { return !remoteDir.loading && remoteDir.errorKind === "" && remoteDir.count === 5 })
+        step("a copy to a server waits on a question",
+             function() {
+                 FakeWorld.putFile("account:1", "a.txt")
+                 Transfers.queued.connect(function(id) { root.refusedId = id })
+                 Transfers.queueCopy(JSON.stringify([a]), "lautta://nv-account:1/")
+             },
+             function() {
+                 return root.refusedId !== 0 && Transfers.summaryJson(root.refusedId) !== ""
+                        && JSON.parse(Transfers.summaryJson(root.refusedId)).waitReason === "question"
+             })
+        step("access narrowed to read before the answer: the copy fails and says why",
+             function() {
+                 FakeWorld.setAccess("account:1", "read")
+                 refusedItems.transferId = root.refusedId
+                 Transfers.answer(root.refusedId, 0, "Replace", false)
+             },
+             function() {
+                 var s = refusedItems.summaryJson === "" ? null : JSON.parse(refusedItems.summaryJson)
+                 return s !== null && s.state === "failed" && s.refusedLevel === "read" && s.refusedName === "NAS"
+             })
+        step("full access once more",
+             function() { FakeWorld.setAccess("account:1", "full") },
+             function() { return place("NAS") !== null && place("NAS").pwritable })
         step("a local folder lists",
              function() { localDir.uri = docs },
              function() { return !localDir.loading && localDir.count === 1 && localDir.writable })
@@ -802,6 +827,16 @@ Item {
                  var h = JSON.parse(FakeWorld.handoffs())
                  return h.indexOf("add:sftp") >= 0 && h.indexOf("add:smb") >= 0 && h.indexOf("settings:account:1") >= 0
              })
+        step("a hand-off that fails names its server",
+             function() {
+                 root.failedSubject = ""
+                 FakeWorld.failNext("OpenAccountSettings", "Failed")
+                 Bridge.editAccount("lautta://nv-account:1/")
+             },
+             function() { return root.failedSubject === "NAS" })
+        step("looking for servers nearby reaches the bridge",
+             function() { Bridge.setDiscover(true) },
+             function() { return FakeWorld.calls("Discover") === 1 })
 
         step("an account removed in Settings is forgotten",
              function() { favs.add("lautta://nv-account:1/photos", "Photos", "") },

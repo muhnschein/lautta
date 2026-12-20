@@ -29,6 +29,7 @@ Item {
             property string rowMime: mimeType
             property string rowTypeIcon: typeIcon
             property int rowGroupIndex: groupIndex
+            property var rowModified: modified
         }
     }
 
@@ -127,6 +128,8 @@ Item {
                 check(r.rowIsDir && r.rowCategory === "folder", "folder hit")
         }
         check(found, "draft found")
+        check(row("old_thesis.txt").rowModified === 1000000000000,
+              "a row shows when its file changed: " + row("old_thesis.txt").rowModified)
 
         check(JSON.parse(model.recentSearchesJson).length === 0,
               "a search alone is not remembered: " + model.recentSearchesJson)

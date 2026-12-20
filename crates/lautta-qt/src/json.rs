@@ -35,6 +35,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn qs_keeps_the_text() {
+        assert_eq!(qs("hei ö").to_string(), "hei ö");
+    }
+
+    #[test]
     fn round_trip() {
         let v = vec!["lautta://a/b".to_owned()];
         let text = to_json(&v);
