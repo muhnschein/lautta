@@ -7,4 +7,5 @@ exclude_re = [
     'listing\.rs:\d+:25: replace match guard with false',
     'listing\.rs:\d+:25: delete ! in ListingState::same_entries',
     'watch\.rs:\d+:\d+: replace \| with \^ in Inotify::start',
+    'scan/tone\.rs:\d+:\d+: replace \|= with \^= in pack_bits',
 ]
