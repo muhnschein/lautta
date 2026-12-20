@@ -1600,3 +1600,15 @@ fn a_read_stops_at_a_read_error() {
     let read = rx.recv_timeout(Duration::from_secs(10)).expect("reading ended");
     assert_eq!(read.unwrap_err(), ErrorKind::IsADirectory);
 }
+
+#[test]
+fn a_rename_onto_another_disk_says_so_even_when_the_name_is_taken() {
+    let here = tempfile::tempdir().unwrap();
+    let there = tempfile::tempdir_in("/dev/shm").unwrap();
+    let (from, to) = (here.path().join("f"), there.path().join("f"));
+    std::fs::write(&from, "mine").unwrap();
+    std::fs::write(&to, "theirs").unwrap();
+    let e = rename_noreplace_compat(&from, &to).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::CrossesDevice);
+    assert_eq!(std::fs::read(&to).unwrap(), b"theirs");
+}

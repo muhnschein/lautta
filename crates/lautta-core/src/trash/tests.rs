@@ -983,3 +983,17 @@ fn tidy_drops_an_item_whose_stored_file_is_gone() {
     e.trash.tidy().unwrap();
     assert!(e.trash.list().unwrap().is_empty());
 }
+
+#[test]
+fn a_move_onto_another_disk_says_so_even_when_the_name_is_taken() {
+    let here = tempfile::tempdir().unwrap();
+    let there = tempfile::tempdir_in("/dev/shm").unwrap();
+    let (from, to) = (here.path().join("f"), there.path().join("f"));
+    std::fs::write(&from, "mine").unwrap();
+    std::fs::write(&to, "theirs").unwrap();
+    assert_eq!(
+        move_without_replace(&from, &to).unwrap_err().kind,
+        ErrorKind::CrossesDevice
+    );
+    assert_eq!(std::fs::read(&to).unwrap(), b"theirs");
+}
