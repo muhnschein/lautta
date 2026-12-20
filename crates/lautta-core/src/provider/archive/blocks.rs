@@ -244,6 +244,52 @@ mod tests {
         assert_eq!(out.3, 70_000);
     }
 
+    struct Trickle(Vec<u8>);
+
+    #[async_trait::async_trait]
+    impl ReadHandle for Trickle {
+        fn size(&self) -> Option<u64> {
+            Some(self.0.len() as u64)
+        }
+
+        async fn read_at(&self, offset: u64, max: usize) -> crate::error::Result<Vec<u8>> {
+            let start = usize::try_from(offset).unwrap_or(usize::MAX).min(self.0.len());
+            let end = start.saturating_add(max.min(40_000)).min(self.0.len());
+            Ok(self.0[start..end].to_vec())
+        }
+    }
+
+    #[tokio::test]
+    async fn short_server_reads_fill_each_block_exactly() {
+        let data: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let src = BlockSource::new(
+            Arc::new(Trickle(data.clone())),
+            tokio::runtime::Handle::current(),
+            data.len() as u64,
+            None,
+        );
+        let out = tokio::task::spawn_blocking(move || {
+            let mut r = src.reader();
+            let mut first = vec![0u8; 100_000];
+            let n = r.read(&mut first).unwrap();
+            first.truncate(n);
+            let later = r.read_exact_at(BLOCK + 10, 50_000).unwrap();
+            (first, later)
+        })
+        .await
+        .unwrap();
+        assert_eq!(out.0, data[..BLOCK as usize]);
+        assert_eq!(out.1, data[BLOCK as usize + 10..BLOCK as usize + 50_010]);
+    }
+
+    #[test]
+    fn other_io_errors_keep_their_kind() {
+        let denied = from_io(io::Error::from(io::ErrorKind::PermissionDenied));
+        assert_eq!(denied.kind, ErrorKind::PermissionDenied);
+        let bad = from_io(io::Error::from(io::ErrorKind::InvalidData));
+        assert_eq!(bad.kind, ErrorKind::ProtocolError);
+    }
+
     #[test]
     fn io_error_round_trip_keeps_kind() {
         let e = Error::new(ErrorKind::ConnectionLost, "gone");
