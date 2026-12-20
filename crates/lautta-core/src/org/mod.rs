@@ -74,6 +74,25 @@ pub(crate) fn move_to(conn: &Connection, table: &'static str, id: i64, index: us
 }
 
 pub(crate) fn rewrite_uris(conn: &Connection, table: &'static str, old: &Uri, new: &Uri) -> Result<usize> {
+    rewrite(conn, table, old, new, "")
+}
+
+pub(crate) fn rewrite_uris_and_location(
+    conn: &Connection,
+    table: &'static str,
+    old: &Uri,
+    new: &Uri,
+) -> Result<usize> {
+    rewrite(conn, table, old, new, ", location_id = ?3")
+}
+
+fn rewrite(
+    conn: &Connection,
+    table: &'static str,
+    old: &Uri,
+    new: &Uri,
+    also: &'static str,
+) -> Result<usize> {
     let old_s = old.to_string();
     let old_prefix = descendant_prefix(old);
     let new_prefix = descendant_prefix(new);
@@ -85,10 +104,12 @@ pub(crate) fn rewrite_uris(conn: &Connection, table: &'static str, old: &Uri, ne
             Some(rest) => format!("{new_prefix}{rest}"),
             None => new_s.clone(),
         };
-        tx.execute(
-            &format!("UPDATE OR REPLACE {table} SET uri = ?1 WHERE rowid = ?2"),
-            (moved, rowid),
-        )?;
+        let sql = format!("UPDATE OR REPLACE {table} SET uri = ?1{also} WHERE rowid = ?2");
+        if also.is_empty() {
+            tx.execute(&sql, (moved, rowid))?;
+        } else {
+            tx.execute(&sql, (moved, rowid, &new.location))?;
+        }
     }
     tx.commit()?;
     Ok(rows.len())
