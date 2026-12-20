@@ -206,6 +206,23 @@ async fn exif_report_reads_the_head_of_the_file() {
 }
 
 #[tokio::test]
+async fn exif_report_finds_camera_details_behind_a_long_comment() {
+    let h = home().await;
+    let plain = exif_jpeg(6);
+    let mut padded = plain[..2].to_vec();
+    padded.extend_from_slice(&[0xff, 0xfe, 0x40, 0x00]);
+    padded.extend(std::iter::repeat_n(b' ', 0x4000 - 2));
+    padded.extend_from_slice(&plain[2..]);
+    h.nas.add_file("p/long.jpg", &padded, 0);
+    let r = h
+        .core
+        .exif_report(&uri("lautta://nv-nas/p/long.jpg"))
+        .await
+        .unwrap();
+    assert_eq!(r.info.unwrap().make.as_deref(), Some("Jolla"));
+}
+
+#[tokio::test]
 async fn the_folders_photos_and_videos_come_in_the_folders_order() {
     let h = home().await;
     for (n, d) in [

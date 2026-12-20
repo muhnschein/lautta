@@ -83,6 +83,8 @@ struct Seen {
     gone: Vec<String>,
     hits: BTreeMap<usize, u64>,
     limited: BTreeMap<usize, bool>,
+    errors: BTreeMap<usize, u64>,
+    failed: BTreeMap<usize, lautta_core::ErrorKind>,
     sizes: BTreeMap<String, Option<u64>>,
 }
 
@@ -127,11 +129,16 @@ async fn search_with(
                 seen.batches.push((group, names));
             }
             ScopeEvent::Gone { uris, .. } => seen.gone.extend(uris.iter().map(ToString::to_string)),
-            ScopeEvent::Done { group, result } => {
-                let summary = result.unwrap();
-                seen.hits.insert(group, summary.hits);
-                seen.limited.insert(group, summary.limited);
-            }
+            ScopeEvent::Done { group, result } => match result {
+                Ok(summary) => {
+                    seen.hits.insert(group, summary.hits);
+                    seen.limited.insert(group, summary.limited);
+                    seen.errors.insert(group, summary.errors);
+                }
+                Err(e) => {
+                    seen.failed.insert(group, e.kind);
+                }
+            },
             _ => {}
         }
     }
@@ -544,6 +551,61 @@ async fn an_indexed_search_past_its_limit_shows_the_limit_and_says_the_list_is_c
     assert!(seen.limited[&0], "one past the limit is cut");
     let shown: usize = seen.batches.iter().map(|(_, b)| b.len()).sum();
     assert_eq!(shown, QUERY_LIMIT);
+}
+
+#[tokio::test]
+async fn an_indexed_device_counts_as_searched_beside_a_folder_that_fails() {
+    let h = home().await;
+    write(&h.root.join("Documents/budget.txt"));
+    index_everything(&h).await;
+    let broken = MemoryProvider::new(Capabilities::with(&[]));
+    broken.fail_next(
+        "list",
+        "",
+        lautta_core::Error::kind(lautta_core::ErrorKind::PermissionDenied),
+    );
+    h.core.locations.register(
+        Location::remote("user-broken", LocationKind::UserFolder, "Broken", None),
+        Arc::new(broken),
+    );
+    let seen = search(&h, SearchScope::Device, None, "budget", false).await;
+    assert!(seen.failed.is_empty(), "{:?}", seen.failed);
+    assert_eq!((seen.hits[&0], seen.errors[&0]), (1, 1));
+}
+
+#[tokio::test]
+async fn two_indexed_folders_past_their_limit_say_the_list_is_cut() {
+    use lautta_core::index::store::QUERY_LIMIT;
+    let h = home().await;
+    for folder in ["Documents", "Downloads"] {
+        for i in 0..=QUERY_LIMIT {
+            write(&h.root.join(format!("{folder}/note-{i}.txt")));
+        }
+    }
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "note", false).await;
+    assert!(seen.limited[&0]);
+}
+
+#[tokio::test]
+async fn a_broken_pattern_on_an_indexed_device_fails_the_search() {
+    let h = home().await;
+    write(&h.root.join("Documents/budget.txt"));
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "[budget", false).await;
+    assert_eq!(
+        seen.failed.get(&0),
+        Some(&lautta_core::ErrorKind::InvalidArgument)
+    );
+}
+
+#[tokio::test]
+async fn folders_found_through_the_index_show_no_size() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/Holiday")).unwrap();
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "Holiday", false).await;
+    assert_eq!(seen.sizes.get("lautta://user-documents/Holiday"), Some(&None));
 }
 
 #[tokio::test]
@@ -1114,6 +1176,16 @@ async fn a_rename_on_an_indexed_server_shows_in_search_at_once() {
         seen.batches,
         vec![(0, vec!["lautta://nv-nas/share/final.txt".to_owned()])]
     );
+}
+
+#[tokio::test]
+async fn a_search_answered_from_a_server_index_does_not_walk_the_server() {
+    let h = home().await;
+    let nas = indexed_server(&h, &["/share/report.txt"]).await;
+    nas.clear_calls();
+    let seen = search(&h, SearchScope::Location("nv-nas".into()), None, "report", false).await;
+    assert_eq!(seen.hits[&0], 1);
+    assert_eq!(nas.calls(), Vec::<String>::new());
 }
 
 #[tokio::test]

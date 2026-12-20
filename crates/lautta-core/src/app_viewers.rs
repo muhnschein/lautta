@@ -35,6 +35,14 @@ pub const MAX_FULL_IMAGE_BYTES: u64 = 100 * 1000 * 1000;
 fn too_large_to_show(bytes: u64) -> bool {
     bytes > MAX_FULL_IMAGE_BYTES
 }
+
+async fn read_image(handle: &dyn ReadHandle) -> Result<Vec<u8>> {
+    let bytes = crate::provider::read_all(handle, MAX_FULL_IMAGE_BYTES + 1).await?;
+    if too_large_to_show(bytes.len() as u64) {
+        return Err(Error::new(ErrorKind::TooMuchMemory, "image too large to show"));
+    }
+    Ok(bytes)
+}
 pub const EXIF_HEAD_BYTES: u64 = 512 * 1024;
 pub const MIN_THUMB: u32 = 16;
 pub const MAX_THUMB: u32 = 1024;
@@ -1160,10 +1168,7 @@ impl Core {
         if let Some(hit) = self.shown_images.get(uri, size) {
             return Ok(hit);
         }
-        let bytes = crate::provider::read_all(handle.as_ref(), MAX_FULL_IMAGE_BYTES + 1).await?;
-        if too_large_to_show(bytes.len() as u64) {
-            return Err(Error::new(ErrorKind::TooMuchMemory, "image too large to show"));
-        }
+        let bytes = read_image(handle.as_ref()).await?;
         let orientation = exif::orientation(&bytes);
         let image = FullImage {
             bytes: Arc::new(bytes),
@@ -1582,6 +1587,52 @@ mod tests {
         assert!(parse_thumb_id("lautta://nv-a/x.jpg").is_none());
         assert!(parse_thumb_id("lautta://nv-a/x.jpg?size=big").is_none());
         assert!(parse_thumb_id("http://x/y?size=3").is_none());
+    }
+
+    struct Zeros(u64);
+
+    #[async_trait::async_trait]
+    impl ReadHandle for Zeros {
+        fn size(&self) -> Option<u64> {
+            None
+        }
+        async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+            let left = usize::try_from(self.0.saturating_sub(offset)).unwrap_or(usize::MAX);
+            Ok(vec![0; left.min(max)])
+        }
+    }
+
+    #[tokio::test]
+    async fn an_image_of_unknown_size_is_read_whole_up_to_a_hundred_megabytes() {
+        let bytes = read_image(&Zeros(100_000_000)).await.unwrap();
+        assert_eq!(bytes.len(), 100_000_000);
+    }
+
+    #[tokio::test]
+    async fn an_image_of_unknown_size_past_the_limit_needs_more_memory() {
+        let err = read_image(&Zeros(100_000_001)).await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::TooMuchMemory);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn what_was_just_played_stays_cached_while_the_fetch_moves_on() {
+        let h = Gated::new(12 << 20, OPEN);
+        let r = ReadAhead::new(h.clone()).unwrap();
+        r.read(0, 4096).await.unwrap();
+        h.until(|c| reach(c) >= 4096 + (4 << 20)).await;
+        let played = 3usize << 19;
+        assert_eq!(r.cached(0, played).unwrap(), h.data[..played]);
+        h.until(|c| reach(c) >= played as u64 + (4 << 20)).await;
+        assert_eq!(r.cached(0, 10).unwrap(), h.data[..10]);
+    }
+
+    #[tokio::test]
+    async fn a_read_near_the_end_asks_only_for_what_is_left() {
+        let h = Gated::new(1 << 20, OPEN);
+        let r = ReadAhead::new(h.clone()).unwrap();
+        let at = (1u64 << 20) - 100;
+        assert_eq!(r.read(at, 1000).await.unwrap(), h.data[at as usize..]);
+        assert_eq!(h.calls(), [(at, 100)]);
     }
 
     #[test]

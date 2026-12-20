@@ -850,6 +850,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rescan_that_finds_several_kinds_of_place_at_once_says_so() {
+        let e = env_with(&["Documents"]);
+        std::fs::create_dir(e.home.join("Music")).unwrap();
+        std::fs::create_dir_all(e.home.join("android_storage/Download")).unwrap();
+        assert!(e.reg.refresh(), "phone and Android folders");
+        std::fs::create_dir(e.home.join("Pictures")).unwrap();
+        std::fs::create_dir(e.media.join("CARD")).unwrap();
+        assert!(e.reg.refresh(), "phone folder and memory card");
+        std::fs::create_dir_all(e.home.join("android_storage/DCIM")).unwrap();
+        std::fs::remove_dir(e.media.join("CARD")).unwrap();
+        assert!(e.reg.refresh(), "Android folder and memory card");
+    }
+
+    #[test]
     fn volume_events_update_the_list_incrementally() {
         let e = env_with(&[]);
         let v = Volume {
@@ -1095,6 +1109,17 @@ mod tests {
         assert!(!e.reg.set_status("missing", LocationStatus::Offline, None));
         assert!(e.reg.set_status("nv-1", LocationStatus::Ready, None));
         assert_eq!(e.reg.get("nv-1").unwrap().attention, None);
+        assert!(
+            e.reg.set_status("nv-1", LocationStatus::Offline, None),
+            "status alone"
+        );
+        assert_eq!(e.reg.get("nv-1").unwrap().status, LocationStatus::Offline);
+        assert!(
+            e.reg
+                .set_status("nv-1", LocationStatus::Offline, Some("Check".into())),
+            "attention alone"
+        );
+        assert_eq!(e.reg.get("nv-1").unwrap().attention.as_deref(), Some("Check"));
     }
 
     #[test]

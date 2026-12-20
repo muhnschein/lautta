@@ -853,6 +853,38 @@ async fn a_drive_mounted_out_of_sight_is_an_error() {
     assert_eq!(err.kind, ErrorKind::NotFound);
 }
 
+#[tokio::test]
+async fn a_drive_mounted_out_of_sight_is_looked_for_almost_two_seconds() {
+    let (fake, e) = drives_env().await;
+    fake.set_mount_root(None);
+    tokio::time::pause();
+    let start = tokio::time::Instant::now();
+    let err = e.core.mount_drive("mmcblk1p1").await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NotFound);
+    assert!(
+        start.elapsed() >= std::time::Duration::from_millis(1800),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mounted_drive_marks_only_its_own_volume() {
+    let (_fake, e) = drives_env().await;
+    let client = e.core.bridge.clone().unwrap();
+    e.core.mount_drive("mmcblk1p1").await.unwrap();
+    eventually("the mount", || client.drives()[1].mount_point.is_some()).await;
+    let rows = e.core.home_rows().await;
+    assert_eq!(
+        volumes(&rows),
+        [
+            volume("CARD", "ready", "mmcblk1p1", "vol-CARD"),
+            volume("SD", "ready", "", "vol-SD"),
+            volume("USB drive", "unmounted", "sda1", "vol-1234-ABCD"),
+        ]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_drives_the_volumes_are_as_before() {
     let standalone = env(None, &["Documents"]).await;
@@ -1165,6 +1197,27 @@ async fn a_removed_account_is_forgotten() {
     assert!(!remembered(&e.core, 2));
     assert!(remembered(&e.core, 1));
     assert!(e.core.favourites.is_favourite(&local).unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_purge_asks_the_bridge_only_about_accounts_no_longer_listed() {
+    let (fake, e) = ready_env().await;
+    remember_account(&e.core, 1);
+    let purges = counted_purge(&e.core);
+    purged(&purges, 1).await;
+    let asked: Vec<String> = fake
+        .calls_of("Disconnect")
+        .into_iter()
+        .map(|c| c.target)
+        .collect();
+    assert_eq!(asked, ["account:9"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_shows_the_server_icon() {
+    let (_fake, e) = ready_env().await;
+    let server = e.core.location("nv-account:1").unwrap();
+    assert_eq!(e.core.location_icon(&server), "server");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

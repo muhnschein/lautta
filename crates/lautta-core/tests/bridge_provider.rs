@@ -175,6 +175,19 @@ async fn listing_errors_come_with_the_done_signal() {
 }
 
 #[tokio::test]
+async fn finished_listings_never_send_a_cancel() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"d/f", b"x");
+    let provider = rig.provider();
+    list_all(&provider, &p("d"), Lane::Interactive).await.unwrap();
+    list_all(&provider, &p("missing"), Lane::Interactive)
+        .await
+        .unwrap_err();
+    provider.stat(&p("d/f"), true, Lane::Interactive).await.unwrap();
+    assert_eq!(rig.fake.calls_of("Cancel").len(), 0);
+}
+
+#[tokio::test]
 async fn a_reader_that_goes_away_stops_the_listing() {
     let rig = Rig::ready().await;
     for i in 0..40 {

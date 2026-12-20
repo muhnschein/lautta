@@ -291,6 +291,69 @@ async fn attention_reaches_the_location() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_server_identity_needs_attention() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    fake.set_attention("account:1", Some("server-identity-changed"))
+        .await;
+    eventually("attention", || {
+        core.location(SERVER)
+            .is_some_and(|l| l.status == LocationStatus::NeedsAttention)
+    })
+    .await;
+    assert_eq!(
+        core.location(SERVER).unwrap().attention.as_deref(),
+        Some("server-identity-changed")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bridge_that_stopped_answering_leaves_its_servers_offline_and_disconnected() {
+    let fake = fake_with_files().await;
+    let home = tempfile::tempdir().unwrap();
+    let paths = AppPaths::new(home.path());
+    let _listener = fake.listen(&paths.bridge_socket()).unwrap();
+    let registry = LocationRegistry::with_media_root(paths.clone(), home.path().join("media"));
+    let no_retry = lautta_core::bridge::BridgeConfig {
+        backoff: Vec::new(),
+        ..config(&paths)
+    };
+    let core = Core::open_full(paths, registry, Some(no_retry)).await.unwrap();
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    core.list(&Uri::parse("lautta://nv-account:1/photos").unwrap(), |_| {})
+        .await
+        .unwrap();
+    eventually("connected", || {
+        core.location(SERVER)
+            .is_some_and(|l| l.connection == ConnectionState::Connected)
+    })
+    .await;
+    fake.set_accepting(false);
+    fake.disconnect_clients().await;
+    eventually("offline", || {
+        core.location(SERVER)
+            .is_some_and(|l| l.status == LocationStatus::Offline)
+    })
+    .await;
+    assert_eq!(
+        core.location(SERVER).unwrap().connection,
+        ConnectionState::Disconnected
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_search_index_hears_which_network_the_phone_is_on() {
+    use lautta_core::bridge::Network;
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    let network = || core.index.as_ref().unwrap().conditions().network;
+    eventually("wifi", || network() == Network::Wifi).await;
+    fake.set_network("mobile").await;
+    eventually("mobile data", || network() == Network::Mobile).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_connection_state_reaches_the_location() {
     let fake = fake_with_files().await;
     let (_home, core, _l) = core_with(&fake, true).await;

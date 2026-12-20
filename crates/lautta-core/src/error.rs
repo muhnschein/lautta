@@ -356,6 +356,46 @@ mod tests {
     }
 
     #[test]
+    fn is_names_only_its_own_kind() {
+        let e = Error::kind(ErrorKind::NotFound);
+        assert!(e.is(ErrorKind::NotFound));
+        assert!(!e.is(ErrorKind::AlreadyExists));
+    }
+
+    #[test]
+    fn every_errno_pair_maps_both_members() {
+        use rustix::io::Errno;
+        let kind = |e: Errno| Error::from(std::io::Error::from_raw_os_error(e.raw_os_error())).kind;
+        for (errno, want) in [
+            (Errno::NOSPC, ErrorKind::NoSpace),
+            (Errno::DQUOT, ErrorKind::NoSpace),
+            (Errno::NAMETOOLONG, ErrorKind::InvalidName),
+            (Errno::ILSEQ, ErrorKind::InvalidName),
+            (Errno::ACCESS, ErrorKind::PermissionDenied),
+            (Errno::PERM, ErrorKind::PermissionDenied),
+            (Errno::OPNOTSUPP, ErrorKind::Unsupported),
+            (Errno::NOSYS, ErrorKind::Unsupported),
+            (Errno::BUSY, ErrorKind::Locked),
+            (Errno::TXTBSY, ErrorKind::Locked),
+        ] {
+            assert_eq!(kind(errno), want, "{errno:?}");
+        }
+    }
+
+    #[test]
+    fn io_errors_without_an_errno_keep_their_kind() {
+        use std::io::ErrorKind as K;
+        for (io, want) in [
+            (K::AlreadyExists, ErrorKind::AlreadyExists),
+            (K::TimedOut, ErrorKind::TimedOut),
+            (K::Unsupported, ErrorKind::Unsupported),
+        ] {
+            let err = std::io::Error::new(io, "x");
+            assert_eq!(Error::from_io(&err).kind, want, "{io:?}");
+        }
+    }
+
+    #[test]
     fn transient() {
         assert!(ErrorKind::ConnectionLost.is_transient());
         assert!(!ErrorKind::NotFound.is_transient());
