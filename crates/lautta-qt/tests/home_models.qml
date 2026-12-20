@@ -435,6 +435,16 @@ Item {
         step("a server comes while Servers is off",
              function() { FakeWorld.addAccount(2, "Office") },
              function() { return FakeWorld.locationKnown("nv-account:2") })
+        step("a server file copies its address from the server root",
+             function() { FakeWorld.addAccountAt(3, "sftp://me:secret@office.home/srv", "/srv") },
+             function() {
+                 var file = "lautta://nv-account:3/srv/a%20b.txt"
+                 return FakeWorld.locationKnown("nv-account:3") && App.pathKind(file) === "server"
+                        && App.pathToCopy(file) === "sftp://me@office.home/srv/a%20b.txt"
+             })
+        step("that server goes again",
+             function() { FakeWorld.removeAccount("account:3") },
+             function() { return !FakeWorld.locationKnown("nv-account:3") })
         step("that server shows nowhere",
              function() { FakeWorld.addDrive("mmcblk1p3", "SPARE", false) },
              function() {

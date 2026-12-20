@@ -2910,5 +2910,17 @@
             <numerusform>%n skipped</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

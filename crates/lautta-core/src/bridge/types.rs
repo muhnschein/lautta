@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::locations::ConnectionState;
+use crate::locations::{strip_secrets, ConnectionState, COPY_SET};
 use crate::paths::AppPaths;
 use crate::uri::LocationId;
 use crate::vpath::VPath;
@@ -9,6 +9,7 @@ use netvfs_bridge_proto::{
     access, drive_info, location_state, value_bool, value_bytes, value_i64, value_str, WireDrive,
     WireLocation, WireNearby,
 };
+use percent_encoding::{percent_decode_str, percent_encode};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -161,6 +162,40 @@ impl RemoteLocation {
     }
 }
 
+impl RemoteLocation {
+    pub fn root_address(&self) -> Option<String> {
+        let url = strip_secrets(self.url.as_deref()?);
+        let (scheme, rest) = url.split_once("://")?;
+        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        if authority.is_empty() {
+            return None;
+        }
+        let path: Vec<u8> = percent_decode_str(path).collect();
+        let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').filter(|p| !p.is_empty()).collect();
+        let start: Vec<&[u8]> = self
+            .start_path
+            .as_bytes()
+            .split(|b| *b == b'/')
+            .filter(|p| !p.is_empty())
+            .collect();
+        if !parts.is_empty() {
+            if !parts.ends_with(&start) {
+                return None;
+            }
+            parts.truncate(parts.len() - start.len());
+        }
+        if self.provider == "sftp" && !self.absolute_paths {
+            parts.push(b"~");
+        }
+        let mut out = format!("{scheme}://{authority}");
+        for part in parts {
+            out.push('/');
+            out.extend(percent_encode(part, COPY_SET));
+        }
+        Some(out)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NearbyServer {
     pub name: String,
@@ -274,6 +309,125 @@ mod tests {
             name: "NAS".into(),
             info: info.build_owned(),
         }
+    }
+
+    fn root(provider: &str, url: Option<&str>, path: Option<&[u8]>) -> Option<String> {
+        let mut info = OptsBuilder::new();
+        if let Some(url) = url {
+            info = info.str("url", url);
+        }
+        if let Some(path) = path {
+            info = info.bytes("path", path);
+        }
+        let mut wire = wire(info);
+        wire.provider = provider.into();
+        RemoteLocation::from_wire(&wire).root_address()
+    }
+
+    #[test]
+    fn root_address_leaves_out_the_start_folder() {
+        assert_eq!(
+            root("sftp", Some("sftp://me@nas.local/srv/media"), Some(b"/srv/media")).as_deref(),
+            Some("sftp://me@nas.local")
+        );
+        assert_eq!(
+            root(
+                "ftps",
+                Some("ftps://me@ftp.example.com:2121/pub/a"),
+                Some(b"pub/a")
+            )
+            .as_deref(),
+            Some("ftps://me@ftp.example.com:2121")
+        );
+        assert_eq!(
+            root("smb", Some("smb://me@nas.local/photos/Summer"), Some(b"Summer")).as_deref(),
+            Some("smb://me@nas.local/photos"),
+            "a share named in the account stays"
+        );
+        assert_eq!(
+            root("smb", Some("smb://me@nas.local"), None).as_deref(),
+            Some("smb://me@nas.local"),
+            "a whole server lists its shares"
+        );
+        assert_eq!(
+            root("smb", Some("smb://me@nas.local"), Some(b"photos/Summer")).as_deref(),
+            Some("smb://me@nas.local"),
+            "a whole server's address names no start folder"
+        );
+        assert_eq!(
+            root(
+                "webdav",
+                Some("davs://anna@cloud.example.com/remote.php/dav/files/anna/Photos/2024"),
+                Some(b"Photos/2024")
+            )
+            .as_deref(),
+            Some("davs://anna@cloud.example.com/remote.php/dav/files/anna"),
+            "the server's WebDAV folder stays"
+        );
+    }
+
+    #[test]
+    fn root_address_of_a_home_relative_sftp_server_points_at_home() {
+        assert_eq!(
+            root("sftp", Some("sftp://me@nas.local/"), None).as_deref(),
+            Some("sftp://me@nas.local/~")
+        );
+        assert_eq!(
+            root("sftp", Some("sftp://me@nas.local/docs/x"), Some(b"docs/x")).as_deref(),
+            Some("sftp://me@nas.local/~")
+        );
+        assert_eq!(
+            root("ftps", Some("ftps://me@ftp.example.com/"), None).as_deref(),
+            Some("ftps://me@ftp.example.com"),
+            "FTP addresses already start at the login folder"
+        );
+    }
+
+    #[test]
+    fn root_address_matches_encoded_and_repeated_slashes() {
+        assert_eq!(
+            root(
+                "webdav",
+                Some("davs://cloud.example.com/dav%20root/My%20Photos//2024/"),
+                Some(b"/My Photos/2024")
+            )
+            .as_deref(),
+            Some("davs://cloud.example.com/dav%20root")
+        );
+        assert_eq!(
+            root("smb", Some("smb://[fe80::1]:4445/a%23b/c"), Some(b"c")).as_deref(),
+            Some("smb://[fe80::1]:4445/a%23b")
+        );
+        assert_eq!(
+            root("smb", Some("smb://nas.local/a;b/c"), Some(b"c")).as_deref(),
+            Some("smb://nas.local/a%3Bb")
+        );
+    }
+
+    #[test]
+    fn root_address_never_carries_secrets() {
+        assert_eq!(
+            root(
+                "sftp",
+                Some("sftp://me:hunter2@nas.local/srv?key=1#x"),
+                Some(b"/srv")
+            )
+            .as_deref(),
+            Some("sftp://me@nas.local")
+        );
+    }
+
+    #[test]
+    fn no_root_address_without_a_matching_url() {
+        assert_eq!(root("sftp", None, Some(b"/srv")), None);
+        assert_eq!(root("sftp", Some("sftp://nas.local/other"), Some(b"/srv")), None);
+        assert_eq!(
+            root("sftp", Some("sftp://nas.local/xsrv"), Some(b"/srv")),
+            None,
+            "only whole folder names match"
+        );
+        assert_eq!(root("sftp", Some("nas.local/srv"), Some(b"/srv")), None);
+        assert_eq!(root("sftp", Some("sftp:///srv"), Some(b"/srv")), None);
     }
 
     #[test]

@@ -2865,5 +2865,17 @@
             <numerusform>%n ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>ಸರ್ವರ್ ಪಾತ್ ನಕಲಿಸಿ</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>ಸ್ಥಳೀಯ ಪಾತ್ ನಕಲಿಸಿ</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>ನಕಲಿಸಲಾಗಿದೆ</translation>
+    </message>
 </context>
 </TS>

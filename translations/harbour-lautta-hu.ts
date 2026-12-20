@@ -2804,5 +2804,17 @@
             <numerusform>%n kihagyva</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kiszolgálói elérési út másolása</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Helyi elérési út másolása</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Másolva</translation>
+    </message>
 </context>
 </TS>

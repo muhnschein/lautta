@@ -227,8 +227,9 @@ ApplicationWindow {
               [qsTrId(favourite ? "lautta-dir-act-edit-favourite" : "lautta-dir-act-favourite"), "image://theme/icon-m-favorite"],
               [qsTrId("lautta-dir-act-compress"), "file-archive"],
               [qsTrId("lautta-dir-act-checksums"), "checksum"],
-              [qsTrId("lautta-dir-act-move-new-folder"), "file-folder"]],
-             "one item: Rename, Add to (or, once added, Edit) favourites, Compress, Checksums, Move to new folder, each with its icon")
+              [qsTrId("lautta-dir-act-move-new-folder"), "file-folder"],
+              [qsTrId("lautta-dir-act-copy-local-path"), "image://theme/icon-m-clipboard"]],
+             "one item: Rename, Add to (or, once added, Edit) favourites, Compress, Checksums, Move to new folder, Copy local path, each with its icon")
         pageStack.pop(null, PageStackAction.Immediate)
         waitFor(function () { return !pageStack.busy && view !== null }, "the folder again")
         expect(view.selecting && view.model.selectedCount === 1, "leaving the page keeps the selection")

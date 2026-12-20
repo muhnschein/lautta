@@ -13,6 +13,7 @@ import "../ServerWarning.js" as ServerWarning
 import "../Access.js" as Access
 import "DirFormat.js" as DirFormat
 import "GridRows.js" as GridRows
+import "ContextActions.js" as Actions
 import "Selection.js" as Selection
 
 Item {
@@ -373,6 +374,7 @@ Item {
         case "delete": remove(uris, listItem); break
         case "more": moreActions(info); break
         case "moveToNewFolder": newFolder(uris); break
+        case "copyPath": copyPath(uris[0]); break
         case "compress": openDialog("../../dialogs/CompressDialog.qml", { "uris": uris }); break
         case "extract": Operations.extract(uris[0], ""); break
         case "checksums": openDialog("../../pages/ChecksumsPage.qml", { "uri": uris[0] }); break
@@ -381,6 +383,15 @@ Item {
             openDialog("../../pages/FavouritePage.qml", { "uri": uris[0], "isDir": info.isDir !== false })
             break
         }
+    }
+
+    function copyPath(uri) {
+        var text = App.pathToCopy(uri)
+        if (text.length === 0)
+            return
+        Clipboard.text = text
+        notice.text = Actions.copiedText()
+        notice.show()
     }
 
     function selectionInfo(uris) {
@@ -506,7 +517,8 @@ Item {
     }
 
     function notifyFailure(kind, message, item) {
-        notice.show(ErrorText.message(kind, { "location": dir.locationName, "item": item }))
+        notice.text = ErrorText.message(kind, { "location": dir.locationName, "item": item })
+        notice.show()
     }
 
     onUriChanged: listPlace.restart()

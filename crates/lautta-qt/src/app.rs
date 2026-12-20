@@ -5,6 +5,7 @@ use crate::runtime::{blocking_then, core, handle, spawn_then};
 use lautta_core::app_directory::file_url;
 use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
+use lautta_core::locations::PathToCopy;
 use lautta_core::mime::{category_of_name, viewer_of, Viewer};
 use lautta_core::settings::Settings;
 use lautta_core::transfer::scheduler::is_bridge_location;
@@ -49,6 +50,8 @@ pub struct App {
     parentUri: qt_method!(fn(&self, uri: QString) -> QString),
     nameOf: qt_method!(fn(&self, uri: QString) -> QString),
     displayAddress: qt_method!(fn(&self, uri: QString) -> QString),
+    pathKind: qt_method!(fn(&self, uri: QString) -> QString),
+    pathToCopy: qt_method!(fn(&self, uri: QString) -> QString),
     locationName: qt_method!(fn(&self, uri: QString) -> QString),
     isLocal: qt_method!(fn(&self, uri: QString) -> bool),
     isFavourite: qt_method!(fn(&self, uri: QString) -> bool),
@@ -98,6 +101,11 @@ impl QSingletonInit for App {
 
 fn parse_uri(s: &QString) -> Option<Uri> {
     Uri::parse(&s.to_string()).ok()
+}
+
+fn path_to_copy(uri: &QString) -> Option<PathToCopy> {
+    let (core, uri) = (core()?, parse_uri(uri)?);
+    core.locations.path_to_copy(&uri)
 }
 
 fn parse_uris(json: &QString) -> Option<Vec<Uri>> {
@@ -255,6 +263,21 @@ impl App {
         match (core(), parse_uri(&uri)) {
             (Some(core), Some(u)) => QString::from(core.locations.display_address(&u).as_str()),
             _ => QString::default(),
+        }
+    }
+
+    fn pathKind(&self, uri: QString) -> QString {
+        QString::from(match path_to_copy(&uri) {
+            Some(PathToCopy::Local(_)) => "local",
+            Some(PathToCopy::Server(_)) => "server",
+            None => "",
+        })
+    }
+
+    fn pathToCopy(&self, uri: QString) -> QString {
+        match path_to_copy(&uri) {
+            Some(PathToCopy::Local(text) | PathToCopy::Server(text)) => QString::from(text.as_str()),
+            None => QString::default(),
         }
     }
 
