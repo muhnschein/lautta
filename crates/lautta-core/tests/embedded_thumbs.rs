@@ -325,6 +325,51 @@ async fn an_office_file_shows_the_preview_its_package_names() {
     assert_eq!(h.previews.cache().len(), 3);
 }
 
+fn padded(data: &[u8], len: usize) -> Vec<u8> {
+    let mut padded = data.to_vec();
+    padded.resize(len, b' ');
+    padded
+}
+
+#[tokio::test]
+async fn parts_just_under_their_size_caps_still_give_a_preview() {
+    let h = home().await;
+    let cover = padded(&jpeg(40, 30, BLUE), 8_000_000);
+    let big_book = package(&[
+        ("META-INF/container.xml", &padded(CONTAINER, 60_000)),
+        ("OEBPS/content.opf", &padded(PACKAGE, 1_000_000)),
+        ("OEBPS/images/cover.png", &cover),
+    ]);
+    assert!(near(colour_of(&h, "a.epub", &big_book).await.unwrap(), BLUE));
+    let office = package(&[
+        ("_rels/.rels", &padded(RELS, 60_000)),
+        ("docProps/custom.jpeg", &cover),
+    ]);
+    assert!(near(colour_of(&h, "b.docx", &office).await.unwrap(), BLUE));
+}
+
+#[tokio::test]
+async fn a_container_of_exactly_sixty_four_kib_is_read_to_its_last_byte() {
+    let h = home().await;
+    let rootfile = br#"<rootfile full-path="OEBPS/content.opf"/>"#;
+    let mut container = vec![b' '; 64 * 1024 - rootfile.len()];
+    container.extend_from_slice(rootfile);
+    let exact = package(&[
+        ("META-INF/container.xml", &container),
+        ("OEBPS/content.opf", PACKAGE),
+        ("OEBPS/images/cover.png", &jpeg(40, 30, BLUE)),
+    ]);
+    assert!(near(colour_of(&h, "a.epub", &exact).await.unwrap(), BLUE));
+    container.insert(0, b' ');
+    let over = package(&[
+        ("META-INF/container.xml", &container),
+        ("OEBPS/content.opf", PACKAGE),
+        ("OEBPS/images/cover.png", &jpeg(40, 30, BLUE)),
+    ]);
+    let err = colour_of(&h, "b.epub", &over).await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Unsupported);
+}
+
 #[tokio::test]
 async fn an_iwork_file_shows_its_preview() {
     let h = home().await;

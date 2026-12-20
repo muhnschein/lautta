@@ -313,6 +313,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_default_cache_holds_eight_full_width_thumbnails_but_not_nine() {
+        let thumbs = PageThumbs::default();
+        let (w, h) = (MAX_PAGE_THUMB_WIDTH, MAX_PAGE_THUMB_WIDTH * 3 / 2);
+        let one = (w * h * 4) as usize;
+        for page in 0..8 {
+            thumbs
+                .make(v("a"), page, w, |_| async move { Ok(drawn(w, h)) })
+                .await
+                .unwrap();
+        }
+        assert_eq!(thumbs.cached_bytes(), 8 * one);
+        thumbs
+            .make(v("a"), 8, w, |_| async move { Ok(drawn(w, h)) })
+            .await
+            .unwrap();
+        assert_eq!(thumbs.cached_bytes(), 8 * one, "the oldest page made room");
+    }
+
+    #[tokio::test]
     async fn a_page_larger_than_the_budget_is_drawn_but_not_kept() {
         let thumbs = PageThumbs::with_budget(100);
         let page = thumbs

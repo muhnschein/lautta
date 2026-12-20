@@ -817,6 +817,23 @@ mod tests {
             "90 counter-clockwise: left goes to bottom"
         );
         assert_eq!(px(0), (2, 1, red, blue));
+        let mut tall = RgbImage::new(1, 2);
+        tall.put_pixel(0, 0, Rgb(red));
+        tall.put_pixel(0, 1, Rgb(blue));
+        let flipped = apply_orientation(DynamicImage::ImageRgb8(tall), 4).to_rgb8();
+        assert_eq!(
+            (flipped.get_pixel(0, 0).0, flipped.get_pixel(0, 1).0),
+            (blue, red),
+            "flip vertically swaps top and bottom"
+        );
+    }
+
+    #[test]
+    fn a_picture_wider_or_taller_than_the_target_shrinks_to_fit_it() {
+        let wide = render_thumbnail(&png_of(200, 50), 100, 1).unwrap();
+        assert_eq!(dims(&wide), (100, 25));
+        let tall = render_thumbnail(&png_of(50, 200), 100, 1).unwrap();
+        assert_eq!(dims(&tall), (25, 100));
     }
 
     #[tokio::test]
@@ -1574,6 +1591,17 @@ mod tests {
     }
 
     #[test]
+    fn a_webp_cover_claiming_a_hundred_megapixels_is_refused_before_decoding() {
+        let mut bytes = WEBP_CLAIMS_20_MEGAPIXELS.to_vec();
+        bytes[26..30].copy_from_slice(&[0x10, 0x27, 0x10, 0x27]);
+        assert_eq!(dimensions(&bytes).unwrap(), (10_000, 10_000));
+        assert!(matches!(
+            decode_at_least(&bytes, GLOW_SIDE),
+            Err(image::ImageError::Limits(_))
+        ));
+    }
+
+    #[test]
     fn the_glow_of_a_webp_cover_keeps_its_colour() {
         let glow = image::load_from_memory(&render_glow(WEBP_LOSSY).unwrap())
             .unwrap()
@@ -1668,6 +1696,7 @@ mod tests {
         let (_tmp, c) = cache(1000);
         assert!(c.is_empty());
         c.put("aa", b"hello").unwrap();
+        assert!(!c.is_empty());
         assert_eq!(c.get("aa").as_deref(), Some(&b"hello"[..]));
         assert_eq!((c.len(), c.total_bytes()), (1, 5));
         assert!(c.contains("aa") && !c.contains("bb"));

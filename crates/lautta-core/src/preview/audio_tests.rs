@@ -519,8 +519,11 @@ fn noise_with_one_mpeg_frame_header_costs_only_its_first_block() {
 
 #[test]
 fn mpeg_frame_lengths_follow_version_layer_bitrate_and_rate() {
-    let cases: [([u8; 4], Option<usize>); 14] = [
+    let cases: [([u8; 4], Option<usize>); 17] = [
         ([0xFF, 0xFB, 0x90, 0x64], Some(417)),
+        ([0xFF, 0xF7, 0x10, 0x64], Some(68)),
+        ([0xFF, 0xF5, 0x10, 0x64], Some(52)),
+        ([0xFF, 0xF3, 0x92, 0x64], Some(262)),
         ([0xFF, 0xFB, 0x92, 0x64], Some(418)),
         ([0xFF, 0xFD, 0x90, 0x64], Some(522)),
         ([0xFF, 0xFD, 0x92, 0x64], Some(523)),
@@ -548,4 +551,16 @@ fn mpeg_frame_lengths_follow_version_layer_bitrate_and_rate() {
         None,
         "header cut short"
     );
+}
+
+#[test]
+fn two_frames_count_after_up_to_1024_bytes_of_junk_and_not_after_more() {
+    let frame = |n: usize| {
+        let mut f = vec![0xFF, 0xFB, 0x90, 0x64];
+        f.resize(n, 0);
+        f
+    };
+    let after = |junk: usize| [vec![0; junk], frame(417), frame(417)].concat();
+    assert!(super::two_mpeg_frames_after_junk(&after(1024)));
+    assert!(!super::two_mpeg_frames_after_junk(&after(1025)));
 }
