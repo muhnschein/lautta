@@ -57,6 +57,9 @@ Item {
         var begun = Date.now()
         var job = compress(["big.txt"], root.docs, "big")
         check(until(function () { return root.finished[job] !== undefined }), "the big job finishes")
+        check(root.finished[job] === true, "the big job succeeds")
+        check(Object.keys(root.progress).every(function (j) { return root.started.indexOf(Number(j)) >= 0 }),
+              "progress names only started jobs: " + JSON.stringify(root.progress))
         var took = Date.now() - begun
         var reports = root.progress[job] || 0
         check(reports <= Math.floor(took / 250) + 1, reports + " progress reports in " + took + " ms")
