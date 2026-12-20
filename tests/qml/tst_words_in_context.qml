@@ -187,6 +187,41 @@ ApplicationWindow {
              "one item moving to trash")
     }
 
+    function checkSkippedItems() {
+        var done = function (more) {
+            var r = { "group": "history", "dateGroup": "today", "kind": "copy", "state": "completed",
+                      "title": "a.txt", "direction": "local", "waitReason": "", "bytesDone": 0, "bytesTotal": 0,
+                      "rate": 0, "eta": -1, "itemsDone": 3, "itemsTotal": 3, "itemsFailed": 0, "itemsSkipped": 1,
+                      "destName": "Documents", "finishedMs": -1, "questions": 0 }
+            for (var key in more)
+                r[key] = more[key]
+            return r
+        }
+        var parts = function (r) {
+            var p = TransferText.titleParts(r)
+            return p.before + p.rest
+        }
+        same(parts(done({})), qsTrId("lautta-xfr-title-copied-many", 2).arg("Documents"),
+             "a copy with one skipped counts only what it copied")
+        same(TransferText.title(done({ "kind": "move" })), qsTrId("lautta-xfr-title-moved-many", 2).arg("Documents"),
+             "a move with one skipped counts only what it moved")
+        same(TransferText.rowLine(done({}), false), qsTrId("lautta-xfr-skipped", 1), "its row says how many were skipped")
+        same(TransferText.barTitle("done", done({})), qsTrId("lautta-xfr-title-copied-many", 2).arg("Documents"),
+             "the done flash counts what was copied")
+        same(TransferText.status(done({}), false), qsTrId("lautta-xfr-completed") + " · " + qsTrId("lautta-xfr-skipped", 1),
+             "the details say it completed with one skipped")
+        var one = done({ "direction": "download", "itemsDone": 1, "itemsTotal": 1 })
+        same(TransferText.title(one), qsTrId("lautta-xfr-title-download-one").arg("a.txt"),
+             "a skipped download never says it downloaded")
+        same(TransferText.barTitle("done", one), qsTrId("lautta-xfr-title-download-one").arg("a.txt"),
+             "nor does its done flash")
+        same(parts(done({ "itemsSkipped": 3 })), qsTrId("lautta-xfr-title-copy-many", 3).arg("Documents"),
+             "all skipped: the task, not a claim it copied")
+        same(TransferText.rowLine(done({ "itemsSkipped": 0 }), false), "", "nothing skipped: no extra line")
+        same(parts(done({ "itemsSkipped": 0 })), qsTrId("lautta-xfr-title-copied-many", 3).arg("Documents"),
+             "nothing skipped: all counted")
+    }
+
     function checkPicker(picker) {
         same(picker.rootStatus("attention", "auth-failed", "NAS"), qsTrId("lautta-attention-auth-title"),
              "sign-in failure is words, not its code")
@@ -211,6 +246,7 @@ ApplicationWindow {
                 test.checkPending()
                 test.checkLevels()
                 test.checkActivityRows()
+                test.checkSkippedItems()
                 test.checkPicker(picker)
                 test.reachedEnd = true
             }

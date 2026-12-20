@@ -2798,6 +2798,12 @@
             <numerusform>其余 %n 个项目将移到回收站。</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>已跳过 %n 项</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>复制服务器路径</translation>

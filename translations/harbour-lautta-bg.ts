@@ -2858,6 +2858,13 @@
             <numerusform>Още %n елемента ще се преместят в кошчето.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n пропуснат</numerusform>
+            <numerusform>%n пропуснати</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Копиране на пътя на сървъра</translation>

@@ -2798,6 +2798,12 @@
             <numerusform>%n mục còn lại sẽ được chuyển vào Thùng rác.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Sao chép đường dẫn máy chủ</translation>

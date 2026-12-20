@@ -2918,6 +2918,14 @@
             <numerusform>Dar %n elementų bus perkelta į šiukšlinę.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Praleista: %n</numerusform>
+            <numerusform>Praleista: %n</numerusform>
+            <numerusform>Praleista: %n</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Kopijuoti serverio kelią</translation>

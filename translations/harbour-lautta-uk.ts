@@ -2918,6 +2918,14 @@
             <numerusform>Ще %n елементів буде переміщено у Кошик.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Пропущено: %n</numerusform>
+            <numerusform>Пропущено: %n</numerusform>
+            <numerusform>Пропущено: %n</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Копіювати шлях на сервері</translation>

@@ -2858,6 +2858,13 @@
             <numerusform>बाकी %n आइटम ट्रैश में ले जाए जाएँगे।</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n छोड़ा गया</numerusform>
+            <numerusform>%n छोड़े गए</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>सर्वर पाथ कॉपी करें</translation>

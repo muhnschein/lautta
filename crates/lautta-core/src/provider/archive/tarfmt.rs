@@ -27,8 +27,8 @@ pub fn decoder<'a, R: Read + Send + 'a>(
     Ok(match comp {
         Compression::None => Box::new(input),
         Compression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(input)),
-        Compression::Bzip2 => Box::new(bzip2::read::BzDecoder::new(input)),
-        Compression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, false, XZ_MEMORY_KIB)),
+        Compression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(input)),
+        Compression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, XZ_MEMORY_KIB)),
         Compression::Zstd => Box::new(super::zstdfmt::ZstdReader::new(input)),
     })
 }
@@ -273,6 +273,7 @@ impl Spill {
 
 pub fn spill_file(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
+    let _turn = super::cache_turn();
     let path = dir.join(super::unique_name("spill"));
     let file = std::fs::OpenOptions::new()
         .read(true)

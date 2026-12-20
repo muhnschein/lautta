@@ -2858,6 +2858,13 @@
             <numerusform>%n andra objekt flyttas till papperskorgen.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n hoppades över</numerusform>
+            <numerusform>%n hoppades över</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Kopiera serversökväg</translation>

@@ -2858,6 +2858,13 @@
             <numerusform>మిగిలిన %n అంశాలు ట్రాష్‌కు తరలించబడతాయి.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n దాటవేయబడింది</numerusform>
+            <numerusform>%n దాటవేయబడ్డాయి</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>సర్వర్ పాత్ కాపీ చేయి</translation>

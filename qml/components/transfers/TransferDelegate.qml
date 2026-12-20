@@ -13,7 +13,7 @@ ListItem {
     property var row: ({
         transferId: 0, group: "active", dateGroup: "inProgress", kind: "copy", title: "", state: "running",
         waitReason: "", bytesDone: 0, bytesTotal: 0, rate: 0, eta: -1, itemsDone: 0, itemsTotal: 0,
-        itemsFailed: 0, direction: "local", destName: "", destUri: "", finishedMs: -1, questions: 0, progress: 0
+        itemsFailed: 0, itemsSkipped: 0, direction: "local", destName: "", destUri: "", finishedMs: -1, questions: 0, progress: 0
     })
     readonly property bool finished: row.group === "history"
     readonly property bool hasProgress: row.group === "active" || row.group === "paused"
@@ -21,7 +21,7 @@ ListItem {
         group: row.group, dateGroup: row.dateGroup, kind: row.kind, state: row.state, title: row.title,
         direction: row.direction, waitReason: row.waitReason, bytesDone: row.bytesDone, bytesTotal: row.bytesTotal,
         rate: row.rate, eta: row.eta, itemsDone: row.itemsDone, itemsTotal: row.itemsTotal,
-        itemsFailed: row.itemsFailed, destName: row.destName, finishedMs: row.finishedMs, questions: row.questions
+        itemsFailed: row.itemsFailed, itemsSkipped: row.itemsSkipped, destName: row.destName, finishedMs: row.finishedMs, questions: row.questions
     })
     readonly property var titleParts: TransferText.titleParts(r)
     readonly property bool toServer: TransferText.toServer(row.direction)

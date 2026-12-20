@@ -2858,6 +2858,13 @@
             <numerusform>ബാക്കി %n ഇനങ്ങൾ ട്രാഷിലേക്ക് മാറ്റും.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ഒഴിവാക്കി</numerusform>
+            <numerusform>%n ഒഴിവാക്കി</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>സെർവർ പാത്ത് പകർത്തുക</translation>

@@ -2978,6 +2978,15 @@
             <numerusform>Še %n elementov bo premaknjenih v Smeti.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Preskočeno: %n</numerusform>
+            <numerusform>Preskočeno: %n</numerusform>
+            <numerusform>Preskočeno: %n</numerusform>
+            <numerusform>Preskočeno: %n</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Kopiraj pot na strežniku</translation>

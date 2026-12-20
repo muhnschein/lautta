@@ -2798,6 +2798,12 @@
             <numerusform>További %n elem a Kukába kerül.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n kihagyva</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Kiszolgálói elérési út másolása</translation>

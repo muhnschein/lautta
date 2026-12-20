@@ -2858,6 +2858,13 @@
             <numerusform>ಉಳಿದ %n ಐಟಂಗಳನ್ನು ಅನುಪಯುಕ್ತಕ್ಕೆ ಸರಿಸಲಾಗುತ್ತದೆ.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ</numerusform>
+            <numerusform>%n ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>ಸರ್ವರ್ ಪಾತ್ ನಕಲಿಸಿ</translation>

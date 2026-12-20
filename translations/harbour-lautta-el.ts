@@ -2858,6 +2858,13 @@
             <numerusform>%n ακόμη στοιχεία θα μετακινηθούν στον κάδο απορριμμάτων.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n παραλείφθηκε</numerusform>
+            <numerusform>%n παραλείφθηκαν</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Αντιγραφή διαδρομής διακομιστή</translation>

@@ -2858,6 +2858,13 @@
             <numerusform>Veel %n üksust teisaldatakse prügikasti.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n vahele jäetud</numerusform>
+            <numerusform>%n vahele jäetud</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Kopeeri serveri tee</translation>

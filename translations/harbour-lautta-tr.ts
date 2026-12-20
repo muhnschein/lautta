@@ -2798,6 +2798,12 @@
             <numerusform>Diğer %n öğe çöp kutusuna taşınacak.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n atlandı</numerusform>
+        </translation>
+    </message>
     <message id="lautta-dir-act-copy-server-path">
         <source>Copy server path</source>
         <translation>Sunucu yolunu kopyala</translation>
