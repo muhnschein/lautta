@@ -2865,5 +2865,17 @@
             <numerusform>%n ഒഴിവാക്കി</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>സെർവർ പാത്ത് പകർത്തുക</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>ലോക്കൽ പാത്ത് പകർത്തുക</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>പകർത്തി</translation>
+    </message>
 </context>
 </TS>

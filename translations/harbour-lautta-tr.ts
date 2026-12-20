@@ -2804,5 +2804,17 @@
             <numerusform>%n atlandı</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Sunucu yolunu kopyala</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Yerel yolu kopyala</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Kopyalandı</translation>
+    </message>
 </context>
 </TS>

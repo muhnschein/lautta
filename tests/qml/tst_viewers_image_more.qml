@@ -12,6 +12,7 @@ ApplicationWindow {
     property int step: 0
     property int waited: 0
     property bool made
+    property bool copiedSaid
 
     ViewerTools { id: tools }
 
@@ -103,6 +104,30 @@ ApplicationWindow {
                     return win.fail("Checksums gets the image: " + page.uri + " " + page.rows.length)
                 if (pageStack.depth !== 2)
                     return win.fail("Checksums takes More's place: depth " + pageStack.depth)
+                pageStack.replace(Qt.resolvedUrl("../../qml/components/viewers/ImageMorePage.qml"), { "uri": win.file })
+                win.waited = 0
+                win.step++
+                break
+            case 6:
+                if (pageStack.busy || !page || page.choose === undefined || page.status !== PageStatus.Active)
+                    break
+                var rows = win.rowIds(page)
+                if (rows[rows.length - 1] !== "copyPath")
+                    return win.fail("More ends with Copy local path: " + JSON.stringify(rows))
+                page.pathCopied.connect(function () { win.copiedSaid = true })
+                Clipboard.text = ""
+                page.choose("copyPath")
+                win.waited = 0
+                win.step++
+                break
+            case 7:
+                if (pageStack.busy || pageStack.depth !== 1)
+                    break
+                if (!win.copiedSaid)
+                    return win.fail("More tells the viewer the path was copied")
+                var copied = Clipboard.text
+                if (copied.charAt(0) !== "/" || copied.slice(-"/Documents/ImageMore/photo.jpg".length) !== "/Documents/ImageMore/photo.jpg")
+                    return win.fail("the clipboard holds the image's path: " + copied)
                 win.reachedEnd = true
                 win.scenarioRunning = false
                 break
