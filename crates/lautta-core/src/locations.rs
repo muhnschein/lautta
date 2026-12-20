@@ -39,7 +39,7 @@ pub const ANDROID_FOLDERS: [(&str, &str); 7] = [
 
 const ANDROID_DIR: &str = "android_storage";
 
-const ADDRESS_SET: &AsciiSet = &CONTROLS
+pub(crate) const ADDRESS_SET: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
     .add(b'#')
@@ -50,6 +50,14 @@ const ADDRESS_SET: &AsciiSet = &CONTROLS
     .add(b'`')
     .add(b'{')
     .add(b'}');
+
+pub(crate) const COPY_SET: &AsciiSet = &ADDRESS_SET.add(b';');
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathToCopy {
+    Local(String),
+    Server(String),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocationKind {
@@ -105,6 +113,7 @@ pub struct Location {
     pub name: String,
     pub local_root: Option<PathBuf>,
     pub url: Option<String>,
+    pub address: Option<String>,
     pub attention: Option<String>,
     pub status: LocationStatus,
     pub connection: ConnectionState,
@@ -123,6 +132,7 @@ impl Location {
             name: name.into(),
             local_root: Some(root),
             url: None,
+            address: None,
             attention: None,
             status: LocationStatus::Ready,
             connection: ConnectionState::Unknown,
@@ -141,6 +151,7 @@ impl Location {
             name: name.into(),
             local_root: None,
             url,
+            address: None,
             attention: None,
             status: LocationStatus::Ready,
             connection: ConnectionState::Unknown,
@@ -518,6 +529,18 @@ impl LocationRegistry {
         }
     }
 
+    pub fn path_to_copy(&self, uri: &Uri) -> Option<PathToCopy> {
+        let loc = self.get(&uri.location)?;
+        if let Some(path) = local_path_of(&loc, uri) {
+            return path.to_str().map(|p| PathToCopy::Local(p.to_owned()));
+        }
+        let root = loc.address?;
+        Some(PathToCopy::Server(format!(
+            "{root}/{}",
+            percent_encode(uri.path.as_bytes(), COPY_SET)
+        )))
+    }
+
     pub fn keeps_trash(&self, location: &str) -> bool {
         self.state()
             .all()
@@ -598,7 +621,7 @@ impl ProviderResolver for LocationRegistry {
     }
 }
 
-fn strip_secrets(url: &str) -> String {
+pub(crate) fn strip_secrets(url: &str) -> String {
     let cut = url.find(['?', '#']).unwrap_or(url.len());
     let url = &url[..cut];
     let Some(scheme_end) = url.find("://") else {
@@ -1154,6 +1177,124 @@ mod tests {
         let u = Uri::parse("lautta://user-documents/My%20Files/caf%C3%A9%20%231.txt").unwrap();
         assert_eq!(e.reg.display_address(&u), "Documents › My Files › café #1.txt");
         assert_eq!(e.reg.display_address(&Uri::root("user-documents")), "Documents");
+    }
+
+    #[test]
+    fn local_paths_to_copy_are_real_paths() {
+        let e = env_with(&["Documents"]);
+        let u = Uri::parse("lautta://user-documents/My%20Files/caf%C3%A9%20%231.txt").unwrap();
+        let want = e.home.join("Documents/My Files/café #1.txt");
+        assert_eq!(
+            e.reg.path_to_copy(&u),
+            Some(PathToCopy::Local(want.display().to_string()))
+        );
+        assert_eq!(
+            e.reg.path_to_copy(&Uri::root("user-documents")),
+            Some(PathToCopy::Local(e.home.join("Documents").display().to_string()))
+        );
+        assert_eq!(
+            e.reg.path_to_copy(&Uri::root("user-music")),
+            None,
+            "no such folder"
+        );
+        let odd = Uri::new("user-documents", VPath::parse(b"caf\xe9").unwrap());
+        assert_eq!(
+            e.reg.path_to_copy(&odd),
+            None,
+            "a name that is not text has no path to paste"
+        );
+    }
+
+    #[test]
+    fn server_paths_to_copy_join_the_server_address() {
+        let e = env_with(&[]);
+        let mut nas = Location::remote(
+            "nv-1",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "NAS",
+            Some("sftp://me@nas.local/srv".into()),
+        );
+        nas.address = Some("sftp://me@nas.local".into());
+        e.reg.register(nas, mem());
+        let u = Uri::parse("lautta://nv-1/srv/My%20Photos/a%23b%3F.jpg").unwrap();
+        assert_eq!(
+            e.reg.path_to_copy(&u),
+            Some(PathToCopy::Server(
+                "sftp://me@nas.local/srv/My%20Photos/a%23b%3F.jpg".into()
+            ))
+        );
+        assert_eq!(
+            e.reg.path_to_copy(&Uri::root("nv-1")),
+            Some(PathToCopy::Server("sftp://me@nas.local/".into()))
+        );
+    }
+
+    #[test]
+    fn server_paths_to_copy_escape_semicolons() {
+        let e = env_with(&[]);
+        let mut ftp = Location::remote(
+            "nv-1",
+            LocationKind::Server {
+                provider: "ftps".into(),
+            },
+            "FTP",
+            Some("ftps://me@ftp.example.com".into()),
+        );
+        ftp.address = Some("ftps://me@ftp.example.com".into());
+        e.reg.register(ftp, mem());
+        assert_eq!(
+            e.reg
+                .path_to_copy(&Uri::parse("lautta://nv-1/report%3Btype=i").unwrap()),
+            Some(PathToCopy::Server(
+                "ftps://me@ftp.example.com/report%3Btype=i".into()
+            ))
+        );
+        assert_eq!(
+            e.reg
+                .path_to_copy(&Uri::parse("lautta://nv-1/docs/report%3Btype=i").unwrap()),
+            Some(PathToCopy::Server(
+                "ftps://me@ftp.example.com/docs/report%3Btype=i".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn no_path_to_copy_without_a_place_on_disk_or_server_address() {
+        let e = env_with(&[]);
+        e.reg.register(
+            Location::remote(
+                "arc-1",
+                LocationKind::Archive,
+                "a.zip",
+                Some("lautta://user-documents/a.zip".into()),
+            ),
+            mem(),
+        );
+        e.reg.register(
+            Location::remote(
+                "nv-2",
+                LocationKind::Server {
+                    provider: "sftp".into(),
+                },
+                "NAS",
+                Some("sftp://nas.local/".into()),
+            ),
+            mem(),
+        );
+        assert_eq!(
+            e.reg.path_to_copy(&Uri::parse("lautta://arc-1/b.txt").unwrap()),
+            None
+        );
+        assert_eq!(
+            e.reg.path_to_copy(&Uri::parse("lautta://nv-2/b.txt").unwrap()),
+            None
+        );
+        assert_eq!(
+            e.reg.path_to_copy(&Uri::parse("lautta://nv-9/b.txt").unwrap()),
+            None
+        );
     }
 
     #[test]

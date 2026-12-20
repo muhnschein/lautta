@@ -13,6 +13,7 @@ Page {
     property bool writable: true
 
     signal renameChosen()
+    signal pathCopied()
 
     allowedOrientations: Orientation.All
 
@@ -30,6 +31,14 @@ Page {
         case "checksums":
             pageStack.replace(Qt.resolvedUrl("../../pages/ChecksumsPage.qml"), { "uri": page.uri })
             break
+        case "copyPath":
+            var text = App.pathToCopy(page.uri)
+            if (text.length > 0) {
+                Clipboard.text = text
+                page.pathCopied()
+            }
+            pageStack.pop()
+            break
         }
     }
 
@@ -38,7 +47,9 @@ Page {
         model: (page.changeable ? [
             //% "Rename"
             { "id": "rename", "text": qsTrId("lautta-viewers-more-rename"), "icon": Actions.icon("rename") }
-        ] : []).concat(Actions.more({ "isDir": false, "writable": page.writable, "favourite": App.isFavourite(page.uri) }))
+        ] : []).concat(Actions.more({
+            "isDir": false, "writable": page.writable, "favourite": App.isFavourite(page.uri), "pathKind": App.pathKind(page.uri)
+        }))
 
         header: PageHeader {
             title: App.nameOf(page.uri)

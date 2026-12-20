@@ -2926,5 +2926,17 @@
             <numerusform>Izlaists: %n</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopēt servera ceļu</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopēt lokālo ceļu</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Nokopēts</translation>
+    </message>
 </context>
 </TS>

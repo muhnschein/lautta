@@ -2865,5 +2865,17 @@
             <numerusform>%n దాటవేయబడ్డాయి</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>సర్వర్ పాత్ కాపీ చేయి</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>లోకల్ పాత్ కాపీ చేయి</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>కాపీ చేయబడింది</translation>
+    </message>
 </context>
 </TS>

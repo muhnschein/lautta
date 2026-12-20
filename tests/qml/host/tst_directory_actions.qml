@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import "../../../qml/components/directory/ContextActions.js" as Actions
+import "../../../qml/components/directory/Selection.js" as Selection
 
 Item {
     property bool reachedEnd
@@ -59,6 +60,30 @@ Item {
         same(ids(Actions.more({ "isDir": false, "writable": true })), ["favourite", "compress", "checksums"], "More actions of the image viewer")
         same(ids(Actions.more({ "isDir": false, "writable": false })), ["favourite", "checksums"], "image viewer, folder takes no files")
         same(ids(Actions.more({ "isDir": false })), ["favourite", "checksums"], "no Compress unless the folder takes files")
+    }
+
+    function testCopyPath() {
+        var file = { "isDir": false, "changeable": true, "readable": true, "writable": true }
+        var local = JSON.parse(JSON.stringify(file))
+        local.pathKind = "local"
+        var server = JSON.parse(JSON.stringify(file))
+        server.pathKind = "server"
+        same(ids(Actions.more(local)), ["favourite", "compress", "checksums", "moveToNewFolder", "copyPath"],
+             "a file on the phone: Copy local path last")
+        same(ids(Actions.more(server)), ["favourite", "compress", "checksums", "moveToNewFolder", "copyPath"],
+             "a file on a server: Copy server path last")
+        same(ids(Actions.more(file)), ["favourite", "compress", "checksums", "moveToNewFolder"], "no path to copy: no row")
+        same(ids(Actions.more({ "isDir": true, "readable": false, "pathKind": "local" })), ["favourite", "copyPath"],
+             "a folder that only takes files still has a path")
+        same(ids(Actions.menu(local)), ["share", "copy", "cut", "rename", "delete", "more"], "Copy path only in More actions")
+        same(Actions.text("copyPath", local), "lautta-dir-act-copy-local-path", "phone: Copy local path")
+        same(Actions.text("copyPath", server), "lautta-dir-act-copy-server-path", "server: Copy server path")
+        same(Actions.icon("copyPath"), "image://theme/icon-m-clipboard", "the clipboard icon")
+        same(Actions.copiedText(), "lautta-dir-path-copied", "Copied")
+        same(ids(Selection.moreRows(1, local)), ["rename", "favourite", "compress", "checksums", "moveToNewFolder", "copyPath"],
+             "one selected: Copy local path")
+        same(ids(Selection.moreRows(2, local)), ["compress", "moveToNewFolder"], "several selected: no path")
+        check(Selection.endsSelection("copyPath"), "copying the path ends the selection")
     }
 
     function testExtract() {
@@ -151,6 +176,7 @@ Item {
         testFavourite()
         testMore()
         testExtract()
+        testCopyPath()
         testChecksums()
         testIcons()
         testText()

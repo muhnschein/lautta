@@ -2804,5 +2804,17 @@
             <numerusform>已略過 %n 項</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>複製伺服器路徑</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>複製本機路徑</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>已複製</translation>
+    </message>
 </context>
 </TS>
