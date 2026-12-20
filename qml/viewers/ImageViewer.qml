@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../components/viewers"
 import "../components/viewers/gallery"
 import "../components/ErrorText.js" as ErrorText
+import "../components/directory/ContextActions.js" as Actions
 
 FullscreenContentPage {
     id: page
@@ -79,6 +80,12 @@ FullscreenContentPage {
             "writable": App.canAddTo(App.parentUri(page.currentUri))
         })
         more.renameChosen.connect(page.askRename)
+        more.pathCopied.connect(page.sayCopied)
+    }
+
+    function sayCopied() {
+        notice.text = Actions.copiedText()
+        notice.show()
     }
 
     function say(kind, item) {

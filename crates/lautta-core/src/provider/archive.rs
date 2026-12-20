@@ -348,6 +348,18 @@ impl Drop for CacheFile {
 
 const CACHE_PREFIX: &[u8] = b"archive-";
 
+static CACHE_TURN: Mutex<()> = Mutex::new(());
+
+pub(crate) fn cache_turn() -> std::sync::MutexGuard<'static, ()> {
+    CACHE_TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn is_held(path: &Path) -> bool {
+    File::open(path).is_ok_and(|f| f.try_lock().is_err())
+}
+
 fn sweep_stale(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -357,13 +369,14 @@ fn sweep_stale(dir: &Path) {
             continue;
         }
         let path = entry.path();
-        if File::open(&path).is_ok_and(|f| f.try_lock().is_ok()) {
+        if !is_held(&path) {
             let _ = std::fs::remove_file(&path);
         }
     }
 }
 
 fn claim_cache_file(dir: &Path) -> Result<CacheFile> {
+    let _turn = cache_turn();
     let name = unique_name("archive");
     let staging = dir.join(format!(".{name}"));
     let file = std::fs::OpenOptions::new()
@@ -845,8 +858,8 @@ impl<W: Write> SinkWriter<W> {
         SinkWriter {
             inner,
             skip,
-            written: 0,
-            reported: 0,
+            written: skip,
+            reported: skip,
             total,
             progress,
         }
@@ -1010,13 +1023,17 @@ impl Read for FileRange {
 
 fn extract_to_temp(inner: &Inner, node: &Node, stop: &AtomicBool) -> Result<File> {
     std::fs::create_dir_all(&inner.cache_dir)?;
-    let path = inner.cache_dir.join(unique_name("entry"));
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    std::fs::remove_file(&path)?;
+    let file = {
+        let _turn = cache_turn();
+        let path = inner.cache_dir.join(unique_name("entry"));
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        std::fs::remove_file(&path)?;
+        file
+    };
     let mut writer = io::BufWriter::new(inner.room.guard(&file, node.size)?);
     inner.copy_node(node, &mut writer, stop)?;
     writer.flush().map_err(from_io)?;
@@ -1156,9 +1173,12 @@ impl Provider for ArchiveProvider {
             return Err(Error::kind(ErrorKind::IsADirectory));
         }
         self.run(move |inner, stop| {
-            let total = node.size.saturating_sub(opts.offset);
-            let out = inner.room.guard(File::from(dst), total)?;
-            let mut sink = SinkWriter::new(out, opts.offset, total, progress);
+            let mut file = File::from(dst);
+            if opts.offset > 0 {
+                file.seek(SeekFrom::Start(opts.offset)).map_err(from_io)?;
+            }
+            let out = inner.room.guard(file, node.size.saturating_sub(opts.offset))?;
+            let mut sink = SinkWriter::new(out, opts.offset, node.size, progress);
             inner.copy_node(&node, &mut sink, stop)?;
             sink.finish().map_err(from_io)
         })

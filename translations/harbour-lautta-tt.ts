@@ -2798,5 +2798,23 @@
             <numerusform>Калган %n элемент Кәрзингә күчереләчәк.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n үткәреп җибәрелде</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Сервердагы юлны копияләргә</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Җирле юлны копияләргә</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Копияләнде</translation>
+    </message>
 </context>
 </TS>

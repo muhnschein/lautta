@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::{descendant_prefix, location_prefix, now_ms, parse_uri, rewrite_uris};
+use super::{descendant_prefix, location_prefix, now_ms, parse_uri, rewrite_uris_and_location};
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
 use crate::uri::Uri;
@@ -166,14 +166,14 @@ impl Recents {
 
     pub fn on_moved(&self, old: &Uri, new: &Uri) -> Result<usize> {
         let conn = self.db.lock();
-        let n = rewrite_uris(&conn, "recents", old, new)?;
+        let n = rewrite_uris_and_location(&conn, "recents", old, new)?;
         if let Some(name) = new.name() {
             conn.execute(
                 "UPDATE recents SET name = ?1 WHERE uri = ?2",
                 (display_name(name), new.to_string()),
             )?;
         }
-        rewrite_uris(&conn, "reading_positions", old, new)?;
+        rewrite_uris_and_location(&conn, "reading_positions", old, new)?;
         Ok(n)
     }
 

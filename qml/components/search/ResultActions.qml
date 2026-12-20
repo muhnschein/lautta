@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Sailfish.Share 1.0
 import Lautta 1.0
 import "../ErrorText.js" as ErrorText
+import "../directory/ContextActions.js" as Actions
 import "../directory/Selection.js" as Selection
 
 Item {
@@ -141,6 +142,14 @@ Item {
         case "extract": Operations.extract(uris[0], ""); break
         case "checksums": openDialog("../../pages/ChecksumsPage.qml", { "uri": uris[0] }); break
         case "verify": openDialog("../../pages/VerifyFilesPage.qml", { "uri": uris[0] }); break
+        case "copyPath":
+            var text = App.pathToCopy(uris[0])
+            if (text.length === 0)
+                break
+            Clipboard.text = text
+            notice.text = Actions.copiedText()
+            notice.show()
+            break
         case "favourite":
             openDialog("../../pages/FavouritePage.qml", { "uri": uris[0], "isDir": info.isDir !== false })
             break

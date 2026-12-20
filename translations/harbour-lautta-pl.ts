@@ -2918,5 +2918,25 @@
             <numerusform>Jeszcze %n elementów zostanie przeniesionych do Kosza.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Pominięto: %n</numerusform>
+            <numerusform>Pominięto: %n</numerusform>
+            <numerusform>Pominięto: %n</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopiuj ścieżkę na serwerze</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopiuj ścieżkę lokalną</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Skopiowano</translation>
+    </message>
 </context>
 </TS>

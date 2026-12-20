@@ -137,6 +137,28 @@ impl Link {
         Ok(RequestGuard::new(self, kind, id))
     }
 
+    pub(crate) async fn open_read(
+        self: &Arc<Self>,
+        loc: &str,
+        path: &[u8],
+        lane: Lane,
+    ) -> Result<OpenedRead> {
+        let (proxy, loc, path) = (self.proxy().clone(), loc.to_owned(), path.to_vec());
+        let (reply, opened) = oneshot::channel();
+        let link = self.clone();
+        tokio::spawn(async move {
+            let opened = proxy.open_read(&loc, &path, lane.wire()).await;
+            let _ = reply.send(opened.map(|(handle, size)| OpenedRead {
+                link,
+                rt: tokio::runtime::Handle::current(),
+                handle,
+                size,
+                kept: false,
+            }));
+        });
+        rpc(opened.await.map_err(|_| lost())?)
+    }
+
     pub(crate) async fn list(
         self: &Arc<Self>,
         loc: &str,
@@ -247,6 +269,36 @@ impl Link {
         }
         guard.finish();
         Err(lost())
+    }
+}
+
+pub(crate) struct OpenedRead {
+    link: Arc<Link>,
+    rt: tokio::runtime::Handle,
+    handle: u32,
+    size: i64,
+    kept: bool,
+}
+
+impl OpenedRead {
+    pub(crate) fn size(&self) -> i64 {
+        self.size
+    }
+
+    pub(crate) fn keep(mut self) -> u32 {
+        self.kept = true;
+        self.handle
+    }
+}
+
+impl Drop for OpenedRead {
+    fn drop(&mut self) {
+        if !self.kept {
+            let (link, handle) = (self.link.clone(), self.handle);
+            self.rt.spawn(async move {
+                let _ = link.proxy().close(handle).await;
+            });
+        }
     }
 }
 

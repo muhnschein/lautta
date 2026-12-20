@@ -190,8 +190,9 @@ ApplicationWindow {
         var view = folderView()
         contextMore(base + "c.md")
         var ids = moreIds(view)
-        expect(ids.indexOf("moveToNewFolder") === ids.length - 1 && ids.indexOf("favourite") === 0,
-               "the page offers Move to new folder after Compress: " + JSON.stringify(ids))
+        expect(ids.indexOf("moveToNewFolder") === ids.length - 2 && ids[ids.length - 1] === "copyPath"
+               && ids.indexOf("favourite") === 0,
+               "the page offers Move to new folder after Compress, then Copy local path: " + JSON.stringify(ids))
         tapMore(view, "moveToNewFolder")
         nameAndAccept("Solo")
         listed(here, "Solo", "folder")

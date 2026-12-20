@@ -469,6 +469,7 @@ mod tests {
             items_total: 1,
             items_done,
             items_failed: 0,
+            items_skipped: 0,
             error: None,
             options: TransferOptions::default(),
         }

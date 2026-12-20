@@ -8,7 +8,7 @@ use lautta_core::app::{Core, Started};
 use lautta_core::bridge::Level;
 use lautta_core::compress::{ArchiveKind, CompressOptions};
 use lautta_core::error::ErrorKind;
-use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus};
+use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, PathToCopy};
 use lautta_core::ops::OperationKind;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
@@ -89,6 +89,36 @@ async fn an_absolute_start_folder_is_reached_from_the_server_root() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_path_to_copy_is_its_address_from_the_server_root() {
+    let fake = FakeBridge::new();
+    fake.add_location(
+        "account:1",
+        "sftp",
+        "NAS",
+        vec![
+            ("kind".to_owned(), InfoValue::Str("account".into())),
+            ("host".to_owned(), InfoValue::Str("nas.home".into())),
+            ("path".to_owned(), InfoValue::Bytes(b"/srv/media".to_vec())),
+            (
+                "url".to_owned(),
+                InfoValue::Str("sftp://me:secret@nas.home/srv/media".into()),
+            ),
+            ("accountId".to_owned(), InfoValue::Int(1)),
+        ],
+    )
+    .await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let photo = Uri::parse("lautta://nv-account:1/srv/media/a%20b.jpg").unwrap();
+    assert_eq!(
+        core.locations.path_to_copy(&photo),
+        Some(PathToCopy::Server(
+            "sftp://me@nas.home/srv/media/a%20b.jpg".into()
+        ))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn download_from_a_server() {
     let fake = fake_with_files().await;
     let (home, core, _l) = core_with(&fake, true).await;
@@ -140,7 +170,7 @@ async fn a_compress_on_a_server_uploads_on_a_lane_its_own_reads_never_wait_on() 
             .map(|c| c.lane.clone())
             .collect()
     };
-    assert_eq!(lanes_of("Upload"), ["stream"]);
+    assert_eq!(lanes_of("Upload"), ["stream", "stream"]);
     let walk: Vec<String> = ["List", "Stat", "OpenRead"]
         .into_iter()
         .flat_map(lanes_of)
@@ -218,7 +248,13 @@ async fn a_file_the_level_hides_is_kept_beside_the_copy() {
     let Started::Transfer(id) = started.map_err(|e| format!("{e:?}")).unwrap() else {
         panic!("no conflict the user could see")
     };
-    let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        core.engine.wait_for(id, |s| s.state.is_finished()),
+    )
+    .await
+    .expect("the upload finishes")
+    .unwrap();
     assert_eq!(done.state, TransferState::Completed);
     assert_eq!(
         fake.file("account:1", b"photos/a.jpg").as_deref(),
@@ -381,7 +417,7 @@ async fn server_recents_hide_once_lautta_deletes_them() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn server_recents_hide_once_lautta_moves_them_off_the_server() {
+async fn server_recents_follow_a_file_lautta_moves_off_the_server() {
     let fake = fake_with_files().await;
     let (_home, core, _l) = core_with(&fake, true).await;
     eventually("server location", || core.location(SERVER).is_some()).await;
@@ -401,7 +437,9 @@ async fn server_recents_hide_once_lautta_moves_them_off_the_server() {
     };
     let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
     assert_eq!(done.state, TransferState::Completed);
-    assert!(recent_names(&core).is_empty());
+    let rows = core.recent_rows(&RecentsFilter::default()).unwrap();
+    let uris: Vec<&str> = rows.iter().map(|r| r.uri.as_str()).collect();
+    assert_eq!(uris, ["lautta://user-documents/a.jpg"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -432,4 +470,36 @@ async fn server_recents_hide_when_lautta_last_listed_their_folder_without_them()
         ["later.jpg", "a.jpg"],
         "opened after that listing: kept"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compress_to_a_server_that_ignores_case_asks_it_before_naming_the_archive() {
+    let fake = fake_with_files().await;
+    fake.set_capabilities("account:1", &["CaseInsensitive"], &[], 255);
+    fake.put_file("account:1", b"photos/photos.zip", b"keep");
+    let (home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    std::fs::create_dir_all(home.path().join("Documents/Photos")).unwrap();
+    std::fs::write(home.path().join("Documents/Photos/b.jpg"), b"jpeg").unwrap();
+    let made = core
+        .compress_to(
+            &[Uri::parse("lautta://user-documents/Photos").unwrap()],
+            &Uri::parse("lautta://nv-account:1/photos").unwrap(),
+            "Photos",
+            CompressOptions::new(ArchiveKind::Zip),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        made,
+        Uri::parse("lautta://nv-account:1/photos/Photos 2.zip").unwrap()
+    );
+    assert_eq!(
+        fake.file("account:1", b"photos/photos.zip").as_deref(),
+        Some(&b"keep"[..])
+    );
+    assert!(fake
+        .file("account:1", b"photos/Photos 2.zip")
+        .unwrap()
+        .starts_with(b"PK"));
 }

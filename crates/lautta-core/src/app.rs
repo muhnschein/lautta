@@ -116,10 +116,7 @@ struct FollowChanges {
 
 impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
-        if from.location != to.location {
-            let _ = self.favourites.on_moved(from, to);
-            self.deleted(from);
-        } else if from.parent() != to.parent() {
+        if from.parent() != to.parent() {
             let _ = self.favourites.on_moved(from, to);
             let _ = self.recents.on_moved(from, to);
         }
@@ -609,6 +606,7 @@ fn remote_entries(
                 provider: r.provider.clone(),
             };
             let mut location = Location::remote(r.id.clone(), kind, r.name.clone(), r.url.clone());
+            location.address = r.root_address();
             location.connection = match status {
                 BridgeStatus::Reconnecting => ConnectionState::Connecting,
                 BridgeStatus::Unavailable => ConnectionState::Disconnected,

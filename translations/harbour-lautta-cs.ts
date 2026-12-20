@@ -2918,5 +2918,25 @@
             <numerusform>Dalších %n položek bude přesunuto do koše.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Přeskočeno: %n</numerusform>
+            <numerusform>Přeskočeno: %n</numerusform>
+            <numerusform>Přeskočeno: %n</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopírovat cestu na serveru</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopírovat místní cestu</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Zkopírováno</translation>
+    </message>
 </context>
 </TS>

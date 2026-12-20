@@ -14,6 +14,12 @@ fn setup() -> (tempfile::TempDir, LocalProvider) {
     (d, p)
 }
 
+fn process_umask() -> u32 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find_map(|l| l.strip_prefix("Umask:")).unwrap();
+    u32::from_str_radix(line.trim(), 8).unwrap()
+}
+
 fn vp(s: &str) -> VPath {
     VPath::parse(s.as_bytes()).unwrap()
 }
@@ -649,6 +655,7 @@ async fn set_attributes_changes_mode_and_mtime() {
 async fn set_attributes_respects_capabilities_and_links() {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("f"), "x").unwrap();
+    std::fs::set_permissions(d.path().join("f"), std::fs::Permissions::from_mode(0o644)).unwrap();
     symlink("f", d.path().join("l")).unwrap();
     let fat = ci_provider(d.path());
     let e = fat
@@ -675,10 +682,7 @@ async fn set_attributes_respects_capabilities_and_links() {
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::Unsupported);
     let m = std::fs::metadata(d.path().join("f")).unwrap();
-    assert_ne!(
-        std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777,
-        0o600
-    );
+    assert_eq!(m.permissions().mode() & 0o777, 0o644);
 }
 
 #[tokio::test]
@@ -782,7 +786,7 @@ async fn upload_creates_and_reports_progress() {
     assert_eq!(std::fs::read(d.path().join("out")).unwrap(), data);
     let e = p.stat(&vp("out"), false, Lane::Interactive).await.unwrap();
     assert_eq!(e.modified, Some(when));
-    assert_eq!(e.mode.map(|m| m & 0o750), Some(0o640 & 0o750));
+    assert_eq!(e.mode.map(|m| m & 0o777), Some(0o640 & !process_umask()));
     let log = log.lock().unwrap();
     assert_eq!(log.last().map(|l| l.0), Some(3_000_000));
     assert_eq!(log.last().and_then(|l| l.1), Some(3_000_000));
@@ -989,7 +993,7 @@ async fn server_copy_copies_content_mode_and_mtime() {
     assert_eq!(std::fs::read(d.path().join("a")).unwrap(), data);
     let e = p.stat(&vp("b"), false, Lane::Interactive).await.unwrap();
     assert_eq!(e.modified, Some(when));
-    assert_eq!(e.mode.map(|m| m & 0o750), Some(0o640 & 0o750));
+    assert_eq!(e.mode.map(|m| m & 0o777), Some(0o640 & !process_umask()));
     p.server_copy(&vp("a"), &vp("c"), CopyOptions::default(), no_progress())
         .await
         .unwrap();

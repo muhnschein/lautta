@@ -2858,5 +2858,24 @@
             <numerusform>%n muuta kohdetta siirretään roskakoriin.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>%n ohitettu</numerusform>
+            <numerusform>%n ohitettu</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopioi palvelimen polku</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopioi paikallinen polku</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Kopioitu</translation>
+    </message>
 </context>
 </TS>

@@ -2918,5 +2918,25 @@
             <numerusform>Vēl %n vienumu tiks pārvietots uz miskasti.</numerusform>
         </translation>
     </message>
+    <message id="lautta-xfr-skipped" numerus="yes">
+        <source>%n skipped</source>
+        <translation>
+            <numerusform>Izlaists: %n</numerusform>
+            <numerusform>Izlaists: %n</numerusform>
+            <numerusform>Izlaists: %n</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopēt servera ceļu</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopēt lokālo ceļu</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Nokopēts</translation>
+    </message>
 </context>
 </TS>
