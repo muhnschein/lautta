@@ -1024,6 +1024,25 @@ async fn answering_skip_on_a_folder_skips_what_is_inside() {
 }
 
 #[tokio::test]
+async fn skip_chosen_ahead_for_a_folder_skips_what_is_inside() {
+    let r = rig();
+    r.local.add_file("d/f", b"12345", 1);
+    r.remote.add_dir("d");
+    let mut items = vec![
+        item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+        item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
+    ];
+    items[0].resolution = Some(ConflictChoice::Skip);
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_done, s.items_skipped),
+        (TransferState::Completed, 2, 2)
+    );
+    assert!(!r.remote.exists("d/f"));
+}
+
+#[tokio::test]
 async fn keep_both_on_a_folder_moves_the_children_along() {
     let r = rig();
     r.local.add_file("d/f", b"12345", 1);

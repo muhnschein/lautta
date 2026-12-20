@@ -17,5 +17,4 @@ exclude_re = [
     'transfer/exec\.rs:\d+:5: replace unseen_twin -> Entry with Default::default\(\)',
     'transfer/engine\.rs:\d+:50: replace && with \|\| in Engine::pause_all',
     'transfer/engine\.rs:\d+:58: replace \|\| with && in Inner::maybe_finish',
-    'transfer/engine\.rs:\d+:85: replace == with != in Inner::settle',
 ]
