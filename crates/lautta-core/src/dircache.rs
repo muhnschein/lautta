@@ -513,7 +513,8 @@ mod tests {
         f.cache.put(&new, &sample()).unwrap();
         f.now.fetch_add(2 * DAY, Ordering::SeqCst);
         f.cache.purge_expired().unwrap();
-        assert_eq!(f.cache.memory_len(), 1);
+        let kept: Vec<String> = f.cache.lock().map.keys().cloned().collect();
+        assert_eq!(kept, vec![new.to_string()]);
         assert!(f.cache.get(&new).unwrap().is_some());
         assert_eq!(f.cache.get(&old).unwrap(), None);
     }
@@ -580,6 +581,29 @@ mod tests {
         assert!(keys.contains(&c.to_string()));
         assert!(!keys.contains(&b.to_string()));
         assert!(f.cache.get(&b).unwrap().is_some());
+    }
+
+    #[test]
+    fn memory_keeps_the_listings_stored_last() {
+        let f = fixture(2);
+        let keys: Vec<Uri> = (0..12).map(|n| uri(&format!("lautta://l/{n}"))).collect();
+        for (n, u) in keys.iter().enumerate() {
+            f.cache.put(u, &sample()).unwrap();
+            let held: HashSet<String> = f.cache.lock().map.keys().cloned().collect();
+            let want: HashSet<String> = keys[n.saturating_sub(1)..=n].iter().map(Uri::to_string).collect();
+            assert_eq!(held, want, "after storing listing {n}");
+        }
+    }
+
+    #[test]
+    fn a_listing_in_memory_is_served_without_reading_the_database() {
+        let f = fixture(8);
+        let u = uri("lautta://l/a");
+        f.cache.put(&u, &sample()).unwrap();
+        f.db.lock()
+            .execute("UPDATE dircache SET entries = X'7B7B'", [])
+            .unwrap();
+        assert_eq!(f.cache.get(&u).unwrap().unwrap().entries, sample());
     }
 
     #[test]

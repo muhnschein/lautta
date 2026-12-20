@@ -220,4 +220,9 @@ mod tests {
         let x = VPath::parse(b"caf\xe9").unwrap();
         assert_eq!(x.display(), "caf\u{fffd}");
     }
+
+    #[test]
+    fn debug_output_shows_the_path() {
+        assert_eq!(format!("{:?}", p("a/caf\u{e9}")), "VPath(\"a/caf\u{e9}\")");
+    }
 }

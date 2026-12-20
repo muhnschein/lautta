@@ -863,6 +863,15 @@ mod tests {
     }
 
     #[test]
+    fn a_listing_with_only_hidden_entries_shows_nothing() {
+        let mut s = ListingState::default();
+        assert!(s.is_empty());
+        s.apply_batch(vec![file(".h", 1)]);
+        assert!(s.is_empty());
+        assert_eq!(s.total_len(), 1);
+    }
+
+    #[test]
     fn lookup_helpers() {
         let mut s = ListingState::default();
         s.apply_batch(vec![file("b", 1), file("a", 1), file(".h", 1)]);

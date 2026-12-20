@@ -113,6 +113,12 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_shows_the_uri() {
+        let u = Uri::new("nv-1", VPath::parse(b"a b/c").unwrap());
+        assert_eq!(format!("{u:?}"), "Uri(lautta://nv-1/a%20b/c)");
+    }
+
+    #[test]
     fn root_forms() {
         assert_eq!(
             Uri::parse("lautta://user-documents").unwrap(),

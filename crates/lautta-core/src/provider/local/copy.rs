@@ -178,16 +178,16 @@ mod tests {
         std::fs::write(d.path().join("s"), &data).unwrap();
         let src = File::open(d.path().join("s")).unwrap();
         let dst = File::create(d.path().join("d")).unwrap();
-        let mut last = 0;
+        let mut steps = Vec::new();
         assert_eq!(
             copy_buffered(&src, &dst, &mut |t| {
-                last = t;
+                steps.push(t);
                 Ok(())
             })
             .unwrap(),
             600_000
         );
-        assert_eq!(last, 600_000);
+        assert_eq!(steps, [262_144, 524_288, 600_000]);
         assert_eq!(std::fs::read(d.path().join("d")).unwrap(), data);
     }
 

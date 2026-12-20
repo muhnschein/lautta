@@ -344,6 +344,7 @@ mod tests {
         assert_eq!(safe_name(b"a:b*c?.txt", r), b"a_b_c_.txt");
         assert_eq!(safe_name(b"name. . ", r), b"name");
         assert_eq!(safe_name(b"CON", r), b"CON_");
+        assert_eq!(safe_name(b"CON ", r), b"CON_");
         assert_eq!(safe_name(b"com1.txt", r), b"com1_.txt");
         assert_eq!(safe_name(b"caf\xe9.txt", r), b"caf_.txt");
         assert_eq!(safe_name(b"a\x01b", r), b"a_b");

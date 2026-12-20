@@ -303,3 +303,46 @@ impl ProviderResolver for StaticResolver {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::Kind;
+
+    fn folder(modified_ms: i64) -> (KnownFolder, Entry) {
+        let mut now = Entry::new(b"d", Kind::Dir);
+        now.modified = Some(crate::entry::ms_to_system_time(modified_ms));
+        let known = KnownFolder {
+            path: VPath::root(),
+            etag: None,
+            modified_ms: Some(modified_ms),
+        };
+        (known, now)
+    }
+
+    #[test]
+    fn a_folder_changed_within_the_last_two_seconds_counts_as_changed() {
+        let now_ms = 1_700_000_000_000;
+        let (known, now) = folder(now_ms - 2000);
+        assert!(!folder_changed(&known, &now, now_ms));
+        let (known, now) = folder(now_ms - 1999);
+        assert!(folder_changed(&known, &now, now_ms));
+    }
+
+    #[test]
+    fn a_folder_with_a_time_before_1970_counts_as_changed() {
+        let (known, now) = folder(-5000);
+        assert!(folder_changed(&known, &now, 1_700_000_000_000));
+    }
+
+    #[tokio::test]
+    async fn a_location_without_its_own_search_cannot_search() {
+        let d = tempfile::tempdir().unwrap();
+        let p = local::LocalProvider::new(d.path().to_path_buf());
+        assert_eq!(
+            p.search_names(&VPath::root(), "x", 10).await.unwrap_err().kind,
+            ErrorKind::Unsupported
+        );
+        assert!(p.left_out().is_empty());
+    }
+}
