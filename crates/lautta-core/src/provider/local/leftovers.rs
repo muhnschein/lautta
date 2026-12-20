@@ -445,6 +445,9 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
+        crate::wait::eventually_blocking("the child to take the name of this program", || {
+            std::fs::read(format!("/proc/{pid}/comm")).is_ok_and(|theirs| theirs == own)
+        });
         let folder = d.path().join("folder");
         std::fs::create_dir(&folder).unwrap();
         let old = folder.join(format!(".lautta-tmp-{pid}-0"));
