@@ -293,6 +293,38 @@ async fn single_compressed_files_open_as_one_file() {
     }
 }
 
+fn in_two_streams(comp: Compression, data: &[u8]) -> Vec<u8> {
+    let (head, tail) = data.split_at(data.len() / 2);
+    let mut out = compressed(comp, head);
+    out.extend(compressed(comp, tail));
+    out
+}
+
+#[tokio::test]
+async fn files_compressed_in_several_streams_open_whole() {
+    let text = noise(300_000, 7);
+    let tar = tar_bytes(&[("a.bin", &text), ("b.txt", b"after the cut")]);
+    for (comp, ext) in [
+        (Compression::Gzip, "gz"),
+        (Compression::Bzip2, "bz2"),
+        (Compression::Xz, "xz"),
+        (Compression::Zstd, "zst"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = open_named(&format!("log.{ext}"), &in_two_streams(comp, &text), tmp.path())
+            .await
+            .unwrap();
+        assert_eq!(p.format(), ArchiveFormat::Single(comp), "{ext}");
+        let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+        assert_eq!(root[0].size, Some(text.len() as u64), "{ext}");
+        assert_eq!(read_entry(&p, "log").await, text, "{ext}");
+        let p = open_named(&format!("t.tar.{ext}"), &in_two_streams(comp, &tar), tmp.path())
+            .await
+            .unwrap();
+        assert_eq!(read_entry(&p, "b.txt").await, b"after the cut", "{ext}");
+    }
+}
+
 #[tokio::test]
 async fn corrupt_single_compressed_file_fails_to_open() {
     let tmp = tempfile::tempdir().unwrap();
@@ -650,7 +682,7 @@ async fn read_only_and_capabilities() {
 }
 
 #[tokio::test]
-async fn download_into_streams_with_offset_and_progress() {
+async fn download_into_resumes_at_the_offset_like_local() {
     let tmp = tempfile::tempdir().unwrap();
     let payload = noise(300_000, 11);
     let data = zip_bytes(&[("p.bin", &payload)], zip::CompressionMethod::Deflated);
@@ -661,15 +693,22 @@ async fn download_into_streams_with_offset_and_progress() {
         let seen = Arc::clone(&seen);
         Arc::new(move |done, total| seen.lock().unwrap().push((done, total)))
     };
-    let fd = OwnedFd::from(File::create(&out_path).unwrap());
-    p.download_into(&vp("p.bin"), fd, ReadOptions { offset: 1000 }, sink)
-        .await
-        .unwrap();
-    assert_eq!(std::fs::read(&out_path).unwrap(), payload[1000..]);
+    std::fs::write(&out_path, &payload[..1000]).unwrap();
+    let out = std::fs::OpenOptions::new().write(true).open(&out_path).unwrap();
+    p.download_into(
+        &vp("p.bin"),
+        OwnedFd::from(out),
+        ReadOptions { offset: 1000 },
+        sink,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&out_path).unwrap(), payload);
     {
         let seen = seen.lock().unwrap();
         assert!(seen.len() >= 2, "progress is reported while streaming");
-        assert_eq!(seen.last().copied(), Some((299_000, Some(299_000))));
+        assert!(seen.iter().all(|&(done, _)| done > 1000), "{:?}", seen[0]);
+        assert_eq!(seen.last().copied(), Some((300_000, Some(300_000))));
     }
     let fd = OwnedFd::from(File::create(&out_path).unwrap());
     let err = p
@@ -896,7 +935,7 @@ async fn download_into_refuses_an_entry_bigger_than_free_space() {
     p.download_into(&vp("p.bin"), fd, ReadOptions { offset: 1000 }, no_progress())
         .await
         .unwrap();
-    assert_eq!(out.metadata().unwrap().len(), 4000);
+    assert_eq!(out.metadata().unwrap().len(), 5000);
 }
 
 #[tokio::test]
