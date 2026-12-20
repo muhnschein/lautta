@@ -110,6 +110,17 @@ async fn search_with(
     folder: Option<&lautta_core::Uri>,
     req: SearchRequest,
 ) -> Seen {
+    let seen = search_reporting_failures(h, scope, folder, req).await;
+    assert!(seen.failed.is_empty(), "{:?}", seen.failed);
+    seen
+}
+
+async fn search_reporting_failures(
+    h: &Home,
+    scope: SearchScope,
+    folder: Option<&lautta_core::Uri>,
+    req: SearchRequest,
+) -> Seen {
     let groups = h.core.search_groups(&scope, folder);
     let (tx, mut rx) = mpsc::channel(8);
     let core = h.core.clone();
@@ -569,7 +580,6 @@ async fn an_indexed_device_counts_as_searched_beside_a_folder_that_fails() {
         Arc::new(broken),
     );
     let seen = search(&h, SearchScope::Device, None, "budget", false).await;
-    assert!(seen.failed.is_empty(), "{:?}", seen.failed);
     assert_eq!((seen.hits[&0], seen.errors[&0]), (1, 1));
 }
 
@@ -592,7 +602,12 @@ async fn a_broken_pattern_on_an_indexed_device_fails_the_search() {
     let h = home().await;
     write(&h.root.join("Documents/budget.txt"));
     index_everything(&h).await;
-    let seen = search(&h, SearchScope::Device, None, "[budget", false).await;
+    let req = SearchRequest {
+        text: "[budget".into(),
+        mode: MatchMode::for_text("[budget", false),
+        ..Default::default()
+    };
+    let seen = search_reporting_failures(&h, SearchScope::Device, None, req).await;
     assert_eq!(
         seen.failed.get(&0),
         Some(&lautta_core::ErrorKind::InvalidArgument)
@@ -640,13 +655,13 @@ async fn a_search_inside_a_hidden_folder_finds_its_files_once_indexed() {
     let walked = search(&h, SearchScope::Folder, Some(&notes), "todo", false).await;
     index_everything(&h).await;
     let indexed = search(&h, SearchScope::Folder, Some(&notes), "todo", false).await;
-    let hits = |s: &Seen| s.hits.get(&0).copied().unwrap_or(0);
+    let hits = |s: &Seen| s.hits.get(&0).copied();
     assert_eq!(
         hits(&walked),
-        1,
+        Some(1),
         "the walk finds it, not the one in a hidden folder below"
     );
-    assert_eq!(hits(&indexed), 1, "the index finds the same");
+    assert_eq!(hits(&indexed), Some(1), "the index finds the same");
 }
 
 #[tokio::test]
@@ -659,9 +674,9 @@ async fn a_glob_with_character_classes_finds_the_same_once_indexed() {
     let walked = search(&h, SearchScope::Folder, Some(&documents), "*.[jp][pn]g", false).await;
     index_everything(&h).await;
     let indexed = search(&h, SearchScope::Folder, Some(&documents), "*.[jp][pn]g", false).await;
-    let hits = |s: &Seen| s.hits.get(&0).copied().unwrap_or(0);
-    assert_eq!(hits(&walked), 2, "the walk finds both pictures");
-    assert_eq!(hits(&indexed), 2, "the index finds both pictures too");
+    let hits = |s: &Seen| s.hits.get(&0).copied();
+    assert_eq!(hits(&walked), Some(2), "the walk finds both pictures");
+    assert_eq!(hits(&indexed), Some(2), "the index finds both pictures too");
 }
 
 fn set_modified(path: &Path, ago: std::time::Duration) {
@@ -693,7 +708,7 @@ async fn a_file_grown_in_place_matches_a_size_filter_once_indexed() {
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
-    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 1, "{seen:?}");
+    assert_eq!(seen.hits.get(&0), Some(&1), "{seen:?}");
     assert_eq!(
         seen.sizes.get("lautta://user-documents/log.txt"),
         Some(&Some(2 << 20)),
@@ -712,7 +727,7 @@ async fn a_file_saved_in_place_today_matches_today_once_indexed() {
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
-    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 1, "{seen:?}");
+    assert_eq!(seen.hits.get(&0), Some(&1), "{seen:?}");
 }
 
 #[tokio::test]
@@ -731,7 +746,7 @@ async fn a_file_shrunk_in_place_no_longer_matches_a_size_filter_once_indexed() {
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
-    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 0, "{seen:?}");
+    assert_eq!(seen.hits.get(&0), Some(&0), "{seen:?}");
 }
 
 fn best_first(h: &Home, below: &str, text: &str, hidden: bool) -> (Vec<String>, bool) {
