@@ -22,6 +22,14 @@ QtObject {
         check(!App.isRemote(child), "a local folder is not remote")
         check(!App.isRemote("lautta://arc-1/a.txt"), "an archive is not remote")
         check(!App.isRemote("") && !App.isRemote("nv-account:1"), "nothing is remote without a URI")
+        var local = App.pathToCopy(child)
+        check(App.pathKind(child) === "local", "a phone file has a local path")
+        check(local.charAt(0) === "/" && local.slice(-"/Documents/a b.txt".length) === "/Documents/a b.txt",
+              "the local path is the file's real path: " + local)
+        check(App.pathKind("lautta://arc-1/a.txt") === "" && App.pathToCopy("lautta://arc-1/a.txt") === "",
+              "no path in a place that is not open")
+        check(App.pathKind("lautta://nv-account:1/srv/a.txt") === "", "no address for a server the phone does not know")
+        check(App.pathKind("junk") === "" && App.pathToCopy("junk") === "", "no path without a URI")
         check(App.canAddTo(docs), "files can be added to Documents")
         check(!App.canAddTo("lautta://arc-1/"), "nothing can be added where no place is")
         check(!App.canAddTo("junk"), "nothing can be added without a URI")

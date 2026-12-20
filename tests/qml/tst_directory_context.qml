@@ -118,13 +118,14 @@ ApplicationWindow {
             return fail("the header names the file: " + (header.length ? header[0].title : "no header"))
         var rows = pageRows(page)
         var ids = JSON.stringify(page.actions.map(function(a) { return a.id }))
-        if (ids !== JSON.stringify(["favourite", "compress", "checksums", "moveToNewFolder"]))
+        if (ids !== JSON.stringify(["favourite", "compress", "checksums", "moveToNewFolder", "copyPath"]))
             return fail("More actions: " + ids)
         var got = JSON.stringify(rows.map(function(r) { return [r.text, r.icon] }))
         var want = JSON.stringify([[Actions.text("favourite"), "image://theme/icon-m-favorite"],
                                    [Actions.text("compress"), glyph("archive")],
                                    [Actions.text("checksums"), FileIcons.source("checksum", Theme.pixelRatio)],
-                                   [Actions.text("moveToNewFolder"), glyph("folder")]].slice(0, rows.length))
+                                   [Actions.text("moveToNewFolder"), glyph("folder")],
+                                   [Actions.text("copyPath", { "pathKind": "local" }), "image://theme/icon-m-clipboard"]].slice(0, rows.length))
         if (rows.length < 3 || got !== want)
             return fail("More actions rows: " + got + " != " + want)
         return rows

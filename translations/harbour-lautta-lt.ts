@@ -2926,5 +2926,17 @@
             <numerusform>Praleista: %n</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>Kopijuoti serverio kelią</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>Kopijuoti vietinį kelią</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>Nukopijuota</translation>
+    </message>
 </context>
 </TS>

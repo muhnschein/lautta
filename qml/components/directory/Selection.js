@@ -2,7 +2,7 @@
 .pragma library
 .import "ContextActions.js" as Actions
 
-var endingActions = ["showFolder", "copy", "cut", "share", "extract", "compress", "rename", "favourite", "moveToNewFolder", "checksums", "verify"]
+var endingActions = ["showFolder", "copy", "cut", "share", "extract", "compress", "rename", "favourite", "moveToNewFolder", "checksums", "verify", "copyPath"]
 
 function endsSelection(id) {
     return endingActions.indexOf(id) >= 0

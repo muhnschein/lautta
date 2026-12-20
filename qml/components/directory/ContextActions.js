@@ -45,6 +45,12 @@ function text(id, ctx) {
     case "moveToNewFolder":
         //% "Move to new folder"
         return qsTrId("lautta-dir-act-move-new-folder")
+    case "copyPath":
+        if (ctx && ctx.pathKind === "server")
+            //% "Copy server path"
+            return qsTrId("lautta-dir-act-copy-server-path")
+        //% "Copy local path"
+        return qsTrId("lautta-dir-act-copy-local-path")
     }
     return id
 }
@@ -59,6 +65,7 @@ function icon(id) {
     case "checksums": return "checksum"
     case "verify": return "image://theme/icon-m-acknowledge"
     case "moveToNewFolder": return "file-folder"
+    case "copyPath": return "image://theme/icon-m-clipboard"
     }
     return ""
 }
@@ -79,12 +86,13 @@ function applicable(id, ctx) {
     case "checksums": return readable && ctx.isDir === false
     case "verify": return readable && ctx.checksumList === true
     case "moveToNewFolder": return ctx.changeable === true && ctx.inFolder !== false
+    case "copyPath": return ctx.pathKind === "local" || ctx.pathKind === "server"
     }
     return false
 }
 
 var menuOrder = ["showFolder", "share", "copy", "cut", "rename", "delete", "more"]
-var moreOrder = ["verify", "favourite", "extract", "compress", "checksums", "moveToNewFolder"]
+var moreOrder = ["verify", "favourite", "extract", "compress", "checksums", "moveToNewFolder", "copyPath"]
 
 function pick(order, ctx) {
     var out = []
@@ -93,6 +101,11 @@ function pick(order, ctx) {
             out.push({ "id": order[i], "text": text(order[i], ctx), "icon": icon(order[i]) })
     }
     return out
+}
+
+function copiedText() {
+    //% "Copied"
+    return qsTrId("lautta-dir-path-copied")
 }
 
 function menu(ctx) {

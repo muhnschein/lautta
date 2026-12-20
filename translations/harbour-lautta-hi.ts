@@ -2865,5 +2865,17 @@
             <numerusform>%n छोड़े गए</numerusform>
         </translation>
     </message>
+    <message id="lautta-dir-act-copy-server-path">
+        <source>Copy server path</source>
+        <translation>सर्वर पाथ कॉपी करें</translation>
+    </message>
+    <message id="lautta-dir-act-copy-local-path">
+        <source>Copy local path</source>
+        <translation>लोकल पाथ कॉपी करें</translation>
+    </message>
+    <message id="lautta-dir-path-copied">
+        <source>Copied</source>
+        <translation>कॉपी किया गया</translation>
+    </message>
 </context>
 </TS>

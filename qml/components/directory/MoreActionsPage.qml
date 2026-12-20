@@ -22,7 +22,8 @@ Page {
         "inFolder": access.inFolder,
         "archive": count === 1 && info.isDir === false && App.viewerFor(info.uri || "", info.mimeType || "") === "archive",
         "checksumList": count === 1 && info.isDir === false && App.isChecksumList(info.uri || ""),
-        "favourite": count === 1 && App.isFavourite(info.uri || "")
+        "favourite": count === 1 && App.isFavourite(info.uri || ""),
+        "pathKind": count === 1 ? App.pathKind(info.uri || "") : ""
     })
     readonly property var actions: selection ? Selection.moreRows(count, ctx) : Actions.more(ctx)
 
