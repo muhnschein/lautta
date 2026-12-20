@@ -1594,6 +1594,66 @@ mod tests {
     }
 
     #[test]
+    fn common_extensions_get_their_type() {
+        use FileCategory::*;
+        let cases = [
+            ("gif", "image/gif", Image),
+            ("webp", "image/webp", Image),
+            ("bmp", "image/bmp", Image),
+            ("ico", "image/vnd.microsoft.icon", Image),
+            ("tif", "image/tiff", Image),
+            ("tiff", "image/tiff", Image),
+            ("webm", "video/webm", Video),
+            ("avi", "video/x-msvideo", Video),
+            ("mov", "video/quicktime", Video),
+            ("3gp", "video/3gpp", Video),
+            ("flv", "video/x-flv", Video),
+            ("mpg", "video/mpeg", Video),
+            ("mpeg", "video/mpeg", Video),
+            ("ogv", "video/ogg", Video),
+            ("opus", "audio/opus", Audio),
+            ("wav", "audio/x-wav", Audio),
+            ("aac", "audio/aac", Audio),
+            ("xml", "application/xml", Code),
+            ("css", "text/css", Code),
+            ("js", "text/javascript", Code),
+            ("mjs", "text/javascript", Code),
+            ("yaml", "application/yaml", Code),
+            ("yml", "application/yaml", Code),
+            ("toml", "application/toml", Code),
+            ("c", "text/x-csrc", Code),
+            ("h", "text/x-csrc", Code),
+            ("py", "text/x-python", Code),
+            ("qml", "text/x-qml", Code),
+            ("java", "text/x-java", Code),
+            ("kt", "text/x-kotlin", Code),
+            ("go", "text/x-go", Code),
+            ("sql", "application/sql", Code),
+            ("diff", "text/x-diff", Code),
+            ("patch", "text/x-diff", Code),
+            ("pro", "text/x-source", Code),
+            ("lua", "text/x-source", Code),
+            ("php", "text/x-source", Code),
+            ("tar", "application/x-tar", Archive),
+            ("gz", "application/gzip", Archive),
+            ("tgz", "application/gzip", Archive),
+            ("xz", "application/x-xz", Archive),
+            ("txz", "application/x-xz", Archive),
+            ("bz2", "application/x-bzip2", Archive),
+            ("tbz2", "application/x-bzip2", Archive),
+            ("zst", "application/zstd", Archive),
+            ("jar", "application/java-archive", Archive),
+            ("doc", "application/msword", Document),
+            ("rtf", "application/rtf", Document),
+            ("xls", "application/vnd.ms-excel", Spreadsheet),
+            ("ppt", "application/vnd.ms-powerpoint", Presentation),
+        ];
+        for (ext, mime, category) in cases {
+            assert_eq!(from_extension(ext), Some((mime, category)), "{ext}");
+        }
+    }
+
+    #[test]
     fn office_ebook_database_and_subtitle_variants_get_their_category() {
         use FileCategory::*;
         let want: [(&[&str], FileCategory); 5] = [
@@ -1962,6 +2022,13 @@ mod tests {
         assert!(!looks_like_text(b"abc\xffdef"));
         assert!(!looks_like_text(&[0x01, 0x02, 0x03, 0x04]));
         assert!(!looks_like_text(&"\u{2603}".as_bytes()[..2]));
+    }
+
+    #[test]
+    fn text_with_up_to_two_control_characters_in_a_hundred_still_reads_as_text() {
+        let with_controls = |n: usize| [vec![0x01u8; n], vec![b'a'; 100 - n]].concat();
+        assert!(looks_like_text(&with_controls(2)));
+        assert!(!looks_like_text(&with_controls(3)));
     }
 
     #[test]

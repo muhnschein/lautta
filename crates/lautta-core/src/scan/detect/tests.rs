@@ -976,3 +976,58 @@ fn refine_keeps_points_within_three_spreads() {
     let pulled = line.off((100.0, 50.0));
     assert!((0.1..0.4).contains(&pulled), "{line:?}");
 }
+
+const SEEN_AT_AN_ANGLE: [(f32, f32); 4] = [(0.219, 0.05), (0.781, 0.05), (0.9, 0.95), (0.1, 0.95)];
+
+#[test]
+fn a_small_photo_of_a_sharp_sheet_is_found_to_a_fifth_of_a_pixel() {
+    let found = find_page(&photo(320, 240, SEEN_AT_AN_ANGLE, PAPER, TABLE));
+    assert_close(found, SEEN_AT_AN_ANGLE, 0.2 / 320.0);
+}
+
+#[test]
+fn a_big_photo_of_a_sheet_seen_at_an_angle_is_found_to_the_pixel() {
+    let found = find_page(&photo(2400, 1800, SEEN_AT_AN_ANGLE, PAPER, TABLE));
+    assert_close(found, SEEN_AT_AN_ANGLE, 1.0 / 2400.0);
+}
+
+#[test]
+fn a_short_mark_on_the_table_beside_a_side_does_not_move_it() {
+    let square = [(0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)];
+    for ((w, h), gap) in [((320, 240), 5), ((1000, 750), 7)] {
+        let mut img = photo(w, h, square, PAPER, TABLE);
+        let (x, top, bottom) = (w / 4 - gap, h / 4, 3 * h / 4);
+        let side = bottom - top;
+        fill(&mut img, x - 2..x, top + side / 5..bottom - side / 5, PAPER);
+        assert_close(find_page(&img), square, 0.5 / w as f32);
+    }
+}
+
+fn only_line(lines: &[Line]) -> Line {
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    lines[0]
+}
+
+#[test]
+fn an_edge_along_the_first_column_or_row_is_a_line() {
+    let column = only_line(&edges(100, 100, &[(0..1, 0..100, 0.0)]).lines());
+    assert!(
+        near(column.n, (1.0, 0.0)) && (column.rho - 0.5).abs() < 1e-3,
+        "{column:?}"
+    );
+    let row = only_line(&edges(100, 100, &[(0..100, 0..1, ACROSS)]).lines());
+    assert!(near(row.n, (0.0, 1.0)) && (row.rho - 0.5).abs() < 1e-3, "{row:?}");
+}
+
+#[test]
+fn an_edge_along_the_last_column_is_a_line() {
+    let line = only_line(&edges(1000, 40, &[(999..1000, 0..40, 5f32.to_radians())]).lines());
+    assert!((line.n.0.abs() - 1.0).abs() < 1e-3, "{line:?}");
+    assert!((line.rho.abs() - 999.5).abs() < 1e-2, "{line:?}");
+}
+
+#[test]
+fn a_weaker_edge_across_the_half_turn_from_a_stronger_one_adds_no_line() {
+    let lines = edges(200, 120, &[(10..11, 0..60, 0.0), (13..14, 0..40, 0.0)]).lines();
+    assert!(only_line(&lines).n.0 > 0.0, "{lines:?}");
+}

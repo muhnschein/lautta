@@ -190,6 +190,15 @@ mod tests {
     }
 
     #[test]
+    fn each_row_of_the_thumbnail_comes_from_its_own_row_of_the_page() {
+        let content = "1 0 0 rg 0 50 100 50 re f 0 0 1 rg 0 0 100 50 re f";
+        let img = pixels(&first_page(build(&[page(100, 100, content)]), 64).unwrap());
+        assert!(is_red(img.get_pixel(32, 4)), "{:?}", img.get_pixel(32, 4));
+        let low = img.get_pixel(32, 60).0;
+        assert!(low[2] > 200 && low[0] < 60 && low[1] < 60, "{low:?}");
+    }
+
+    #[test]
     fn the_thumbnail_is_as_wide_as_asked() {
         for size in [16, 100, 270] {
             let img = pixels(&first_page(a4_then_blue(), size).unwrap());

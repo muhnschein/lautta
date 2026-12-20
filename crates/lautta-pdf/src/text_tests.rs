@@ -38,6 +38,13 @@ fn a_word_is_found_where_it_is_shown() {
 }
 
 #[test]
+fn brackets_and_backslashes_are_found_as_written() {
+    let content = text(10, 50, "smile :) or open C:\\dir");
+    assert_eq!(search(&content, ":)").len(), 1);
+    assert_eq!(search(&content, "c:\\dir").len(), 1);
+}
+
+#[test]
 fn search_ignores_case() {
     let content = text(10, 50, "Hello Ärger");
     for query in ["hello", "HELLO", "hELLo", "ärger", "ÄRGER"] {
