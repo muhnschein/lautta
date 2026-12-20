@@ -745,6 +745,17 @@ fn remove_tree_handles_all_kinds() {
 }
 
 #[test]
+fn remove_tree_reports_a_path_it_cannot_look_at() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("f");
+    std::fs::write(&f, "x").unwrap();
+    assert_eq!(
+        remove_tree(&f.join("inside")).unwrap_err().kind,
+        ErrorKind::NotADirectory
+    );
+}
+
+#[test]
 fn empty_clears_items_and_strays() {
     let e = env();
     e.trash(&e.put("a", "x"), "a").unwrap();
@@ -846,6 +857,14 @@ fn tidy_of_a_trash_folder_that_does_not_exist_is_fine() {
     let e = env();
     e.trash.tidy().unwrap();
     assert!(!e.trash.dir().exists());
+}
+
+#[test]
+fn tidy_reports_a_trash_folder_it_cannot_read() {
+    let e = env();
+    std::fs::create_dir_all(e.trash.dir().parent().unwrap()).unwrap();
+    std::fs::write(e.trash.dir(), "not a folder").unwrap();
+    assert_eq!(e.trash.tidy().unwrap_err().kind, ErrorKind::NotADirectory);
 }
 
 #[test]
@@ -963,4 +982,18 @@ fn tidy_drops_an_item_whose_stored_file_is_gone() {
     std::fs::remove_file(item.stored_path()).unwrap();
     e.trash.tidy().unwrap();
     assert!(e.trash.list().unwrap().is_empty());
+}
+
+#[test]
+fn a_move_onto_another_disk_says_so_even_when_the_name_is_taken() {
+    let here = tempfile::tempdir().unwrap();
+    let there = tempfile::tempdir_in("/dev/shm").unwrap();
+    let (from, to) = (here.path().join("f"), there.path().join("f"));
+    std::fs::write(&from, "mine").unwrap();
+    std::fs::write(&to, "theirs").unwrap();
+    assert_eq!(
+        move_without_replace(&from, &to).unwrap_err().kind,
+        ErrorKind::CrossesDevice
+    );
+    assert_eq!(std::fs::read(&to).unwrap(), b"theirs");
 }

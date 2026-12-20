@@ -1487,3 +1487,128 @@ async fn opening_a_folder_brings_back_a_file_a_killed_case_rename_left_hidden() 
     let all = list_all(&p, &vp("Pics"), Lane::Interactive).await.unwrap();
     assert_eq!(names(&all), ["lost.jpg"]);
 }
+
+#[tokio::test]
+async fn opening_a_folder_sweeps_every_leftover_copy_in_it() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("Pics")).unwrap();
+    for n in 0..2 {
+        let held = d.path().join(format!("Pics/.lautta-case-4194305-5-{n}"));
+        std::fs::create_dir(&held).unwrap();
+        std::fs::write(held.join(format!("lost{n}.jpg")), b"data").unwrap();
+    }
+    let p = LocalProvider::new(d.path().to_path_buf());
+    list_all(&p, &vp("Pics"), Lane::Interactive).await.unwrap();
+    let all = list_all(&p, &vp("Pics"), Lane::Interactive).await.unwrap();
+    assert_eq!(names(&all), ["lost0.jpg", "lost1.jpg"]);
+}
+
+#[tokio::test]
+async fn a_folder_cannot_move_into_itself_on_a_fat_provider() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("d/sub")).unwrap();
+    let p = ci_provider(d.path());
+    let e = p
+        .rename(&vp("d"), &vp("d/sub/d"), RenameMode::NoReplace)
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidArgument);
+    assert!(d.path().join("d/sub").is_dir());
+}
+
+#[tokio::test]
+async fn nothing_moves_or_copies_onto_the_top_folder() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("f"), "x").unwrap();
+    let e = p
+        .rename(&vp("f"), &VPath::root(), RenameMode::NoReplace)
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidArgument);
+    for (from, to) in [(VPath::root(), vp("top")), (vp("f"), VPath::root())] {
+        let e = p
+            .server_copy(&from, &to, CopyOptions::default(), no_progress())
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidArgument);
+    }
+    let left: Vec<_> = std::fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["f"]);
+}
+
+#[tokio::test]
+async fn an_upload_from_a_pipe_cannot_start_part_way() {
+    let (d, p) = setup();
+    let (r, w) = rustix::pipe::pipe().unwrap();
+    std::io::Write::write_all(&mut File::from(w), b"0123456789").unwrap();
+    let opts = WriteOptions {
+        offset: 5,
+        ..WriteOptions::default()
+    };
+    p.upload_from(r, &vp("piped"), opts, no_progress())
+        .await
+        .unwrap_err();
+    assert_ne!(
+        std::fs::read(d.path().join("piped")).ok(),
+        Some(b"0123456789".to_vec())
+    );
+}
+
+#[tokio::test]
+async fn a_download_into_a_pipe_cannot_start_part_way() {
+    let (d, p) = setup();
+    std::fs::write(d.path().join("remote"), b"0123456789").unwrap();
+    let (r, w) = rustix::pipe::pipe().unwrap();
+    p.download_into(&vp("remote"), w, ReadOptions { offset: 5 }, no_progress())
+        .await
+        .unwrap_err();
+    let mut got = Vec::new();
+    std::io::Read::read_to_end(&mut File::from(r), &mut got).unwrap();
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
+fn hashing_stops_at_a_read_error() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = File::open(d.path()).unwrap();
+    let stop = Arc::new(Stop::default());
+    let worker = stop.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(hash_reader::<sha2::Sha256>(dir, &worker).map_err(|e| e.kind()));
+    });
+    let _stop = StopOnDrop(stop);
+    let hashed = rx.recv_timeout(Duration::from_secs(10)).expect("hashing ended");
+    assert_eq!(hashed.unwrap_err(), std::io::ErrorKind::IsADirectory);
+}
+
+#[test]
+fn a_read_stops_at_a_read_error() {
+    let d = tempfile::tempdir().unwrap();
+    let reader = LocalReader {
+        file: Arc::new(File::open(d.path()).unwrap()),
+        size: 0,
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let _ = tx.send(rt.block_on(reader.read_at(0, 10)).map_err(|e| e.kind));
+    });
+    let read = rx.recv_timeout(Duration::from_secs(10)).expect("reading ended");
+    assert_eq!(read.unwrap_err(), ErrorKind::IsADirectory);
+}
+
+#[test]
+fn a_rename_onto_another_disk_says_so_even_when_the_name_is_taken() {
+    let here = tempfile::tempdir().unwrap();
+    let there = tempfile::tempdir_in("/dev/shm").unwrap();
+    let (from, to) = (here.path().join("f"), there.path().join("f"));
+    std::fs::write(&from, "mine").unwrap();
+    std::fs::write(&to, "theirs").unwrap();
+    let e = rename_noreplace_compat(&from, &to).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::CrossesDevice);
+    assert_eq!(std::fs::read(&to).unwrap(), b"theirs");
+}

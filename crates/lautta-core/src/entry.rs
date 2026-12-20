@@ -202,6 +202,25 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_lossy_by_its_flag_or_by_its_bytes_alone() {
+        let mut flagged = Entry::new(b"converted", Kind::File);
+        assert!(!flagged.name_is_lossy());
+        flagged.flags |= EntryFlags::NAME_NOT_UTF8;
+        assert!(flagged.name_is_lossy());
+        let unflagged = Entry {
+            name: b"bad\xff".to_vec(),
+            ..Entry::default()
+        };
+        assert!(unflagged.name_is_lossy());
+    }
+
+    #[test]
+    fn only_links_are_links() {
+        assert!(!Entry::new(b"f", Kind::File).is_symlink());
+        assert!(!Entry::new(b"d", Kind::Dir).is_symlink());
+    }
+
+    #[test]
     fn symlink_to_dir_is_dir() {
         let mut e = Entry::new(b"l", Kind::Symlink);
         assert!(!e.is_dir());
