@@ -44,6 +44,7 @@ Item {
         favs.reload()
         check(until(function () { return favs.loaded }), "the list loads")
         favs.add(docs, "Docs", "#e7a33c")
+        check(until(function () { return favs.count === 1 }), "the first favourite is stored first: " + favs.count)
         favs.add(music, "Tunes", "")
         check(until(function () { return favs.count === 2 }), "two favourites: " + favs.count)
         check(rows.count === 2, "a row for each favourite: " + rows.count)
