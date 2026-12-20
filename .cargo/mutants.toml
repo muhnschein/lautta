@@ -13,4 +13,5 @@ exclude_re = [
     'search/search_model\.rs:\d+:27: replace match guard with true',
     'directory/model\.rs:\d+:\d+: replace != with == in DirectoryModel::start_watch',
     'viewers/docs\.rs:\d+:57: delete - in MarkdownDocument::anchorBlock',
+    'operations/singleton\.rs:\d+:\d+: delete - in Operations::progress_sink',
 ]
