@@ -238,6 +238,23 @@ mod tests {
         });
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_quiet_core_sends_no_change() {
+        use lautta_core::locations::LocationRegistry;
+        use lautta_core::paths::AppPaths;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path());
+        let registry = LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
+        let core = Core::open_with(paths, registry).await.unwrap();
+        let guard = Guard::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(source_changes(&core, &guard, move || {
+            let _ = tx.send(());
+        }));
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(rx.try_recv().is_err(), "a change was sent with nothing changed");
+    }
+
     #[test]
     fn store_changes_are_signalled() {
         let mut rx = store_subscribe();

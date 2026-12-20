@@ -327,3 +327,25 @@ impl MarkdownDocument {
         found.map_or(-1, |i| i32::try_from(i).unwrap_or(-1))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_of_unknown_size_shows_none() {
+        let mut doc = TextDocument::default();
+        let job = doc.apply(ViewedText {
+            size: None,
+            truncated: false,
+            valid_utf8: true,
+            lines: ColouredText::plain("hei".into()),
+            colouring: None,
+        });
+        assert!(job.is_none());
+        assert_eq!(
+            (doc.size, doc.text.to_string(), doc.loaded),
+            (-1.0, "hei".to_owned(), true)
+        );
+    }
+}

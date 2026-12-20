@@ -1302,4 +1302,43 @@ mod tests {
             "read, held, held until the release is handled, released, seek releases"
         );
     }
+
+    fn lost_reader() -> Arc<ReadAhead> {
+        use lautta_core::provider::memory::MemoryProvider;
+        use lautta_core::provider::{Lane, Provider};
+        let mem = MemoryProvider::default();
+        mem.add_file("a.aac", &[0xffu8; 1000], 0);
+        let path = lautta_core::vpath::VPath::parse(b"a.aac").unwrap();
+        crate::runtime::handle().block_on(async {
+            let h = mem.open_read(&path, Lane::Interactive).await.unwrap();
+            Arc::new(ReadAhead::new(Arc::from(h)).unwrap())
+        })
+    }
+
+    #[test]
+    fn a_released_reader_is_freed() {
+        let reader = lost_reader();
+        let ctx = reader_ptr(reader.clone());
+        assert_eq!(Arc::strong_count(&reader), 2);
+        release_reader(ctx);
+        assert_eq!(Arc::strong_count(&reader), 1);
+    }
+
+    #[test]
+    fn a_closed_source_frees_its_player() {
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        let m = source.player_ptr();
+        let watch = cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "QPointer<QObject>*" {
+            return new QPointer<QObject>(m->player);
+        });
+        drop(source);
+        let gone = cpp!(unsafe [watch as "QPointer<QObject>*"] -> bool as "bool" {
+            bool gone = watch->isNull();
+            delete watch;
+            return gone;
+        });
+        assert!(gone);
+    }
 }

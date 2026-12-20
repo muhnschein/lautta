@@ -43,6 +43,7 @@ struct FakeWorld {
     superuser: qt_method!(fn(&self) -> bool),
     serverDown: qt_method!(fn(&self, name: QString)),
     serverUp: qt_method!(fn(&self)),
+    failNext: qt_method!(fn(&self, method: QString, name: QString)),
     setNetwork: qt_method!(fn(&self, kind: QString)),
     calls: qt_method!(fn(&self, method: QString) -> i32),
 }
@@ -142,6 +143,10 @@ impl FakeWorld {
         for method in ["Capabilities", "List"] {
             fake().fail(Failure::new(method, &name.to_string(), "no answer"));
         }
+    }
+
+    fn failNext(&self, method: QString, name: QString) {
+        fake().fail_next(&method.to_string(), &name.to_string(), "refused");
     }
 
     fn serverUp(&self) {

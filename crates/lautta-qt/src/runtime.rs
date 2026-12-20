@@ -106,3 +106,52 @@ where
         },
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_start_says_why() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("not-a-folder");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(start_error(), "");
+        let e = init(AppPaths::new(&file)).err().expect("no app data in a file");
+        assert_eq!(start_error(), format!("{e}"));
+        assert!(!start_error().is_empty());
+    }
+
+    #[test]
+    fn a_copy_added_after_closing_never_starts() {
+        let home = tempfile::tempdir().unwrap();
+        for d in ["Documents", "Downloads"] {
+            std::fs::create_dir_all(home.path().join(d)).unwrap();
+        }
+        std::fs::write(home.path().join("Documents/a.txt"), "a").unwrap();
+        let core = init(AppPaths::new(home.path())).unwrap();
+        runtime().block_on(core.start_transfers(false)).unwrap();
+        flush_transfers();
+        let uri = |s: &str| lautta_core::Uri::parse(s).unwrap();
+        let id = runtime().block_on(async {
+            let plan = core
+                .plan(
+                    lautta_core::ops::OperationKind::Copy,
+                    vec![uri("lautta://user-documents/a.txt")],
+                    uri("lautta://user-downloads/"),
+                )
+                .await
+                .unwrap();
+            core.engine
+                .add(plan, "t", lautta_core::transfer::TransferOptions::default())
+                .await
+                .unwrap()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(
+            core.engine.get(id).map(|s| s.state),
+            Some(lautta_core::transfer::TransferState::Queued)
+        );
+        assert!(!home.path().join("Downloads/a.txt").exists());
+    }
+}

@@ -58,6 +58,7 @@ pub fn ensure_forwarder() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cpp::cpp;
     use std::rc::Rc;
 
     #[test]
@@ -89,6 +90,37 @@ mod tests {
         assert_eq!(busy, 3, "the second stayed");
         assert!(is_reload(&TransferEvent::Changed(RELOAD)));
         assert!(!is_reload(&TransferEvent::Changed(5)));
+        LISTENERS.with(|l| l.borrow_mut().clear());
+    }
+
+    cpp! {{
+        #include <QtCore/QCoreApplication>
+        #include <QtCore/QEventLoop>
+    }}
+
+    #[test]
+    fn a_reload_reaches_every_listener() {
+        cpp!(unsafe [] {
+            static int count = 1;
+            static char arg0[] = "events";
+            static char *args[] = {arg0, nullptr};
+            if (QCoreApplication::instance() == nullptr) {
+                new QCoreApplication(count, args);
+            }
+        });
+        let reloads = Rc::new(RefCell::new(0));
+        let r = reloads.clone();
+        listen(move |ev| {
+            if is_reload(ev) {
+                *r.borrow_mut() += 1;
+            }
+            true
+        });
+        reload();
+        crate::wait::eventually_blocking("reload seen", || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(QEventLoop::AllEvents, 10); });
+            *reloads.borrow() == 1
+        });
         LISTENERS.with(|l| l.borrow_mut().clear());
     }
 }

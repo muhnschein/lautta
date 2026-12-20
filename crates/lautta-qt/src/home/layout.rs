@@ -391,6 +391,33 @@ impl QAbstractListModel for HomeLayoutModel {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_change_outdates_earlier_reloads_and_holds_reloads_until_stored() {
+        let home = tempfile::tempdir().unwrap();
+        crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let model = QObjectBox::new(HomeLayoutModel::default());
+        let model = model.pinned();
+        model.borrow_mut().reload();
+        let reloaded = model.borrow().generation;
+        let (release, held) = oneshot::channel::<()>();
+        model.borrow_mut().change(move |_| async move {
+            let _ = held.await;
+            Ok(())
+        });
+        let changed = model.borrow().generation;
+        assert!(
+            changed > reloaded,
+            "a reload started before the change still shows"
+        );
+        model.borrow_mut().reload_when_stored();
+        assert_eq!(
+            model.borrow().generation,
+            changed,
+            "a reload ran before the change was stored"
+        );
+        drop(release);
+    }
+
     fn row(section: &'static str, kind: &'static str, item: &str) -> LayoutRow {
         LayoutRow {
             section,

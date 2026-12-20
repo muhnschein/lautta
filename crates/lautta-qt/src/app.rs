@@ -451,3 +451,29 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_search_and_volume_words_reach_the_core() {
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let index = core.index.as_ref().unwrap();
+        let app = App::default();
+        app.setVolumeNames(QString::from("Card"), QString::from("Stick"));
+        let words = core.locations.volume_words();
+        assert_eq!((words.card.as_str(), words.usb.as_str()), ("Card", "Stick"));
+        app.setSearchOpen(true);
+        assert!(index.conditions().search_open);
+        app.setAppActive(true);
+        assert!(index.conditions().app_active);
+        let trims = core.heap_trims();
+        app.setAppActive(false);
+        assert!(!index.conditions().app_active);
+        assert_eq!(core.heap_trims(), trims + 1);
+        app.setSearchOpen(false);
+        assert!(!index.conditions().search_open);
+    }
+}

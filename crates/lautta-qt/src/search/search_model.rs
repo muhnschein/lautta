@@ -939,12 +939,25 @@ impl Finished {
 
 #[cfg(test)]
 mod tests {
-    use super::{merge_ranked, merged, runs, shown, Finished, GroupState, Ranked, Row, SearchModel};
+    use super::{
+        category_of_name, merge_ranked, merged, runs, shown, Event, Finished, GroupState, Ranked, Row,
+        RowMaker, SearchModel, ROLES,
+    };
+    use lautta_core::app_search::{GroupKind, SearchGroup, SearchRoot};
     use lautta_core::app_search::{SearchRequest, SearchScope};
+    use lautta_core::entry::{Entry, Kind};
     use lautta_core::fuzzy::Scratch;
+    use lautta_core::locations::{Location, LocationKind};
+    use lautta_core::provider::memory::MemoryProvider;
+    use lautta_core::search::SearchHit;
     use lautta_core::search::{MatchMode, NameMatcher};
+    use lautta_core::Uri;
+    use qmetaobject::prelude::*;
     use qmetaobject::QAbstractListModel;
+    use qmetaobject::USER_ROLE;
     use std::cmp::Reverse;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     fn finished(limited: bool) -> Finished {
         Finished {
@@ -1285,6 +1298,330 @@ mod tests {
         assert_eq!(
             uris(&merged(vec![row("report", 1, "only")], Vec::new())),
             ["only"]
+        );
+    }
+
+    fn group(state: &'static str, error_kind: &str) -> GroupState {
+        GroupState {
+            key: "g".into(),
+            name: String::new(),
+            kind: "folder",
+            state,
+            folders: 0,
+            hits: 0,
+            errors: 0,
+            limited: false,
+            rows: 0,
+            error_kind: error_kind.into(),
+        }
+    }
+
+    fn with_core() -> (tempfile::TempDir, std::sync::Arc<lautta_core::app::Core>) {
+        let home = tempfile::tempdir().unwrap();
+        for d in ["Documents", "Downloads", "Pictures"] {
+            std::fs::create_dir_all(home.path().join(d)).unwrap();
+        }
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        (home, core)
+    }
+
+    fn hit(uri: &str, entry: Entry) -> SearchHit {
+        let uri = Uri::parse(uri).unwrap();
+        SearchHit {
+            folder_uri: uri.parent().unwrap(),
+            uri,
+            entry,
+        }
+    }
+
+    #[test]
+    fn a_dropped_model_stops_its_search() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut model = SearchModel::default();
+        model.cancel_flag = Some(flag.clone());
+        drop(model);
+        assert!(flag.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn rows_show_each_field_through_its_role() {
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.rows.push(Row {
+            group: 3,
+            group_key: "@device".into(),
+            place: "Documents".into(),
+            uri: "lautta://user-documents/a.txt".into(),
+            folder_uri: "lautta://user-documents/".into(),
+            name: "a.txt".into(),
+            lossy: true,
+            is_dir: true,
+            size: 5,
+            modified: 7,
+            category: "text",
+            ranges: "[[0,1]]".into(),
+            mime_type: "text/plain".into(),
+            thumbnail_source: "image://thumb/a".into(),
+            text_thumb: true,
+            text_mono: true,
+            type_icon: "icon-txt",
+            ..Row::default()
+        });
+        model.selected.insert("lautta://user-documents/a.txt".into());
+        let at = model.row_index(0);
+        let shown: Vec<String> = (0..ROLES.len() as i32 + 1)
+            .map(|k| model.data(at, USER_ROLE + k).to_qstring().to_string())
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "lautta://user-documents/a.txt",
+                "a.txt",
+                "true",
+                "lautta://user-documents/",
+                "true",
+                "5",
+                "7",
+                "text",
+                "[[0,1]]",
+                "@device",
+                "Documents",
+                "text/plain",
+                "image://thumb/a",
+                "true",
+                "true",
+                "icon-txt",
+                "3",
+                "true",
+                "",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hit_without_size_or_date_shows_none_and_an_odd_name_shows_lossy() {
+        let (_home, core) = with_core();
+        let root = Uri::parse("lautta://user-documents/").unwrap();
+        let groups = vec![SearchGroup {
+            key: "@folder".into(),
+            name: "Documents".into(),
+            kind: GroupKind::Folder,
+            roots: vec![SearchRoot {
+                uri: root,
+                name: "Documents".into(),
+            }],
+        }];
+        let request = SearchRequest {
+            text: "note".into(),
+            ..Default::default()
+        };
+        let mut maker = RowMaker::new(groups, &request, core.settings());
+        let bare = maker
+            .row(
+                &core,
+                0,
+                0,
+                &hit(
+                    "lautta://user-documents/note.txt",
+                    Entry::new(b"note.txt", Kind::File),
+                ),
+            )
+            .unwrap();
+        assert_eq!((bare.size, bare.modified, bare.lossy), (-1, -1, false));
+        let mut known = Entry::new(b"note\xff.txt", Kind::File);
+        known.size = Some(9);
+        known.modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2));
+        let odd = maker
+            .row(&core, 0, 0, &hit("lautta://user-documents/note%FF.txt", known))
+            .unwrap();
+        assert_eq!((odd.size, odd.modified, odd.lossy), (9, 2000, true));
+        assert!(maker
+            .row(
+                &core,
+                1,
+                0,
+                &hit("lautta://user-documents/note.txt", Entry::default())
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn stopping_marks_running_groups_stopped_and_drops_their_late_events() {
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.groups = vec![group("searching", ""), group("done", "")];
+        model.group_sizes = vec![0, 0];
+        model.running = true;
+        let before = model.generation;
+        model.cancel();
+        let states: Vec<&str> = model.groups.iter().map(|g| g.state).collect();
+        assert_eq!(states, ["stopped", "done"]);
+        assert!(!model.running);
+        model.apply(before, Event::Progress(0, 5));
+        assert_eq!(model.folderCount, 0);
+        let now = model.generation;
+        model.apply(now, Event::Progress(0, 5));
+        assert_eq!(model.folderCount, 5);
+    }
+
+    #[test]
+    fn rows_for_an_unknown_group_are_dropped() {
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.groups = vec![group("searching", "")];
+        model.group_sizes = vec![0];
+        let now = model.generation;
+        model.apply(now, Event::Rows(4, vec![row("report", 1, "a")], Vec::new()));
+        assert_eq!((model.row_count(), model.hitCount), (0, 0));
+        model.apply(now, Event::Rows(0, vec![row("report", 1, "a")], Vec::new()));
+        assert_eq!(
+            (model.row_count(), model.hitCount, model.groups[0].rows),
+            (1, 1, 1)
+        );
+    }
+
+    #[test]
+    fn a_gone_file_leaves_only_its_own_group() {
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.groups = vec![group("searching", ""), group("searching", "")];
+        model.group_sizes = vec![0, 0];
+        let gone = "lautta://user-documents/gone.txt";
+        let kept = "lautta://user-documents/kept.txt";
+        let file = |u| hit(u, Entry::new(b"x", Kind::File));
+        model.collected = vec![(0, 0, file(gone)), (0, 0, file(kept)), (1, 0, file(gone))];
+        let now = model.generation;
+        model.apply(now, Event::Gone(0, vec![gone.into()]));
+        let left: Vec<(usize, String)> = model
+            .collected
+            .iter()
+            .map(|(g, _, h)| (*g, h.uri.to_string()))
+            .collect();
+        assert_eq!(left, [(0, kept.to_owned()), (1, gone.to_owned())]);
+    }
+
+    #[test]
+    fn a_narrowed_result_keeps_the_error_of_its_only_failed_place() {
+        let (_home, core) = with_core();
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        let request = SearchRequest {
+            text: "notes".into(),
+            ..Default::default()
+        };
+        let mut prior = finished(false);
+        prior.states = vec![group("done", "")];
+        model.show_narrowed(&core, &prior, &request);
+        assert_eq!(model.errorKind.to_string(), "");
+        prior.states = vec![group("failed", "permission_denied")];
+        model.show_narrowed(&core, &prior, &request);
+        assert_eq!(model.errorKind.to_string(), "permission_denied");
+    }
+
+    #[test]
+    fn a_device_search_needs_no_folder_and_a_folder_search_does() {
+        let (_home, _core) = with_core();
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.query = QString::from("notes");
+        model.scope = QString::from("folder");
+        assert!(!model.start());
+        model.scope = QString::from("device");
+        assert!(model.start());
+        assert!(model.running);
+        assert_eq!(model.depthLimit, -1);
+        model.cancel();
+    }
+
+    #[test]
+    fn a_server_folder_search_says_how_deep_it_looks() {
+        let (_home, core) = with_core();
+        core.locations.register(
+            Location::remote(
+                "nv-qt-search",
+                LocationKind::Server {
+                    provider: "sftp".into(),
+                },
+                "NAS",
+                None,
+            ),
+            Arc::new(MemoryProvider::default()),
+        );
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        assert!(model.hasOtherPlaces());
+        let scopes: Vec<serde_json::Value> =
+            serde_json::from_str(&model.scopeLocationsJson().to_string()).unwrap();
+        let nas: Vec<&serde_json::Value> = scopes.iter().filter(|s| s["label"] == "NAS").collect();
+        assert_eq!(nas.len(), 1, "{scopes:?}");
+        assert_eq!(
+            (&nas[0]["value"], &nas[0]["kind"]),
+            (&"location:nv-qt-search".into(), &"server".into())
+        );
+        model.query = QString::from("notes");
+        model.scope = QString::from("folder");
+        model.rootUri = QString::from("lautta://nv-qt-search/");
+        assert!(model.start());
+        assert_eq!(model.depthLimit, lautta_core::search::SERVER_SEARCH_DEPTH as i32);
+        model.cancel();
+    }
+
+    #[test]
+    fn only_the_device_has_no_other_places() {
+        let (_home, _core) = with_core();
+        assert!(!SearchModel::default().hasOtherPlaces());
+    }
+
+    #[test]
+    fn a_renamed_file_takes_the_look_of_its_new_name_and_a_folder_stays_a_folder() {
+        let (_home, _core) = with_core();
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.rows = vec![
+            Row {
+                uri: "lautta://user-documents/a.txt".into(),
+                category: category_of_name(b"a.txt").icon_name(),
+                ..Row::default()
+            },
+            Row {
+                uri: "lautta://user-documents/d".into(),
+                is_dir: true,
+                category: "folder",
+                ..Row::default()
+            },
+        ];
+        model.replaceUri(
+            "lautta://user-documents/a.txt".into(),
+            "lautta://user-documents/b.png".into(),
+        );
+        model.replaceUri(
+            "lautta://user-documents/d".into(),
+            "lautta://user-documents/e.png".into(),
+        );
+        assert_ne!(
+            category_of_name(b"a.txt").icon_name(),
+            category_of_name(b"b.png").icon_name()
+        );
+        assert_eq!(model.rows[0].category, category_of_name(b"b.png").icon_name());
+        assert_eq!(
+            (model.rows[1].category, model.rows[1].name.as_str()),
+            ("folder", "e.png")
         );
     }
 }

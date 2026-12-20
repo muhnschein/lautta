@@ -144,6 +144,73 @@ mod tests {
     use lautta_core::app_index::IndexStatus;
     use lautta_core::index::store::RootState;
 
+    fn shown(info: &QObjectBox<IndexInfo>) -> Vec<serde_json::Value> {
+        serde_json::from_str(&info.pinned().borrow().statusJson.to_string()).unwrap()
+    }
+
+    fn lines_of<'a>(lines: &'a [serde_json::Value], location: &str) -> Vec<&'a serde_json::Value> {
+        lines.iter().filter(|l| l["location"] == location).collect()
+    }
+
+    #[test]
+    fn each_place_shows_once_with_its_kind() {
+        use lautta_core::locations::{Location, LocationKind};
+        use lautta_core::provider::memory::MemoryProvider;
+        use std::sync::Arc;
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Documents")).unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let server = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        core.locations.register(
+            Location::remote("nv-qt-info", server, "NAS", None),
+            Arc::new(MemoryProvider::default()),
+        );
+        core.locations.register(
+            Location::local(
+                "vol-qt-info",
+                LocationKind::Volume,
+                "Card",
+                home.path().join("card"),
+            ),
+            Arc::new(MemoryProvider::default()),
+        );
+        let info = QObjectBox::new(IndexInfo::default());
+        info.pinned().borrow_mut().refresh();
+        let lines = shown(&info);
+        let nas = lines_of(&lines, "nv-qt-info");
+        assert_eq!(nas.len(), 1, "{lines:?}");
+        assert_eq!(
+            (
+                &nas[0]["kind"],
+                &nas[0]["state"],
+                &nas[0]["wanted"],
+                &nas[0]["checkedMs"]
+            ),
+            (&"server".into(), &"off".into(), &false.into(), &(-1).into())
+        );
+        let docs = lines_of(&lines, "user-documents");
+        assert_eq!(docs.len(), 1, "{lines:?}");
+        assert_eq!(
+            (&docs[0]["kind"], &docs[0]["checkedMs"]),
+            (&"device".into(), &(-1).into())
+        );
+        let card = lines_of(&lines, "vol-qt-info");
+        assert_eq!(card.len(), 1, "{lines:?}");
+        assert_eq!(card[0]["kind"], "volume");
+        info.pinned()
+            .borrow_mut()
+            .setServerIndexed(QString::from("nv-qt-info"), true);
+        let lines = shown(&info);
+        let nas = lines_of(&lines, "nv-qt-info");
+        assert_eq!(nas.len(), 1, "{lines:?}");
+        assert_eq!(
+            (&nas[0]["kind"], &nas[0]["wanted"]),
+            (&"server".into(), &true.into())
+        );
+    }
+
     #[test]
     fn a_dropped_status_object_stops_following_the_index() {
         let home = tempfile::tempdir().unwrap();
@@ -185,5 +252,41 @@ mod tests {
         assert_eq!(line_state(&status(RootState::Failed, true, true)), "nospace");
         assert_eq!(line_state(&status(RootState::Pending, true, false)), "wifi");
         assert_eq!(line_state(&status(RootState::Crawling, false, false)), "crawling");
+    }
+
+    #[test]
+    fn a_crawl_of_the_phone_alone_shows_as_running() {
+        use lautta_core::locations::{Location, LocationKind};
+        use lautta_core::provider::memory::MemoryProvider;
+        use std::sync::Arc;
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let card = MemoryProvider::default();
+        card.add_file("/a.txt", b"a", 1_000);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        card.call_on_next("list", "/", move || {
+            let _ = held.recv();
+        });
+        core.locations.register(
+            Location::local(
+                "vol-qt-run",
+                LocationKind::Volume,
+                "Card",
+                home.path().join("card"),
+            ),
+            Arc::new(card),
+        );
+        core.index_set_conditions(|c| {
+            c.app_active = true;
+            c.search_open = true;
+            c.network = lautta_core::bridge::Network::Offline;
+        });
+        let index = core.index.as_ref().unwrap();
+        crate::wait::eventually_blocking("crawl running", || index.running().is_some());
+        assert!(!index.servers_running());
+        let info = QObjectBox::new(IndexInfo::default());
+        info.pinned().borrow_mut().refresh();
+        assert!(info.pinned().borrow().running);
+        let _ = release.send(());
     }
 }

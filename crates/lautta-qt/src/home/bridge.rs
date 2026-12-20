@@ -312,4 +312,47 @@ mod tests {
         assert_eq!(location_id("lautta://nv-account:1/photos"), "nv-account:1");
         assert_eq!(location_id("nv-account:3"), "nv-account:3");
     }
+
+    fn absent_bridge() -> (
+        tempfile::TempDir,
+        std::sync::Arc<lautta_core::app::Core>,
+        std::path::PathBuf,
+    ) {
+        let home = tempfile::tempdir().unwrap();
+        let paths = lautta_core::paths::AppPaths::new(home.path());
+        let socket = paths.bridge_socket();
+        let core = crate::runtime::init(paths).unwrap();
+        crate::wait::eventually_blocking("no bridge yet", || status_of(&core) == BridgeStatus::Absent);
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        (home, core, socket)
+    }
+
+    fn status_of(core: &lautta_core::app::Core) -> BridgeStatus {
+        core.bridge.as_ref().unwrap().status()
+    }
+
+    #[test]
+    fn a_poke_looks_for_the_bridge_again() {
+        let (_home, core, socket) = absent_bridge();
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        Bridge::default().poke();
+        crate::wait::eventually_blocking("bridge found", || status_of(&core) == BridgeStatus::Connecting);
+    }
+
+    fn stays_absent_for(core: &lautta_core::app::Core, ms: u64) -> bool {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        status_of(core) == BridgeStatus::Absent
+    }
+
+    #[test]
+    fn in_the_background_the_app_does_not_look_for_the_bridge() {
+        let (_home, core, socket) = absent_bridge();
+        let mut bridge = Bridge::default();
+        bridge.setForeground(false);
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        bridge.poke();
+        assert!(stays_absent_for(&core, 300));
+        bridge.setForeground(true);
+        crate::wait::eventually_blocking("bridge found", || status_of(&core) == BridgeStatus::Connecting);
+    }
 }

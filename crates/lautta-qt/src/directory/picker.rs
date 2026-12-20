@@ -145,3 +145,48 @@ impl QAbstractListModel for PickerRootsModel {
         ])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lautta_core::provider::memory::MemoryProvider;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_server_counts_as_remote_and_each_place_shows_its_state() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Documents")).unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let boxed = QObjectBox::new(PickerRootsModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        assert!(!pinned.borrow().hasRemote());
+        core.locations.register(
+            Location::remote(
+                "nv-qt-picker",
+                LocationKind::Server {
+                    provider: "sftp".into(),
+                },
+                "NAS",
+                None,
+            ),
+            Arc::new(MemoryProvider::default()),
+        );
+        let mut model = pinned.borrow_mut();
+        model.refresh();
+        assert!(model.hasRemote());
+        let rows: Vec<(String, String)> = (0..model.row_count())
+            .map(|i| {
+                let at = model.row_index(i);
+                (
+                    model.data(at, ROLE_URI).to_qstring().to_string(),
+                    model.data(at, ROLE_STATUS).to_qstring().to_string(),
+                )
+            })
+            .collect();
+        let docs = rows.iter().find(|(uri, _)| uri == "lautta://user-documents/");
+        assert_eq!(docs.map(|(_, s)| s.as_str()), Some("ready"), "{rows:?}");
+        let nas = rows.iter().find(|(uri, _)| uri == "lautta://nv-qt-picker/");
+        assert!(nas.is_some_and(|(_, s)| !s.is_empty()), "{rows:?}");
+    }
+}
