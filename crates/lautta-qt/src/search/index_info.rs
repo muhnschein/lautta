@@ -281,8 +281,10 @@ mod tests {
             Arc::new(card),
         );
         core.index_set_conditions(|c| {
-            c.app_active = true;
-            c.search_open = true;
+            c.app_active = false;
+            c.index_on_charger = true;
+            c.charging = true;
+            c.battery = Some(90);
             c.network = lautta_core::bridge::Network::Offline;
         });
         let index = core.index.as_ref().unwrap();
