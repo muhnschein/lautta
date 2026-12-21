@@ -215,18 +215,18 @@ struct MovedDir {
     is_link: bool,
 }
 
-fn moved_dirs(items: &[TransferItem]) -> Vec<MovedDir> {
-    let all_done_below = |dir: &Uri| {
-        items
+fn moved_dirs(t: &Transfer) -> Vec<MovedDir> {
+    let whole_subtree_done = |at: usize| {
+        t.items[at..t.subtree_end(at)]
             .iter()
-            .filter(|i| i.plan.src.path.starts_with(&dir.path))
             .all(|i| i.state == ItemState::Done)
     };
-    items
+    t.items
         .iter()
-        .filter(|i| i.plan.kind == Kind::Dir && i.state == ItemState::Done && !i.plan.keep_source)
-        .filter(|i| i.plan.link_target.is_none() || all_done_below(&i.plan.src))
-        .map(|i| MovedDir {
+        .enumerate()
+        .filter(|(_, i)| i.plan.kind == Kind::Dir && i.state == ItemState::Done && !i.plan.keep_source)
+        .filter(|(at, i)| i.plan.link_target.is_none() || whole_subtree_done(*at))
+        .map(|(_, i)| MovedDir {
             src: i.plan.src.clone(),
             dst: i.plan.dst.clone(),
             is_link: i.plan.link_target.is_some(),
@@ -1046,7 +1046,7 @@ impl Inner {
             return;
         }
         if live.t.kind == OperationKind::Move {
-            let dirs = moved_dirs(&live.t.items);
+            let dirs = moved_dirs(&live.t);
             if !dirs.is_empty() {
                 let inner = self.clone();
                 let handle = self.rt.spawn(async move {

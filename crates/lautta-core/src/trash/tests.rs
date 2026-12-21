@@ -997,3 +997,46 @@ fn a_move_onto_another_disk_says_so_even_when_the_name_is_taken() {
     );
     assert_eq!(std::fs::read(&to).unwrap(), b"theirs");
 }
+
+fn no_flag(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from_raw_os_error(
+        rustix::io::Errno::INVAL.raw_os_error(),
+    ))
+}
+
+#[test]
+fn a_disk_without_the_no_replace_rename_still_moves_into_the_trash_but_never_over_a_name() {
+    let d = tempfile::tempdir().unwrap();
+    let (from, to, taken) = (d.path().join("f"), d.path().join("g"), d.path().join("h"));
+    std::fs::write(&from, "mine").unwrap();
+    std::fs::write(&taken, "theirs").unwrap();
+    assert_eq!(
+        move_without_replace_with(&from, &taken, no_flag)
+            .unwrap_err()
+            .kind,
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&taken).unwrap(), b"theirs");
+    move_without_replace_with(&from, &to, no_flag).unwrap();
+    assert!(!from.exists());
+    assert_eq!(std::fs::read(&to).unwrap(), b"mine");
+}
+
+fn busy(_: &Path) -> Result<()> {
+    Err(Error::kind(ErrorKind::Locked))
+}
+
+#[test]
+fn a_stored_folder_is_opened_up_only_when_permission_stops_its_removal() {
+    let d = tempfile::tempdir().unwrap();
+    let stored = d.path().join("stored");
+    std::fs::create_dir(&stored).unwrap();
+    std::fs::set_permissions(&stored, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(
+        remove_stored_with(&stored, busy).unwrap_err().kind,
+        ErrorKind::Locked
+    );
+    let mode = std::fs::metadata(&stored).unwrap().permissions().mode() & 0o777;
+    std::fs::set_permissions(&stored, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(mode, 0o500);
+}
