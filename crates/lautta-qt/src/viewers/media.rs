@@ -1429,7 +1429,7 @@ mod tests {
     fn count_player_errors(source: &MediaSource) {
         let m = source.player_ptr();
         cpp!(unsafe [m as "LauttaMedia*"] {
-            QObject::connect(m->player, QOverload<QMediaPlayer::Error>::of(&QMediaPlayer::error), m->player, [m]() {
+            QObject::connect(m->player, static_cast<void (QMediaPlayer::*)(QMediaPlayer::Error)>(&QMediaPlayer::error), m->player, [m]() {
                 m->player->setProperty("errors", m->player->property("errors").toInt() + 1);
             });
         });
