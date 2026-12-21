@@ -331,4 +331,27 @@ mod tests {
         let early = [FTYP.to_vec(), filler, nested(b"moov", MAX_BOX_DEPTH + 1, &[])].concat();
         assert!(check(&early).await);
     }
+
+    #[tokio::test]
+    async fn a_walk_looks_past_ten_thousand_boxes() {
+        let filler: Vec<u8> = (0..10_000).flat_map(|_| boxed(b"free", &[])).collect();
+        let file = [FTYP.to_vec(), filler, nested(b"moov", MAX_BOX_DEPTH + 1, &[])].concat();
+        assert!(check(&file).await);
+    }
+
+    #[tokio::test]
+    async fn one_read_holds_the_headers_of_a_file_smaller_than_sixty_four_kib() {
+        let file = Counting {
+            bytes: [
+                FTYP.to_vec(),
+                boxed(b"free", &[0; 60_000]),
+                nested(b"moov", MAX_BOX_DEPTH + 1, &boxed(b"mvhd", &[0; 100])),
+            ]
+            .concat(),
+            reads: AtomicUsize::new(0),
+            piece: usize::MAX,
+        };
+        assert!(nested_too_deeply(&file).await.unwrap());
+        assert_eq!(file.reads.load(Ordering::Relaxed), 1);
+    }
 }

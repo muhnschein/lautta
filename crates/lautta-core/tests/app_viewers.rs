@@ -1386,6 +1386,27 @@ async fn battery_saving_reads_no_whole_server_file() {
         .expect("cached ones still show");
 }
 
+#[tokio::test]
+async fn an_svg_up_to_four_mib_gets_a_thumbnail_and_a_larger_one_does_not() {
+    let h = home().await;
+    let svg = |bytes: usize| {
+        let mut svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">"#.to_vec();
+        svg.resize(bytes - 6, b' ');
+        svg.extend_from_slice(b"</svg>");
+        svg
+    };
+    h.nas.add_file("fits.svg", &svg(4 * 1024 * 1024), 0);
+    h.nas.add_file("big.svg", &svg(4 * 1024 * 1024 + 1), 0);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    thumbnail(&h, &previews, "lautta://nv-nas/fits.svg", 64)
+        .await
+        .unwrap();
+    let err = thumbnail(&h, &previews, "lautta://nv-nas/big.svg", 64)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Unsupported);
+}
+
 fn photo_with_preview(w: u32, h: u32, preview: &[u8]) -> Vec<u8> {
     let mut tiff = vec![b'I', b'I', 0x2a, 0, 8, 0, 0, 0, 0, 0, 14, 0, 0, 0, 3, 0];
     let entry = |tag: u16, typ: u16, value: u32| {

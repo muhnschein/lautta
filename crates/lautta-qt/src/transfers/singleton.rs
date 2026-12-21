@@ -451,9 +451,152 @@ impl Transfers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lautta_core::app::Core;
+    use lautta_core::transfer::{TransferOptions, WaitReason};
+    use std::sync::Arc;
+
+    struct World {
+        _home: tempfile::TempDir,
+        core: Arc<Core>,
+    }
+
+    fn world() -> World {
+        let home = tempfile::tempdir().unwrap();
+        for d in ["Documents/src", "Downloads"] {
+            std::fs::create_dir_all(home.path().join(d)).unwrap();
+        }
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        crate::runtime::handle()
+            .block_on(core.start_transfers(false))
+            .unwrap();
+        World { _home: home, core }
+    }
+
+    impl World {
+        fn file(&self, rel: &str) -> std::path::PathBuf {
+            self._home.path().join(rel)
+        }
+
+        fn copy(&self, name: &str) -> i64 {
+            let uri = |s: &str| Uri::parse(s).unwrap();
+            let source = uri(&format!("lautta://user-documents/src/{name}"));
+            crate::runtime::handle().block_on(async {
+                let plan = self
+                    .core
+                    .plan(OperationKind::Copy, vec![source], uri("lautta://user-downloads/"))
+                    .await
+                    .unwrap();
+                self.core
+                    .engine
+                    .add(plan, name, TransferOptions::default())
+                    .await
+                    .unwrap()
+            })
+        }
+
+        fn waiting(&self, name: &str) -> i64 {
+            std::fs::write(self.file(&format!("Documents/src/{name}")), "new").unwrap();
+            std::fs::write(self.file(&format!("Downloads/{name}")), "old").unwrap();
+            let id = self.copy(name);
+            self.until(id, |s| s == TransferState::Waiting(WaitReason::Question));
+            id
+        }
+
+        fn state(&self, id: i64) -> TransferState {
+            self.core.engine.get(id).unwrap().state
+        }
+
+        fn until(&self, id: i64, done: impl Fn(TransferState) -> bool) {
+            crate::wait::eventually_blocking("the transfer's state", || {
+                self.core.engine.get(id).is_some_and(|s| done(s.state))
+            });
+        }
+    }
+
+    #[test]
+    fn waiting_transfers_can_be_reordered_paused_and_resumed() {
+        own_process!();
+        let w = world();
+        let t = Transfers::default();
+        let (a, b, c) = (w.waiting("a.txt"), w.waiting("b.txt"), w.waiting("c.txt"));
+        assert!(t.moveUp(c), "move up");
+        assert!(t.moveDown(a), "move down");
+        assert!(t.moveToTop(a), "move to the top");
+        assert!(t.setCancelPending(b, true));
+        assert!(t.cancelPending(b), "a cancel waits for its remorse");
+        assert!(!t.cancelPending(a), "no cancel waits for another transfer");
+        assert!(t.setCancelPending(b, false));
+        assert!(!t.cancelPending(b), "the cancel was taken back");
+        let mut t = t;
+        t.pauseAll();
+        for id in [a, b, c] {
+            assert_eq!(w.state(id), TransferState::Paused, "pause all");
+        }
+        t.pendingAtStart = 3;
+        assert!(t.resume(a), "a paused transfer resumes");
+        assert_eq!(t.pendingAtStart, 2, "one restored transfer less to ask about");
+        assert!(!t.resume(a), "a running transfer does not resume again");
+        assert_eq!(t.pendingAtStart, 2, "a failed resume asks about the same");
+        t.resumeAll();
+        for id in [a, b, c] {
+            assert_ne!(w.state(id), TransferState::Paused, "resume all");
+        }
+        assert_eq!(t.pendingAtStart, 0, "resuming all answers the start-up prompt");
+        t.pendingAtStart = 2;
+        t.dismissRestored();
+        assert_eq!(t.pendingAtStart, 0, "the start-up prompt is dismissed");
+    }
+
+    #[test]
+    fn progress_of_a_paused_transfer_is_counted() {
+        own_process!();
+        let w = world();
+        let mut t = Transfers::default();
+        let a = w.waiting("a.txt");
+        t.pause(a);
+        t.on_event(&TransferEvent::Progress {
+            id: a,
+            bytes_done: 2,
+            rate: 0,
+            eta_secs: None,
+        });
+        assert_eq!((t.pausedCount, t.bytesDone), (1, 2));
+    }
+
+    #[test]
+    fn a_failed_copy_can_be_retried() {
+        own_process!();
+        let w = world();
+        let t = Transfers::default();
+        std::fs::write(w.file("Documents/src/gone.txt"), "x").unwrap();
+        let uri = |s: &str| Uri::parse(s).unwrap();
+        let id = crate::runtime::handle().block_on(async {
+            let plan = w
+                .core
+                .plan(
+                    OperationKind::Copy,
+                    vec![uri("lautta://user-documents/src/gone.txt")],
+                    uri("lautta://user-downloads/"),
+                )
+                .await
+                .unwrap();
+            std::fs::remove_file(w.file("Documents/src/gone.txt")).unwrap();
+            w.core
+                .engine
+                .add(plan, "gone", TransferOptions::default())
+                .await
+                .unwrap()
+        });
+        w.until(id, TransferState::is_finished);
+        assert_eq!(w.state(id), TransferState::Failed);
+        std::fs::write(w.file("Documents/src/gone.txt"), "x").unwrap();
+        assert!(t.retryFailed(id), "the retry is accepted");
+        w.until(id, |s| s == TransferState::Completed);
+    }
 
     #[test]
     fn a_transfer_that_only_counts_items_still_reports_each_step() {
+        own_process!();
         let mut t = Transfers::default();
         let mut a = Aggregate {
             active: 1,

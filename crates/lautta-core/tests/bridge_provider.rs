@@ -411,6 +411,7 @@ async fn read_handles_read_ranges_and_close_on_drop() {
     assert!(handle.read_at(10, 5).await.unwrap().is_empty(), "end of file");
     assert!(handle.read_at(2, 0).await.unwrap().is_empty());
     handle.read_ahead(0, 1024).await.unwrap();
+    assert_eq!(rig.fake.calls_of("ReadAhead").len(), 1);
     assert_eq!(read_all(handle.as_ref(), 1 << 20).await.unwrap(), b"0123456789");
     assert_eq!(rig.fake.open_handles(), 1);
     drop(handle);
@@ -437,6 +438,20 @@ async fn a_read_handle_whose_connection_the_bridge_dropped_opens_the_file_again(
     assert_eq!(opens(&rig), 2, "the new handle is kept");
     drop(handle);
     eventually("the new handle to close", || rig.fake.open_handles() == 0).await;
+}
+
+#[tokio::test]
+async fn a_read_that_fails_for_another_reason_does_not_open_the_file_again() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"v.bin", b"0123456789");
+    let provider = rig.provider();
+    let handle = provider.open_read(&p("v.bin"), Lane::Interactive).await.unwrap();
+    rig.fake.fail_next("Read", "PermissionDenied", "no");
+    assert_eq!(
+        handle.read_at(0, 2).await.unwrap_err().kind,
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(opens(&rig), 1);
 }
 
 #[tokio::test]
@@ -874,6 +889,20 @@ async fn folders_are_checked_in_one_bridge_call() {
         FolderCheck::Unchanged(e) => assert_eq!(e.modified_ms(), Some(T0)),
         other => panic!("{other:?}"),
     }
+}
+
+#[tokio::test]
+async fn a_folder_known_without_a_date_is_listed_whatever_its_date() {
+    let rig = Rig::ready().await;
+    rig.fake.put_file("account:1", b"t/a/1", b"x");
+    rig.fake.set_mtime("account:1", b"t/a", 1);
+    rig.fake.set_now_ms("account:1", T0 + 10_000);
+    let provider = rig.provider();
+    let checks = provider
+        .check_folders(&[known("t/a", None, None)], T0 + 10_000, Lane::Bulk)
+        .await
+        .unwrap();
+    assert_eq!(outcome(&checks[0]), "listed a 1");
 }
 
 #[tokio::test]

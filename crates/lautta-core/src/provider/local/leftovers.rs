@@ -389,6 +389,85 @@ mod tests {
         assert!(case.symlink_metadata().is_ok() && copy.is_dir());
     }
 
+    fn uptime_ticks() -> u64 {
+        let uptime = std::fs::read_to_string("/proc/uptime").unwrap();
+        let secs: f64 = uptime.split_whitespace().next().unwrap().parse().unwrap();
+        (secs * 100.0) as u64
+    }
+
+    #[test]
+    fn a_process_started_now_has_a_start_time_of_now() {
+        let before = uptime_ticks();
+        let child = Child::start();
+        assert!(child.run().start + 1 >= before);
+        assert!(child.run().start <= ticks_since_boot());
+    }
+
+    #[test]
+    fn only_files_and_links_with_copy_names_are_swept() {
+        let d = tempfile::tempdir().unwrap();
+        let gone = Run { pid: GONE, start: 5 };
+        let pipe = d.path().join(name_of("copy", gone, 0));
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &pipe,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
+        sweep(d.path(), false, me(), &own_name());
+        assert!(pipe.symlink_metadata().is_ok());
+    }
+
+    #[test]
+    fn a_folder_said_to_ignore_case_keeps_copies_of_older_versions() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join(format!(".lautta-tmp-{GONE}-0"));
+        std::fs::write(&old, b"x").unwrap();
+        sweep_once(d.path(), true);
+        assert!(old.exists());
+    }
+
+    #[test]
+    fn a_copy_of_an_older_version_stays_while_a_lautta_of_that_pid_runs() {
+        use std::os::unix::process::CommandExt;
+        let d = tempfile::tempdir().unwrap();
+        let own = own_name();
+        let name = std::str::from_utf8(&own).unwrap().trim_end();
+        assert!(!name.is_empty());
+        let sleep = which_sleep();
+        let alias = d.path().join(name);
+        std::os::unix::fs::symlink(&sleep, &alias).unwrap();
+        let mut child = std::process::Command::new(&alias)
+            .arg0("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        crate::wait::eventually_blocking("the child to take the name of this program", || {
+            std::fs::read(format!("/proc/{pid}/comm")).is_ok_and(|theirs| theirs == own)
+        });
+        let folder = d.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let old = folder.join(format!(".lautta-tmp-{pid}-0"));
+        std::fs::write(&old, b"x").unwrap();
+        sweep_once(&folder, false);
+        let kept = old.exists();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(kept);
+    }
+
+    fn which_sleep() -> PathBuf {
+        std::env::var_os("PATH")
+            .into_iter()
+            .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+            .map(|d| d.join("sleep"))
+            .find(|p| p.is_file())
+            .unwrap()
+    }
+
     #[test]
     fn a_folder_is_swept_once_per_run() {
         let d = tempfile::tempdir().unwrap();

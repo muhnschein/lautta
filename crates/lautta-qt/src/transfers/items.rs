@@ -353,6 +353,7 @@ mod tests {
 
     #[test]
     fn item_rows_carry_names_errors_and_progress() {
+        own_process!();
         let d = ItemData::of(&item(ItemState::Failed, Some("NoSpace: full"), 100, 25), false);
         assert_eq!(
             (d.seq, d.name.as_str(), d.kind, d.state),
@@ -374,7 +375,209 @@ mod tests {
     }
 
     #[test]
+    fn a_skipped_item_is_complete() {
+        own_process!();
+        let d = ItemData::of(&item(ItemState::Skipped, None, 100, 0), false);
+        assert_eq!(d.progress(), 1.0);
+    }
+
+    fn summary(id: i64) -> lautta_core::transfer::TransferSummary {
+        lautta_core::transfer::TransferSummary {
+            id,
+            kind: OperationKind::Copy,
+            title: String::new(),
+            state: TransferState::Running,
+            dest: lautta_core::Uri::root(String::from("a")),
+            position: 0,
+            created_ms: 0,
+            finished_ms: None,
+            bytes_total: 1000,
+            bytes_done: 0,
+            items_total: 1,
+            items_done: 0,
+            items_failed: 0,
+            items_skipped: 0,
+            error: None,
+            options: lautta_core::transfer::TransferOptions::default(),
+        }
+    }
+
+    #[test]
+    fn progress_of_other_transfers_is_ignored() {
+        own_process!();
+        let mut model = TransferItemsModel {
+            transferId: 5,
+            ..Default::default()
+        };
+        let progress = |id| TransferEvent::Progress {
+            id,
+            bytes_done: 100,
+            rate: 7,
+            eta_secs: Some(3),
+        };
+        model.on_event(&progress(6));
+        assert_eq!(
+            model.book.of(&summary(6)),
+            (0, 0, None),
+            "another transfer's progress was kept"
+        );
+        model.on_event(&progress(5));
+        assert_eq!(model.book.of(&summary(5)), (100, 7, Some(3)));
+    }
+
+    struct Finished {
+        _home: tempfile::TempDir,
+        core: std::sync::Arc<lautta_core::app::Core>,
+        id: i64,
+    }
+
+    fn finished(kind: OperationKind) -> Finished {
+        let home = tempfile::tempdir().unwrap();
+        for d in ["Documents/src", "Downloads"] {
+            std::fs::create_dir_all(home.path().join(d)).unwrap();
+        }
+        for f in ["a.txt", "b.txt"] {
+            std::fs::write(home.path().join("Documents/src").join(f), f).unwrap();
+        }
+        std::fs::write(home.path().join("Downloads/a.txt"), "there before").unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let uri = |s: &str| lautta_core::Uri::parse(s).unwrap();
+        let (sources, dest) = match kind {
+            OperationKind::Delete => (
+                vec![
+                    uri("lautta://user-documents/src/a.txt"),
+                    uri("lautta://user-documents/src/b.txt"),
+                ],
+                uri("lautta://user-documents/src"),
+            ),
+            _ => (
+                vec![
+                    uri("lautta://user-documents/src/a.txt"),
+                    uri("lautta://user-documents/src/b.txt"),
+                ],
+                uri("lautta://user-downloads/"),
+            ),
+        };
+        let id = crate::runtime::handle().block_on(async {
+            core.start_transfers(false).await.unwrap();
+            let plan = core.plan(kind, sources, dest).await.unwrap();
+            core.engine
+                .add(
+                    plan,
+                    "t",
+                    lautta_core::transfer::TransferOptions {
+                        resolve_all: Some(lautta_core::ops::ConflictChoice::KeepBoth),
+                        ..lautta_core::transfer::TransferOptions::default()
+                    },
+                )
+                .await
+                .unwrap()
+        });
+        crate::wait::eventually_blocking("the transfer ends", || {
+            core.engine.get(id).is_some_and(|s| s.state.is_finished())
+        });
+        Finished {
+            _home: home,
+            core,
+            id,
+        }
+    }
+
+    fn texts(model: &TransferItemsModel, role: &str) -> Vec<String> {
+        let names = model.role_names();
+        let (&id, _) = names.iter().find(|(_, n)| n.to_string() == role).unwrap();
+        (0..model.row_count())
+            .map(|i| model.data(model.row_index(i), id).to_qstring().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn rows_show_each_item_through_its_role() {
+        own_process!();
+        let t = finished(OperationKind::Copy);
+        let model = QObjectBox::new(TransferItemsModel::default());
+        let model = model.pinned();
+        model.get_or_create_cpp_object();
+        model.borrow_mut().set_transfer_id(t.id as i32);
+        let m = model.borrow();
+        assert_eq!(m.row_count(), 2);
+        assert_eq!(
+            texts(m, "name"),
+            ["a 2.txt", "b.txt"],
+            "a copy shows the name it made"
+        );
+        assert_eq!(texts(m, "state"), ["done", "done"]);
+        assert_eq!(texts(m, "kind"), ["file", "file"]);
+        assert_eq!(texts(m, "seq"), ["0", "1"]);
+        assert_eq!(texts(m, "progress"), ["1", "1"]);
+        assert_eq!(
+            texts(m, "dst"),
+            [
+                "lautta://user-downloads/a%202.txt",
+                "lautta://user-downloads/b.txt"
+            ]
+        );
+        assert_eq!(m.role_names().len(), ROLES.len());
+        assert!(m.role_names().keys().all(|r| *r >= FIRST_ROLE));
+        let _ = &t.core;
+    }
+
+    #[test]
+    fn a_delete_names_what_it_deletes() {
+        own_process!();
+        let t = finished(OperationKind::Delete);
+        let model = QObjectBox::new(TransferItemsModel::default());
+        let model = model.pinned();
+        model.get_or_create_cpp_object();
+        model.borrow_mut().set_transfer_id(t.id as i32);
+        assert_eq!(texts(model.borrow(), "name"), ["a.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn the_model_follows_its_own_transfer_and_reloads() {
+        own_process!();
+        let t = finished(OperationKind::Copy);
+        let model = QObjectBox::new(TransferItemsModel::default());
+        let model = model.pinned();
+        model.get_or_create_cpp_object();
+        let forget = || {
+            let mut m = model.borrow_mut();
+            m.rows.clear();
+            m.rev = 0;
+        };
+        let shown = || model.borrow().rows.len();
+        model.borrow_mut().set_transfer_id(t.id as i32);
+        assert_eq!(shown(), 2);
+        let answer = |id| TransferEvent::NeedsAnswer { id, item: 0 };
+        for other in [
+            TransferEvent::Changed(t.id + 1),
+            TransferEvent::Added(t.id + 1),
+            TransferEvent::Finished(t.id + 1),
+            answer(t.id + 1),
+        ] {
+            forget();
+            model.borrow_mut().on_event(&other);
+            assert_eq!(shown(), 0, "another transfer's {other:?} reloaded the items");
+        }
+        for own in [
+            TransferEvent::Changed(t.id),
+            TransferEvent::Added(t.id),
+            TransferEvent::Finished(t.id),
+            TransferEvent::Changed(events::RELOAD),
+            answer(t.id),
+        ] {
+            forget();
+            model.borrow_mut().on_event(&own);
+            assert_eq!(shown(), 2, "{own:?} did not reload the items");
+        }
+        forget();
+        events::dispatch(&TransferEvent::Changed(t.id));
+        assert_eq!(shown(), 2, "the model does not listen to the transfers");
+    }
+
+    #[test]
     fn only_items_that_failed_while_running_can_be_retried() {
+        own_process!();
         let mut planned = item(ItemState::Failed, Some("LinkLoop: loop"), 0, 0);
         planned.plan.failure = Some("LinkLoop: loop".into());
         let cases = [
@@ -410,6 +613,7 @@ mod tests {
 
     #[test]
     fn a_patch_touches_only_the_rows_that_changed_and_joins_neighbours() {
+        own_process!();
         let mut shown = rows(10);
         let new = [done(7), done(2), done(3), done(4), rows(10)[9].clone()];
         assert_eq!(patch(&mut shown, &new, false), Some(vec![(2, 4), (7, 7)]));
@@ -430,6 +634,7 @@ mod tests {
 
     #[test]
     fn a_patch_gives_up_on_rows_it_does_not_have() {
+        own_process!();
         let mut shown = rows(3);
         assert_eq!(patch(&mut shown, &[done(3)], false), None);
         assert_eq!(patch(&mut shown, &[done(-1)], false), None);
@@ -445,6 +650,7 @@ mod tests {
 
     #[test]
     fn every_role_has_a_value() {
+        own_process!();
         let d = ItemData::default();
         for r in ROLES {
             assert!(d.value(r).is_valid(), "{r}");
@@ -454,6 +660,7 @@ mod tests {
 
     #[test]
     fn summary_describes_a_finished_copy() {
+        own_process!();
         use lautta_core::app::{Core, Started};
         use lautta_core::locations::LocationRegistry;
         use lautta_core::paths::AppPaths;
@@ -499,6 +706,7 @@ mod tests {
     }
     #[test]
     fn summary_names_the_archive_a_finished_extract_read_from() {
+        own_process!();
         use lautta_core::app::{Core, Started};
         use lautta_core::compress::{ArchiveKind, CompressOptions};
         use lautta_core::locations::LocationRegistry;

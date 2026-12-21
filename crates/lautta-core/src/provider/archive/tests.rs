@@ -1692,3 +1692,172 @@ async fn listing_7z_links_unpacks_nothing() {
         "7z link target known from its index"
     );
 }
+
+fn solid_7z_with_links_first(big: &[u8]) -> Vec<u8> {
+    let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    w.set_content_methods(vec![
+        sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into()
+    ]);
+    let link = |name: &str| {
+        let mut e = sevenz_rust2::ArchiveEntry::new_file(name);
+        e.has_windows_attributes = true;
+        e.windows_attributes = (0o120_777 << 16) | 0x8000;
+        e
+    };
+    let entries = vec![
+        link("l1"),
+        link("l2"),
+        sevenz_rust2::ArchiveEntry::new_file("big"),
+    ];
+    let blobs: [&[u8]; 3] = [b"one", b"two", big];
+    let readers = blobs.iter().map(|b| (*b).into()).collect();
+    w.push_archive_entries(entries, readers).unwrap();
+    w.finish().unwrap().into_inner()
+}
+
+#[test]
+fn listing_a_solid_7z_reads_every_link_in_its_block() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("links.7z");
+    std::fs::write(&path, solid_7z_with_links_first(&noise(70_000, 5))).unwrap();
+    let (entries, _) = sevenz::index(File::open(&path).unwrap(), None, 100, &AtomicBool::new(false)).unwrap();
+    let links: Vec<Option<&[u8]>> = entries.iter().map(|e| e.link.as_deref()).collect();
+    assert_eq!(links, [Some(&b"one"[..]), Some(&b"two"[..]), None]);
+}
+
+#[tokio::test]
+async fn zip_folders_share_one_memory_budget() {
+    let tmp = tempfile::tempdir().unwrap();
+    let deep: Vec<String> = (0..6)
+        .map(|i| format!("{}f", format!("c{i}/").repeat(2000)))
+        .collect();
+    let files: Vec<(&str, &[u8])> = deep.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    let p = open_named(
+        "deep.zip",
+        &zip_bytes(&files, zip::CompressionMethod::Stored),
+        tmp.path(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        names(&list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap()),
+        ["c0", "c1", "c2", "c3", "c4"]
+    );
+}
+
+#[tokio::test]
+async fn zip_link_targets_up_to_4_kib_are_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("file.txt", opts).unwrap();
+    w.write_all(b"data").unwrap();
+    let longest = format!("{}file.txt", "./".repeat(2044));
+    assert_eq!(longest.len(), 4096);
+    w.add_symlink("longest", longest.as_str(), opts).unwrap();
+    w.add_symlink("too_long", format!("./{longest}").as_str(), opts)
+        .unwrap();
+    let p = open_named("links.zip", &w.finish().unwrap().into_inner(), tmp.path())
+        .await
+        .unwrap();
+    let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+    let target = |name: &[u8]| {
+        let e = root.iter().find(|e| e.name == name).unwrap();
+        (e.target_kind, e.flags.contains(EntryFlags::TARGET_UNKNOWN))
+    };
+    assert_eq!(target(b"longest"), (Kind::File, false));
+    assert_eq!(target(b"too_long"), (Kind::Unknown, true));
+}
+
+struct Trickle(Vec<u8>);
+
+#[async_trait]
+impl ReadHandle for Trickle {
+    fn size(&self) -> Option<u64> {
+        Some(self.0.len() as u64)
+    }
+
+    async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+        let start = usize::try_from(offset).unwrap().min(self.0.len());
+        let end = start.saturating_add(max.min(1800)).min(self.0.len());
+        Ok(self.0[start..end].to_vec())
+    }
+}
+
+#[tokio::test]
+async fn the_first_block_is_read_whole_from_a_server_that_sends_little_at_a_time() {
+    let data = noise(20_000, 3);
+    let got = read_block(&Trickle(data.clone()), 5000, 3000).await.unwrap();
+    assert_eq!(got, data[5000..8000]);
+}
+
+fn sink_reports(skip: u64, writes: &[usize]) -> Vec<u64> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    let progress: ProgressSink = Arc::new(move |done, total| {
+        assert_eq!(total, Some(1_000_000));
+        log.lock().unwrap().push(done);
+    });
+    let mut sink = SinkWriter::new(Vec::new(), skip, 1_000_000, progress);
+    for &n in writes {
+        assert_eq!(sink.write(&vec![0u8; n]).unwrap(), n);
+    }
+    sink.finish().unwrap();
+    Arc::try_unwrap(seen).unwrap().into_inner().unwrap()
+}
+
+#[test]
+fn download_progress_is_reported_every_64_kib_and_at_the_end() {
+    assert_eq!(sink_reports(0, &[10_000; 10]), [70_000, 100_000]);
+    assert_eq!(sink_reports(0, &[70_000, 70_000, 1]), [70_000, 140_000, 140_001]);
+    assert_eq!(sink_reports(20_000, &[10_000; 10]), [90_000, 100_000]);
+}
+
+#[derive(Default)]
+struct Flushes(usize);
+
+impl Write for Flushes {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0 += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn download_writers_pass_flush_on() {
+    let mut sink = SinkWriter::new(Flushes::default(), 0, 0, no_progress());
+    sink.flush().unwrap();
+    assert_eq!(sink.inner.0, 1);
+    let mut out = Flushes::default();
+    StopWriter::new(&mut out, &AtomicBool::new(false))
+        .flush()
+        .unwrap();
+    assert_eq!(out.0, 1);
+}
+
+#[tokio::test]
+async fn a_small_entry_opens_with_its_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = zip_bytes(&[("a.txt", b"hello")], zip::CompressionMethod::Deflated);
+    let p = open_named("a.zip", &data, tmp.path()).await.unwrap();
+    let h = p.open_read(&vp("a.txt"), Lane::Interactive).await.unwrap();
+    assert_eq!(h.size(), Some(5));
+}
+
+#[tokio::test]
+async fn uploading_into_an_archive_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = zip_bytes(&[("a.txt", b"hello")], zip::CompressionMethod::Stored);
+    let p = open_named("a.zip", &data, tmp.path()).await.unwrap();
+    let src = tempfile::tempfile().unwrap();
+    let err = p
+        .upload_from(src.into(), &vp("b.txt"), WriteOptions::default(), no_progress())
+        .await
+        .err()
+        .map(|e| e.kind);
+    assert_eq!(err, Some(ErrorKind::ReadOnlyFilesystem));
+}

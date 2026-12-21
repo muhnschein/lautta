@@ -663,6 +663,7 @@ mod tests {
 
     #[test]
     fn a_request_that_ends_at_once_leaves_no_canceller() {
+        own_process!();
         let _core = test_core();
         let first = 1u64 << 62;
         let ids = first..first + 2000;
@@ -687,6 +688,7 @@ mod tests {
 
     #[test]
     fn a_canceled_image_request_still_finishes_so_qt_can_delete_it() {
+        own_process!();
         let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/photo.jpg", &test_jpeg(800, 600), 1);
@@ -709,6 +711,7 @@ mod tests {
 
     #[test]
     fn providers_serve_remote_images() {
+        own_process!();
         let core = test_core();
         let nas = MemoryProvider::default();
         nas.add_file("p/a.jpg", &test_jpeg(200, 100), 1);
@@ -998,5 +1001,145 @@ mod tests {
             out.extend(std::iter::repeat_n(0u8, 413));
         }
         out
+    }
+
+    cpp! {{
+        static std::shared_ptr<LauttaImageState> *lauttaTestState()
+        {
+            return new std::shared_ptr<LauttaImageState>(std::make_shared<LauttaImageState>());
+        }
+    }}
+
+    struct State(*mut c_void);
+
+    impl State {
+        fn new() -> State {
+            State(cpp!(unsafe [] -> *mut c_void as "void*" { return lauttaTestState(); }))
+        }
+
+        fn reply(&self) -> Reply {
+            let keep = self.0;
+            Reply(
+                cpp!(unsafe [keep as "std::shared_ptr<LauttaImageState>*"] -> *mut c_void as "void*" {
+                    return new std::shared_ptr<LauttaImageState>(*keep);
+                }),
+            )
+        }
+
+        fn error(&self) -> String {
+            let keep = self.0;
+            cpp!(unsafe [keep as "std::shared_ptr<LauttaImageState>*"] -> QString as "QString" {
+                return (*keep)->error;
+            })
+            .to_string()
+        }
+
+        fn owners(&self) -> i64 {
+            let keep = self.0;
+            cpp!(unsafe [keep as "std::shared_ptr<LauttaImageState>*"] -> i64 as "qint64" {
+                return keep->use_count();
+            })
+        }
+    }
+
+    impl Drop for State {
+        fn drop(&mut self) {
+            let keep = self.0;
+            cpp!(unsafe [keep as "std::shared_ptr<LauttaImageState>*"] { delete keep; });
+        }
+    }
+
+    #[test]
+    fn a_reply_dropped_unanswered_answers_canceled_and_frees_its_state() {
+        own_process!();
+        let state = State::new();
+        drop(state.reply());
+        assert_eq!((state.error(), state.owners()), ("canceled".to_owned(), 1));
+    }
+
+    #[test]
+    fn a_request_that_fails_answers_with_its_error_and_leaves_no_canceller() {
+        own_process!();
+        let id = (1u64 << 61) + 7;
+        cancellers()
+            .get_or_insert_with(HashMap::new)
+            .insert(id, Box::new(|| {}));
+        let state = State::new();
+        let e = lautta_core::Error::new(ErrorKind::PermissionDenied, "no way");
+        finish_error(state.reply(), id, &e);
+        assert_eq!(
+            state.error(),
+            format!("{}: no way", ErrorKind::PermissionDenied.name())
+        );
+        assert!(!cancellers().as_ref().is_some_and(|list| list.contains_key(&id)));
+    }
+
+    struct Flag(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for Flag {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn a_canceled_request_stops_its_work() {
+        own_process!();
+        let _core = test_core();
+        let id = (1u64 << 61) + 9;
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Flag(stopped.clone());
+        spawn_cancellable(id, async move {
+            let _flag = flag;
+            std::future::pending::<()>().await;
+        });
+        cancel(id);
+        crate::wait::eventually_blocking("work stopped", || {
+            stopped.load(std::sync::atomic::Ordering::Relaxed)
+        });
+        assert!(!cancellers().as_ref().is_some_and(|list| list.contains_key(&id)));
+    }
+
+    #[test]
+    fn closing_the_gallery_forgets_the_images_it_showed() {
+        own_process!();
+        let core = test_core();
+        let nas = MemoryProvider::default();
+        nas.add_file("p/a.jpg", b"first", 1);
+        let loc = Location::remote(
+            "nv-qt-gallery",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "NAS",
+            None,
+        );
+        core.locations.register(loc, Arc::new(nas.clone()));
+        let uri = lautta_core::Uri::parse("lautta://nv-qt-gallery/p/a.jpg").unwrap();
+        let shown = |core: &lautta_core::app::Core| handle().block_on(core.full_image(&uri)).unwrap().bytes;
+        assert_eq!(shown(&core).as_slice(), b"first");
+        nas.add_file("p/a.jpg", b"again", 1);
+        assert_eq!(shown(&core).as_slice(), b"first", "shown once: kept");
+        drop(GalleryListModel::default());
+        assert_eq!(shown(&core).as_slice(), b"again");
+    }
+
+    #[test]
+    fn a_gallery_row_shows_its_size_or_none() {
+        own_process!();
+        let boxed = QObjectBox::new(GalleryListModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        let item = |name: &str, size| GalleryItem {
+            uri: lautta_core::Uri::parse(&format!("lautta://user-pictures/{name}")).unwrap(),
+            name: name.into(),
+            size,
+            video: false,
+            mime: "image/jpeg".into(),
+        };
+        model.replace(vec![item("a.jpg", Some(5)), item("b.jpg", None)]);
+        let size = |i| model.data(model.row_index(i), ROLE_SIZE).to_qstring().to_string();
+        assert_eq!((size(0), size(1)), ("5".to_owned(), "-1".to_owned()));
     }
 }

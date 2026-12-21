@@ -1,8 +1,20 @@
 name: Mutation
 on:
   schedule:
-    - cron: '17 2 * * 1'
+    - cron: '17 1 * * 6'
   workflow_dispatch:
+    inputs:
+      crates:
+        description: Crates to mutate
+        type: choice
+        default: core
+        options:
+          - core
+          - qt
+      shards:
+        description: Only these shards of one crate, as a list like [3,5]; empty runs all
+        type: string
+        default: ''
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -11,7 +23,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mutation-${{ github.ref }}
+  group: mutation-${{ github.ref }}-${{ inputs.crates || 'all' }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
@@ -23,11 +35,33 @@ jobs:
       actions: read
     outputs:
       run: ${{ steps.check.outputs.run }}
+      jobs: ${{ steps.check.outputs.jobs }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          PICKED: ${{ inputs.crates }}
+          ONLY: ${{ inputs.shards }}
         run: |
+          counts='{"core":16,"qt":2}'
+          if [ -n "$PICKED" ]; then
+            crates=$(jq -cn --arg c "$PICKED" '[$c]')
+          else
+            crates='["core","qt"]'
+          fi
+          if [ -n "$ONLY" ]; then
+            count=$(jq -n --argjson counts "$counts" --arg c "$PICKED" '$counts[$c] // 0')
+            picked=$(printf '%s' "$ONLY" | jq -ce --argjson count "$count" \
+              'if type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . >= 0 and . < $count)
+               then . else error("shards must look like [3,5], each below \($count), for one crate") end')
+          else
+            picked=null
+          fi
+          jobs=$(jq -cn --argjson counts "$counts" --argjson crates "$crates" --argjson picked "$picked" \
+            '[$crates[] as $c | range(0; $counts[$c]) as $s
+              | select($picked == null or ($picked | index($s)) != null)
+              | {crates: $c, shard: $s, count: $counts[$c]}]')
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
           last=""
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow mutation.yml --branch main \
@@ -41,30 +75,34 @@ jobs:
           fi
 
   mutation:
-    name: Tests bite (mutation check ${{ matrix.shard }}/8)
+    name: Tests bite (mutation check, ${{ matrix.crates }} ${{ matrix.shard }}/${{ matrix.count }})
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        include: ${{ fromJSON(needs.changed.outputs.jobs) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91
         with:
-          tool: cargo-mutants@25.0.1
+          tool: cargo-mutants@25.0.1,cargo-nextest@0.9.148
       - name: Install dependencies
         run: ./tools/ci/install-host-deps.sh mutants
       - name: Mutation check
-        run: make mutants MUTANTS_SHARD=${{ matrix.shard }}/8
+        env:
+          TARGET: ${{ matrix.crates == 'qt' && 'mutants-qt' || 'mutants' }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.count }}
+        run: ./tools/ci/memory-cap.sh 12G make "$TARGET" MUTANTS_SHARD="$SHARD"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: failure()
+        if: always()
         with:
-          name: mutants-${{ matrix.shard }}
+          name: mutants-${{ matrix.crates }}-${{ matrix.shard }}
           path: mutants.out/*.txt
 
   report:
@@ -81,7 +119,7 @@ jobs:
           BODY: >-
             The weekly mutation check failed on main at ${{ github.sha }}:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
-            Each failed shard uploads the missed mutants (mutants.out/*.txt) as an artifact.
+            Each shard uploads its caught, missed and timed out mutants (mutants.out/*.txt) as an artifact.
         run: |
           open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" \
             --json number --jq '.[0].number // ""')

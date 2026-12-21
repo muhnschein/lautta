@@ -199,6 +199,10 @@ mod tests {
         assert_eq!(*out.get_pixel(1, 0), Rgb([50, 25, 13]));
         assert_eq!(*out.get_pixel(2, 0), Rgb([150, 75, 38]));
         assert_eq!(*out.get_pixel(3, 0), Rgb([200, 100, 50]));
+        let mirrored = RgbImage::from_fn(2, 1, |x, _| *src.get_pixel(1 - x, 0));
+        let out = warp(&mirrored, &Quad::FULL, 4, 1);
+        assert_eq!(*out.get_pixel(1, 0), Rgb([150, 75, 38]));
+        assert_eq!(*out.get_pixel(2, 0), Rgb([50, 25, 13]));
     }
 
     #[test]

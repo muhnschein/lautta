@@ -448,6 +448,9 @@ mod tests {
         assert_eq!(psd_bytes_needed(&far), None, "over the cap");
         far[at..at + 4].copy_from_slice(&u32::try_from(fits).unwrap().to_be_bytes());
         assert_eq!(psd_bytes_needed(&far), Some(MAX_PSD_RESOURCE_BYTES), "at the cap");
+        let eight_million = 8_000_000 - (PSD_HEADER as u64 + 8);
+        far[at..at + 4].copy_from_slice(&u32::try_from(eight_million).unwrap().to_be_bytes());
+        assert_eq!(psd_bytes_needed(&far), Some(8_000_000), "eight million bytes fit");
         let mut colour = psd(1, &[], &[]);
         colour[PSD_HEADER..PSD_HEADER + 4]
             .copy_from_slice(&u32::try_from(MAX_PSD_RESOURCE_BYTES).unwrap().to_be_bytes());
@@ -518,6 +521,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn empty_comments_and_stray_brackets_do_not_hide_the_package() {
+        for container in [
+            "<!----><rootfile full-path='a.opf'/>",
+            "<!--x--><rootfile full-path='a.opf'/>",
+            "<><rootfile full-path='a.opf'/>",
+            "<t \u{e9}><rootfile full-path='a.opf'/>",
+        ] {
+            assert_eq!(
+                epub_package_path(container.as_bytes()).as_deref(),
+                Some("a.opf"),
+                "{container}"
+            );
+        }
+    }
+
     fn package(manifest: &str, metadata: &str) -> String {
         format!(
             r#"<package xmlns="http://www.idpf.org/2007/opf"><metadata>{metadata}</metadata><manifest>{manifest}</manifest></package>"#
@@ -547,6 +566,18 @@ mod tests {
         assert_eq!(
             epub_cover_path(opf.as_bytes(), "content.opf").as_deref(),
             Some("images/c&d.jpg")
+        );
+    }
+
+    #[test]
+    fn only_the_meta_called_cover_names_the_cover() {
+        let opf = package(
+            r#"<item id="pic" href="p.png" media-type="image/png"/>"#,
+            r#"<meta name="generator" content="none"/><meta property="x" content="none"/><meta name="cover" content="pic"/>"#,
+        );
+        assert_eq!(
+            epub_cover_path(opf.as_bytes(), "content.opf").as_deref(),
+            Some("p.png")
         );
     }
 

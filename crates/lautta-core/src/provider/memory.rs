@@ -1117,4 +1117,89 @@ mod tests {
             ErrorKind::Unsupported
         );
     }
+
+    async fn batch_sizes(m: &MemoryProvider) -> Vec<usize> {
+        let (tx, mut rx) = mpsc::channel(64);
+        m.list(&VPath::root(), Lane::Interactive, tx).await.unwrap();
+        let mut sizes = Vec::new();
+        while let Some(b) = rx.recv().await {
+            sizes.push(b.len());
+        }
+        sizes
+    }
+
+    #[tokio::test]
+    async fn listings_come_in_batches_of_the_set_size() {
+        let m = MemoryProvider::default();
+        for n in 0..5 {
+            m.add_file(&format!("f{n}"), b"x", 0);
+        }
+        let m = m.with_batch(2);
+        assert_eq!(batch_sizes(&m).await, [2, 2, 1]);
+    }
+
+    #[tokio::test]
+    async fn each_mount_is_its_own_device() {
+        let m = MemoryProvider::default().with_mount("a").with_mount("b");
+        for f in ["top", "a/x", "a/y", "b/x"] {
+            m.add_file(f, b"x", 0);
+        }
+        let id = |p: &'static str| {
+            let m = &m;
+            async move { m.file_id(&vp(p)).await.unwrap() }
+        };
+        assert_eq!(id("top").await.device, 1);
+        assert_eq!(id("a/x").await.device, 2);
+        assert_eq!(id("b/x").await.device, 3);
+        assert_ne!(id("a/x").await, id("a/y").await);
+        assert_eq!(id("a/y").await, id("a/y").await);
+    }
+
+    #[tokio::test]
+    async fn a_link_to_a_link_is_reported_as_the_first_link() {
+        let m = MemoryProvider::default();
+        m.add_file("f", b"data", 0);
+        m.add_symlink("inner", "f");
+        m.add_symlink("outer", "inner");
+        let e = m.stat(&vp("outer"), true, Lane::Interactive).await.unwrap();
+        assert_eq!(e.kind, Kind::Symlink);
+        assert_eq!(e.target_kind, Kind::Unknown);
+        assert_eq!(e.size, Some(5));
+    }
+
+    #[tokio::test]
+    async fn a_link_names_its_target_kind() {
+        let m = MemoryProvider::default();
+        m.add_dir("dir");
+        m.add_file("f", b"data", 0);
+        m.add_symlink("l", "dir");
+        m.add_symlink("lf", "f");
+        let e = m.stat(&vp("l"), false, Lane::Interactive).await.unwrap();
+        assert_eq!((e.kind, e.target_kind), (Kind::Symlink, Kind::Dir));
+        let e = m.stat(&vp("lf"), false, Lane::Interactive).await.unwrap();
+        assert_eq!((e.kind, e.target_kind), (Kind::Symlink, Kind::File));
+    }
+
+    #[tokio::test]
+    async fn hardlinks_only_where_the_server_has_them() {
+        let m = MemoryProvider::default();
+        m.add_file("f", b"data", 0);
+        assert_eq!(
+            m.make_hardlink(&vp("f"), &vp("h")).await.unwrap_err().kind,
+            ErrorKind::Unsupported
+        );
+        assert!(!m.exists("h"));
+        let linked = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::HARDLINKS]));
+        linked.add_file("f", b"data", 0);
+        linked.make_hardlink(&vp("f"), &vp("h")).await.unwrap();
+        assert_eq!(linked.read_file("h").unwrap(), b"data");
+    }
+
+    #[tokio::test]
+    async fn space_counts_stored_bytes_on_a_one_gib_disk() {
+        let m = MemoryProvider::default();
+        m.add_file("a", b"abcde", 0);
+        let s = m.space(&VPath::root()).await.unwrap();
+        assert_eq!((s.free, s.total, s.used), (1_073_741_824, 1_073_741_829, 5));
+    }
 }

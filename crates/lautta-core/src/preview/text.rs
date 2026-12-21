@@ -250,6 +250,9 @@ mod tests {
         assert!(!doc.valid_utf8);
         assert!(doc.text.contains('\u{FFFD}'));
         assert!(analyze("café".as_bytes()).valid_utf8);
+        let cut_short = analyze(b"caf\xC3");
+        assert!(!cut_short.valid_utf8, "a whole file that ends inside a character");
+        assert_eq!(cut_short.text, "caf\u{FFFD}");
     }
 
     fn utf16(text: &str, big_endian: bool) -> Vec<u8> {

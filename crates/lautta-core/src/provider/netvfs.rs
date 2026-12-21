@@ -713,7 +713,7 @@ impl Drop for NetvfsReadHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use netvfs_bridge_proto::{value_bool, value_i64, value_str};
+    use netvfs_bridge_proto::{value_bool, value_i64, value_str, WireEntry};
     use std::time::{Duration, UNIX_EPOCH};
 
     fn check_body(loc: &str, items: &[WireCheckItem]) -> usize {
@@ -880,5 +880,45 @@ mod tests {
         assert_eq!(int(&o, "offset"), Some(7));
         assert!(o.get("lane").and_then(value_str).is_some());
         assert!(o.get("nothing").and_then(value_bool).is_none());
+    }
+
+    fn named(name: &str) -> WireEntry {
+        WireEntry {
+            name: name.as_bytes().to_vec(),
+            kind: 2,
+            ..WireEntry::default()
+        }
+    }
+
+    fn result(index: u32, listed: bool, children: &[&str]) -> WireCheckResult {
+        WireCheckResult {
+            index,
+            error: String::new(),
+            entry: named("d"),
+            listed,
+            children: children.iter().map(|c| named(c)).collect(),
+        }
+    }
+
+    fn names(check: &FolderCheck) -> Option<Vec<Vec<u8>>> {
+        match check {
+            FolderCheck::Listed(_, all) => Some(all.iter().map(|e| e.name.clone()).collect()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_folder_listed_over_several_results_keeps_every_entry() {
+        let checks = folder_checks(1, vec![result(0, true, &["a"]), result(0, true, &["b", "c"])]);
+        assert_eq!(
+            names(&checks[0]),
+            Some(vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])
+        );
+    }
+
+    #[test]
+    fn a_later_unchanged_result_for_a_listed_folder_wins() {
+        let checks = folder_checks(1, vec![result(0, true, &["a"]), result(0, false, &[])]);
+        assert!(matches!(checks[0], FolderCheck::Unchanged(_)));
     }
 }

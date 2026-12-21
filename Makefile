@@ -10,7 +10,7 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-diff mutants-paths clippy-report rpm check-rpm clean
+.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths clippy-report rpm check-rpm clean
 
 check: fmt-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check translations-check clippy test
 
@@ -65,18 +65,111 @@ clippy-report:
 
 MUTANTS_SHARD ?= 0/1
 MUTANTS_DIFF ?= mutants.diff
-MUTANTS_PATHS = crates/lautta-core/src/ops/plan.rs crates/lautta-core/src/ops/conflict.rs \
-	crates/lautta-core/src/transfer/scheduler.rs crates/lautta-core/src/transfer/model.rs \
-	crates/lautta-core/src/transfer/store.rs crates/lautta-core/src/transfer/conflict.rs \
-	crates/lautta-core/src/activity.rs crates/lautta-core/src/app_pdf.rs \
-	crates/lautta-pdf/src/lib.rs crates/lautta-pdf/src/text.rs crates/lautta-pdf/src/nav.rs
-MUTANTS_ARGS = --no-shuffle -j 2 --timeout 300 -p lautta-core -p lautta-pdf $(addprefix -f ,$(MUTANTS_PATHS))
+MUTANTS_PATHS = crates/lautta-core/src crates/lautta-pdf/src
+MUTANTS_KNOWN_MISSES = crates/lautta-core/src/app.rs \
+	crates/lautta-core/src/app_checksum.rs \
+	crates/lautta-core/src/app_home.rs \
+	crates/lautta-core/src/app_index.rs \
+	crates/lautta-core/src/app_operations.rs \
+	crates/lautta-core/src/app_search.rs \
+	crates/lautta-core/src/app_transfers.rs \
+	crates/lautta-core/src/app_viewers.rs \
+	crates/lautta-core/src/bridge/client.rs \
+	crates/lautta-core/src/bridge/link.rs \
+	crates/lautta-core/src/bridge/registry.rs \
+	crates/lautta-core/src/bridge/session.rs \
+	crates/lautta-core/src/bridge/socket_watch.rs \
+	crates/lautta-core/src/compress.rs \
+	crates/lautta-core/src/compress/zipstream.rs \
+	crates/lautta-core/src/dircache.rs \
+	crates/lautta-core/src/entry.rs \
+	crates/lautta-core/src/error.rs \
+	crates/lautta-core/src/index/crawl.rs \
+	crates/lautta-core/src/index/store.rs \
+	crates/lautta-core/src/listing.rs \
+	crates/lautta-core/src/locations.rs \
+	crates/lautta-core/src/mime.rs \
+	crates/lautta-core/src/ops/mod.rs \
+	crates/lautta-core/src/ops/names.rs \
+	crates/lautta-core/src/pdf_pages.rs \
+	crates/lautta-core/src/powersave.rs \
+	crates/lautta-core/src/preview/audio.rs \
+	crates/lautta-core/src/preview/boxes.rs \
+	crates/lautta-core/src/preview/exif.rs \
+	crates/lautta-core/src/preview/markdown.rs \
+	crates/lautta-core/src/preview/svg.rs \
+	crates/lautta-core/src/preview/text.rs \
+	crates/lautta-core/src/provider/archive.rs \
+	crates/lautta-core/src/provider/archive/blocks.rs \
+	crates/lautta-core/src/provider/archive/sevenz.rs \
+	crates/lautta-core/src/provider/archive/tarfmt.rs \
+	crates/lautta-core/src/provider/archive/zipdir.rs \
+	crates/lautta-core/src/provider/local/copy.rs \
+	crates/lautta-core/src/provider/local/entries.rs \
+	crates/lautta-core/src/provider/local/leftovers.rs \
+	crates/lautta-core/src/provider/local/mod.rs \
+	crates/lautta-core/src/provider/memory.rs \
+	crates/lautta-core/src/provider/mod.rs \
+	crates/lautta-core/src/provider/netvfs.rs \
+	crates/lautta-core/src/room.rs \
+	crates/lautta-core/src/scan/detect.rs \
+	crates/lautta-core/src/scan/warp.rs \
+	crates/lautta-core/src/search.rs \
+	crates/lautta-core/src/sys.rs \
+	crates/lautta-core/src/thumbs.rs \
+	crates/lautta-core/src/thumbs_embedded.rs \
+	crates/lautta-core/src/thumbs_pdf.rs \
+	crates/lautta-core/src/transfer/engine.rs \
+	crates/lautta-core/src/transfer/exec.rs \
+	crates/lautta-core/src/trash.rs \
+	crates/lautta-core/src/uri.rs \
+	crates/lautta-core/src/vpath.rs \
+	crates/lautta-core/src/workcopy.rs \
+	crates/lautta-core/src/zipcrypto.rs \
+	crates/lautta-pdf/src/sample.rs
+MUTANTS_QT_KNOWN_MISSES = crates/lautta-qt/src/app.rs \
+	crates/lautta-qt/src/directory/model.rs \
+	crates/lautta-qt/src/directory/path.rs \
+	crates/lautta-qt/src/directory/picker.rs \
+	crates/lautta-qt/src/home/bridge.rs \
+	crates/lautta-qt/src/home/favourites.rs \
+	crates/lautta-qt/src/home/layout.rs \
+	crates/lautta-qt/src/home/locations.rs \
+	crates/lautta-qt/src/home/mod.rs \
+	crates/lautta-qt/src/home/recents.rs \
+	crates/lautta-qt/src/home/textthumb.rs \
+	crates/lautta-qt/src/json.rs \
+	crates/lautta-qt/src/lib.rs \
+	crates/lautta-qt/src/operations/singleton.rs \
+	crates/lautta-qt/src/operations/trash.rs \
+	crates/lautta-qt/src/runtime.rs \
+	crates/lautta-qt/src/search/index_info.rs \
+	crates/lautta-qt/src/search/search_model.rs \
+	crates/lautta-qt/src/search/storage.rs \
+	crates/lautta-qt/src/search/testsupport.rs \
+	crates/lautta-qt/src/transfers/events.rs \
+	crates/lautta-qt/src/transfers/items.rs \
+	crates/lautta-qt/src/transfers/list.rs \
+	crates/lautta-qt/src/transfers/singleton.rs \
+	crates/lautta-qt/src/viewers/audio.rs \
+	crates/lautta-qt/src/viewers/docs.rs \
+	crates/lautta-qt/src/viewers/exif.rs \
+	crates/lautta-qt/src/viewers/images.rs \
+	crates/lautta-qt/src/viewers/media.rs \
+	crates/lautta-qt/src/viewers/pdf.rs \
+	crates/lautta-qt/src/viewers/tools.rs
+MUTANTS_COMMON = --no-shuffle -j 2 --timeout 300 --test-tool nextest
+MUTANTS_ARGS = $(MUTANTS_COMMON) -p lautta-core -p lautta-pdf
+MUTANTS_TEST_ARGS = --max-fail=1:immediate
 
 mutants:
-	$(CARGO) mutants $(MUTANTS_ARGS) --shard $(MUTANTS_SHARD)
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) $(addprefix -e ,$(MUTANTS_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
+
+mutants-qt:
+	CARGO_PROFILE_DEV_DEBUG=none QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) $(addprefix -e ,$(MUTANTS_QT_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
 
 mutants-diff:
-	$(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF)
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS)
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)

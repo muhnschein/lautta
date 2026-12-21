@@ -6,6 +6,30 @@ fn pw(text: &str) -> Password {
     Password::new(text).unwrap()
 }
 
+pub(crate) fn encrypt(password: &[u8], check: u8, plain: &[u8]) -> Vec<u8> {
+    let mut keys = Keys::new(password);
+    let mut head = [0x5Au8; HEADER_LEN as usize];
+    head[head.len() - 1] = check;
+    head.iter()
+        .chain(plain)
+        .map(|&p| {
+            let t = (keys.0[2] | 2) & 0xFFFF;
+            let c = p ^ ((t.wrapping_mul(t ^ 1) >> 8) & 0xFF) as u8;
+            keys.update(p);
+            c
+        })
+        .collect()
+}
+
+#[test]
+fn what_encrypt_makes_decrypts_back() {
+    let secret = encrypt(b"pw", 0xA7, b"plain text");
+    let mut dec = Decryptor::new(&secret[..], &pw("pw"), 0xA7).unwrap();
+    let mut out = Vec::new();
+    dec.read_to_end(&mut out).unwrap();
+    assert_eq!(out, b"plain text");
+}
+
 #[test]
 fn crc_table_matches_crc32() {
     let data = b"The quick brown fox jumps over the lazy dog";

@@ -384,3 +384,95 @@ pub(crate) fn thumb_request(core: Arc<Core>, id: &str, width: i32, req: u64, rep
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lautta_core::locations::{Location, LocationKind};
+    use lautta_core::provider::memory::MemoryProvider;
+    use lautta_pdf::PageRect;
+
+    #[test]
+    fn a_closed_document_stops_its_search() {
+        own_process!();
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut doc = PdfDocument::default();
+        doc.search_cancel = Some(flag.clone());
+        drop(doc);
+        assert!(flag.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn stopping_a_search_outdates_its_answers() {
+        own_process!();
+        let mut doc = PdfDocument::default();
+        let before = doc.search_generation;
+        doc.stop();
+        assert_ne!(doc.search_generation, before);
+    }
+
+    #[test]
+    fn a_cleared_document_has_no_size_and_no_last_page() {
+        own_process!();
+        let mut doc = PdfDocument::default();
+        doc.size = 5.0;
+        doc.lastPage = 3;
+        doc.clear();
+        assert_eq!((doc.size, doc.lastPage), (-1.0, -1));
+    }
+
+    #[test]
+    fn a_document_of_unknown_size_shows_none() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let nas = MemoryProvider::default();
+        nas.add_file(
+            "a.pdf",
+            &lautta_pdf::sample::build(&[lautta_pdf::sample::page(100, 100, "")]),
+            1,
+        );
+        core.locations.register(
+            Location::remote(
+                "nv-qt-pdf",
+                LocationKind::Server {
+                    provider: "sftp".into(),
+                },
+                "NAS",
+                None,
+            ),
+            Arc::new(nas),
+        );
+        let uri = lautta_core::Uri::parse("lautta://nv-qt-pdf/a.pdf").unwrap();
+        let mut opened = handle().block_on(core.open_pdf(&uri, None)).unwrap();
+        opened.size = None;
+        let mut doc = PdfDocument::default();
+        doc.apply(Ok(opened), false);
+        assert!(doc.loaded);
+        assert_eq!(doc.size, -1.0);
+    }
+
+    #[test]
+    fn outline_rows_and_links_without_a_place_say_none() {
+        own_process!();
+        let outline: serde_json::Value = serde_json::from_str(&outline_json(&[OutlineItem {
+            title: "Intro".into(),
+            level: 1,
+            page: None,
+        }]))
+        .unwrap();
+        assert_eq!(outline[0]["page"], -1);
+        let area = PageRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        let links: serde_json::Value = serde_json::from_str(&links_json(&[Link {
+            area,
+            target: LinkTarget::Page { index: 2, top: None },
+        }]))
+        .unwrap();
+        assert_eq!((&links[0]["page"], &links[0]["top"]), (&2.into(), &(-1.0).into()));
+    }
+}

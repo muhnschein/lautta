@@ -23,8 +23,15 @@ Item {
     MediaSource { id: streaming }
     MediaSource { id: copying; preferDownload: true }
     MediaSource { id: deepCopy; preferDownload: true }
+    MediaSource { id: late }
+    MediaSource { id: switched }
+    MediaSource { id: early }
     MediaPlayback { id: deep }
     MediaPlayback { id: device }
+
+    function staysQuietFor(ms) {
+        tools.pump(ms)
+    }
 
     function nothingMovesTheWaitingSeekWhileStopped() {
         tools.pump(600)
@@ -62,6 +69,7 @@ Item {
         until(function() { return !streaming.loading && streaming.errorKind !== "" })
         check(!streaming.loading, "source opened")
         check(streaming.errorKind === "NotPlayable", "no backend is reported: '" + streaming.errorKind + "'")
+        check(streaming.errorMessage !== "", "the player says why")
         check(!streaming.playing && streaming.state === "stopped", "not playing")
         streaming.seek(5000)
         check(streaming.position === 5000, "a seek on a stopped stream waits for playback: " + streaming.position)
@@ -75,6 +83,7 @@ Item {
 
         copying.uri = "lautta://user-documents/a.mp3"
         check(copying.mode === "download" && copying.downloading, "download mode from the start")
+        check(copying.downloadProgress === -1, "a download starts with its size unknown: " + copying.downloadProgress)
         until(function() { return !copying.downloading })
         check(!copying.downloading && copying.downloadProgress === 1, "downloaded: " + copying.downloadProgress)
         check(copying.mode === "download", "stays in download mode")
@@ -89,6 +98,20 @@ Item {
         until(function() { return !deepCopy.downloading && deepCopy.errorKind !== "" })
         check(deepCopy.errorMessage === "media nested too deeply to play",
               "a downloaded copy is checked too: " + deepCopy.errorMessage)
+
+        early.uri = "lautta://user-documents/a.mp3"
+        early.preferDownload = true
+        check(early.mode === "stream" && !early.downloading, "a stream still opening is not switched to a copy")
+        switched.uri = "lautta://user-documents/a.mp3"
+        until(function() { return !switched.loading })
+        switched.preferDownload = true
+        check(switched.mode === "download" && switched.downloading, "an open stream switches to a copy when asked")
+
+        late.uri = "lautta://user-documents/a.mp3"
+        late.uri = ""
+        until(function() { return !switched.downloading })
+        staysQuietFor(500)
+        check(late.errorKind === "" && !late.downloading, "a file no longer wanted shows nothing: " + late.errorKind)
 
         device.uri = "lautta://user-documents/zero.mp3"
         until(function() { return !device.loading && device.errorKind !== "" })

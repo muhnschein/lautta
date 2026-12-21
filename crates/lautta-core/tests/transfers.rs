@@ -375,6 +375,66 @@ async fn a_move_keeps_a_folder_that_still_holds_something() {
 }
 
 #[tokio::test]
+async fn a_move_keeps_an_empty_folder_it_could_not_make_at_the_destination() {
+    let r = rig();
+    r.local.add_dir("d");
+    r.remote
+        .fail_next("make_dir", "d", Error::kind(ErrorKind::PermissionDenied));
+    let p = plan(
+        OperationKind::Move,
+        REMOTE,
+        vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)],
+    );
+    let id = begin(&r, p).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert!(r.local.exists("d"));
+}
+
+#[tokio::test]
+async fn a_moved_folder_left_empty_by_a_vanished_file_is_removed() {
+    let r = rig();
+    r.local.add_dir("d");
+    let items = vec![
+        item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+        item(LOCAL, "d/gone", REMOTE, "d/gone", Kind::File, 5),
+    ];
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, items)).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert!(r.remote.exists("d"));
+    assert!(!r.local.exists("d"));
+}
+
+#[tokio::test]
+async fn moving_a_followed_folder_link_removes_the_link_and_keeps_what_it_points_to() {
+    use lautta_core::ops::plan::{PlanOptions, Planner};
+    let local = MemoryProvider::default().rooted_at("/home/u");
+    local.add_symlink("Documents/photos", "../Pictures");
+    local.add_file("Pictures/me.jpg", b"12345", 1);
+    let r = rig_on(Db::open_in_memory().unwrap(), local, MemoryProvider::default());
+    r.remote.add_dir("d");
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(r.local.clone()))
+        .with(REMOTE, Arc::new(r.remote.clone()));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let p = Planner::plan(
+        OperationKind::Move,
+        vec![Uri::new(LOCAL, vp("Documents/photos"))],
+        Uri::new(REMOTE, vp("d")),
+        &resolver,
+        &PlanOptions::default(),
+        &cancel,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    let id = begin(&r, p).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("d/photos/me.jpg").unwrap(), b"12345");
+    assert_eq!(r.local.read_file("Pictures/me.jpg").unwrap(), b"12345");
+    assert!(!r.local.exists("Documents/photos"));
+}
+
+#[tokio::test]
 async fn same_location_folder_move_is_a_single_rename() {
     let r = rig();
     r.local.add_file("d/f1", b"11111", 1);
@@ -498,6 +558,33 @@ async fn permanent_errors_fail_at_once_and_remove_the_partial_file() {
         .count();
     assert_eq!(downloads, 1, "not retried");
     assert!(r.remote.paths().is_empty());
+}
+
+#[tokio::test]
+async fn only_a_finished_file_counts_all_its_bytes_as_written() {
+    let r = rig();
+    r.local.add_file("a", b"12345", 1);
+    r.local.add_file("b", b"12345", 1);
+    r.local
+        .fail_next("stat", "b", Error::kind(ErrorKind::PermissionDenied));
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "a", REMOTE, "a", Kind::File, 5),
+            item(LOCAL, "b", REMOTE, "b", Kind::File, 5),
+        ],
+    );
+    let id = begin(&r, p).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    let committed: Vec<(ItemState, u64)> = r
+        .engine
+        .items(id)
+        .unwrap()
+        .iter()
+        .map(|i| (i.state, i.committed))
+        .collect();
+    assert_eq!(committed, [(ItemState::Done, 5), (ItemState::Failed, 0)]);
 }
 
 #[tokio::test]
@@ -758,6 +845,24 @@ async fn a_retried_item_continues_its_own_partial_file_when_capable() {
 }
 
 #[tokio::test]
+async fn a_file_that_fails_for_good_leaves_no_partial_file_behind() {
+    let r = rig();
+    r.local.add_file("big", b"0123456789", 1_000);
+    let temp = String::from_utf8(temp_name_for(b"big", 1, 0)).unwrap();
+    r.remote
+        .fail_next("rename", &temp, Error::kind(ErrorKind::PermissionDenied));
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![item(LOCAL, "big", REMOTE, "big", Kind::File, 10)],
+    );
+    let id = begin(&r, p).await;
+    assert_eq!(id, 1);
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert!(r.remote.paths().is_empty(), "{:?}", r.remote.paths());
+}
+
+#[tokio::test]
 async fn a_new_transfer_never_continues_a_partial_file_left_by_an_earlier_one() {
     let r = rig();
     r.local.add_file("big", b"0123456789", 1_000);
@@ -919,6 +1024,25 @@ async fn answering_skip_on_a_folder_skips_what_is_inside() {
 }
 
 #[tokio::test]
+async fn skip_chosen_ahead_for_a_folder_skips_what_is_inside() {
+    let r = rig();
+    r.local.add_file("d/f", b"12345", 1);
+    r.remote.add_dir("d");
+    let mut items = vec![
+        item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0),
+        item(LOCAL, "d/f", REMOTE, "d/f", Kind::File, 5),
+    ];
+    items[0].resolution = Some(ConflictChoice::Skip);
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!(
+        (s.state, s.items_done, s.items_skipped),
+        (TransferState::Completed, 2, 2)
+    );
+    assert!(!r.remote.exists("d/f"));
+}
+
+#[tokio::test]
 async fn keep_both_on_a_folder_moves_the_children_along() {
     let r = rig();
     r.local.add_file("d/f", b"12345", 1);
@@ -933,6 +1057,33 @@ async fn keep_both_on_a_folder_moves_the_children_along() {
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("d 2/f").unwrap(), b"12345");
     assert!(!r.remote.exists("d/f"));
+}
+
+#[tokio::test]
+async fn an_answer_for_all_leaves_questions_it_does_not_fit_open() {
+    let r = rig();
+    r.local.add_file("a", b"new!!", 1);
+    r.local.add_file("b", b"new!!", 1);
+    r.remote.add_dir("a");
+    r.remote.add_file("b", b"old", 1);
+    let items = vec![
+        item(LOCAL, "a", REMOTE, "a", Kind::File, 5),
+        item(LOCAL, "b", REMOTE, "b", Kind::File, 5),
+    ];
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
+    let asked = || -> Vec<u32> { r.engine.questions(id).unwrap().iter().map(|(s, _)| *s).collect() };
+    wait::eventually("questions about both files", || asked() == [0, 1]).await;
+    r.engine.answer(id, 1, ConflictChoice::Replace, true).unwrap();
+    assert_eq!(asked(), [0]);
+    assert_eq!(
+        r.engine.get(id).unwrap().state,
+        TransferState::Waiting(WaitReason::Question)
+    );
+    r.engine.answer(id, 0, ConflictChoice::Skip, false).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("b").unwrap(), b"new!!");
+    assert!(r.remote.paths().contains(&"a".to_owned()));
+    assert!(!r.remote.exists("a 2"));
 }
 
 #[tokio::test]
@@ -1023,6 +1174,97 @@ async fn pause_during_backoff_and_resume_completes() {
     r.engine.resume(id).unwrap();
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     assert_eq!(r.engine.resume(id).unwrap_err().kind, ErrorKind::InvalidArgument);
+}
+
+#[tokio::test]
+async fn the_first_refused_item_is_the_first_one_denied_access() {
+    let r = rig();
+    for n in ["a", "b", "c"] {
+        r.local.add_file(n, b"12345", 1);
+    }
+    r.local
+        .fail_next("download_into", "a", Error::kind(ErrorKind::Unsupported));
+    r.local
+        .fail_next("download_into", "b", Error::kind(ErrorKind::PermissionDenied));
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        ["a", "b", "c"]
+            .iter()
+            .map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5))
+            .collect(),
+    );
+    let id = begin(&r, p).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    let refused = r.engine.first_refused(id).expect("b was refused");
+    assert_eq!(refused.src.path, vp("b"));
+}
+
+#[tokio::test]
+async fn pausing_a_paused_transfer_says_it_cannot_pause() {
+    let r = rig();
+    r.local.add_file("f", b"12345", 1);
+    let hold = r.remote.hold_next("stat", "f");
+    let id = begin(&r, copy_one("f")).await;
+    hold.reached.await.unwrap();
+    r.engine.pause(id).unwrap();
+    let e = r.engine.pause(id).unwrap_err();
+    assert!(e.message.starts_with("cannot pause"), "{e:?}");
+}
+
+#[tokio::test]
+async fn a_cancel_asks_to_remove_only_the_partial_files_of_unfinished_items() {
+    let r = rig();
+    for n in ["a", "b"] {
+        r.local.add_file(n, b"12345", 1);
+    }
+    let hold = r.remote.hold_next("stat", "b");
+    let p = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![
+            item(LOCAL, "a", REMOTE, "a", Kind::File, 5),
+            item(LOCAL, "b", REMOTE, "b", Kind::File, 5),
+        ],
+    );
+    let id = begin(&r, p).await;
+    hold.reached.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        r.engine.wait_for(id, |s| s.items_done == 1),
+    )
+    .await
+    .expect("a lands")
+    .unwrap();
+    let temp = |n: &str, seq| String::from_utf8(temp_name_for(n.as_bytes(), id, seq)).unwrap();
+    let (temp_a, temp_b) = (temp("a", 0), temp("b", 1));
+    r.engine.cancel(id).unwrap();
+    let removals = |t: &str| {
+        let call = format!("remove_file {t}");
+        r.remote.calls().iter().filter(|c| **c == call).count()
+    };
+    wait::eventually("b's partial file to be removed", || removals(&temp_b) == 1).await;
+    assert_eq!(removals(&temp_a), 1, "{:?}", r.remote.calls());
+}
+
+#[tokio::test]
+async fn a_reload_saves_items_cut_off_mid_way_as_waiting_to_start() {
+    let db = Db::open_in_memory().unwrap();
+    let r = rig_on(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+    r.local.add_file("f", b"12345", 1);
+    let hold = r.remote.hold_next("stat", "f");
+    let id = begin(&r, copy_one("f")).await;
+    hold.reached.await.unwrap();
+    r.engine.flush().await;
+    let running = Store::new(db.clone()).load_all().unwrap();
+    assert_eq!(running[0].items[0].state, ItemState::Running);
+
+    let r2 = rig_on(db.clone(), r.local.clone(), r.remote.clone());
+    r2.engine.load(false).await.unwrap();
+    r2.engine.flush().await;
+    let stored = Store::new(db).load_all().unwrap();
+    assert_eq!(stored[0].id, id);
+    assert_eq!(stored[0].items[0].state, ItemState::Pending);
 }
 
 #[tokio::test]
@@ -2399,6 +2641,20 @@ async fn a_halted_engine_drops_its_running_items_keeps_their_state_and_starts_no
     let later = begin(&r, copy_one("g")).await;
     assert_eq!(r.engine.get(later).unwrap().state, TransferState::Queued);
     assert!(!r.remote.exists("f") && !r.remote.exists("g"));
+}
+
+#[tokio::test]
+async fn an_open_question_stays_the_reason_to_wait_when_the_bridge_goes() {
+    let r = rig();
+    r.local.add_file("f", b"new!!", 1);
+    r.remote.add_file("f", b"old", 1);
+    let id = begin(&r, copy_one("f")).await;
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+    r.engine.bridge_available(false);
+    assert_eq!(
+        r.engine.get(id).unwrap().state,
+        TransferState::Waiting(WaitReason::Question)
+    );
 }
 
 #[tokio::test]

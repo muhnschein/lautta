@@ -517,6 +517,38 @@ mod tests {
     }
 
     #[test]
+    fn copies_expire_after_one_day() {
+        let c = copy();
+        assert!(!is_expired(&c, false, 1000 + 86_399_999));
+        assert!(is_expired(&c, false, 1000 + 86_400_000));
+    }
+
+    #[test]
+    fn a_thousand_opens_in_one_millisecond_each_get_their_own_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let mut made = std::collections::HashSet::new();
+        for _ in 0..1000 {
+            assert!(made.insert(unique_dir(home.path(), T0).unwrap()));
+        }
+        assert_eq!(
+            unique_dir(home.path(), T0).unwrap_err().kind,
+            ErrorKind::AlreadyExists
+        );
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_reports_why() {
+        let home = tempfile::tempdir().unwrap();
+        let mut base = home.path().to_path_buf();
+        while base.as_os_str().len() < 4080 {
+            let room = 4090 - base.as_os_str().len();
+            base.push("d".repeat(room.min(200)));
+        }
+        let err = unique_dir(&base, T0).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::InvalidName);
+    }
+
+    #[test]
     fn local_change_detection() {
         let c = copy();
         assert!(!locally_changed(&c, 5, 10));
@@ -845,6 +877,19 @@ mod tests {
         let fresh = r.wc.open_for_view(&r.remote, &uri("f")).await.unwrap();
         assert!(fresh.local_path.exists(), "downloaded again");
         assert_eq!(r.wc.list().await.unwrap(), vec![fresh]);
+    }
+
+    #[tokio::test]
+    async fn an_opened_copy_that_cannot_be_checked_is_kept() {
+        let r = rig();
+        r.remote.add_file("f", b"x", 1);
+        let c = r.wc.open_for_view(&r.remote, &uri("f")).await.unwrap();
+        let folder = c.local_path.parent().unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        std::fs::write(folder, b"").unwrap();
+        let err = r.wc.open_for_view(&r.remote, &uri("f")).await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NotADirectory);
+        assert_eq!(r.wc.list().await.unwrap(), vec![c]);
     }
 
     fn spawn_open(r: &Rig, path: &str) -> tokio::task::JoinHandle<Result<WorkingCopy>> {
