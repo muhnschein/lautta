@@ -358,6 +358,14 @@ struct Progress {
     total: AtomicU64,
 }
 
+struct PlayerReading {
+    state: i32,
+    position: i64,
+    duration: i64,
+    code: i32,
+    status: i32,
+}
+
 #[derive(QObject, Default)]
 pub struct MediaSource {
     base: qt_base_class!(trait QObject),
@@ -475,17 +483,27 @@ impl MediaSource {
         if self.media == 0 {
             return;
         }
+        let reading = PlayerReading {
+            state: i32::try_from(self.player_info(2)).unwrap_or(0),
+            position: self.player_info(0),
+            duration: self.player_info(1),
+            code: i32::try_from(self.player_info(3)).unwrap_or(0),
+            status: i32::try_from(self.player_info(4)).unwrap_or(0),
+        };
+        self.apply_poll(&reading);
+    }
+
+    fn apply_poll(&mut self, reading: &PlayerReading) {
         self.polls_left = self.polls_left.saturating_sub(1);
-        let state = state_name(i32::try_from(self.player_info(2)).unwrap_or(0));
+        let state = state_name(reading.state);
         let before = self.player_position;
-        self.player_position = self.player_info(0);
+        self.player_position = reading.position;
         if let Some(ms) = due_seek(&mut self.seek_once_playing, state, before, self.player_position) {
             self.seek_player(ms);
         }
         let position = self.seek_once_playing.unwrap_or(self.player_position) as f64;
-        let duration = self.player_info(1) as f64;
-        let code = i32::try_from(self.player_info(3)).unwrap_or(0);
-        let status = i32::try_from(self.player_info(4)).unwrap_or(0);
+        let duration = reading.duration as f64;
+        let (code, status) = (reading.code, reading.status);
         let mut changed = position != self.position || duration != self.duration;
         changed |= state != self.state.to_string();
         self.position = position;
@@ -1363,5 +1381,371 @@ mod tests {
             return gone;
         });
         assert!(gone);
+    }
+
+    cpp! {{
+        #include <QtQml/QQmlComponent>
+        #include <QtQml/QQmlContext>
+    }}
+
+    fn listen_for_changes(source: *mut c_void) -> *mut c_void {
+        app();
+        cpp!(unsafe [source as "QObject *"] -> *mut c_void as "QObject *" {
+            static QQmlEngine *engine = new QQmlEngine;
+            QQmlComponent component(engine);
+            component.setData("import QtQml 2.2\n"
+                              "QtObject {\n"
+                              "    property QtObject source\n"
+                              "    property int heard: 0\n"
+                              "    Component.onCompleted: source.changed.connect(function () { heard += 1 })\n"
+                              "}\n", QUrl());
+            QObject *listener = component.beginCreate(engine->rootContext());
+            listener->setProperty("source", QVariant::fromValue(source));
+            component.completeCreate();
+            return listener;
+        })
+    }
+
+    fn heard(listener: *mut c_void) -> i32 {
+        cpp!(unsafe [listener as "QObject *"] -> i32 as "int" {
+            return listener->property("heard").toInt();
+        })
+    }
+
+    fn reading(state: i32, position: i64, duration: i64, code: i32, status: i32) -> PlayerReading {
+        PlayerReading {
+            state,
+            position,
+            duration,
+            code,
+            status,
+        }
+    }
+
+    fn quiet() -> PlayerReading {
+        reading(0, 0, 0, 0, 0)
+    }
+
+    fn count_player_errors(source: &MediaSource) {
+        let m = source.player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*"] {
+            QObject::connect(m->player, QOverload<QMediaPlayer::Error>::of(&QMediaPlayer::error), m->player, [m]() {
+                m->player->setProperty("errors", m->player->property("errors").toInt() + 1);
+            });
+        });
+    }
+
+    fn player_errors(source: &MediaSource) -> i32 {
+        let m = source.player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*"] -> i32 as "int" {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            return m->player->property("errors").toInt();
+        })
+    }
+
+    #[test]
+    fn a_poll_tells_qml_only_when_something_it_shows_changed() {
+        own_process!();
+        app();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        let listener = listen_for_changes(source.get_or_create_cpp_object());
+        source.borrow_mut().ensure_player();
+        let poll = |r: PlayerReading| {
+            source.borrow_mut().apply_poll(&r);
+            heard(listener)
+        };
+        assert_eq!(poll(quiet()), 1, "the first state is news");
+        assert_eq!(poll(quiet()), 1, "the same again is not");
+        assert_eq!(poll(reading(0, 500, 0, 0, 0)), 2, "a new position");
+        assert_eq!(poll(reading(0, 500, 9000, 0, 0)), 3, "a new length");
+        assert_eq!(poll(reading(2, 500, 9000, 0, 0)), 4, "a new state alone");
+        assert_eq!(
+            poll(reading(0, 600, 9000, 0, 0)),
+            5,
+            "a new state with a new position"
+        );
+        let s = source.borrow();
+        assert_eq!(
+            (s.position, s.duration, s.state.to_string()),
+            (600.0, 9000.0, "stopped".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_failing_player_says_so_once_even_while_it_moves() {
+        own_process!();
+        app();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        let listener = listen_for_changes(source.get_or_create_cpp_object());
+        source.borrow_mut().ensure_player();
+        source.borrow_mut().opened = true;
+        source.borrow_mut().local = true;
+        let poll = |r: PlayerReading| {
+            source.borrow_mut().apply_poll(&r);
+            heard(listener)
+        };
+        assert_eq!(poll(quiet()), 1);
+        assert_eq!(poll(reading(0, 0, 0, 3, 0)), 2, "a failure alone is news");
+        assert_eq!(source.borrow().errorKind.to_string(), "ConnectionLost");
+        assert_eq!(
+            poll(reading(0, 0, 0, 4, 0)),
+            3,
+            "another failure with nothing else new"
+        );
+        assert_eq!(
+            poll(reading(0, 100, 0, 3, 0)),
+            4,
+            "a failure while the position moves"
+        );
+        assert_eq!(source.borrow().errorKind.to_string(), "ConnectionLost");
+    }
+
+    #[test]
+    fn a_stream_the_player_cannot_open_falls_back_to_a_download_once() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.opened = true;
+        source.mode = qstr("stream");
+        source.apply_poll(&reading(0, 0, 0, 1, 0));
+        assert!(source.fell_back, "the stream falls back");
+        assert_eq!(source.errorKind.to_string(), "", "and shows no error");
+        source.apply_poll(&reading(0, 0, 0, 1, 0));
+        assert_eq!(
+            source.errorKind.to_string(),
+            "NotPlayable",
+            "a second failure shows"
+        );
+        let mut copy = MediaSource::default();
+        copy.ensure_player();
+        copy.opened = true;
+        copy.mode = qstr("download");
+        copy.apply_poll(&reading(0, 0, 0, 1, 0));
+        assert!(!copy.fell_back, "a downloaded copy has nothing to fall back to");
+        assert_eq!(copy.errorKind.to_string(), "NotPlayable");
+    }
+
+    #[test]
+    fn a_player_that_never_starts_is_given_up_on_the_fortieth_stuck_poll() {
+        own_process!();
+        app();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        let listener = listen_for_changes(source.get_or_create_cpp_object());
+        source.borrow_mut().ensure_player();
+        source.borrow_mut().opened = true;
+        source.borrow_mut().want_play = true;
+        let stuck = || reading(1, 0, 0, 0, 0);
+        source.borrow_mut().apply_poll(&stuck());
+        let first = heard(listener);
+        for _ in 1..39 {
+            source.borrow_mut().apply_poll(&stuck());
+        }
+        assert_eq!(
+            source.borrow().errorKind.to_string(),
+            "",
+            "39 stuck polls are not enough"
+        );
+        assert_eq!(heard(listener), first);
+        source.borrow_mut().apply_poll(&reading(1, 0, -1, 0, 0));
+        assert_eq!(source.borrow().errorKind.to_string(), "NotPlayable");
+        assert!(!source.borrow().want_play, "the player is stopped");
+        assert_eq!(
+            heard(listener),
+            first + 1,
+            "the give-up with a new length is news"
+        );
+        let lone = QObjectBox::new(MediaSource::default());
+        let alone = lone.pinned();
+        let alone_heard = listen_for_changes(alone.get_or_create_cpp_object());
+        alone.borrow_mut().ensure_player();
+        alone.borrow_mut().opened = true;
+        for _ in 0..40 {
+            alone.borrow_mut().apply_poll(&stuck());
+        }
+        assert_eq!(alone.borrow().errorKind.to_string(), "NotPlayable");
+        assert_eq!(heard(alone_heard), 2, "the first state, then the give-up alone");
+    }
+
+    #[test]
+    fn a_file_not_yet_opened_is_never_given_up_on() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        for _ in 0..50 {
+            source.apply_poll(&reading(1, 0, 0, 0, 0));
+        }
+        assert_eq!(source.errorKind.to_string(), "");
+    }
+
+    #[test]
+    fn a_download_shows_its_share_done_or_minus_one_without_a_size() {
+        own_process!();
+        app();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        let listener = listen_for_changes(source.get_or_create_cpp_object());
+        source.borrow_mut().ensure_player();
+        source.borrow_mut().downloading = true;
+        let poll = |done: u64, total: u64| {
+            let progress = &source.borrow().progress;
+            progress.done.store(done, Ordering::Relaxed);
+            progress.total.store(total, Ordering::Relaxed);
+            source.borrow_mut().apply_poll(&quiet());
+            (source.borrow().downloadProgress, heard(listener))
+        };
+        assert_eq!(poll(50, 200), (0.25, 1));
+        assert_eq!(poll(50, 200), (0.25, 1), "the same share is no news");
+        assert_eq!(poll(300, 200), (1.0, 2), "never more than all");
+        assert_eq!(poll(10, 0), (-1.0, 3), "no size yet");
+    }
+
+    #[test]
+    fn the_player_is_polled_while_it_loads_seeks_or_waits_to_play() {
+        own_process!();
+        app();
+        let fresh = || {
+            let mut s = MediaSource::default();
+            s.state = qstr("stopped");
+            s
+        };
+        let mut idle = fresh();
+        idle.loading = true;
+        assert!(!idle.should_poll(), "no player, no polls");
+        idle.ensure_player();
+        idle.loading = false;
+        assert!(!idle.should_poll(), "nothing going on");
+        let mut s = fresh();
+        s.ensure_player();
+        s.loading = true;
+        assert!(s.should_poll(), "loading");
+        let mut s = fresh();
+        s.ensure_player();
+        s.downloading = true;
+        assert!(s.should_poll(), "downloading");
+        let mut s = fresh();
+        s.ensure_player();
+        s.seek_once_playing = Some(10);
+        assert!(s.should_poll(), "a seek waits for playback");
+        let mut s = fresh();
+        s.ensure_player();
+        s.want_play = true;
+        assert!(s.should_poll(), "waits to play a file still opening");
+        s.errorKind = qstr("NotPlayable");
+        assert!(!s.should_poll(), "a failed file waits for nothing");
+        s.errorKind = QString::default();
+        s.opened = true;
+        assert!(!s.should_poll(), "an open file that is stopped waits for nothing");
+        s.want_play = false;
+        s.opened = false;
+        assert!(!s.should_poll(), "a file nobody wants to play waits for nothing");
+    }
+
+    #[test]
+    fn a_wake_without_a_player_starts_no_polls() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.wake();
+        assert!(!source.polling);
+        source.ensure_player();
+        source.wake();
+        assert!(source.polling);
+    }
+
+    #[test]
+    fn play_asks_the_player_only_once_the_file_is_open() {
+        own_process!();
+        app();
+        let mut waiting = MediaSource::default();
+        waiting.ensure_player();
+        count_player_errors(&waiting);
+        waiting.play();
+        assert!(waiting.want_play);
+        assert_eq!(player_errors(&waiting), 0, "the player was not asked");
+        let mut open = MediaSource::default();
+        open.ensure_player();
+        count_player_errors(&open);
+        open.opened = true;
+        open.play();
+        assert_eq!(
+            player_errors(&open),
+            1,
+            "the player was asked and has no backend here"
+        );
+    }
+
+    #[test]
+    fn pause_means_nobody_wants_playback_any_more() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.play();
+        source.pause();
+        assert!(!source.want_play);
+    }
+
+    #[test]
+    fn a_seek_on_a_stream_holds_its_reads_until_the_player_moved() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.attach(lost_reader());
+        let m = source.player_ptr();
+        let held = || cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" { return m->device->held(); });
+        assert!(!held());
+        source.seek_player(500);
+        assert!(held(), "reads wait for the seek");
+    }
+
+    struct Gone;
+
+    #[async_trait::async_trait]
+    impl ReadHandle for Gone {
+        fn size(&self) -> Option<u64> {
+            Some(10_000)
+        }
+        async fn read_at(&self, _: u64, _: usize) -> Result<Vec<u8>> {
+            Err(Error::new(lautta_core::error::ErrorKind::ConnectionLost, "gone"))
+        }
+    }
+
+    fn failed_stream(source: &mut MediaSource) {
+        source.ensure_player();
+        source.attach(Arc::new(ReadAhead::new(Arc::new(Gone)).unwrap()));
+        let m = source.player_ptr();
+        let device = cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "LauttaMediaDevice*" {
+            return m->device;
+        });
+        count_ready(device);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        assert!(wait_ready(device, 1));
+        assert!(source.read_failure().is_some(), "the stream has failed");
+    }
+
+    #[test]
+    fn a_stream_that_failed_to_read_is_news_alone_or_with_a_move() {
+        own_process!();
+        app();
+        for moved in [false, true] {
+            let boxed = QObjectBox::new(MediaSource::default());
+            let source = boxed.pinned();
+            let listener = listen_for_changes(source.get_or_create_cpp_object());
+            failed_stream(&mut source.borrow_mut());
+            source.borrow_mut().errorKind = QString::default();
+            source.borrow_mut().state = qstr("stopped");
+            let before = heard(listener);
+            source
+                .borrow_mut()
+                .apply_poll(&reading(0, i64::from(moved) * 100, 0, 0, 0));
+            assert_eq!(source.borrow().errorKind.to_string(), "ConnectionLost");
+            assert_eq!(heard(listener), before + 1, "moved: {moved}");
+        }
     }
 }
