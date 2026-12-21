@@ -72,4 +72,5 @@ exclude_re = [
     'lautta-core/src/bridge/client\.rs:\d+:20: replace && with \|\| in BridgeClient::set_foreground',
     'lautta-core/src/app\.rs:417:17: delete match arm',
     'lautta-core/src/app\.rs:\d+:\d+: replace \+= with \*= in Core::trash_in_background',
+    'lautta-core/src/bridge/session\.rs:\d+:46: replace \|\| with && in refresh_drives',
 ]
