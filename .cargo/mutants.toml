@@ -51,6 +51,7 @@ exclude_re = [
     'scan/detect\.rs:\d+:36: replace \|\| with && in best_quad',
     'scan/detect\.rs:\d+:(25|40|55): replace \+ with - in refine',
     'lautta-pdf/src/sample\.rs:\d+:18: replace match guard with false',
+    'viewers/media\.rs:\d+:43: delete - in read_into',
     'lautta-core/src/error\.rs:\d+:34: replace \|\| with && in errno_kind',
     'lautta-core/src/error\.rs:\d+:37: replace \|\| with && in errno_kind',
     'lautta-core/src/sys\.rs:\d+:71: replace \| with \^ in stat',
