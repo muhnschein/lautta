@@ -431,7 +431,15 @@ fn row_to_raw(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
 }
 
 fn move_without_replace(from: &Path, to: &Path) -> Result<()> {
-    match sys::rename_noreplace(from, to) {
+    move_without_replace_with(from, to, sys::rename_noreplace)
+}
+
+fn move_without_replace_with(
+    from: &Path,
+    to: &Path,
+    noreplace: fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<()> {
+    match noreplace(from, to) {
         Ok(()) => Ok(()),
         Err(e) if sys::is_flag_unsupported(&e) => {
             if exists(to) {
@@ -503,10 +511,14 @@ fn tree_size(path: &Path) -> Option<u64> {
 }
 
 fn remove_stored(path: &Path) -> Result<()> {
-    match remove_tree(path) {
+    remove_stored_with(path, remove_tree)
+}
+
+fn remove_stored_with(path: &Path, remove: fn(&Path) -> Result<()>) -> Result<()> {
+    match remove(path) {
         Err(e) if e.kind == ErrorKind::PermissionDenied => {
             open_up(path)?;
-            remove_tree(path)
+            remove(path)
         }
         other => other,
     }

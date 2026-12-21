@@ -200,17 +200,35 @@ fn is_case_only_change(from: &Path, to: &Path) -> bool {
     }
 }
 
+type PathPair = fn(&Path, &Path) -> std::io::Result<()>;
+
+struct Renames {
+    noreplace: PathPair,
+    link: PathPair,
+    plain: PathPair,
+}
+
+const DISK_RENAMES: Renames = Renames {
+    noreplace: sys::rename_noreplace,
+    link: |from, to| std::fs::hard_link(from, to),
+    plain: |from, to| std::fs::rename(from, to),
+};
+
 fn rename_noreplace_compat(from: &Path, to: &Path) -> Result<()> {
-    match sys::rename_noreplace(from, to) {
+    rename_noreplace_with(from, to, &DISK_RENAMES)
+}
+
+fn rename_noreplace_with(from: &Path, to: &Path, ops: &Renames) -> Result<()> {
+    match (ops.noreplace)(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if sys::is_flag_unsupported(&e) => rename_noreplace_fallback(from, to),
+        Err(e) if sys::is_flag_unsupported(&e) => rename_noreplace_fallback(from, to, ops),
         Err(e) => Err(e.into()),
     }
 }
 
-fn rename_noreplace_fallback(from: &Path, to: &Path) -> Result<()> {
+fn rename_noreplace_fallback(from: &Path, to: &Path, ops: &Renames) -> Result<()> {
     if !sys::stat(from, false)?.is_dir() {
-        match std::fs::hard_link(from, to) {
+        match (ops.link)(from, to) {
             Ok(()) => return unlink_source(from, to),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(e.into()),
             Err(_) => {}
@@ -219,7 +237,7 @@ fn rename_noreplace_fallback(from: &Path, to: &Path) -> Result<()> {
     if sys::stat(to, false).is_ok() {
         return Err(Error::kind(ErrorKind::AlreadyExists));
     }
-    std::fs::rename(from, to).map_err(Into::into)
+    (ops.plain)(from, to).map_err(Into::into)
 }
 
 fn unlink_source(from: &Path, to: &Path) -> Result<()> {
@@ -317,7 +335,7 @@ fn upload_blocking(
         meta.is_file()
             .then(|| meta.len().saturating_sub(opts.offset) + base)
     });
-    let whole = base == 0 && opts.offset == 0;
+    let whole = copy::from_the_start(base, opts.offset);
     copy::copy_fd(&srcf, &dstf, base, total, whole, progress, stop)?;
     if let Some(t) = opts.modified {
         dstf.set_modified(t)?;
@@ -378,7 +396,7 @@ fn download_blocking(
         &dstf,
         offset,
         Some(meta.len()),
-        offset == 0,
+        copy::from_the_start(offset, offset),
         progress,
         stop,
     )?;
@@ -457,7 +475,7 @@ fn hash_file(path: &Path, algorithm: &str, stop: &Stop) -> Result<Vec<u8>> {
     }
 }
 
-fn hash_reader<D: sha2::Digest>(mut file: File, stop: &Stop) -> std::io::Result<Vec<u8>> {
+fn hash_reader<D: sha2::Digest>(mut file: impl Read, stop: &Stop) -> std::io::Result<Vec<u8>> {
     let mut hasher = D::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
@@ -478,6 +496,23 @@ fn normalise_algorithm(name: &str) -> String {
         .collect()
 }
 
+fn read_retrying(
+    max: usize,
+    mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>,
+) -> std::io::Result<Vec<u8>> {
+    let mut buf = vec![0u8; max.min(16 << 20)];
+    loop {
+        match read(&mut buf) {
+            Ok(n) => {
+                buf.truncate(n);
+                return Ok(buf);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 struct LocalReader {
     file: Arc<File>,
     size: u64,
@@ -491,20 +526,7 @@ impl ReadHandle for LocalReader {
 
     async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
         let file = self.file.clone();
-        blocking(move || {
-            let mut buf = vec![0u8; max.min(16 << 20)];
-            loop {
-                match file.read_at(&mut buf, offset) {
-                    Ok(n) => {
-                        buf.truncate(n);
-                        return Ok(buf);
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(e) => return Err(e.into()),
-                }
-            }
-        })
-        .await
+        blocking(move || read_retrying(max, |buf| file.read_at(buf, offset)).map_err(Into::into)).await
     }
 
     async fn read_ahead(&self, offset: u64, bytes: u64) -> Result<()> {

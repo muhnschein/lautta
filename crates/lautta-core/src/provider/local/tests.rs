@@ -578,31 +578,31 @@ fn noreplace_fallback_behaves_like_the_syscall() {
     let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));
     std::fs::write(&a, "A").unwrap();
     std::fs::write(&b, "B").unwrap();
-    let e = rename_noreplace_fallback(&a, &b).unwrap_err();
+    let e = rename_noreplace_fallback(&a, &b, &DISK_RENAMES).unwrap_err();
     assert_eq!(e.kind, ErrorKind::AlreadyExists);
     assert_eq!(std::fs::read(&a).unwrap(), b"A");
     assert_eq!(std::fs::read(&b).unwrap(), b"B");
-    rename_noreplace_fallback(&a, &c).unwrap();
+    rename_noreplace_fallback(&a, &c, &DISK_RENAMES).unwrap();
     assert!(!a.exists());
     assert_eq!(std::fs::read(&c).unwrap(), b"A");
     let (x, y) = (d.path().join("x"), d.path().join("y"));
     std::fs::create_dir(&x).unwrap();
     std::fs::create_dir(&y).unwrap();
     assert_eq!(
-        rename_noreplace_fallback(&x, &y).unwrap_err().kind,
+        rename_noreplace_fallback(&x, &y, &DISK_RENAMES).unwrap_err().kind,
         ErrorKind::AlreadyExists
     );
     let z = d.path().join("z");
-    rename_noreplace_fallback(&x, &z).unwrap();
+    rename_noreplace_fallback(&x, &z, &DISK_RENAMES).unwrap();
     assert!(z.is_dir() && !x.exists());
     symlink("target", d.path().join("l")).unwrap();
-    rename_noreplace_fallback(&d.path().join("l"), &d.path().join("l2")).unwrap();
+    rename_noreplace_fallback(&d.path().join("l"), &d.path().join("l2"), &DISK_RENAMES).unwrap();
     assert_eq!(
         std::fs::read_link(d.path().join("l2")).unwrap(),
         Path::new("target")
     );
     assert_eq!(
-        rename_noreplace_fallback(&d.path().join("none"), &d.path().join("q"))
+        rename_noreplace_fallback(&d.path().join("none"), &d.path().join("q"), &DISK_RENAMES)
             .unwrap_err()
             .kind,
         ErrorKind::NotFound
@@ -1611,4 +1611,148 @@ fn a_rename_onto_another_disk_says_so_even_when_the_name_is_taken() {
     let e = rename_noreplace_compat(&from, &to).unwrap_err();
     assert_eq!(e.kind, ErrorKind::CrossesDevice);
     assert_eq!(std::fs::read(&to).unwrap(), b"theirs");
+}
+
+fn no_flag(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from_raw_os_error(
+        rustix::io::Errno::INVAL.raw_os_error(),
+    ))
+}
+
+fn no_hard_links(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::PermissionDenied.into())
+}
+
+fn name_taken(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+fn plain_rename_refused(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other(
+        "a plain rename can replace a name taken at the last moment",
+    ))
+}
+
+#[test]
+fn a_disk_without_the_no_replace_rename_still_renames() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "A").unwrap();
+    let ops = Renames {
+        noreplace: no_flag,
+        ..DISK_RENAMES
+    };
+    rename_noreplace_with(&a, &b, &ops).unwrap();
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(&b).unwrap(), b"A");
+}
+
+#[test]
+fn a_disk_without_hard_links_still_renames_files_but_not_onto_a_taken_name() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));
+    std::fs::write(&a, "A").unwrap();
+    std::fs::write(&c, "C").unwrap();
+    let ops = Renames {
+        noreplace: no_flag,
+        link: no_hard_links,
+        ..DISK_RENAMES
+    };
+    assert_eq!(
+        rename_noreplace_with(&a, &c, &ops).unwrap_err().kind,
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&c).unwrap(), b"C");
+    rename_noreplace_with(&a, &b, &ops).unwrap();
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(&b).unwrap(), b"A");
+}
+
+#[test]
+fn without_the_no_replace_rename_a_file_moves_by_hard_link_not_by_plain_rename() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "A").unwrap();
+    let ops = Renames {
+        noreplace: no_flag,
+        plain: plain_rename_refused,
+        ..DISK_RENAMES
+    };
+    rename_noreplace_with(&a, &b, &ops).unwrap();
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(&b).unwrap(), b"A");
+}
+
+#[test]
+fn a_name_the_hard_link_found_taken_is_reported_taken() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "A").unwrap();
+    let ops = Renames {
+        noreplace: no_flag,
+        link: name_taken,
+        plain: plain_rename_refused,
+    };
+    assert_eq!(
+        rename_noreplace_with(&a, &b, &ops).unwrap_err().kind,
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&a).unwrap(), b"A");
+}
+
+struct Interrupted<'a> {
+    first: bool,
+    data: &'a [u8],
+}
+
+impl std::io::Read for Interrupted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if std::mem::take(&mut self.first) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let n = self.data.len().min(buf.len());
+        buf[..n].copy_from_slice(&self.data[..n]);
+        self.data = &self.data[n..];
+        Ok(n)
+    }
+}
+
+#[test]
+fn hashing_goes_on_after_an_interrupted_read() {
+    let reader = Interrupted {
+        first: true,
+        data: b"abc",
+    };
+    let sum = hash_reader::<sha2::Sha256>(reader, &Stop::default()).unwrap();
+    assert_eq!(sum, <sha2::Sha256 as sha2::Digest>::digest(b"abc").to_vec());
+}
+
+#[test]
+fn a_read_goes_on_after_an_interrupted_read() {
+    let mut reader = Interrupted {
+        first: true,
+        data: b"abc",
+    };
+    let got = read_retrying(8, |buf| std::io::Read::read(&mut reader, buf)).unwrap();
+    assert_eq!(got, b"abc");
+}
+
+#[test]
+fn an_instant_copy_is_tried_only_for_a_copy_from_the_start() {
+    assert!(copy::from_the_start(0, 0));
+    assert!(!copy::from_the_start(5, 0));
+    assert!(!copy::from_the_start(0, 5));
+}
+
+#[test]
+fn a_buffered_copy_goes_on_after_an_interrupted_read() {
+    let d = tempfile::tempdir().unwrap();
+    let out = File::create(d.path().join("out")).unwrap();
+    let reader = Interrupted {
+        first: true,
+        data: b"abc",
+    };
+    let copied = copy::copy_buffered(reader, &out, &mut |_| Ok(())).unwrap();
+    assert_eq!(copied, 3);
+    assert_eq!(std::fs::read(d.path().join("out")).unwrap(), b"abc");
 }
