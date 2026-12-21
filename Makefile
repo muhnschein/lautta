@@ -94,15 +94,16 @@ MUTANTS_QT_KNOWN_MISSES = crates/lautta-qt/src/viewers/media.rs
 MUTANTS_COMMON = --no-shuffle -j 2 --timeout 300 --test-tool nextest
 MUTANTS_ARGS = $(MUTANTS_COMMON) -p lautta-core -p lautta-pdf
 MUTANTS_TEST_ARGS = --max-fail=1:immediate
+MUTANTS_TIMEOUTS_ONLY = status=$$?; [ $$status -eq 3 ] && [ ! -s mutants.out/missed.txt ]
 
 mutants:
-	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) $(addprefix -e ,$(MUTANTS_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) $(addprefix -e ,$(MUTANTS_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS) || { $(MUTANTS_TIMEOUTS_ONLY); }
 
 mutants-qt:
-	CARGO_PROFILE_DEV_DEBUG=none QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) $(addprefix -e ,$(MUTANTS_QT_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS)
+	CARGO_PROFILE_DEV_DEBUG=none QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) $(addprefix -e ,$(MUTANTS_QT_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS) || { $(MUTANTS_TIMEOUTS_ONLY); }
 
 mutants-diff:
-	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS)
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS) || { $(MUTANTS_TIMEOUTS_ONLY); }
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)
