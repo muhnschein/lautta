@@ -83,8 +83,12 @@ pub fn copy_fd(
     Ok(done + rest)
 }
 
+pub fn from_the_start(base: u64, offset: u64) -> bool {
+    base == 0 && offset == 0
+}
+
 pub fn copy_buffered(
-    mut src: &File,
+    mut src: impl Read,
     mut dst: &File,
     progress: &mut dyn FnMut(u64) -> io::Result<()>,
 ) -> io::Result<u64> {
