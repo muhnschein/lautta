@@ -436,6 +436,120 @@ mod tests {
         File::open(path).unwrap()
     }
 
+    fn written(dir: &std::path::Path, methods: Vec<sevenz_rust2::EncoderConfiguration>) -> File {
+        let path = dir.join("w.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        w.set_content_methods(methods);
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("a.txt"), Some(&b"alpha"[..]))
+            .unwrap();
+        w.finish().unwrap();
+        File::open(path).unwrap()
+    }
+
+    fn lzma(dictionary: u32) -> Vec<sevenz_rust2::EncoderConfiguration> {
+        let mut o = sevenz_rust2::encoder_options::LzmaOptions::from_level(1);
+        o.set_dictionary_size(dictionary);
+        vec![o.into()]
+    }
+
+    fn index_kind(file: File, password: Option<&str>) -> Option<ErrorKind> {
+        let pw = password.and_then(Password::new);
+        index(file, pw.as_ref(), 100, &AtomicBool::new(false))
+            .err()
+            .map(|e| e.kind)
+    }
+
+    #[test]
+    fn index_headers_may_take_256_mib() {
+        assert_eq!(HEADER_MEMORY_KIB, 256 * 1024);
+    }
+
+    #[test]
+    fn plain_lzma_needing_more_memory_than_allowed_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            index_kind(written(dir.path(), lzma(768 << 20)), None),
+            Some(ErrorKind::TooMuchMemory)
+        );
+        assert_eq!(index_kind(written(dir.path(), lzma(32 << 20)), None), None);
+    }
+
+    #[test]
+    fn a_wrong_password_is_refused_even_when_names_are_readable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locked.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        w.set_content_methods(vec![
+            sevenz_rust2::encoder_options::AesEncoderOptions::new("pw".into()).into(),
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into(),
+        ]);
+        w.set_encrypt_header(false);
+        w.push_archive_entry::<&[u8]>(sevenz_rust2::ArchiveEntry::new_directory("d"), None)
+            .unwrap();
+        w.push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("d/a.txt"),
+            Some(&b"alpha"[..]),
+        )
+        .unwrap();
+        w.finish().unwrap();
+        let locked = || File::open(&path).unwrap();
+        assert_eq!(index_kind(locked(), Some("pw")), None);
+        assert_eq!(
+            index_kind(locked(), Some("not it")),
+            Some(ErrorKind::WrongPassword)
+        );
+    }
+
+    #[test]
+    fn a_locked_solid_7z_damaged_past_its_first_entry_opens_with_the_right_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("damaged.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        w.set_content_methods(vec![
+            sevenz_rust2::encoder_options::AesEncoderOptions::new("pw".into()).into(),
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into(),
+        ]);
+        let noise = |len: usize, mut seed: u64| -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    (seed >> 24) as u8
+                })
+                .collect()
+        };
+        let (first, second) = (noise(8_000, 1), noise(200_000, 2));
+        w.push_archive_entries(
+            vec![
+                sevenz_rust2::ArchiveEntry::new_file("first"),
+                sevenz_rust2::ArchiveEntry::new_file("second"),
+            ],
+            vec![first.as_slice().into(), second.as_slice().into()],
+        )
+        .unwrap();
+        w.finish().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[32 + 150_000] ^= 0xFF;
+        std::fs::write(&path, &bytes).unwrap();
+        let pw = Password::new("pw");
+        let (entries, locked) = index(
+            File::open(&path).unwrap(),
+            pw.as_ref(),
+            100,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(locked);
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[test]
+    fn unpacking_may_use_every_core() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        assert_eq!(threads() as usize, cores);
+    }
+
     struct Failing(io::ErrorKind);
 
     impl Write for Failing {

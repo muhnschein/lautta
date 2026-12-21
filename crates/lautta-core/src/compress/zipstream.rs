@@ -434,6 +434,35 @@ mod tests {
     }
 
     #[test]
+    fn dos_dates_across_the_whole_range() {
+        let dos = |secs: u64| dos_datetime(SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
+        let at = |y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16| {
+            (((y - 1980) << 9) | (mo << 5) | d, (h << 11) | (mi << 5) | (s / 2))
+        };
+        assert_eq!(dos(328_350_896), at(1980, 5, 28, 8, 34, 56));
+        assert_eq!(dos(920_246_398), at(1999, 2, 28, 23, 59, 58));
+        assert_eq!(dos(951_825_600), at(2000, 2, 29, 12, 0, 0));
+        assert_eq!(dos(4_103_677_810), at(2100, 1, 15, 6, 30, 10));
+        assert_eq!(dos(4_107_542_400), at(2100, 3, 1, 0, 0, 0));
+        assert_eq!(dos(4_354_819_198), at(2107, 12, 31, 23, 59, 58));
+        assert_eq!(dos(171_590_400), ((1 << 5) | 1, 0), "1975 clamps");
+    }
+
+    fn end_record_of(start: u64, size: u64) -> Vec<u8> {
+        let mut zip = ZipStream::new(Vec::new(), 6, None);
+        zip.end_of_directory(start, size).unwrap();
+        zip.out.inner
+    }
+
+    #[test]
+    fn a_directory_starting_or_reaching_past_4_gib_gets_a_zip64_end_record() {
+        let zip64 = EOCD64_SIG.to_le_bytes();
+        assert_eq!(end_record_of(5 << 30, 100)[..4], zip64);
+        assert_eq!(end_record_of(100, 5 << 30)[..4], zip64);
+        assert_eq!(end_record_of(100, 100)[..4], EOCD_SIG.to_le_bytes());
+    }
+
+    #[test]
     fn civil_dates() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(19_787), (2024, 3, 5));

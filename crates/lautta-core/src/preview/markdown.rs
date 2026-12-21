@@ -1762,6 +1762,11 @@ mod tests {
         let cut = |t, max| pieces(t, max).collect::<Vec<_>>();
         assert_eq!(cut("aaaa\u{a0}bbbbbb", 9), ["aaaa\u{a0}", "bbbbbb"]);
         assert_eq!(cut("aaaaa\u{3000}bbbbbb", 10), ["aaaaa\u{3000}", "bbbbbb"]);
+        assert_eq!(
+            cut("aaaa\u{3000}bbbbbbbbb", 10),
+            ["aaaa\u{3000}bbb", "bbbbbb"],
+            "a space that starts in the first half is not a cut point"
+        );
         for text in ["word\u{a0}".repeat(3000), "\u{4e2d}\u{6587}\u{3000}".repeat(3000)] {
             let cut: Vec<&str> = pieces(&text, BLOCK_BYTES).collect();
             assert!(cut.len() > 1, "text longer than a block is cut");

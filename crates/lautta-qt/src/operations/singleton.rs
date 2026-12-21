@@ -380,26 +380,24 @@ impl Operations {
     }
 
     fn progress_sink(&self, job: i32) -> lautta_core::provider::ProgressSink {
+        let started = Instant::now();
+        self.progress_sink_with(job, move || {
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        })
+    }
+
+    fn progress_sink_with(
+        &self,
+        job: i32,
+        elapsed_ms: impl Fn() -> u64 + Send + Sync + 'static,
+    ) -> lautta_core::provider::ProgressSink {
         let me = QPointer::from(self);
         let deliver = qmetaobject::queued_callback(move |(done, total): (i64, i64)| {
             if let Some(p) = me.as_pinned() {
                 p.borrow().jobProgress(job, done, total);
             }
         });
-        let started = Instant::now();
-        let last = AtomicU64::new(0);
-        Arc::new(move |done, total| {
-            let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            let interval = u64::try_from(PROGRESS_INTERVAL.as_millis()).unwrap_or(250);
-            if now.saturating_sub(last.load(Ordering::Relaxed)) < interval {
-                return;
-            }
-            last.store(now, Ordering::Relaxed);
-            deliver((
-                i64::try_from(done).unwrap_or(i64::MAX),
-                total.and_then(|t| i64::try_from(t).ok()).unwrap_or(-1),
-            ));
-        })
+        paced_progress(elapsed_ms, deliver)
     }
 
     fn cancelJob(&self, job_id: i32) {
@@ -544,9 +542,29 @@ fn came_from(e: &Error, sources: &[Uri]) -> bool {
         .is_some_and(|s| sources.iter().any(|src| s.is_inside(src)))
 }
 
+fn paced_progress(
+    elapsed_ms: impl Fn() -> u64 + Send + Sync + 'static,
+    deliver: impl Fn((i64, i64)) + Send + Sync + 'static,
+) -> lautta_core::provider::ProgressSink {
+    let interval = u64::try_from(PROGRESS_INTERVAL.as_millis()).unwrap_or(250);
+    let last = AtomicU64::new(0);
+    Arc::new(move |done, total| {
+        let now = elapsed_ms();
+        if now.saturating_sub(last.load(Ordering::Relaxed)) < interval {
+            return;
+        }
+        last.store(now, Ordering::Relaxed);
+        deliver((
+            i64::try_from(done).unwrap_or(i64::MAX),
+            total.and_then(|t| i64::try_from(t).ok()).unwrap_or(-1),
+        ));
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cpp::cpp;
 
     #[test]
     fn a_compress_failure_is_about_reading_only_when_it_names_a_chosen_item_or_something_inside_one() {
@@ -565,6 +583,83 @@ mod tests {
         assert!(!about(Some("lautta://user-documents/c471.zip")));
         assert!(!about(Some("lautta://user-downloads/c471/b.txt")));
         assert!(!about(None));
+    }
+
+    cpp! {{
+        #include <QtCore/QCoreApplication>
+        #include <QtCore/QEventLoop>
+        #include <QtQml/QQmlComponent>
+        #include <QtQml/QQmlContext>
+        #include <QtQml/QQmlEngine>
+    }}
+
+    fn listen_in_qml(source: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
+        cpp!(unsafe [source as "QObject *"] -> *mut std::ffi::c_void as "QObject *" {
+            static int count = 1;
+            static char arg0[] = "operations";
+            static char *args[] = {arg0, nullptr};
+            if (QCoreApplication::instance() == nullptr) {
+                new QCoreApplication(count, args);
+            }
+            static QQmlEngine *engine = new QQmlEngine;
+            QQmlComponent component(engine);
+            component.setData("import QtQml 2.2\n"
+                              "QtObject {\n"
+                              "    property QtObject source\n"
+                              "    property string got: \"\"\n"
+                              "    Component.onCompleted: source.jobProgress.connect(function (job, done, total) {\n"
+                              "        got += job + \",\" + done + \",\" + total + \";\"\n"
+                              "    })\n"
+                              "}\n", QUrl());
+            QObject *listener = component.beginCreate(engine->rootContext());
+            listener->setProperty("source", QVariant::fromValue(source));
+            component.completeCreate();
+            return listener;
+        })
+    }
+
+    fn heard(listener: *mut std::ffi::c_void) -> String {
+        cpp!(unsafe [listener as "QObject *"] -> QString as "QString" {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            return listener->property("got").toString();
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn progress_reaches_qml_as_job_bytes_and_total() {
+        own_process!();
+        let ops = QObjectBox::new(Operations::default());
+        let ops = ops.pinned();
+        let listener = listen_in_qml(ops.get_or_create_cpp_object());
+        let sink = ops.borrow().progress_sink_with(7, || 250);
+        sink(3, None);
+        crate::wait::eventually_blocking("progress heard", || !heard(listener).is_empty());
+        assert_eq!(heard(listener), "7,3,-1;");
+    }
+
+    #[test]
+    fn progress_comes_once_per_interval_and_an_unknown_total_is_minus_one() {
+        let now = Arc::new(AtomicU64::new(0));
+        let got = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = {
+            let now = now.clone();
+            let got = got.clone();
+            paced_progress(
+                move || now.load(Ordering::SeqCst),
+                move |v| got.lock().unwrap().push(v),
+            )
+        };
+        let at = |ms: u64, done: u64, total: Option<u64>| {
+            now.store(ms, Ordering::SeqCst);
+            sink(done, total);
+        };
+        at(0, 1, None);
+        at(249, 2, None);
+        at(250, 3, None);
+        at(499, 4, Some(10));
+        at(500, 5, Some(10));
+        assert_eq!(*got.lock().unwrap(), [(3, -1), (5, 10)]);
     }
 
     #[test]

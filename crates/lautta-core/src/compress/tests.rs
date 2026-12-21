@@ -4,7 +4,7 @@ use super::zipstream::ZipStream;
 use super::*;
 use crate::provider::archive::ArchiveFormat;
 use crate::provider::memory::MemoryProvider;
-use crate::provider::{list_all, read_all, StaticResolver};
+use crate::provider::{list_all, read_all, ReadHandle, StaticResolver};
 use crate::room::Room;
 use std::sync::Mutex;
 
@@ -1024,4 +1024,294 @@ async fn a_loop_back_into_the_folder_the_archive_goes_to_leaves_out_the_archive_
         .collect();
     assert_eq!(names, ["x/", "x/f"]);
     assert_eq!(stats.skipped, 1);
+}
+
+fn zip_of(metas: &[(EntryMeta, Vec<u8>)]) -> Vec<u8> {
+    let sink = SharedBuf::default();
+    let mut w: Box<dyn MemberWriter> = Box::new(ZipStream::new(sink.clone(), 6, None));
+    for (meta, data) in metas {
+        w.member(meta, &mut io::Cursor::new(data.clone())).unwrap();
+    }
+    w.finish().unwrap();
+    sink.bytes()
+}
+
+fn file_meta(name: &str, secs: u64) -> EntryMeta {
+    EntryMeta {
+        path: name.as_bytes().to_vec(),
+        kind: Kind::File,
+        size: None,
+        mtime: Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+        mode: None,
+        link: None,
+    }
+}
+
+#[test]
+fn streamed_zip_members_say_their_sizes_follow_the_data() {
+    let bytes = zip_of(&[(file_meta("a.txt", 1_700_000_000), b"first member".to_vec())]);
+    assert_eq!(&bytes[..4], b"PK\x03\x04");
+    let flags = u16::from_le_bytes([bytes[6], bytes[7]]);
+    assert_eq!(flags, 0x0808, "data descriptor and UTF-8 name");
+}
+
+#[tokio::test]
+async fn zip_members_keep_their_time_to_the_second() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bytes = zip_of(&[(file_meta("odd.txt", 1_700_000_001), b"x".to_vec())]);
+    let p = reopen("t.zip", &bytes, tmp.path()).await;
+    let e = p.stat(&vp("odd.txt"), true, Lane::Interactive).await.unwrap();
+    assert_eq!(
+        e.modified,
+        Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_001))
+    );
+}
+
+#[tokio::test]
+async fn a_zip_of_65535_members_opens() {
+    let dir = |i: usize| EntryMeta {
+        path: format!("d{i}").into_bytes(),
+        kind: Kind::Dir,
+        size: None,
+        mtime: None,
+        mode: None,
+        link: None,
+    };
+    let metas: Vec<(EntryMeta, Vec<u8>)> = (0..0xFFFF).map(|i| (dir(i), Vec::new())).collect();
+    let bytes = zip_of(&metas);
+    assert_eq!(
+        zip::ZipArchive::new(io::Cursor::new(bytes.clone()))
+            .unwrap()
+            .len(),
+        0xFFFF
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let p = reopen("many.zip", &bytes, tmp.path()).await;
+    let last = p.stat(&vp("d65534"), true, Lane::Interactive).await.unwrap();
+    assert_eq!(last.kind, Kind::Dir);
+}
+
+#[tokio::test]
+async fn tar_keeps_modes_and_counts_what_it_leaves_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::write(src.join("f.txt"), b"data").unwrap();
+    std::fs::create_dir(src.join("d")).unwrap();
+    std::fs::set_permissions(
+        src.join("f.txt"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o640),
+    )
+    .unwrap();
+    std::fs::set_permissions(src.join("d"), std::os::unix::fs::PermissionsExt::from_mode(0o750)).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        src.join("fifo"),
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    let local = crate::provider::local::LocalProvider::new(tmp.path().to_path_buf());
+    let resolver = StaticResolver::default().with("loc", Arc::new(local));
+    let sink = SharedBuf::default();
+    let stats = compress(
+        &resolver,
+        &[uri("loc", "src")],
+        sink.clone(),
+        &CompressOptions::new(ArchiveKind::TarGz),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stats.skipped, 1);
+    let bytes = sink.bytes();
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes.as_slice()));
+    let mut modes: Vec<(String, u32)> = archive
+        .entries()
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.path().unwrap().to_string_lossy().into_owned(),
+                e.header().mode().unwrap(),
+            )
+        })
+        .collect();
+    modes.sort();
+    assert_eq!(
+        modes,
+        [
+            ("src".to_owned(), 0o755),
+            ("src/d".to_owned(), 0o750),
+            ("src/f.txt".to_owned(), 0o640)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn compress_reads_and_reports_in_256_kib_steps() {
+    let f = fixture();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut opts = CompressOptions::new(ArchiveKind::Zip);
+    opts.progress = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |done, _| seen.lock().unwrap().push(done))
+    };
+    compress(
+        &f.resolver,
+        &[uri("mem", "proj/data/big.bin")],
+        SharedBuf::default(),
+        &opts,
+    )
+    .await
+    .unwrap();
+    let mut steps = seen.lock().unwrap().clone();
+    steps.dedup();
+    assert_eq!(steps, [262_144, 524_288, 700_000]);
+}
+
+struct Unsized(MemoryProvider);
+
+struct UnsizedHandle(Box<dyn ReadHandle>);
+
+#[async_trait::async_trait]
+impl ReadHandle for UnsizedHandle {
+    fn size(&self) -> Option<u64> {
+        None
+    }
+
+    async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+        self.0.read_at(offset, max).await
+    }
+}
+
+fn without_size(mut e: Entry) -> Entry {
+    e.size = None;
+    e
+}
+
+#[async_trait::async_trait]
+impl Provider for Unsized {
+    fn capabilities(&self) -> crate::entry::Capabilities {
+        self.0.capabilities()
+    }
+
+    async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
+        let (tx, mut rx) = mpsc::channel(4);
+        let inner = self.0.list(dir, lane, tx);
+        let forward = async {
+            while let Some(batch) = rx.recv().await {
+                let _ = out.send(batch.into_iter().map(without_size).collect()).await;
+            }
+        };
+        let (res, ()) = tokio::join!(inner, forward);
+        res
+    }
+
+    async fn stat(&self, path: &VPath, follow: bool, lane: Lane) -> Result<Entry> {
+        self.0.stat(path, follow, lane).await.map(without_size)
+    }
+
+    async fn read_link(&self, path: &VPath) -> Result<Vec<u8>> {
+        self.0.read_link(path).await
+    }
+
+    async fn make_dir(&self, path: &VPath, exclusive: bool) -> Result<()> {
+        self.0.make_dir(path, exclusive).await
+    }
+
+    async fn make_file(&self, path: &VPath) -> Result<()> {
+        self.0.make_file(path).await
+    }
+
+    async fn remove_file(&self, path: &VPath) -> Result<()> {
+        self.0.remove_file(path).await
+    }
+
+    async fn remove_dir(&self, path: &VPath) -> Result<()> {
+        self.0.remove_dir(path).await
+    }
+
+    async fn rename(&self, from: &VPath, to: &VPath, mode: crate::provider::RenameMode) -> Result<()> {
+        self.0.rename(from, to, mode).await
+    }
+
+    async fn set_attributes(&self, path: &VPath, changes: crate::provider::AttributeChanges) -> Result<()> {
+        self.0.set_attributes(path, changes).await
+    }
+
+    async fn make_symlink(&self, target: &[u8], link: &VPath) -> Result<()> {
+        self.0.make_symlink(target, link).await
+    }
+
+    async fn make_hardlink(&self, existing: &VPath, new_path: &VPath) -> Result<()> {
+        self.0.make_hardlink(existing, new_path).await
+    }
+
+    async fn open_read(&self, path: &VPath, lane: Lane) -> Result<Box<dyn ReadHandle>> {
+        let h = self.0.open_read(path, lane).await?;
+        Ok(Box::new(UnsizedHandle(h)))
+    }
+
+    async fn upload_from(
+        &self,
+        src: std::os::fd::OwnedFd,
+        dst: &VPath,
+        opts: crate::provider::WriteOptions,
+        progress: ProgressSink,
+    ) -> Result<()> {
+        self.0.upload_from(src, dst, opts, progress).await
+    }
+
+    async fn download_into(
+        &self,
+        src: &VPath,
+        dst: std::os::fd::OwnedFd,
+        opts: crate::provider::ReadOptions,
+        progress: ProgressSink,
+    ) -> Result<()> {
+        self.0.download_into(src, dst, opts, progress).await
+    }
+
+    async fn server_copy(
+        &self,
+        from: &VPath,
+        to: &VPath,
+        opts: crate::provider::CopyOptions,
+        progress: ProgressSink,
+    ) -> Result<()> {
+        self.0.server_copy(from, to, opts, progress).await
+    }
+
+    async fn checksum(&self, path: &VPath, algorithm: &str) -> Result<Vec<u8>> {
+        self.0.checksum(path, algorithm).await
+    }
+
+    async fn space(&self, dir: &VPath) -> Result<crate::provider::SpaceInfo> {
+        self.0.space(dir).await
+    }
+}
+
+async fn tar_of_unsized(len: u64) -> Result<Vec<(String, tar::EntryType, Vec<u8>, Option<String>)>> {
+    let mem = MemoryProvider::default();
+    mem.add_file("f.bin", &vec![0u8; usize::try_from(len).unwrap()], 0);
+    let resolver = StaticResolver::default().with("u", Arc::new(Unsized(mem)));
+    let sink = SharedBuf::default();
+    let mut opts = CompressOptions::new(ArchiveKind::TarGz);
+    opts.level = 1;
+    compress(&resolver, &[uri("u", "f.bin")], sink.clone(), &opts).await?;
+    Ok(tar_members(&sink.bytes()))
+}
+
+#[tokio::test]
+async fn tar_takes_a_file_of_unknown_size_up_to_64_mib() {
+    let members = tar_of_unsized(64 << 20).await.unwrap();
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].2.len(), 64 << 20);
+}
+
+#[tokio::test]
+async fn tar_refuses_a_file_of_unknown_size_over_64_mib() {
+    let err = tar_of_unsized((64 << 20) + 1).await.err().map(|e| e.kind);
+    assert_eq!(err, Some(ErrorKind::Unsupported));
 }

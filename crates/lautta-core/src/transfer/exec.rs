@@ -988,6 +988,286 @@ mod tests {
     }
 
     #[test]
+    fn a_side_that_names_no_algorithms_is_taken_to_know_sha256() {
+        let silent = Capabilities::with(&[cap::CHECKSUMS]);
+        let mut md5_only = silent.clone();
+        md5_only.checksum_algorithms = vec!["md5".into()];
+        assert_eq!(common_algorithm(&silent, &md5_only).as_deref(), Some("sha256"));
+        assert_eq!(common_algorithm(&md5_only, &silent).as_deref(), Some("sha256"));
+    }
+
+    #[tokio::test]
+    async fn removing_what_is_already_gone_is_fine_but_other_failures_are_not() {
+        let p = MemoryProvider::default();
+        remove_if_exists(&p, &vp("none")).await.unwrap();
+        p.add_file("f", b"x", 1);
+        p.fail_next("remove_file", "f", Error::kind(ErrorKind::PermissionDenied));
+        assert_eq!(
+            remove_if_exists(&p, &vp("f")).await.unwrap_err().kind,
+            ErrorKind::PermissionDenied
+        );
+        assert!(p.exists("f"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_look_at_a_readable_destination_is_an_error() {
+        let src = MemoryProvider::default();
+        let dst = MemoryProvider::default();
+        dst.fail_next("stat", "f", Error::kind(ErrorKind::PermissionDenied));
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        match stat_dst(&e, &vp("f")).await {
+            Err(Some(err)) => assert_eq!(err.kind, ErrorKind::PermissionDenied),
+            other => panic!("{other:?}"),
+        }
+        dst.fail_next("stat", "f", Error::kind(ErrorKind::Io));
+        match stat_dst(&e, &vp("f")).await {
+            Err(Some(err)) => assert_eq!(err.kind, ErrorKind::Io),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_look_at_a_drop_box_hides_what_is_there() {
+        let src = MemoryProvider::default();
+        let dst = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::NO_READ]));
+        dst.fail_next("stat", "f", Error::kind(ErrorKind::PermissionDenied));
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        assert!(matches!(stat_dst(&e, &vp("f")).await, Err(None)));
+    }
+
+    #[tokio::test]
+    async fn a_move_in_one_place_whose_rename_is_refused_fails_and_copies_nothing() {
+        let p = MemoryProvider::default();
+        p.add_file("a", b"data", 1);
+        p.fail_next("rename", "a", Error::kind(ErrorKind::PermissionDenied));
+        let e = env(&p, &p, true, OperationKind::Move);
+        let err = run_item(&e, &job(item("a", "b", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::PermissionDenied);
+        assert!(p.exists("a"));
+        assert!(!p.exists("b"));
+        assert!(!p.calls().iter().any(|c| c.starts_with("server_copy")));
+    }
+
+    fn atomic_server() -> MemoryProvider {
+        MemoryProvider::new(Capabilities::with(&[
+            cap::WRITE,
+            cap::ATOMIC_PUT,
+            cap::SERVER_COPY,
+        ]))
+    }
+
+    #[tokio::test]
+    async fn a_twin_that_appears_during_a_direct_server_copy_is_asked_about() {
+        let p = atomic_server();
+        p.add_file("a", b"data", 1);
+        let twin = p.clone();
+        p.call_on_next("server_copy", "a", move || twin.add_file("b", b"other", 2));
+        let e = env(&p, &p, true, OperationKind::Copy);
+        let out = run_item(&e, &job(item("a", "b", Kind::File, 4))).await.unwrap();
+        assert!(matches!(out, Outcome::Ask(_)), "{out:?}");
+        assert_eq!(p.read_file("b").unwrap(), b"other");
+    }
+
+    #[tokio::test]
+    async fn a_direct_server_copy_replaces_when_told_to() {
+        let p = atomic_server();
+        p.add_file("a", b"data", 1);
+        p.add_file("b", b"other", 2);
+        let e = env(&p, &p, true, OperationKind::Copy);
+        let mut it = item("a", "b", Kind::File, 4);
+        it.resolution = Some(ConflictChoice::Replace);
+        assert_eq!(run_item(&e, &job(it)).await.unwrap(), Outcome::Done);
+        assert_eq!(p.read_file("b").unwrap(), b"data");
+    }
+
+    #[test]
+    fn modes_are_kept_only_where_both_sides_have_them() {
+        let with = MemoryProvider::default();
+        let without = plain();
+        let mut src = Entry::new(b"f", Kind::File);
+        src.mode = Some(0o600);
+        for (a, b) in [(&with, &without), (&without, &with)] {
+            let mut e = env(a, b, false, OperationKind::Copy);
+            e.options.preserve_mode = true;
+            assert_eq!(wanted_mode(&e, &src), None);
+        }
+        let mut e = env(&with, &with, false, OperationKind::Copy);
+        e.options.preserve_mode = true;
+        assert_eq!(wanted_mode(&e, &src), Some(0o600));
+    }
+
+    #[tokio::test]
+    async fn a_checksum_one_side_cannot_make_for_this_file_skips_the_check() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        src.fail_next("checksum", "a", Error::kind(ErrorKind::Unsupported));
+        let e = env(&src, &dst, false, OperationKind::Move);
+        assert_eq!(
+            run_item(&e, &job(item("a", "a", Kind::File, 4))).await.unwrap(),
+            Outcome::Done
+        );
+        assert!(!src.exists("a"));
+    }
+
+    fn dated(ms: i64) -> Entry {
+        let mut e = Entry::new(b"f", Kind::File);
+        e.modified = Some(ms_to_system_time(ms));
+        e
+    }
+
+    #[tokio::test]
+    async fn a_written_file_gets_the_source_date_it_lacks() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        dst.add_file("f", b"x", 1000);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let plan = item("f", "f", Kind::File, 1);
+        apply_attributes(&e, &vp("f"), &dated(1000), &plan, &dated(7000))
+            .await
+            .unwrap();
+        let now = dst.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
+        assert_eq!(now.modified_ms(), Some(7000));
+    }
+
+    #[tokio::test]
+    async fn a_written_file_that_has_the_source_date_is_left_alone() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        dst.add_file("f", b"x", 7000);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let plan = item("f", "f", Kind::File, 1);
+        apply_attributes(&e, &vp("f"), &dated(7000), &plan, &dated(7000))
+            .await
+            .unwrap();
+        assert!(!dst.calls().iter().any(|c| c.starts_with("set_attributes")));
+    }
+
+    #[tokio::test]
+    async fn a_written_file_gets_the_source_mode_it_lacks() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        dst.add_file("f", b"x", 7000);
+        let mut e = env(&src, &dst, false, OperationKind::Copy);
+        e.options.preserve_mode = true;
+        let plan = item("f", "f", Kind::File, 1);
+        let mut got = dated(7000);
+        got.mode = Some(0o644);
+        let mut from = dated(7000);
+        from.mode = Some(0o600);
+        apply_attributes(&e, &vp("f"), &got, &plan, &from).await.unwrap();
+        let now = dst.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
+        assert_eq!(now.mode, Some(0o600));
+        dst.clear_calls();
+        from.mode = Some(0o644);
+        apply_attributes(&e, &vp("f"), &got, &plan, &from).await.unwrap();
+        assert!(!dst.calls().iter().any(|c| c.starts_with("set_attributes")));
+    }
+
+    #[tokio::test]
+    async fn dates_a_destination_refuses_are_let_go_but_other_failures_are_not() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        dst.add_file("f", b"x", 1000);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let plan = item("f", "f", Kind::File, 1);
+        for (kind, fails) in [
+            (ErrorKind::Unsupported, false),
+            (ErrorKind::PermissionDenied, false),
+            (ErrorKind::Io, true),
+        ] {
+            dst.fail_next("set_attributes", "f", Error::kind(kind));
+            let r = apply_attributes(&e, &vp("f"), &dated(1000), &plan, &dated(7000)).await;
+            assert_eq!(r.map_err(|e| e.kind).err(), fails.then_some(kind), "{kind:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_check_that_fails_on_the_way_keeps_the_partial_file_for_next_time() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 1);
+        let j = job(item("a", "a", Kind::File, 4));
+        let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+        dst.fail_next("checksum", &temp, Error::kind(ErrorKind::ConnectionLost));
+        let e = env(&src, &dst, false, OperationKind::Move);
+        assert_eq!(
+            run_item(&e, &j).await.unwrap_err().kind,
+            ErrorKind::ConnectionLost
+        );
+        assert!(dst.exists(&temp));
+        assert!(src.exists("a"));
+    }
+
+    #[tokio::test]
+    async fn a_twin_that_appears_while_a_folder_is_made_is_asked_about() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_dir("F");
+        let twin = dst.clone();
+        dst.call_on_next("make_dir", "F", move || twin.add_file("F", b"x", 1));
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let out = run_item(&e, &job(item("F", "F", Kind::Dir, 0))).await.unwrap();
+        assert!(matches!(out, Outcome::Ask(_)), "{out:?}");
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_cannot_be_made_fails_even_with_a_twin_in_the_way() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_dir("F");
+        let twin = dst.clone();
+        dst.call_on_next("make_dir", "F", move || twin.add_file("F", b"x", 1));
+        dst.fail_next("make_dir", "F", Error::kind(ErrorKind::Io));
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let err = run_item(&e, &job(item("F", "F", Kind::Dir, 0)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Io);
+    }
+
+    #[tokio::test]
+    async fn a_folder_a_resumed_copy_made_is_finished_even_once_its_source_is_gone() {
+        let (src, dst) = (plain(), plain());
+        dst.add_dir("d/F");
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let mut it = item("F", "d/F", Kind::Dir, 0);
+        it.size = None;
+        assert_eq!(run_item(&e, &resumed(it)).await.unwrap(), Outcome::Done);
+    }
+
+    struct RefusingTrash;
+
+    #[async_trait::async_trait]
+    impl Trasher for RefusingTrash {
+        async fn trash(&self, _uri: &Uri) -> Result<bool> {
+            Err(Error::kind(ErrorKind::PermissionDenied))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_trash_that_refuses_an_item_already_gone_still_reports_it() {
+        let p = MemoryProvider::default();
+        let mut e = env(&p, &p, true, OperationKind::Delete);
+        e.options.trash = true;
+        e.trasher = Some(Arc::new(RefusingTrash));
+        let err = run_item(&e, &job(item("gone", "gone", Kind::File, 1)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::PermissionDenied);
+    }
+
+    #[tokio::test]
+    async fn removing_a_tree_lets_folders_already_gone_go_but_not_refusals() {
+        let p = MemoryProvider::default();
+        p.add_file("d/sub/f", b"x", 1);
+        p.fail_next("remove_dir", "d", Error::kind(ErrorKind::NotFound));
+        remove_tree(&p, &vp("d"), true).await.unwrap();
+        assert!(!p.exists("d/sub"));
+        p.add_file("e/sub/f", b"x", 1);
+        p.fail_next("remove_dir", "e/sub", Error::kind(ErrorKind::PermissionDenied));
+        assert_eq!(
+            remove_tree(&p, &vp("e"), true).await.unwrap_err().kind,
+            ErrorKind::PermissionDenied
+        );
+        assert!(p.exists("e/sub"));
+    }
+
+    #[test]
     fn digest_comparison() {
         assert!(digests_match(b"ab", b"ab").is_ok());
         assert_eq!(digests_match(b"ab", b"ac").unwrap_err().kind, ErrorKind::Io);

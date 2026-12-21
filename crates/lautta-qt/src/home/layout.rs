@@ -391,6 +391,34 @@ impl QAbstractListModel for HomeLayoutModel {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_change_outdates_earlier_reloads_and_holds_reloads_until_stored() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let model = QObjectBox::new(HomeLayoutModel::default());
+        let model = model.pinned();
+        model.borrow_mut().reload();
+        let reloaded = model.borrow().generation;
+        let (release, held) = oneshot::channel::<()>();
+        model.borrow_mut().change(move |_| async move {
+            let _ = held.await;
+            Ok(())
+        });
+        let changed = model.borrow().generation;
+        assert!(
+            changed > reloaded,
+            "a reload started before the change still shows"
+        );
+        model.borrow_mut().reload_when_stored();
+        assert_eq!(
+            model.borrow().generation,
+            changed,
+            "a reload ran before the change was stored"
+        );
+        drop(release);
+    }
+
     fn row(section: &'static str, kind: &'static str, item: &str) -> LayoutRow {
         LayoutRow {
             section,
@@ -403,6 +431,7 @@ mod tests {
 
     #[test]
     fn rows_know_their_place_and_whether_they_move() {
+        own_process!();
         let rows = [
             row("favourites", "favourite", "1"),
             row("device", "folder", "a"),
@@ -454,6 +483,7 @@ mod tests {
 
     #[test]
     fn a_section_switch_leads_its_section_and_takes_no_place() {
+        own_process!();
         let (no, yes) = (Cell::Bool(false), Cell::Bool(true));
         let rows = [
             row("device", "folder", "a"),
@@ -484,6 +514,7 @@ mod tests {
 
     #[test]
     fn a_carried_row_stops_below_the_switch() {
+        own_process!();
         let rows = cells(&[
             switch("servers"),
             row("servers", "account", "nv-account:1"),
@@ -499,12 +530,14 @@ mod tests {
 
     #[test]
     fn no_role_hides_the_delegate_index() {
+        own_process!();
         assert!(!COLUMNS.contains(&"index") && !COLUMNS.contains(&"model"));
         assert_eq!(COLUMNS[5], "place", "placeAt reads this column");
     }
 
     #[test]
     fn rows_are_looked_up_by_list_row() {
+        own_process!();
         let model = HomeLayoutModel {
             rows: cells(&[row("device", "folder", "a"), row("device", "folder", "b")]),
             ..HomeLayoutModel::default()
@@ -522,6 +555,7 @@ mod tests {
 
     #[test]
     fn a_source_change_waits_for_a_change_of_the_users_own() {
+        own_process!();
         let mut model = HomeLayoutModel {
             pending: 1,
             ..HomeLayoutModel::default()
@@ -562,6 +596,7 @@ mod tests {
 
     #[test]
     fn a_switch_changes_its_row_only() {
+        own_process!();
         assert_eq!(steps_of("abc", "aBc"), [Step::Change(1)]);
         assert_eq!(steps_of("aBc", "abc"), [Step::Change(1)]);
         assert!(steps_of("abc", "abc").is_empty());
@@ -569,6 +604,7 @@ mod tests {
 
     #[test]
     fn a_dragged_row_is_one_move() {
+        own_process!();
         assert_eq!(steps_of("abcd", "bcda"), [Step::Move { from: 0, to: 3 }]);
         assert_eq!(steps_of("abcd", "dabc"), [Step::Move { from: 3, to: 0 }]);
         assert_eq!(steps_of("abcd", "acbd"), [Step::Move { from: 1, to: 2 }]);
@@ -580,6 +616,7 @@ mod tests {
 
     #[test]
     fn rows_come_and_go_where_they_are() {
+        own_process!();
         assert_eq!(steps_of("abc", "ac"), [Step::Remove(1)]);
         assert_eq!(steps_of("abc", "abxc"), [Step::Insert(2)]);
         assert_eq!(
@@ -591,6 +628,7 @@ mod tests {
 
     #[test]
     fn every_change_ends_in_the_new_rows() {
+        own_process!();
         let words = [
             "", "a", "ab", "ba", "abc", "cab", "bca", "abcd", "dcba", "badc", "cdab", "aBcD",
         ];
@@ -605,6 +643,7 @@ mod tests {
 
     #[test]
     fn rows_that_keep_their_order_do_not_move() {
+        own_process!();
         let moves = |old: &str, new: &str| {
             steps_of(old, new)
                 .iter()
@@ -624,6 +663,7 @@ mod tests {
 
     #[test]
     fn the_longest_run_in_order_stays() {
+        own_process!();
         assert_eq!(in_order(&[3, 0, 1, 2]), [false, true, true, true]);
         assert_eq!(in_order(&[1, 2, 3, 0]), [true, true, true, false]);
         assert_eq!(in_order(&[0, 2, 1, 3]).iter().filter(|s| **s).count(), 3);
@@ -641,6 +681,7 @@ mod tests {
 
     #[test]
     fn a_carried_row_moves_within_its_section_only() {
+        own_process!();
         let rows = [
             cells(&[row("favourites", "favourite", "1")]),
             device("acd"),
@@ -662,6 +703,7 @@ mod tests {
 
     #[test]
     fn places_follow_a_move() {
+        own_process!();
         let mut rows = [cells(&[row("favourites", "favourite", "1")]), device("abcd")].concat();
         apply_step(&mut rows, &[], Step::Move { from: 1, to: 3 });
         renumber(&mut rows, 1, 3, 0);
@@ -680,6 +722,7 @@ mod tests {
 
     #[test]
     fn a_repeated_row_is_replaced_as_a_whole() {
+        own_process!();
         assert_eq!(steps(&named("aa"), &named("a")), None);
         assert_eq!(steps(&named("a"), &named("bb")), None);
         let other_section = vec![vec![Cell::s("android"), Cell::s("folder"), Cell::s("a")]];

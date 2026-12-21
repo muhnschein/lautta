@@ -480,6 +480,76 @@ mod tests {
         assert_eq!(reopened.load(Ordering::SeqCst), 1);
     }
 
+    struct FailOnce {
+        inner: Box<dyn Read + Send>,
+        kind: Option<io::ErrorKind>,
+    }
+
+    impl Read for FailOnce {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.kind.take() {
+                Some(kind) => Err(io::Error::from(kind)),
+                None => self.inner.read(buf),
+            }
+        }
+    }
+
+    fn skip_past_cap_failing_once(kind: io::ErrorKind) -> (Result<Vec<u8>>, Vec<u8>) {
+        let data = entries();
+        let (_d, path, locs, mut spill) = spill_of(&data);
+        spill.cap = locs[5].0 + locs[5].1 - locs[4].0;
+        assert_eq!(read(&mut spill, locs[0], &path, &AtomicUsize::new(0)), data[0]);
+        let inner = std::mem::replace(&mut spill.input, Box::new(io::empty()));
+        spill.input = Box::new(FailOnce {
+            inner,
+            kind: Some(kind),
+        });
+        let got = spill
+            .fetch(
+                locs[4].0,
+                locs[4].1,
+                || Ok(File::open(&path)?),
+                &AtomicBool::new(false),
+            )
+            .map(|(file, at)| {
+                let mut out = vec![0u8; usize::try_from(locs[4].1).unwrap()];
+                file.read_exact_at(&mut out, at).unwrap();
+                out
+            });
+        (got, data[4].clone())
+    }
+
+    #[test]
+    fn an_interrupted_read_while_skipping_past_the_cap_is_retried() {
+        let (got, want) = skip_past_cap_failing_once(io::ErrorKind::Interrupted);
+        assert_eq!(got.unwrap(), want);
+    }
+
+    #[test]
+    fn a_read_error_while_skipping_past_the_cap_fails_the_fetch() {
+        let (got, _) = skip_past_cap_failing_once(io::ErrorKind::BrokenPipe);
+        assert!(got.is_err(), "skipped over a failed read");
+    }
+
+    #[test]
+    fn device_and_pipe_entries_are_listed_as_special() {
+        let mut b = tar::Builder::new(Vec::new());
+        for (name, kind) in [
+            ("fifo", tar::EntryType::Fifo),
+            ("chr", tar::EntryType::Char),
+            ("blk", tar::EntryType::Block),
+        ] {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(kind);
+            h.set_size(0);
+            h.set_cksum();
+            b.append_data(&mut h, name, io::empty()).unwrap();
+        }
+        let entries = index_stream(b.into_inner().unwrap().as_slice(), MAX_ENTRIES).unwrap();
+        let kinds: Vec<Kind> = entries.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, [Kind::Special; 3]);
+    }
+
     #[test]
     fn spill_keeps_256_mib() {
         assert_eq!(SPILL_CAP, 256 << 20);

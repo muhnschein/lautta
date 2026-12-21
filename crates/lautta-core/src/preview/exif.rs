@@ -251,22 +251,26 @@ pub(crate) mod testutil {
         ]
     }
 
-    fn gps_ifd() -> Vec<Entry> {
+    fn gps_ifd(latitude: &[(u32, u32)]) -> Vec<Entry> {
         vec![
             ascii(0x0001, "S"),
-            rationals(0x0002, &[(60, 1), (10, 1), (30, 1)]),
+            rationals(0x0002, latitude),
             ascii(0x0003, "W"),
             rationals(0x0004, &[(24, 1), (56, 1), (24, 1)]),
         ]
     }
 
     pub fn tiff(spec: &Spec) -> Vec<u8> {
+        tiff_with_latitude(spec, &[(60, 1), (10, 1), (30, 1)])
+    }
+
+    fn tiff_with_latitude(spec: &Spec, latitude: &[(u32, u32)]) -> Vec<u8> {
         let len0 = ifd(ifd0(spec, 0, 0), 8, 0).len() as u32;
         let exif_at = 8 + len0;
         let exif_len = ifd(exif_ifd(), exif_at, 0).len() as u32;
         let gps_at = exif_at + exif_len;
         let gps_len = if spec.gps {
-            ifd(gps_ifd(), gps_at, 0).len() as u32
+            ifd(gps_ifd(latitude), gps_at, 0).len() as u32
         } else {
             0
         };
@@ -289,7 +293,7 @@ pub(crate) mod testutil {
         out.extend(ifd(ifd0(spec, exif_at, gps_at), 8, next));
         out.extend(ifd(exif_ifd(), exif_at, 0));
         if spec.gps {
-            out.extend(ifd(gps_ifd(), gps_at, 0));
+            out.extend(ifd(gps_ifd(latitude), gps_at, 0));
         }
         if let Some(t) = thumb {
             out.extend(ifd(thumb_entries(ifd1_at + ifd1_len), ifd1_at, 0));
@@ -299,11 +303,14 @@ pub(crate) mod testutil {
     }
 
     pub fn app1(spec: &Spec) -> Vec<u8> {
-        let tiff = tiff(spec);
+        segment(&tiff(spec))
+    }
+
+    fn segment(tiff: &[u8]) -> Vec<u8> {
         let mut seg = vec![0xFF, 0xE1];
         seg.extend_from_slice(&((tiff.len() + 8) as u16).to_be_bytes());
         seg.extend_from_slice(b"Exif\0\0");
-        seg.extend_from_slice(&tiff);
+        seg.extend_from_slice(tiff);
         seg
     }
 
@@ -317,6 +324,13 @@ pub(crate) mod testutil {
     pub fn bare_jpeg(spec: &Spec) -> Vec<u8> {
         let mut out = vec![0xFF, 0xD8];
         out.extend(app1(spec));
+        out.extend_from_slice(&[0xFF, 0xD9]);
+        out
+    }
+
+    pub fn bare_jpeg_with_latitude(spec: &Spec, latitude: &[(u32, u32)]) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xD8];
+        out.extend(segment(&tiff_with_latitude(spec, latitude)));
         out.extend_from_slice(&[0xFF, 0xD9]);
         out
     }
@@ -361,6 +375,19 @@ mod tests {
     }
 
     #[test]
+    fn a_latitude_that_is_short_cut_or_past_the_pole_gives_no_position() {
+        let gps_at = |latitude: &[(u32, u32)]| {
+            read_exif(&bare_jpeg_with_latitude(&spec(), latitude))
+                .unwrap()
+                .gps
+        };
+        assert!(gps_at(&[(89, 1), (59, 1), (59, 1)]).is_some());
+        assert_eq!(gps_at(&[(60, 1), (10, 1)]), None, "minutes but no seconds");
+        assert_eq!(gps_at(&[(60, 1), (10, 0), (30, 1)]), None, "a zero divisor");
+        assert_eq!(gps_at(&[(90, 1), (0, 1), (1, 1)]), None, "past the south pole");
+    }
+
+    #[test]
     fn orientation_defaults_to_upright() {
         assert_eq!(orientation(&bare_jpeg(&spec())), 6);
         let none = Spec {
@@ -395,6 +422,15 @@ mod tests {
     }
 
     #[test]
+    fn an_embedded_thumbnail_of_no_bytes_is_no_thumbnail() {
+        let empty = Spec {
+            thumbnail: Some(Vec::new()),
+            ..spec()
+        };
+        assert_eq!(exif_thumbnail(&bare_jpeg(&empty)), None);
+    }
+
+    #[test]
     fn files_without_exif_give_none() {
         assert_eq!(read_exif(b""), None);
         assert_eq!(read_exif(&[0xFF, 0xD8, 0xFF, 0xD9]), None);
@@ -425,5 +461,11 @@ mod tests {
     fn date_formatting_only_touches_well_formed_dates() {
         assert_eq!(format_date("2024:03:05 12:34:56"), "2024-03-05 12:34:56");
         assert_eq!(format_date("yesterday"), "yesterday");
+        assert_eq!(format_date("2024:03:0"), "2024:03:0", "too short");
+        assert_eq!(
+            format_date("2024-03:05 12:34:56"),
+            "2024-03:05 12:34:56",
+            "one colon"
+        );
     }
 }

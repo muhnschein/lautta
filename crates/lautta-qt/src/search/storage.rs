@@ -88,3 +88,19 @@ impl CacheInfo {
         self.changed();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::err;
+    use lautta_core::error::{Error, ErrorKind};
+
+    #[test]
+    fn a_failure_reports_its_kind_and_message() {
+        let e = Error::new(ErrorKind::PermissionDenied, "no way");
+        assert_eq!(
+            err(e),
+            (ErrorKind::PermissionDenied.name().to_owned(), "no way".to_owned())
+        );
+        assert!(!ErrorKind::PermissionDenied.name().is_empty());
+    }
+}

@@ -329,17 +329,80 @@ mod tests {
         assert!(builder(d.path()).entry_from_dirent(&item).is_none());
     }
 
+    fn fifo(path: &Path) {
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            path,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
+    }
+
+    fn deep_dir(top: &Path) -> std::path::PathBuf {
+        let mut dir = top.to_path_buf();
+        while dir.as_os_str().len() < 4000 {
+            dir.push("d".repeat(200));
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_looked_at_is_listed_by_its_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = deep_dir(d.path());
+        let name = "f".repeat(200);
+        let fd = rustix::fs::open(&dir, rustix::fs::OFlags::DIRECTORY, rustix::fs::Mode::empty()).unwrap();
+        rustix::fs::mknodat(
+            &fd,
+            name.as_str(),
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
+        let item = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap();
+        let e = builder(d.path()).entry_from_dirent(&item).unwrap();
+        assert_eq!(e.name, name.as_bytes());
+        assert_eq!(e.kind, Kind::Special);
+        assert_eq!(e.modified, None);
+    }
+
+    #[test]
+    fn a_link_into_a_folder_closed_to_us_is_not_accessible() {
+        if sys::effective_ids().0 == 0 {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let closed = d.path().join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::write(closed.join("t"), "x").unwrap();
+        symlink("closed/t", d.path().join("l")).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let e = builder(d.path())
+            .stat_entry(&d.path().join("l"), b"l", false)
+            .unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(e.flags.contains(EntryFlags::TARGET_UNKNOWN));
+        assert!(e.flags.contains(EntryFlags::NOT_ACCESSIBLE));
+    }
+
     #[test]
     fn dirent_kind_mapping() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir(d.path().join("dir")).unwrap();
         std::fs::write(d.path().join("file"), "").unwrap();
         symlink("file", d.path().join("link")).unwrap();
+        fifo(&d.path().join("pipe"));
         for item in std::fs::read_dir(d.path()).unwrap() {
             let item = item.unwrap();
             let want = match item.file_name().to_str().unwrap() {
                 "dir" => Kind::Dir,
                 "file" => Kind::File,
+                "pipe" => Kind::Special,
                 _ => Kind::Symlink,
             };
             assert_eq!(dirent_kind(&item), want);

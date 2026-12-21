@@ -109,3 +109,31 @@ pub mod kind_serde {
         Ok(Kind::from_wire(u8::deserialize(d)?))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vpath::VPath;
+
+    #[test]
+    fn a_plan_item_keeps_its_kind_through_json() {
+        for kind in [Kind::File, Kind::Dir, Kind::Symlink, Kind::Special] {
+            let item = PlanItem {
+                src: Uri::new("a", VPath::parse(b"x").unwrap()),
+                dst: Uri::new("b", VPath::parse(b"y").unwrap()),
+                kind,
+                size: Some(3),
+                mtime_ms: None,
+                mode: None,
+                link_target: None,
+                conflict: None,
+                proposed_name: None,
+                resolution: None,
+                keep_source: false,
+                failure: None,
+            };
+            let back: PlanItem = serde_json::from_str(&serde_json::to_string(&item).unwrap()).unwrap();
+            assert_eq!(back, item);
+        }
+    }
+}

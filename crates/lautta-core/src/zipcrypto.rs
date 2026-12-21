@@ -101,4 +101,4 @@ impl<R: Read> Read for Decryptor<R> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

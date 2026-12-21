@@ -578,4 +578,446 @@ mod tests {
         assert_eq!(classify(3 << 8, 0o755 << 16, b"file"), (Kind::File, Some(0o755)));
         assert_eq!(classify(3 << 8, 0o120_777 << 16, b"link/").0, Kind::Symlink);
     }
+
+    #[derive(Clone)]
+    struct Member {
+        name: Vec<u8>,
+        made_by: u16,
+        flags: u16,
+        method: u16,
+        time: u16,
+        date: u16,
+        crc: u32,
+        compressed: u32,
+        size: u32,
+        extra: Vec<u8>,
+        comment: Vec<u8>,
+        attrs: u32,
+        data: Vec<u8>,
+    }
+
+    fn member(name: &str, data: &[u8]) -> Member {
+        Member {
+            name: name.as_bytes().to_vec(),
+            made_by: 0,
+            flags: 0,
+            method: 0,
+            time: 0,
+            date: (1 << 5) | 1,
+            crc: crc32fast::hash(data),
+            compressed: data.len() as u32,
+            size: data.len() as u32,
+            extra: Vec::new(),
+            comment: Vec::new(),
+            attrs: 0,
+            data: data.to_vec(),
+        }
+    }
+
+    fn sealed(name: &str, password: &[u8], plain: &[u8]) -> Member {
+        let mut m = member(name, plain);
+        m.data = crate::zipcrypto::tests::encrypt(password, m.crc.to_be_bytes()[0], plain);
+        m.flags = FLAG_ENCRYPTED;
+        m.compressed = m.data.len() as u32;
+        m
+    }
+
+    fn put16(out: &mut Vec<u8>, v: u16) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn put32(out: &mut Vec<u8>, v: u32) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn central(members: &[Member]) -> (Vec<u8>, Vec<u8>) {
+        let mut body = Vec::new();
+        let mut dir = Vec::new();
+        for m in members {
+            let offset = body.len() as u32;
+            put32(&mut body, LOCAL_SIG);
+            put16(&mut body, 20);
+            put16(&mut body, m.flags);
+            put16(&mut body, m.method);
+            put16(&mut body, m.time);
+            put16(&mut body, m.date);
+            put32(&mut body, m.crc);
+            put32(&mut body, m.compressed);
+            put32(&mut body, m.size);
+            put16(&mut body, m.name.len() as u16);
+            put16(&mut body, 0);
+            body.extend_from_slice(&m.name);
+            body.extend_from_slice(&m.data);
+            put32(&mut dir, CENTRAL_SIG);
+            put16(&mut dir, m.made_by);
+            put16(&mut dir, 20);
+            put16(&mut dir, m.flags);
+            put16(&mut dir, m.method);
+            put16(&mut dir, m.time);
+            put16(&mut dir, m.date);
+            put32(&mut dir, m.crc);
+            put32(&mut dir, m.compressed);
+            put32(&mut dir, m.size);
+            put16(&mut dir, m.name.len() as u16);
+            put16(&mut dir, m.extra.len() as u16);
+            put16(&mut dir, m.comment.len() as u16);
+            put16(&mut dir, 0);
+            put16(&mut dir, 0);
+            put32(&mut dir, m.attrs);
+            put32(&mut dir, offset);
+            dir.extend_from_slice(&m.name);
+            dir.extend_from_slice(&m.extra);
+            dir.extend_from_slice(&m.comment);
+        }
+        (body, dir)
+    }
+
+    fn end_record(count: u16, size: u32, offset: u32) -> Vec<u8> {
+        let mut e = EOCD_SIG.to_vec();
+        put16(&mut e, 0);
+        put16(&mut e, 0);
+        put16(&mut e, count);
+        put16(&mut e, count);
+        put32(&mut e, size);
+        put32(&mut e, offset);
+        put16(&mut e, 0);
+        e
+    }
+
+    fn zip_of(members: &[Member]) -> Vec<u8> {
+        let (mut out, dir) = central(members);
+        let offset = out.len() as u32;
+        out.extend_from_slice(&dir);
+        out.extend_from_slice(&end_record(members.len() as u16, dir.len() as u32, offset));
+        out
+    }
+
+    fn zip64_of(members: &[Member], marked: [bool; 3]) -> Vec<u8> {
+        let (mut out, dir) = central(members);
+        let offset = out.len() as u64;
+        out.extend_from_slice(&dir);
+        let record_at = out.len() as u64;
+        put32(&mut out, ZIP64_EOCD_SIG);
+        out.extend_from_slice(&44u64.to_le_bytes());
+        put16(&mut out, 45);
+        put16(&mut out, 45);
+        put32(&mut out, 0);
+        put32(&mut out, 0);
+        out.extend_from_slice(&(members.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(members.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(dir.len() as u64).to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        put32(&mut out, ZIP64_LOCATOR_SIG);
+        put32(&mut out, 0);
+        out.extend_from_slice(&record_at.to_le_bytes());
+        put32(&mut out, 1);
+        let [count, size, at] = marked;
+        out.extend_from_slice(&end_record(
+            if count { 0xFFFF } else { members.len() as u16 },
+            if size { 0xFFFF_FFFF } else { dir.len() as u32 },
+            if at { 0xFFFF_FFFF } else { offset as u32 },
+        ));
+        out
+    }
+
+    struct Sparse {
+        size: u64,
+        tail: Vec<u8>,
+        fail: std::ops::Range<u64>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::provider::ReadHandle for Sparse {
+        fn size(&self) -> Option<u64> {
+            Some(self.size)
+        }
+
+        async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+            if self.fail.contains(&offset) {
+                return Err(Error::kind(ErrorKind::ConnectionLost));
+            }
+            let end = self.size.min(offset + max as u64);
+            let tail_at = self.size - self.tail.len() as u64;
+            Ok((offset..end)
+                .map(|at| {
+                    at.checked_sub(tail_at)
+                        .map_or(0, |i| self.tail[usize::try_from(i).unwrap()])
+                })
+                .collect())
+        }
+    }
+
+    struct Opened {
+        _rt: tokio::runtime::Runtime,
+        src: Arc<BlockSource>,
+    }
+
+    impl Opened {
+        fn entries(&self) -> Result<Vec<RawEntry>> {
+            read_entries(&mut self.src.reader(), 1000)
+        }
+
+        fn loc(&self, at: usize) -> ZipLoc {
+            match self.entries().unwrap().swap_remove(at).loc {
+                Loc::Zip(z) => z,
+                _ => panic!("not a zip entry"),
+            }
+        }
+
+        fn check(&self, password: &str) -> Result<bool> {
+            let pw = Password::new(password).unwrap();
+            check_password(&self.src, &self.entries().unwrap(), Some(&pw))
+        }
+    }
+
+    fn opened_sparse(size: u64, tail: &[u8], fail: std::ops::Range<u64>) -> Opened {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let handle = Sparse {
+            size,
+            tail: tail.to_vec(),
+            fail,
+        };
+        let src = BlockSource::new(Arc::new(handle), rt.handle().clone(), size, None);
+        Opened { _rt: rt, src }
+    }
+
+    fn opened(bytes: &[u8]) -> Opened {
+        opened_sparse(bytes.len() as u64, bytes, 0..0)
+    }
+
+    fn names(entries: &[RawEntry]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|e| String::from_utf8_lossy(&e.name).into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn an_empty_zip_opens_with_no_entries() {
+        let bytes = zip_of(&[]);
+        assert_eq!(bytes.len(), EOCD_LEN);
+        assert!(opened(&bytes).entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_end_record_cut_short_is_not_read() {
+        let mut bytes = vec![0u8; 30];
+        bytes.extend_from_slice(&EOCD_SIG);
+        bytes.extend_from_slice(&[0u8; 4]);
+        assert!(opened(&bytes).entries().is_err());
+    }
+
+    #[test]
+    fn each_zip64_marker_alone_leads_to_the_zip64_record() {
+        let members = [member("a.txt", b"alpha"), member("b.txt", b"beta")];
+        for marked in [[true, false, false], [false, true, false], [false, false, true]] {
+            let entries = opened(&zip64_of(&members, marked)).entries().unwrap();
+            assert_eq!(names(&entries), ["a.txt", "b.txt"], "{marked:?}");
+        }
+    }
+
+    #[test]
+    fn a_central_directory_over_a_mebibyte_opens() {
+        let members: Vec<Member> = (0..18)
+            .map(|i| Member {
+                comment: vec![b'c'; 60_000],
+                ..member(&format!("f{i}"), b"x")
+            })
+            .collect();
+        let entries = opened(&zip_of(&members)).entries().unwrap();
+        assert_eq!(entries.len(), 18);
+    }
+
+    #[test]
+    fn a_central_directory_over_256_mib_is_refused_before_it_is_read() {
+        const SIZE: u64 = 300 << 20;
+        let o = opened_sparse(SIZE, &end_record(1, 257 << 20, 0), 0..0);
+        assert!(o.entries().is_err());
+        assert!(o.src.read_count() <= 2, "read {} blocks", o.src.read_count());
+    }
+
+    #[test]
+    fn a_central_directory_past_the_end_is_out_of_range() {
+        let mut bytes = vec![0u8; 100];
+        bytes.extend_from_slice(&end_record(1, 1000, 10));
+        let Err(err) = opened(&bytes).entries() else {
+            panic!("opened a directory past the end");
+        };
+        assert!(err.message.contains("out of range"), "{err:?}");
+    }
+
+    #[test]
+    fn entries_after_one_with_extra_fields_and_a_comment_are_found() {
+        let first = Member {
+            extra: vec![0xFE, 0xCA, 3, 0, 1, 2, 3],
+            comment: b"a note".to_vec(),
+            ..member("first", b"1")
+        };
+        let entries = opened(&zip_of(&[first, member("second", b"2")]))
+            .entries()
+            .unwrap();
+        assert_eq!(names(&entries), ["first", "second"]);
+    }
+
+    #[test]
+    fn zip64_extra_field_gives_the_real_size() {
+        let mut extra = vec![1, 0, 16, 0];
+        extra.extend_from_slice(&5_000_000_000u64.to_le_bytes());
+        extra.extend_from_slice(&4_000_000_000u64.to_le_bytes());
+        let big = Member {
+            size: 0xFFFF_FFFF,
+            compressed: 0xFFFF_FFFF,
+            extra,
+            ..member("big", b"")
+        };
+        let entries = opened(&zip_of(&[big])).entries().unwrap();
+        assert_eq!(entries[0].size, 5_000_000_000);
+    }
+
+    fn mtime_with_unix_field(flags: u8) -> Option<SystemTime> {
+        let mut extra = vec![0x55, 0x54, 5, 0, flags];
+        extra.extend_from_slice(&1_600_000_000u32.to_le_bytes());
+        let m = Member {
+            extra,
+            ..member("t", b"")
+        };
+        opened(&zip_of(&[m])).entries().unwrap()[0].mtime
+    }
+
+    #[test]
+    fn unix_time_field_sets_the_time_only_when_it_has_a_modified_time() {
+        let unix = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        assert_eq!(mtime_with_unix_field(1), Some(unix));
+        assert_eq!(mtime_with_unix_field(3), Some(unix));
+        let dos = Some(dos_to_time((1 << 5) | 1, 0));
+        assert_eq!(mtime_with_unix_field(0), dos);
+        assert_eq!(mtime_with_unix_field(2), dos);
+    }
+
+    #[test]
+    fn only_files_and_links_keep_their_stored_size() {
+        let unix = |kind: u32| Member {
+            made_by: 3 << 8,
+            attrs: kind << 16,
+            size: 7,
+            ..member("x", b"")
+        };
+        let entries = opened(&zip_of(&[unix(0o040_755), unix(0o120_777), unix(0o100_644)]))
+            .entries()
+            .unwrap();
+        let got: Vec<(Kind, u64)> = entries.iter().map(|e| (e.kind, e.size)).collect();
+        assert_eq!(got, [(Kind::Dir, 0), (Kind::Symlink, 7), (Kind::File, 7)]);
+    }
+
+    #[test]
+    fn unix_bits_count_only_from_a_unix_host_with_a_mode() {
+        assert_eq!(classify(3 << 8, 0x10, b"d"), (Kind::Dir, None));
+        assert_eq!(classify(0, 0o100_644 << 16, b"f"), (Kind::File, None));
+    }
+
+    #[test]
+    fn dos_dates_across_the_whole_range_convert() {
+        let utc = TimeZone::fixed(offset(0));
+        let secs = |y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16| {
+            let date = ((y - 1980) << 9) | (mo << 5) | d;
+            let time = (h << 11) | (mi << 5) | (s / 2);
+            dos_to_time_in(&utc, date, time)
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        };
+        assert_eq!(secs(1980, 1, 1, 0, 0, 0), 315_532_800);
+        assert_eq!(secs(1999, 2, 28, 23, 59, 58), 920_246_398);
+        assert_eq!(secs(2000, 2, 29, 12, 0, 0), 951_825_600);
+        assert_eq!(secs(2100, 1, 15, 6, 30, 10), 4_103_677_810);
+        assert_eq!(secs(2107, 12, 31, 23, 59, 58), 4_354_819_198);
+    }
+
+    #[test]
+    fn aes_field_counts_only_on_an_encrypted_aes_entry() {
+        let aes = AesField::written(8);
+        let loc = |flags: u16, method: u16| ZipLoc {
+            method,
+            flags,
+            crc: 0,
+            compressed: 0,
+            size: 0,
+            header_offset: 0,
+            aes: Some(aes),
+        };
+        assert_eq!(loc(FLAG_ENCRYPTED, zipaes::METHOD).aes(), Some(aes));
+        assert_eq!(loc(0, zipaes::METHOD).aes(), None);
+        assert_eq!(loc(FLAG_ENCRYPTED, 8).aes(), None);
+        assert_eq!(loc(2, zipaes::METHOD).aes(), None);
+    }
+
+    #[test]
+    fn entry_data_running_past_the_end_fails_to_open() {
+        let mut m = member("cut", b"0123456789");
+        m.compressed = 1000;
+        let o = opened(&zip_of(&[m]));
+        assert!(open_entry(&o.src, &o.loc(0), None).is_err());
+    }
+
+    fn passing_wrong_password(right: &str, check: u8) -> String {
+        (0..)
+            .map(|i| format!("wrong{i}"))
+            .find(|guess| {
+                let head = crate::zipcrypto::tests::encrypt(right.as_bytes(), check, b"");
+                let pw = Password::new(guess).unwrap();
+                zipcrypto::Decryptor::new(&head[..], &pw, check).is_ok()
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_wrong_password_passing_the_header_check_fails_on_a_small_entry() {
+        let plain = noise(4096);
+        let m = sealed("s", b"right", &plain);
+        let guess = passing_wrong_password("right", m.crc.to_be_bytes()[0]);
+        let o = opened(&zip_of(&[m]));
+        assert!(o.check("right").unwrap());
+        assert_eq!(o.check(&guess).unwrap_err().kind, ErrorKind::WrongPassword);
+    }
+
+    #[test]
+    fn an_entry_packed_in_an_unknown_way_is_checked_by_its_header_only() {
+        let mut m = sealed("packed", b"right", b"bzip2 data we cannot unpack");
+        m.method = 12;
+        assert!(opened(&zip_of(&[m])).check("right").unwrap());
+    }
+
+    #[test]
+    fn the_password_check_prefers_an_entry_it_can_unpack() {
+        let plain = noise(4096);
+        let mut b = sealed("b", b"right", &plain);
+        let guess = passing_wrong_password("right", b.crc.to_be_bytes()[0]);
+        b.name = b"b".to_vec();
+        let mut a = sealed("a", guess.as_bytes(), b"tiny");
+        a.method = 12;
+        let o = opened(&zip_of(&[a, b]));
+        assert_eq!(o.check(&guess).unwrap_err().kind, ErrorKind::WrongPassword);
+    }
+
+    #[test]
+    fn a_read_failure_during_the_password_check_is_not_a_wrong_password() {
+        let block = super::super::BLOCK;
+        let plain = noise(200_000);
+        let bytes = zip_of(&[sealed("s", b"right", &plain)]);
+        assert!(bytes.len() as u64 > 3 * block);
+        let o = opened_sparse(bytes.len() as u64, &bytes, block..2 * block);
+        assert_eq!(o.check("right").unwrap_err().kind, ErrorKind::ConnectionLost);
+    }
+
+    fn noise(len: usize) -> Vec<u8> {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        (0..len)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                (seed >> 24) as u8
+            })
+            .collect()
+    }
 }

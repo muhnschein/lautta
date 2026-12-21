@@ -3,6 +3,19 @@
 #![allow(non_snake_case)]
 #![allow(clippy::useless_transmute)]
 
+#[cfg(test)]
+macro_rules! own_process {
+    () => {{
+        fn here() {}
+        if !$crate::own_process::is_child(std::any::type_name_of_val(&here)) {
+            return;
+        }
+    }};
+}
+
+#[cfg(test)]
+mod own_process;
+
 pub mod app;
 pub mod checksum;
 pub mod directory;
@@ -16,6 +29,10 @@ pub mod search;
 pub mod timer;
 pub mod transfers;
 pub mod viewers;
+
+#[cfg(test)]
+#[path = "../../lautta-core/tests/wait/mod.rs"]
+mod wait;
 
 use cpp::cpp;
 use std::os::raw::{c_char, c_int};
@@ -365,5 +382,26 @@ pub fn qml_check_as_app(args: &[String]) -> c_int {
     let argv = ptrs.as_mut_ptr();
     unsafe {
         cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return lauttaQmlCheck(argc, argv); })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn the_app_never_shows_before_its_data_is_open() {
+        own_process!();
+        let opened = Arc::new(AtomicBool::new(false));
+        let done = opened.clone();
+        *lock_opening() = Some(std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            done.store(true, Ordering::Relaxed);
+        }));
+        wait_core();
+        assert!(opened.load(Ordering::Relaxed));
+        assert!(lock_opening().is_none());
     }
 }

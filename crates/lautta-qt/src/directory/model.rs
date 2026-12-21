@@ -1244,6 +1244,7 @@ mod tests {
 
     #[test]
     fn a_text_thumbnail_counts_only_for_the_request_still_pending() {
+        own_process!();
         let mut m = DirectoryModel::default();
         let stamp = PreviewStamp {
             modified: Some(1),
@@ -1273,6 +1274,7 @@ mod tests {
 
     #[test]
     fn an_aborted_listing_does_not_end_the_one_after_it() {
+        own_process!();
         let mut m = DirectoryModel::default();
         let aborted = m.next_listing();
         let current = m.next_listing();
@@ -1318,6 +1320,7 @@ mod tests {
 
     #[test]
     fn a_listing_refused_while_the_bridge_reconnects_lists_again_once_it_is_ready() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_event(m.generation, first, refused());
@@ -1328,6 +1331,7 @@ mod tests {
 
     #[test]
     fn a_listing_refused_before_the_bridge_was_ready_lists_again_when_the_news_of_ready_came_first() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_bridge_ready();
@@ -1341,6 +1345,7 @@ mod tests {
 
     #[test]
     fn a_listing_cut_by_a_lost_bridge_waits_for_the_next_ready() {
+        own_process!();
         let mut m = on_server();
         m.on_bridge_ready();
         let first = relist(&mut m);
@@ -1357,6 +1362,7 @@ mod tests {
 
     #[test]
     fn a_listing_that_fails_for_another_reason_is_not_listed_again_when_the_bridge_is_ready() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_event(
@@ -1370,6 +1376,7 @@ mod tests {
 
     #[test]
     fn a_folder_listed_since_is_not_listed_again_when_the_bridge_is_ready() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_event(m.generation, first, refused());
@@ -1381,6 +1388,7 @@ mod tests {
 
     #[test]
     fn only_a_known_network_counts_as_online() {
+        own_process!();
         assert!(online(Network::Wifi) && online(Network::Mobile) && online(Network::Ethernet));
         assert!(online(Network::Other));
         assert!(!online(Network::Offline) && !online(Network::Unknown));
@@ -1392,6 +1400,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_could_not_reach_its_server_lists_again_once_the_network_is_back() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_event(m.generation, first, timed_out());
@@ -1406,6 +1415,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_could_not_reach_its_server_lists_again_once_its_server_turns_connected() {
+        own_process!();
         let mut m = on_server();
         m.connection = ConnectionState::Connected;
         let first = relist(&mut m);
@@ -1422,6 +1432,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_failed_for_another_reason_is_not_listed_again_when_its_server_connects() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_event(
@@ -1437,6 +1448,7 @@ mod tests {
 
     #[test]
     fn a_folder_still_listing_is_not_listed_twice_when_its_server_connects() {
+        own_process!();
         let mut m = on_server();
         let first = relist(&mut m);
         m.on_event(m.generation, first, timed_out());
@@ -1463,6 +1475,7 @@ mod tests {
 
     #[test]
     fn a_change_after_a_quick_listing_lists_again_at_once() {
+        own_process!();
         let mut m = on_server();
         listed_in(&mut m, std::time::Duration::ZERO);
         m.on_watch(m.generation);
@@ -1471,6 +1484,7 @@ mod tests {
 
     #[test]
     fn a_change_soon_after_a_slow_listing_waits_three_times_as_long_as_that_listing_took() {
+        own_process!();
         let mut m = on_server();
         listed_in(&mut m, std::time::Duration::from_secs(60));
         let wait = m.quiet_until.map(|t| t - std::time::Instant::now());
@@ -1486,6 +1500,11 @@ mod tests {
         assert_eq!(m.refresh_queued, Some(m.generation), "one listing queued");
         m.quiet_over(m.generation + 1);
         assert!(!m.loading, "an older folder's wait ends nothing");
+        assert_eq!(
+            m.refresh_queued,
+            Some(m.generation),
+            "and leaves the queued listing"
+        );
         m.quiet_until = Some(std::time::Instant::now());
         m.quiet_over(m.generation);
         assert!(
@@ -1496,6 +1515,7 @@ mod tests {
 
     #[test]
     fn changes_during_a_slow_listing_wait_for_the_rest_after_it() {
+        own_process!();
         let mut m = on_server();
         let listing = relist(&mut m);
         m.listing_started = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
@@ -1507,6 +1527,7 @@ mod tests {
 
     #[test]
     fn opening_another_folder_forgets_the_rest() {
+        own_process!();
         let mut m = on_server();
         listed_in(&mut m, std::time::Duration::from_secs(60));
         m.stop_tasks();
@@ -1521,6 +1542,7 @@ mod tests {
 
     #[test]
     fn a_folder_relisted_while_its_server_is_gone_says_when_its_rows_were_listed() {
+        own_process!();
         let mut m = opened();
         let first = m.next_listing();
         m.loading = true;
@@ -1541,6 +1563,7 @@ mod tests {
 
     #[test]
     fn a_listing_cut_short_shows_its_error_not_offline() {
+        own_process!();
         let mut m = opened();
         let first = m.next_listing();
         m.loading = true;
@@ -1560,6 +1583,7 @@ mod tests {
 
     #[test]
     fn a_folder_of_an_offline_server_is_offline_once_its_stored_copy_shows() {
+        own_process!();
         let mut m = opened();
         m.location_offline = true;
         let first = relist(&mut m);
@@ -1597,5 +1621,331 @@ mod tests {
             !online.offline,
             "server online: stored copy shows until fresh rows come"
         );
+    }
+
+    fn shown_roles(m: &DirectoryModel, e: &Entry, roles: &[usize]) -> Vec<String> {
+        roles
+            .iter()
+            .map(|r| m.role_value(e, *r).to_qstring().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn rows_show_each_detail_of_an_entry_or_none() {
+        own_process!();
+        let m = DirectoryModel::default();
+        let at = |s: u64| Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let mut rich = Entry::new(b".r\xff.txt", Kind::Symlink);
+        rich.size = Some(5);
+        rich.modified = at(2);
+        rich.created = at(3);
+        rich.mode = Some(0o644);
+        rich.owner = Some("me".into());
+        rich.group = Some("staff".into());
+        rich.flags |= EntryFlags::READONLY | EntryFlags::NOT_ACCESSIBLE;
+        let roles = [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 19, 20];
+        assert_eq!(
+            shown_roles(&m, &rich, &roles),
+            ["true", "true", "5", "2000", "3000", "420", "me", "staff", "true", "true", "true", "-1"]
+        );
+        let file = Entry::new(b"f", Kind::File);
+        assert_eq!(
+            shown_roles(&m, &file, &roles),
+            ["false", "false", "-1", "-1", "-1", "-1", "", "", "false", "false", "false", "-1"]
+        );
+        let mut dir = Entry::new(b"d", Kind::Dir);
+        dir.size = Some(4096);
+        assert_eq!(shown_roles(&m, &dir, &[4, 5]), ["false", "-1"]);
+    }
+
+    #[test]
+    fn stopping_a_listing_ends_it_at_once() {
+        own_process!();
+        let mut m = on_server();
+        relist(&mut m);
+        m.stopLoading();
+        assert!(!m.loading && m.pending.is_none());
+    }
+
+    fn photos(n: usize) -> Vec<Entry> {
+        (0..n)
+            .map(|i| Entry::new(format!("p{i}.jpg").as_bytes(), Kind::File))
+            .collect()
+    }
+
+    fn live_batch(m: &mut DirectoryModel, batch: Vec<Entry>) {
+        let listing = m.listing;
+        m.on_event(m.generation, listing, ListEvent::Batch(batch));
+    }
+
+    #[test]
+    fn a_folder_of_photos_suggests_the_grid() {
+        own_process!();
+        let mut m = opened();
+        live_batch(&mut m, photos(SUGGEST_SAMPLE));
+        assert!(m.suggestGrid);
+        assert_eq!(m.viewMode.to_string(), "grid");
+    }
+
+    #[test]
+    fn a_few_photos_arriving_live_suggest_nothing_yet() {
+        own_process!();
+        let mut m = opened();
+        live_batch(&mut m, photos(SUGGEST_SAMPLE - 1));
+        assert!(!m.suggestGrid);
+    }
+
+    #[test]
+    fn a_view_the_user_chose_is_never_overruled() {
+        own_process!();
+        let mut m = opened();
+        m.prefs_set = true;
+        live_batch(&mut m, photos(SUGGEST_SAMPLE));
+        assert!(!m.suggestGrid);
+
+        let mut grid = opened();
+        grid.prefs.view_mode = ViewMode::Grid;
+        live_batch(&mut grid, photos(SUGGEST_SAMPLE));
+        assert!(!grid.suggestGrid);
+    }
+
+    #[test]
+    fn a_huge_folder_of_photos_suggests_nothing() {
+        own_process!();
+        let mut m = opened();
+        live_batch(&mut m, photos(lautta_core::listing::LARGE_FOLDER_THRESHOLD + 1));
+        assert!(m.state.is_large());
+        assert!(!m.suggestGrid);
+    }
+
+    #[test]
+    fn picking_a_view_drops_the_suggested_grid() {
+        own_process!();
+        let mut m = on_server();
+        live_batch(&mut m, photos(SUGGEST_SAMPLE));
+        assert!(m.suggestGrid);
+        assert!(m.setViewPrefs(qs(r#"{"viewMode":"list"}"#)));
+        assert!(!m.suggestGrid);
+        assert_eq!(m.viewMode.to_string(), "list");
+        live_batch(&mut m, photos(SUGGEST_SAMPLE));
+        assert!(!m.suggestGrid, "not suggested again");
+    }
+
+    #[test]
+    fn an_unopened_folder_is_reloaded_as_new_and_has_no_listing_time() {
+        own_process!();
+        let mut m = on_server();
+        let listing = m.next_listing();
+        let before = m.generation;
+        m.uri = qs("not a folder");
+        m.load();
+        assert_eq!(m.cachedAt, -1.0);
+        m.on_event(before, listing, ListEvent::Batch(photos(1)));
+        assert_eq!(m.count, 0, "rows of the folder before are dropped");
+    }
+
+    fn named(names: impl Iterator<Item = String>) -> Vec<Entry> {
+        names.map(|n| Entry::new(n.as_bytes(), Kind::File)).collect()
+    }
+
+    #[test]
+    fn a_selected_file_that_turns_into_a_folder_counts_as_a_folder() {
+        own_process!();
+        let mut m = on_server();
+        live_batch(&mut m, named(["x".to_owned()].into_iter()));
+        m.select(qs("lautta://nv-account:1/x"));
+        assert_eq!((m.selectedCount, m.selectedFolders), (1, 0));
+        live_batch(&mut m, vec![Entry::new(b"x", Kind::Dir)]);
+        assert_eq!((m.selectedCount, m.selectedFolders), (1, 1));
+    }
+
+    #[test]
+    fn rows_scattered_between_shown_rows_all_show() {
+        own_process!();
+        let runs = lautta_core::listing::MAX_INSERT_RUNS + 1;
+        let mut m = opened();
+        live_batch(&mut m, named((0..runs).map(|i| format!("n{:03}.txt", 2 * i))));
+        assert_eq!(m.row_count(), runs as i32);
+        live_batch(&mut m, named((0..runs).map(|i| format!("n{:03}.txt", 2 * i + 1))));
+        assert_eq!(m.row_count(), 2 * runs as i32);
+    }
+
+    #[test]
+    fn a_huge_folder_shows_no_thumbnails() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        let mut m = DirectoryModel {
+            local_dir: Some(home.path().to_path_buf()),
+            thumb_settings: Some(ThumbSettings::new(&lautta_core::settings::Settings::default())),
+            ..opened()
+        };
+        let small = Entry::new(b"p0.jpg", Kind::File);
+        assert!(
+            !m.thumbnail_source(&small).is_empty(),
+            "a small folder shows thumbnails"
+        );
+        live_batch(&mut m, photos(lautta_core::listing::LARGE_FOLDER_THRESHOLD + 1));
+        assert_eq!(m.thumbnail_source(&small), "");
+    }
+
+    fn with_core() -> (tempfile::TempDir, std::sync::Arc<Core>) {
+        let home = tempfile::tempdir().unwrap();
+        for d in ["Documents", "Downloads", "Pictures"] {
+            std::fs::create_dir_all(home.path().join(d)).unwrap();
+        }
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        (home, core)
+    }
+
+    #[test]
+    fn a_folder_on_the_phone_is_never_offline() {
+        own_process!();
+        let (_home, _core) = with_core();
+        let mut m = DirectoryModel {
+            uri: qs("lautta://user-documents/"),
+            ..DirectoryModel::default()
+        };
+        m.load();
+        assert!(!m.location_offline);
+        assert!(m.dir.is_some());
+    }
+
+    #[test]
+    fn a_new_view_mode_in_settings_drops_the_suggested_grid() {
+        own_process!();
+        let (_home, core) = with_core();
+        let mut m = DirectoryModel {
+            uri: qs("lautta://user-documents/"),
+            ..DirectoryModel::default()
+        };
+        m.load();
+        m.suggestGrid = true;
+        let mut settings = core.settings();
+        settings.view_mode = "grid".into();
+        core.apply_settings(settings);
+        m.follow_settings();
+        assert!(!m.suggestGrid && m.prefs_set);
+    }
+
+    #[test]
+    fn a_setting_other_than_the_view_mode_keeps_the_suggested_grid() {
+        own_process!();
+        let (_home, core) = with_core();
+        let mut m = DirectoryModel {
+            uri: qs("lautta://user-documents/"),
+            ..DirectoryModel::default()
+        };
+        m.load();
+        m.suggestGrid = true;
+        let mut settings = core.settings();
+        settings.show_hidden = !settings.show_hidden;
+        core.apply_settings(settings);
+        m.follow_settings();
+        assert!(m.suggestGrid && !m.prefs_set);
+    }
+
+    fn server_with_texts(
+        core: &Core,
+        id: &str,
+    ) -> std::sync::Arc<lautta_core::provider::memory::MemoryProvider> {
+        use lautta_core::locations::Location;
+        let provider = std::sync::Arc::new(lautta_core::provider::memory::MemoryProvider::default());
+        provider.add_file("/a.txt", b"hello", 1_000);
+        core.locations.register(
+            Location::remote(
+                id,
+                LocationKind::Server {
+                    provider: "sftp".into(),
+                },
+                "NAS",
+                None,
+            ),
+            provider.clone(),
+        );
+        provider
+    }
+
+    fn previewing(core: &Core, id: &str) -> DirectoryModel {
+        let mut m = DirectoryModel {
+            dir: Uri::parse(&format!("lautta://{id}/")).ok(),
+            thumb_settings: Some(ThumbSettings::new(&core.settings())),
+            ..opened()
+        };
+        let mut a = Entry::new(b"a.txt", Kind::File);
+        a.size = Some(5);
+        let changes = m.state.apply_batch(vec![a]);
+        m.apply(changes);
+        m
+    }
+
+    fn running(core: &Core, id: &str) -> usize {
+        core.previews(&runtime::handle()).unwrap().jobs().running(id)
+    }
+
+    #[test]
+    fn a_text_preview_no_longer_wanted_stops() {
+        own_process!();
+        let (_home, core) = with_core();
+        let provider = server_with_texts(&core, "nv-qt-dir-a");
+        let _hold = provider.hold_next("stat", "/a.txt");
+        let mut m = previewing(&core, "nv-qt-dir-a");
+        m.requestPreview(qs("lautta://nv-qt-dir-a/a.txt"));
+        crate::wait::eventually_blocking("preview running", || running(&core, "nv-qt-dir-a") == 1);
+        m.cancelPreview(qs("lautta://nv-qt-dir-a/a.txt"));
+        crate::wait::eventually_blocking("preview stopped", || running(&core, "nv-qt-dir-a") == 0);
+    }
+
+    #[test]
+    fn leaving_a_folder_stops_its_text_previews() {
+        own_process!();
+        let (_home, core) = with_core();
+        let provider = server_with_texts(&core, "nv-qt-dir-b");
+        let _hold = provider.hold_next("stat", "/a.txt");
+        let mut m = previewing(&core, "nv-qt-dir-b");
+        m.requestPreview(qs("lautta://nv-qt-dir-b/a.txt"));
+        crate::wait::eventually_blocking("preview running", || running(&core, "nv-qt-dir-b") == 1);
+        m.uri = qs("lautta://user-documents/");
+        m.load();
+        crate::wait::eventually_blocking("preview stopped", || running(&core, "nv-qt-dir-b") == 0);
+    }
+
+    cpp! {{
+        #include <QtCore/QCoreApplication>
+        #include <QtCore/QEventLoop>
+    }}
+
+    fn qt_app() {
+        cpp!(unsafe [] {
+            static int count = 1;
+            static char arg0[] = "directory";
+            static char *args[] = {arg0, nullptr};
+            if (QCoreApplication::instance() == nullptr) {
+                new QCoreApplication(count, args);
+            }
+        });
+    }
+
+    fn process_events() {
+        cpp!(unsafe [] { QCoreApplication::processEvents(QEventLoop::AllEvents, 10); });
+    }
+
+    #[test]
+    fn a_change_while_the_folder_rests_lists_again_once_the_rest_is_over() {
+        own_process!();
+        qt_app();
+        let boxed = QObjectBox::new(on_server());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        {
+            let mut m = pinned.borrow_mut();
+            m.quiet_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(50));
+            let generation = m.generation;
+            m.on_watch(generation);
+            assert!(!m.loading, "resting");
+        }
+        crate::wait::eventually_blocking("listing after the rest", || {
+            process_events();
+            pinned.borrow().loading
+        });
     }
 }

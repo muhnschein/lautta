@@ -248,6 +248,7 @@ mod tests {
 
     #[test]
     fn progress_is_a_clamped_fraction() {
+        own_process!();
         let mut r = RowData::default();
         assert_eq!(r.progress(), 0.0);
         r.bytes_total = 200;
@@ -259,6 +260,7 @@ mod tests {
 
     #[test]
     fn rows_carry_their_date_section() {
+        own_process!();
         use lautta_core::app_transfers::{Direction, TransferGroup};
         use lautta_core::date_group::DateGroup;
         use lautta_core::ops::OperationKind;
@@ -301,11 +303,102 @@ mod tests {
 
     #[test]
     fn roles_cover_every_field_name() {
+        own_process!();
         let r = RowData::default();
         for name in ROLES {
             assert!(r.value(name).is_valid(), "role {name} has no value");
         }
         assert!(!r.value("nonsense").is_valid());
         assert_eq!(r.value("transferId").to_int(), 0);
+    }
+
+    #[test]
+    fn counts_beyond_what_qml_holds_stay_at_the_largest() {
+        own_process!();
+        assert_eq!((to_i64(5), to_i64(u64::MAX)), (5, i64::MAX));
+    }
+
+    #[test]
+    fn a_row_is_failed_only_when_an_item_failed() {
+        own_process!();
+        let mut r = RowData::default();
+        assert!(!r.value("failed").to_bool());
+        r.items_failed = 1;
+        assert!(r.value("failed").to_bool());
+    }
+
+    #[test]
+    fn a_running_transfer_has_no_time_left_or_end_yet() {
+        own_process!();
+        use lautta_core::app_transfers::{Direction, TransferGroup};
+        use lautta_core::date_group::DateGroup;
+        use lautta_core::ops::OperationKind;
+        use lautta_core::transfer::{TransferOptions, TransferState, TransferSummary};
+        let row = TransferRow {
+            summary: TransferSummary {
+                id: 4,
+                kind: OperationKind::Copy,
+                title: "t".into(),
+                state: TransferState::Running,
+                dest: lautta_core::Uri::root("a"),
+                position: 0,
+                created_ms: 1,
+                finished_ms: None,
+                bytes_total: 0,
+                bytes_done: 0,
+                items_total: 1,
+                items_done: 0,
+                items_failed: 0,
+                items_skipped: 0,
+                error: None,
+                options: TransferOptions::default(),
+            },
+            group: TransferGroup::Active,
+            date_group: DateGroup::Today,
+            direction: Direction::Local,
+            bytes_done: 0,
+            rate: 0,
+            eta_secs: None,
+            questions: 0,
+            dest_name: String::new(),
+            dest_address: String::new(),
+        };
+        let data = transfer_row(&row);
+        assert_eq!((data.eta, data.finished_ms), (-1, -1));
+    }
+
+    #[test]
+    fn a_refresh_lists_the_transfers_already_there() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        for d in ["Documents", "Downloads"] {
+            std::fs::create_dir_all(home.path().join(d)).unwrap();
+        }
+        std::fs::write(home.path().join("Documents/a.txt"), "a").unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let uri = |s: &str| lautta_core::Uri::parse(s).unwrap();
+        let id = crate::runtime::handle().block_on(async {
+            core.start_transfers(false).await.unwrap();
+            let plan = core
+                .plan(
+                    lautta_core::ops::OperationKind::Copy,
+                    vec![uri("lautta://user-documents/a.txt")],
+                    uri("lautta://user-downloads/"),
+                )
+                .await
+                .unwrap();
+            core.engine
+                .add(plan, "t", lautta_core::transfer::TransferOptions::default())
+                .await
+                .unwrap()
+        });
+        let boxed = QObjectBox::new(TransfersModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        assert_eq!(model.count, 0);
+        model.refresh();
+        assert_eq!(model.count, 1);
+        assert_eq!(model.rows[0].id, id);
     }
 }

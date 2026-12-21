@@ -366,6 +366,20 @@ mod tests {
     }
 
     #[test]
+    fn markup_right_before_the_end_of_a_comment_cdata_or_instruction_adds_no_depth() {
+        let flat = r#"<!--<g>--><![CDATA[<g>]]><?pi <g>?>"#.repeat(MAX_SVG_DEPTH * 2);
+        let svg = format!("<svg>{flat}</svg>");
+        assert_eq!(svg_refusal(svg.as_bytes()), None);
+    }
+
+    #[test]
+    fn the_question_mark_opening_an_instruction_does_not_also_close_it() {
+        let deep = "<g>".repeat(MAX_SVG_DEPTH + 1);
+        let svg = format!("<svg><?> <!-- ?>{deep}");
+        assert_eq!(svg_refusal(svg.as_bytes()), Some(SvgRefusal::TooDeep));
+    }
+
+    #[test]
     fn a_deep_svgz_is_refused_and_a_flat_one_passes() {
         assert_eq!(
             svg_refusal(&gzip(&nested(MAX_SVG_DEPTH + 1))),
@@ -385,6 +399,14 @@ mod tests {
         let spaces = vec![b' '; usize::try_from(MAX_SVGZ_BYTES).unwrap() + 1];
         assert_eq!(svg_refusal(&gzip(&spaces)), Some(SvgRefusal::TooLarge));
         assert_eq!(SvgRefusal::TooLarge.message(), "image too large to show");
+    }
+
+    #[test]
+    fn an_svgz_inflating_to_thirty_one_mib_passes() {
+        let mut svg = b"<svg>".to_vec();
+        svg.resize(31 * 1024 * 1024, b' ');
+        svg.extend_from_slice(b"</svg>");
+        assert_eq!(svg_refusal(&gzip(&svg)), None);
     }
 
     #[test]
@@ -636,6 +658,38 @@ mod tests {
             )
         };
         let fits = (MAX_ENTITY_TEXT / 5) as usize;
+        assert_eq!(svg_refusal(svg(fits).as_bytes()), None);
+        assert_eq!(
+            svg_refusal(svg(fits + 1).as_bytes()),
+            Some(SvgRefusal::TooComplex)
+        );
+    }
+
+    #[test]
+    fn an_unknown_entity_counts_as_its_own_reference_text() {
+        let svg = |refs: usize| {
+            format!(
+                "<!DOCTYPE svg [ <!ENTITY a \"{}\"> ]><svg><text>&a;</text></svg>",
+                "&abc;".repeat(refs)
+            )
+        };
+        let fits = (MAX_ENTITY_TEXT / 5) as usize;
+        assert_eq!(svg_refusal(svg(fits).as_bytes()), None);
+        assert_eq!(
+            svg_refusal(svg(fits + 1).as_bytes()),
+            Some(SvgRefusal::TooComplex)
+        );
+    }
+
+    #[test]
+    fn text_after_each_reference_in_an_entity_counts_once() {
+        let svg = |pieces: usize| {
+            format!(
+                "<!DOCTYPE svg [ <!ENTITY b ''> <!ENTITY a \"{}\"> ]><svg><text>&a;</text></svg>",
+                "&b;xxxxxxxxx".repeat(pieces)
+            )
+        };
+        let fits = (MAX_ENTITY_TEXT / 9) as usize;
         assert_eq!(svg_refusal(svg(fits).as_bytes()), None);
         assert_eq!(
             svg_refusal(svg(fits + 1).as_bytes()),
