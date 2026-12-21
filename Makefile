@@ -90,7 +90,7 @@ MUTANTS_KNOWN_MISSES = crates/lautta-core/src/app.rs \
 	crates/lautta-core/src/search.rs \
 	crates/lautta-core/src/sys.rs \
 	crates/lautta-core/src/trash.rs
-MUTANTS_QT_KNOWN_MISSES = crates/lautta-qt/src/viewers/media.rs
+MUTANTS_QT_KNOWN_MISSES =
 MUTANTS_COMMON = --no-shuffle -j 2 --timeout 300 --test-tool nextest
 MUTANTS_ARGS = $(MUTANTS_COMMON) -p lautta-core -p lautta-pdf
 MUTANTS_TEST_ARGS = --max-fail=1:immediate

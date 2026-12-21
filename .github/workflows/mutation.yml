@@ -43,7 +43,7 @@ jobs:
           PICKED: ${{ inputs.crates }}
           ONLY: ${{ inputs.shards }}
         run: |
-          counts='{"core":50,"qt":12}'
+          counts='{"core":50,"qt":13}'
           if [ -n "$PICKED" ]; then
             crates=$(jq -cn --arg c "$PICKED" '[$c]')
           else
