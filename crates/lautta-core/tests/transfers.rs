@@ -435,6 +435,43 @@ async fn moving_a_followed_folder_link_removes_the_link_and_keeps_what_it_points
 }
 
 #[tokio::test]
+async fn moving_a_followed_folder_link_keeps_the_link_while_a_file_behind_it_failed() {
+    use lautta_core::ops::plan::{PlanOptions, Planner};
+    let local = MemoryProvider::default().rooted_at("/home/u");
+    local.add_symlink("Documents/photos", "../Pictures");
+    local.add_file("Pictures/me.jpg", b"12345", 1);
+    local.add_file("Pictures/you.jpg", b"678", 1);
+    let r = rig_on(Db::open_in_memory().unwrap(), local, MemoryProvider::default());
+    r.remote.add_dir("d");
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(r.local.clone()))
+        .with(REMOTE, Arc::new(r.remote.clone()));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let p = Planner::plan(
+        OperationKind::Move,
+        vec![Uri::new(LOCAL, vp("Documents/photos"))],
+        Uri::new(REMOTE, vp("d")),
+        &resolver,
+        &PlanOptions::default(),
+        &cancel,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    r.local.fail_next(
+        "download_into",
+        "Pictures/you.jpg",
+        Error::kind(ErrorKind::PermissionDenied),
+    );
+    let id = begin(&r, p).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!((s.state, s.items_failed), (TransferState::Failed, 1));
+    assert_eq!(r.remote.read_file("d/photos/me.jpg").unwrap(), b"12345");
+    assert_eq!(r.local.read_file("Pictures/you.jpg").unwrap(), b"678");
+    assert!(r.local.exists("Documents/photos"));
+}
+
+#[tokio::test]
 async fn same_location_folder_move_is_a_single_rename() {
     let r = rig();
     r.local.add_file("d/f1", b"11111", 1);
