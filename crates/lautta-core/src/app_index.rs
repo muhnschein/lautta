@@ -701,8 +701,172 @@ async fn run_worker(core: Weak<Core>, stop: Arc<AtomicBool>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entry::Capabilities;
     use crate::locations::LocationRegistry;
     use crate::paths::AppPaths;
+    use crate::provider::memory::MemoryProvider;
+    use crate::settings::LocationPrefs;
+    use std::time::Duration;
+
+    const HOUR_MS: i64 = 60 * 60 * 1000;
+
+    async fn open(dir: &std::path::Path) -> Arc<Core> {
+        std::fs::create_dir_all(dir.join("Documents")).unwrap();
+        let paths = AppPaths::new(dir);
+        let registry = LocationRegistry::with_media_root(paths.clone(), dir.join("media"));
+        Core::open_with(paths, registry).await.unwrap()
+    }
+
+    fn add_server(core: &Core, id: &str, indexed: bool) {
+        let kind = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        core.locations.register(
+            Location::remote(id, kind, id, None),
+            Arc::new(MemoryProvider::new(Capabilities::with(&[]))),
+        );
+        if indexed {
+            core.location_prefs
+                .set(&LocationPrefs {
+                    index_names: true,
+                    ..LocationPrefs::new(id)
+                })
+                .unwrap();
+        }
+    }
+
+    fn checked_root(index: &NameIndex, location: &str, checked_ms: i64) -> RootInfo {
+        let root = index.store.root(location, &VPath::root()).unwrap();
+        let pass = index.store.begin_pass(root.id).unwrap();
+        assert!(index
+            .store
+            .mark_checked(root.id, &VPath::root(), &VPath::root(), pass, None)
+            .unwrap());
+        assert!(index.store.finish_pass(root.id, pass, checked_ms).unwrap());
+        index.store.root(location, &VPath::root()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_server_index_is_checked_again_once_six_hours_have_passed() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        add_server(&core, "nv-nas", true);
+        let index = core.index.as_ref().unwrap();
+        let target = core
+            .index_targets()
+            .into_iter()
+            .find(|t| t.location == "nv-nas")
+            .unwrap();
+        checked_root(index, "nv-nas", crate::org::now_ms() - 5 * HOUR_MS);
+        assert!(core.index_due(index, &target).unwrap().is_none());
+        checked_root(index, "nv-nas", crate::org::now_ms() - 7 * HOUR_MS);
+        assert!(core.index_due(index, &target).unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_failed_place_is_tried_again_after_fifteen_minutes_not_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        let index = core.index.as_ref().unwrap();
+        index.record("nv-nas", Some(ErrorKind::ConnectionLost));
+        let minute = 60 * 1000;
+        lock(&index.failures).get_mut("nv-nas").unwrap().at_ms = Some(crate::org::now_ms() - 14 * minute);
+        assert_eq!(index.retry_failed("nv-nas"), Some(false));
+        lock(&index.failures).get_mut("nv-nas").unwrap().at_ms = Some(crate::org::now_ms() - 15 * minute);
+        assert_eq!(index.retry_failed("nv-nas"), Some(true));
+    }
+
+    #[tokio::test]
+    async fn followers_counts_who_listens_for_index_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        let index = core.index.as_ref().unwrap();
+        let before = index.followers();
+        let listeners = (index.subscribe(), index.subscribe());
+        assert_eq!(index.followers(), before + 2);
+        drop(listeners);
+        assert_eq!(index.followers(), before);
+    }
+
+    #[tokio::test]
+    async fn a_ready_index_answers_only_for_places_that_are_indexed() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        add_server(&core, "nv-nas", false);
+        let index = core.index.as_ref().unwrap();
+        checked_root(index, "nv-nas", crate::org::now_ms());
+        checked_root(index, "user-documents", crate::org::now_ms());
+        assert!(core.index_ready_root("nv-nas").is_none());
+        assert!(core.index_ready_root("user-documents").is_some());
+    }
+
+    #[tokio::test]
+    async fn names_of_a_server_no_longer_indexed_are_forgotten_unknown_places_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        add_server(&core, "nv-nas", false);
+        let index = core.index.as_ref().unwrap();
+        index.store.root("nv-nas", &VPath::root()).unwrap();
+        index.store.root("nv-gone", &VPath::root()).unwrap();
+        core.index_forget_unwanted();
+        let left: Vec<String> = index
+            .store
+            .roots()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.location)
+            .collect();
+        assert!(!left.contains(&"nv-nas".to_owned()), "{left:?}");
+        assert!(left.contains(&"nv-gone".to_owned()), "{left:?}");
+    }
+
+    #[tokio::test]
+    async fn changes_on_two_indexed_servers_at_once_still_wake_the_server_crawl() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        add_server(&core, "nv-a", true);
+        add_server(&core, "nv-b", true);
+        let index = core.index.as_ref().unwrap();
+        checked_root(index, "nv-a", crate::org::now_ms());
+        checked_root(index, "nv-b", crate::org::now_ms());
+        let before = *index.marks.borrow();
+        core.index_mark_changed(&[Uri::root("nv-a"), Uri::root("nv-b")]);
+        assert_ne!(*index.marks.borrow(), before);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_device_crawl_runs_on_its_own_thread_while_the_app_runtime_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        std::fs::write(dir.path().join("Documents/note.txt"), b"x").unwrap();
+        let index = core.index.as_ref().unwrap();
+        let mut changes = index.subscribe();
+        let (done, crawled) = std::sync::mpsc::channel();
+        let watched = core.clone();
+        let watcher = std::thread::spawn(move || {
+            let documents_ready = || {
+                watched
+                    .index_status()
+                    .iter()
+                    .any(|s| s.location == "user-documents" && s.state == RootState::Ready)
+            };
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            rt.block_on(async {
+                while !documents_ready() {
+                    if changes.changed().await.is_err() {
+                        return;
+                    }
+                }
+                let _ = done.send(());
+            });
+        });
+        core.index_set_conditions(|c| c.app_active = true);
+        assert_eq!(index.running(), Some(Mode::Idle));
+        crawled
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the device folders indexed while this runtime is blocked");
+        watcher.join().unwrap();
+    }
 
     #[tokio::test]
     async fn a_full_index_says_no_space_lets_the_others_finish_and_clears_once_a_crawl_succeeds() {

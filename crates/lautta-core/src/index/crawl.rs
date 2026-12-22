@@ -961,6 +961,13 @@ mod tests {
             version_of(&e, NOW).is_some(),
             "exactly two seconds old is settled"
         );
+        e.modified = Some(crate::entry::ms_to_system_time(0));
+        assert!(
+            version_of(&e, NOW).is_some(),
+            "the first moment of 1970 is a date"
+        );
+        e.modified = Some(crate::entry::ms_to_system_time(-5_000));
+        assert_eq!(version_of(&e, NOW), None, "dates before 1970 are not trusted");
         e.etag = Some(b"abc".to_vec());
         assert_eq!(version_of(&e, NOW), Some(b"eabc".to_vec()));
         let known = known_folder(&folder(Some(b"eabc".to_vec())));

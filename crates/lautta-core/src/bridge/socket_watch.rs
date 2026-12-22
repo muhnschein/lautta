@@ -93,3 +93,25 @@ impl SocketWatch {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::FutureExt;
+
+    #[tokio::test]
+    async fn only_the_socket_appearing_counts_as_a_change_not_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        std::fs::create_dir(&run).unwrap();
+        let socket = run.join("bridge.sock");
+        let mut watch = SocketWatch::new(&socket).unwrap();
+        std::fs::write(run.join("other"), b"").unwrap();
+        drop(watch.fd.readable().await.unwrap());
+        assert!(watch.changed().now_or_never().is_none(), "another file");
+        std::fs::write(&socket, b"").unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), watch.changed())
+            .await
+            .expect("the socket counts");
+    }
+}

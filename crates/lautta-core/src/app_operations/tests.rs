@@ -45,6 +45,7 @@ fn pending_plans_are_kept_by_id() {
     let a = pending.insert(plan(vec![]));
     let b = pending.insert(plan(vec![item("lautta://a/x", "lautta://b/x", Kind::File, None)]));
     assert_eq!((a, b), (1, 2));
+    assert!(!pending.is_empty());
     assert_eq!(pending.len(), 2);
     assert_eq!(pending.with(b, |p| p.items.len()), Some(1));
     let lent = pending.lend(b).unwrap();
@@ -158,6 +159,15 @@ fn reverting_names_moves_the_whole_subtree() {
     );
     assert!(p.items.iter().all(|i| i.proposed_name.is_none()));
     assert_eq!(p.totals.renamed, 0);
+}
+
+#[test]
+fn rebase_moves_only_what_lies_under_the_old_folder_in_its_place() {
+    let old = uri("lautta://b/x");
+    let new = uri("lautta://b/y");
+    assert_eq!(rebase(&uri("lautta://b/x/f"), &old, &new), uri("lautta://b/y/f"));
+    assert_eq!(rebase(&uri("lautta://a/x/f"), &old, &new), uri("lautta://a/x/f"));
+    assert_eq!(rebase(&uri("lautta://b/z/f"), &old, &new), uri("lautta://b/z/f"));
 }
 
 #[test]

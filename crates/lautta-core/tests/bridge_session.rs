@@ -5,7 +5,8 @@ mod bridge_support;
 
 use bridge_support::{eventually, quick_backoff, status, Rig, ACCOUNT};
 use lautta_core::bridge::{
-    Attention, BridgeConfig, BridgeStatus, DriveKind, Level, FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS,
+    Attention, BridgeConfig, BridgeStatus, DriveKind, Level, Network, FEATURE_DRIVES, FEATURE_NETWORK,
+    FEATURE_STORAGE_SETTINGS,
 };
 use lautta_core::error::ErrorKind;
 use lautta_core::provider::{Lane, Provider};
@@ -227,6 +228,148 @@ fn nearby_server(name: &str, host: &str) -> WireNearby {
         host: host.into(),
         port: 445,
     }
+}
+
+#[tokio::test]
+async fn nearby_servers_are_cleared_when_consent_is_taken_back() {
+    let rig = Rig::with_fake(FakeBridge::new(), true, |c| c).await;
+    status(&rig.client, BridgeStatus::Ready).await;
+    rig.fake.set_nearby(vec![nearby_server("NAS", "nas.local")]).await;
+    rig.client.discover(true).await.unwrap();
+    eventually("the server", || rig.client.nearby().len() == 1).await;
+    rig.fake.set_consent(Consent::Unknown).await;
+    status(&rig.client, BridgeStatus::ConsentUnknown).await;
+    eventually("no nearby server", || rig.client.nearby().is_empty()).await;
+    assert_eq!(rig.fake.session_count(), 1, "the same connection");
+}
+
+#[tokio::test]
+async fn nearby_servers_found_after_consent_was_taken_back_are_not_shown() {
+    let rig = Rig::with_fake(FakeBridge::new(), true, |c| c).await;
+    status(&rig.client, BridgeStatus::Ready).await;
+    rig.client.discover(true).await.unwrap();
+    rig.fake.set_consent(Consent::Unknown).await;
+    status(&rig.client, BridgeStatus::ConsentUnknown).await;
+    rig.fake.set_nearby(vec![nearby_server("NAS", "nas.local")]).await;
+    rig.fake.set_network("mobile").await;
+    eventually("the later network news", || {
+        rig.client.network() == Network::Mobile
+    })
+    .await;
+    assert!(rig.client.nearby().is_empty());
+    assert_eq!(rig.fake.session_count(), 1, "the same connection");
+}
+
+#[tokio::test]
+async fn watchers_hear_that_nearby_servers_went_with_the_connection() {
+    let rig = Rig::ready_with(quick_backoff).await;
+    rig.fake.set_nearby(vec![nearby_server("NAS", "nas.local")]).await;
+    rig.client.discover(true).await.unwrap();
+    eventually("the server", || rig.client.nearby().len() == 1).await;
+    let mut watch = rig.client.watch_nearby();
+    watch.borrow_and_update();
+    rig.fake.set_accepting(false);
+    rig.fake.disconnect_clients().await;
+    status(&rig.client, BridgeStatus::Reconnecting).await;
+    assert!(watch.has_changed().unwrap(), "watchers are told");
+    assert!(rig.client.nearby().is_empty());
+}
+
+#[tokio::test]
+async fn nearby_servers_wait_for_the_users_consent() {
+    let fake = FakeBridge::new();
+    fake.set_consent(Consent::Unknown).await;
+    let rig = Rig::with_fake(fake, true, |c| c).await;
+    status(&rig.client, BridgeStatus::ConsentUnknown).await;
+    rig.client.discover(true).await.unwrap();
+    rig.fake.set_nearby(vec![nearby_server("NAS", "nas.local")]).await;
+    rig.fake.set_network("mobile").await;
+    eventually("the later network news", || {
+        rig.client.network() == Network::Mobile
+    })
+    .await;
+    assert!(rig.client.nearby().is_empty());
+}
+
+#[tokio::test]
+async fn consent_taken_back_while_the_list_is_on_its_way_stays_waiting_for_the_user() {
+    let fake = FakeBridge::new();
+    fake.set_consent(Consent::Unknown).await;
+    let rig = Rig::with_fake(fake, true, |c| c).await;
+    status(&rig.client, BridgeStatus::ConsentUnknown).await;
+    let asked = rig.fake.calls_of("ListLocations").len();
+    let replies = rig.fake.location_replies();
+    rig.fake.set_latency(Duration::from_millis(300));
+    rig.fake.set_consent(Consent::Allowed(Level::Full)).await;
+    eventually("the list asked for", || {
+        rig.fake.calls_of("ListLocations").len() > asked
+    })
+    .await;
+    rig.fake.set_consent(Consent::Unknown).await;
+    eventually("consent taken back", || {
+        rig.client.consent() == Some(lautta_core::bridge::Consent::Unknown)
+    })
+    .await;
+    eventually("the late list", || rig.fake.location_replies() > replies).await;
+    rig.fake.set_latency(Duration::ZERO);
+    rig.fake.set_network("mobile").await;
+    eventually("the later network news", || {
+        rig.client.network() == Network::Mobile
+    })
+    .await;
+    assert_eq!(rig.client.status(), BridgeStatus::ConsentUnknown);
+}
+
+#[tokio::test]
+async fn a_server_list_answered_late_never_replaces_a_newer_one() {
+    let rig = Rig::ready().await;
+    assert_eq!(rig.client.locations().len(), 1);
+    let asked = rig.fake.calls_of("ListLocations").len();
+    let replies = rig.fake.location_replies();
+    rig.fake.set_latency(Duration::from_millis(300));
+    rig.fake.add_account(2, "fake", "Fake 2", "two.example").await;
+    eventually("the list asked for", || {
+        rig.fake.calls_of("ListLocations").len() > asked
+    })
+    .await;
+    rig.fake.set_latency(Duration::ZERO);
+    rig.fake.remove_location("account:2").await;
+    eventually("both lists answered", || {
+        rig.fake.location_replies() >= replies + 2
+    })
+    .await;
+    rig.fake.set_network("mobile").await;
+    eventually("the later network news", || {
+        rig.client.network() == Network::Mobile
+    })
+    .await;
+    assert_eq!(rig.client.locations().len(), 1);
+}
+
+#[tokio::test]
+async fn an_app_not_yet_allowed_never_asks_for_servers_when_they_change() {
+    let fake = FakeBridge::new();
+    fake.set_consent(Consent::Unknown).await;
+    let rig = Rig::with_fake(fake, true, |c| c).await;
+    status(&rig.client, BridgeStatus::ConsentUnknown).await;
+    let asked = rig.fake.calls_of("ListLocations").len();
+    rig.fake.add_account(1, "fake", "Fake 1", "fake.example").await;
+    rig.fake.set_network("mobile").await;
+    eventually("the later network news", || {
+        rig.client.network() == Network::Mobile
+    })
+    .await;
+    rig.client.discover(true).await.unwrap();
+    assert_eq!(rig.fake.calls_of("ListLocations").len(), asked);
+}
+
+#[tokio::test]
+async fn a_bridge_with_only_the_network_feature_is_asked_for_the_network() {
+    let fake = FakeBridge::new();
+    fake.set_features(Some(&[FEATURE_NETWORK]));
+    let rig = Rig::with_fake(fake, true, |c| c).await;
+    status(&rig.client, BridgeStatus::Ready).await;
+    eventually("the network", || rig.client.network() == Network::Wifi).await;
 }
 
 fn record_nearby_lengths(rig: &Rig) -> Arc<std::sync::Mutex<Vec<usize>>> {
