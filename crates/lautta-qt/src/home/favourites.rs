@@ -89,23 +89,33 @@ pub struct FavouritesModel {
     failed: qt_signal!(kind: QString, message: QString),
 
     rows: Vec<Vec<Cell>>,
+    generation: u64,
 }
 
 impl FavouritesModel {
     fn reload(&mut self) {
         let Some(core) = core() else { return };
+        self.generation += 1;
+        let generation = self.generation;
         let me = QPointer::from(&*self);
         blocking_then(
             move || load(&core),
             move |res| {
-                let Some(model) = me.as_pinned() else { return };
-                let mut model = model.borrow_mut();
-                match res {
-                    Ok(rows) => model.show(rows),
-                    Err(e) => model.report(&e),
+                if let Some(model) = me.as_pinned() {
+                    model.borrow_mut().apply_load(generation, res);
                 }
             },
         );
+    }
+
+    fn apply_load(&mut self, generation: u64, res: lautta_core::Result<Vec<Vec<Cell>>>) {
+        if generation != self.generation {
+            return;
+        }
+        match res {
+            Ok(rows) => self.show(rows),
+            Err(e) => self.report(&e),
+        }
     }
 
     fn show(&mut self, rows: Vec<Vec<Cell>>) {
@@ -248,6 +258,26 @@ mod tests {
             Cell::s("home"),
             Cell::s("image://theme/icon-m-favorite"),
         ]
+    }
+
+    #[test]
+    fn a_load_started_before_a_later_reload_never_shows() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let model = QObjectBox::new(FavouritesModel::default());
+        let model = model.pinned();
+        model.get_or_create_cpp_object();
+        model.borrow_mut().reload();
+        let first = model.borrow().generation;
+        model.borrow_mut().reload();
+        let latest = model.borrow().generation;
+        model.borrow_mut().apply_load(latest, Ok(vec![]));
+        model.borrow_mut().apply_load(first, Ok(vec![row(1)]));
+        assert_eq!(model.borrow().count, 0, "an older list replaced the newest");
+        assert!(model.borrow().loaded, "the newest list counts as loaded");
+        model.borrow_mut().apply_load(latest, Ok(vec![row(1), row(2)]));
+        assert_eq!(model.borrow().count, 2, "the newest list shows");
     }
 
     #[test]
