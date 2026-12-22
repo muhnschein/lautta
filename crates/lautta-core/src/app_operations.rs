@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+pub(crate) mod parts;
+
 use crate::app::{Core, Started};
 use crate::app_directory::file_url;
 use crate::app_home::RecentLook;
@@ -879,6 +881,7 @@ async fn compress_remote(
     let part_name = server_part_name(final_name);
     let part = dest_dir.join(&part_name)?;
     opts.writing = vec![final_name.to_vec(), part_name];
+    let address = core.location(&part.location).and_then(|l| l.address);
     if let Err(e) = create_empty_part(provider, &part).await {
         if e.kind != ErrorKind::AlreadyExists {
             remove_if_empty(provider, &part).await;
@@ -891,8 +894,8 @@ async fn compress_remote(
             .rename(&part.path, &target.path, RenameMode::NoReplace)
             .await;
     }
-    if placed.is_err() {
-        let _ = provider.remove_file(&part.path).await;
+    if placed.is_err() && !parts::remove(provider, &part).await {
+        parts::remember(core, part, address).await;
     }
     placed
 }

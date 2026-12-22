@@ -166,6 +166,7 @@ const MIGRATIONS: &[&str] = &[
         WHERE transfer_items.transfer_id = transfers.id AND transfer_items.state = 'skipped'
     );
     "#,
+    "CREATE TABLE archive_parts (uri TEXT PRIMARY KEY, address TEXT);",
 ];
 
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
