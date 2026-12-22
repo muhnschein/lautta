@@ -86,7 +86,7 @@ Item {
     function noteQuestion(id) {
         if (!inBackground)
             return
-        var count = JSON.parse(Transfers.questionsJson(id)).length
+        var count = Transfers.questionCountFor(id)
         var note = questionNotes[id]
         if (!note) {
             note = questionComponent.createObject(root, { "transferId": id })
@@ -99,7 +99,7 @@ Item {
 
     function waitsForAnswer(id) {
         var s = summaryOf(id)
-        return s !== null && s.finishedMs === null && JSON.parse(Transfers.questionsJson(id)).length > 0
+        return s !== null && s.finishedMs === null && Transfers.questionCountFor(id) > 0
     }
 
     function closeAnswered() {

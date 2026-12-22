@@ -6,7 +6,8 @@ use crate::app_operations::kind_name;
 use crate::date_group::DateGroup;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
-use crate::ops::{Conflict, ConflictChoice, OperationKind};
+use crate::ops::{Conflict, ConflictChoice, OperationKind, PlanItem};
+use crate::settings::Settings;
 use crate::transfer::exec::keep_both_guess;
 use crate::transfer::model::operation_name;
 use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
@@ -354,7 +355,7 @@ impl Core {
             None => direction_of(&self.locations, s.kind, &s.dest, &s.dest),
         };
         let questions = if s.state == TransferState::Waiting(WaitReason::Question) {
-            self.engine.questions(s.id).map_or(0, |q| q.len())
+            self.engine.question_count(s.id)
         } else {
             0
         };
@@ -386,6 +387,37 @@ impl Core {
             .count()
     }
 
+    fn question_about(
+        &self,
+        plan: &PlanItem,
+        c: &Conflict,
+        kind: &'static str,
+        open: usize,
+        settings: &Settings,
+    ) -> QuestionAbout {
+        QuestionAbout {
+            kind,
+            open,
+            name: plan
+                .dst
+                .name()
+                .map(crate::vpath::display_name)
+                .unwrap_or_default(),
+            source: plan.src.to_string(),
+            destination: plan.dst.to_string(),
+            source_look: self.item_look(&plan.src, c.src_is_dir, settings),
+            destination_look: self.item_look(&plan.dst, c.dst_is_dir, settings),
+            keep_both_name: crate::vpath::display_name(&keep_both_guess(plan)),
+        }
+    }
+
+    pub fn question(&self, id: TransferId, seq: u32) -> Option<serde_json::Value> {
+        let (kind, open, plan) = self.engine.question(id, seq)?;
+        let c = plan.conflict.as_ref()?;
+        let about = self.question_about(&plan, c, kind_name(kind), open, &self.settings());
+        Some(conflict_json(id, seq, &about, c))
+    }
+
     pub fn question_list(&self, id: TransferId) -> Result<Vec<serde_json::Value>> {
         let items = self.engine.items(id)?;
         let questions = self.engine.questions(id)?;
@@ -393,25 +425,10 @@ impl Core {
         let settings = self.settings();
         Ok(questions
             .iter()
-            .map(|(seq, c)| {
-                let mut about = QuestionAbout {
-                    kind,
-                    open: questions.len(),
-                    ..QuestionAbout::default()
-                };
-                if let Some(plan) = items.get(*seq as usize).map(|i| &i.plan) {
-                    about.name = plan
-                        .dst
-                        .name()
-                        .map(crate::vpath::display_name)
-                        .unwrap_or_default();
-                    about.source = plan.src.to_string();
-                    about.destination = plan.dst.to_string();
-                    about.source_look = self.item_look(&plan.src, c.src_is_dir, &settings);
-                    about.destination_look = self.item_look(&plan.dst, c.dst_is_dir, &settings);
-                    about.keep_both_name = crate::vpath::display_name(&keep_both_guess(plan));
-                }
-                conflict_json(id, *seq, &about, c)
+            .filter_map(|(seq, c)| {
+                let plan = &items.get(*seq as usize)?.plan;
+                let about = self.question_about(plan, c, kind, questions.len(), &settings);
+                Some(conflict_json(id, *seq, &about, c))
             })
             .collect())
     }

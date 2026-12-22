@@ -22,7 +22,7 @@ Item {
             return
         var text = Transfers.summaryJson(Transfers.barTransferId)
         summary = text.length > 0 ? JSON.parse(text) : null
-        questions = Transfers.barMode === "question" ? JSON.parse(Transfers.questionsJson(Transfers.barTransferId)).length : 0
+        questions = Transfers.barMode === "question" ? Transfers.questionCountFor(Transfers.barTransferId) : 0
     }
 
     function activate() {

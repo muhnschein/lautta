@@ -155,6 +155,7 @@ impl Store {
             let wanted = !matches!(t.state, TransferState::Completed | TransferState::Canceled);
             if wanted {
                 t.items = mine;
+                t.open_questions = t.questions().count();
             }
         }
         Ok(transfers)
@@ -300,6 +301,7 @@ fn read_transfer(r: &Row<'_>) -> rusqlite::Result<Transfer> {
         items_skipped: to_u64(r.get(16)?),
         options: serde_json::from_str(&options).unwrap_or_default(),
         error: r.get(15)?,
+        open_questions: 0,
         items: Vec::new(),
     })
 }

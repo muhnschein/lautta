@@ -310,6 +310,7 @@ pub struct Transfer {
     pub items_skipped: u64,
     pub error: Option<String>,
     pub options: TransferOptions,
+    pub open_questions: usize,
     pub items: Vec<TransferItem>,
 }
 
@@ -369,6 +370,7 @@ impl Transfer {
             items_done: 0,
             items_failed: 0,
             items_skipped: 0,
+            open_questions: 0,
             error: None,
             options,
             items,
@@ -390,6 +392,7 @@ impl Transfer {
 
     pub fn recount(&mut self) {
         self.items_total = self.items.len() as u64;
+        self.open_questions = self.questions().count();
         self.items_done = self
             .items
             .iter()
@@ -421,6 +424,8 @@ impl Transfer {
         };
         let (from, size) = (item.state, item.size());
         item.state = to;
+        self.open_questions = (self.open_questions + usize::from(to == ItemState::NeedsAnswer))
+            .saturating_sub(usize::from(from == ItemState::NeedsAnswer));
         let done = |s: ItemState| matches!(s, ItemState::Done | ItemState::Skipped);
         self.items_done = (self.items_done + u64::from(done(to))).saturating_sub(u64::from(done(from)));
         self.items_failed = (self.items_failed + u64::from(to == ItemState::Failed))

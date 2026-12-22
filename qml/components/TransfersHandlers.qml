@@ -31,12 +31,7 @@ Item {
     }
 
     function stillOpen(entry) {
-        var open = JSON.parse(Transfers.questionsJson(entry.props.transferId))
-        for (var i = 0; i < open.length; ++i) {
-            if (open[i].item === entry.props.item)
-                return open[i]
-        }
-        return null
+        return JSON.parse(Transfers.questionJson(entry.props.transferId, entry.props.item))
     }
 
     function dropSettled() {

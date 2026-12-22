@@ -102,6 +102,9 @@ Item {
     function testAnsweredRowsUpdateInPlace() {
         var id = queue("a.txt")
         check(until(function () { return root.asked.indexOf(id) >= 0 }), "the copy asks about a.txt")
+        check(Transfers.questionCountFor(id) === 1, "one open question")
+        var question = JSON.parse(Transfers.questionJson(id, 0))
+        check(question.name === "a.txt" && question.open === 1 && question.item === 0, "the current question")
         items.transferId = id
         check(until(function () { return itemRows.count === 1 && listRow(id) !== null }), "the item and the transfer are listed")
         var before = itemRows.itemAt(0).st
@@ -109,6 +112,7 @@ Item {
         listRow(id).marked = true
         check(Transfers.answer(id, 0, "Skip", false), "skip is accepted")
         check(ended(id), "the copy ends")
+        check(Transfers.questionCountFor(id) === 0 && Transfers.questionJson(id, 0) === "null", "answered question disappears")
         check(until(function () { return itemRows.itemAt(0).st === "skipped" }), "the item row shows it was skipped: " + itemRows.itemAt(0).st)
         check(until(function () { return listRow(id).st === "completed" }), "the transfer row shows it ended: " + listRow(id).st)
         check(listRow(id).marked, "the transfer row was updated, not made again")

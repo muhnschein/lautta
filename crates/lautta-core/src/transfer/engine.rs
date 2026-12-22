@@ -447,6 +447,28 @@ impl Engine {
         })
     }
 
+    pub fn question_count(&self, id: TransferId) -> usize {
+        self.inner
+            .lock()
+            .live
+            .get(&id)
+            .filter(|l| !l.t.state.is_finished())
+            .map_or(0, |l| l.t.open_questions)
+    }
+
+    pub(crate) fn question(&self, id: TransferId, seq: u32) -> Option<(OperationKind, usize, PlanItem)> {
+        let st = self.inner.lock();
+        let t = &st.live.get(&id)?.t;
+        if t.state.is_finished() {
+            return None;
+        }
+        let item = t
+            .items
+            .get(seq as usize)
+            .filter(|i| i.state == ItemState::NeedsAnswer)?;
+        Some((t.kind, t.open_questions, item.plan.clone()))
+    }
+
     pub fn questions(&self, id: TransferId) -> Result<Vec<(u32, Conflict)>> {
         let st = self.inner.lock();
         let live = st.live.get(&id).ok_or_else(|| not_found(id))?;

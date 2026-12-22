@@ -56,6 +56,8 @@ pub struct Transfers {
     moveDown: qt_method!(fn(&self, id: i64) -> bool),
     moveToTop: qt_method!(fn(&self, id: i64) -> bool),
     answer: qt_method!(fn(&self, id: i64, item: i32, choice: QString, apply_to_all: bool) -> bool),
+    questionCountFor: qt_method!(fn(&self, id: i64) -> i32),
+    questionJson: qt_method!(fn(&self, id: i64, item: i32) -> QString),
     questionsJson: qt_method!(fn(&self, id: i64) -> QString),
     clearHistory: qt_method!(fn(&self) -> i32),
     removeFromHistory: qt_method!(fn(&self, id: i64) -> bool),
@@ -110,9 +112,7 @@ impl Transfers {
                 eta_secs,
             } => self.book.update(*id, *bytes_done, *rate, *eta_secs),
             TransferEvent::Finished(id) => self.notify_finished(*id),
-            TransferEvent::NeedsAnswer { id, item } => {
-                self.notify_question(*id, i32::try_from(*item).unwrap_or(i32::MAX))
-            }
+            TransferEvent::NeedsAnswer { id, item } => self.notify_question(*id, *item),
             _ => {}
         }
         self.recompute();
@@ -258,13 +258,10 @@ impl Transfers {
         self.finished(id, ok, i32::try_from(s.items_failed).unwrap_or(i32::MAX));
     }
 
-    fn notify_question(&self, id: i64, item: i32) {
+    fn notify_question(&self, id: i64, item: u32) {
         let Some(core) = core() else { return };
-        let Ok(list) = core.question_list(id) else {
-            return;
-        };
-        if let Some(q) = list.iter().find(|q| q["item"] == item) {
-            self.needsAnswer(id, item, QString::from(to_json(q).as_str()));
+        if let (Ok(seq), Some(q)) = (i32::try_from(item), core.question(id, item)) {
+            self.needsAnswer(id, seq, QString::from(to_json(&q).as_str()));
         }
     }
 
@@ -370,6 +367,17 @@ impl Transfers {
             )));
         };
         self.report(core.answer_question(id, item, &choice.to_string(), apply_to_all))
+    }
+
+    fn questionCountFor(&self, id: i64) -> i32 {
+        core().map_or(0, |c| {
+            i32::try_from(c.engine.question_count(id)).unwrap_or(i32::MAX)
+        })
+    }
+
+    fn questionJson(&self, id: i64, item: i32) -> QString {
+        let q = core().and_then(|c| c.question(id, u32::try_from(item).ok()?));
+        QString::from(to_json(&q).as_str())
     }
 
     fn questionsJson(&self, id: i64) -> QString {

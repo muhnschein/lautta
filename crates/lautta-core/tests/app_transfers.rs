@@ -266,6 +266,16 @@ async fn questions_carry_what_the_conflict_screen_shows() {
         dst.starts_with("file://") && dst.ends_with("/Downloads/b.jpg"),
         "{dst}"
     );
+
+    assert_eq!(h.core.engine.question_count(id), 2);
+    assert_eq!(h.core.question(id, 1).as_ref(), Some(image));
+    assert!(h.core.question(id, 2).is_none());
+    h.core.answer_question(id, 0, "Skip", false).unwrap();
+    assert!(h.core.question(id, 0).is_none());
+    assert_eq!(h.core.question(id, 1).unwrap()["open"], 1);
+    h.core.engine.cancel(id).unwrap();
+    assert!(h.core.question(id, 1).is_none());
+    assert_eq!(h.core.engine.question_count(id), 0);
 }
 
 #[tokio::test]
@@ -278,6 +288,7 @@ async fn unfinished_transfers_come_back_paused_or_resumed() {
 
     let second = open(&h.paths, &h.root).await;
     let report = second.start_transfers(false).await.unwrap();
+    assert_eq!(second.question(id, 0).unwrap()["open"], 1);
     assert_eq!((report.restored, report.paused), (1, 1));
     let rows = second.transfer_rows(&ProgressBook::default());
     assert_eq!(rows[0].group, TransferGroup::Paused);
