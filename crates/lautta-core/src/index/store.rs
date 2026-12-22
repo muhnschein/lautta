@@ -1172,6 +1172,99 @@ mod tests {
     }
 
     #[test]
+    fn links_and_special_files_keep_their_kind() {
+        let (_d, s) = store();
+        let r = s.root("a", &VPath::root()).unwrap();
+        let entries = [
+            file("f"),
+            dir("d"),
+            Entry::new(b"l", Kind::Symlink),
+            Entry::new(b"p", Kind::Special),
+            Entry::new(b"u", Kind::Unknown),
+        ];
+        s.replace_folder(r.id, &VPath::root(), &entries).unwrap();
+        let mut kinds: Vec<(Vec<u8>, Kind)> = s
+            .children(r.id, &VPath::root())
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.name, e.kind))
+            .collect();
+        kinds.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            kinds,
+            vec![
+                (b"d".to_vec(), Kind::Dir),
+                (b"f".to_vec(), Kind::File),
+                (b"l".to_vec(), Kind::Symlink),
+                (b"p".to_vec(), Kind::Special),
+                (b"u".to_vec(), Kind::Unknown),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_index_file_logs_ahead_and_checks_its_links() {
+        let (_d, s) = store();
+        let conn = s.lock();
+        let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let keys: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert_eq!((mode.as_str(), keys), ("wal", 1));
+    }
+
+    #[test]
+    fn a_finished_top_up_shows_the_new_count_of_names() {
+        let (_d, s) = store();
+        let r = s.root("a", &VPath::root()).unwrap();
+        let pass = s.begin_pass(r.id).unwrap();
+        assert!(s
+            .replace_listed(r.id, pass, &VPath::root(), &[file("one")])
+            .unwrap());
+        assert!(s
+            .mark_checked(r.id, &VPath::root(), &VPath::root(), pass, None)
+            .unwrap());
+        assert!(s.finish_pass(r.id, pass, 7).unwrap());
+        assert_eq!(s.ready_root("a", &VPath::root()).unwrap().names, 1);
+        assert!(s.mark_changed("a", &[VPath::root()]).unwrap());
+        let (pass, topping_up) = s.begin_pass_or_top_up(r.id).unwrap();
+        assert!(topping_up);
+        assert!(s
+            .replace_listed(r.id, pass, &VPath::root(), &[file("one"), file("two")])
+            .unwrap());
+        assert!(s
+            .mark_checked(r.id, &VPath::root(), &VPath::root(), pass, None)
+            .unwrap());
+        assert!(s.finish_top_up(r.id, pass).unwrap());
+        assert_eq!(s.ready_root("a", &VPath::root()).unwrap().names, 2);
+    }
+
+    #[test]
+    fn a_ready_root_with_nothing_left_to_check_does_not_top_up() {
+        let (_d, s) = store();
+        let r = s.root("a", &VPath::root()).unwrap();
+        let pass = s.begin_pass(r.id).unwrap();
+        assert!(s
+            .mark_checked(r.id, &VPath::root(), &VPath::root(), pass, None)
+            .unwrap());
+        assert!(s.finish_pass(r.id, pass, 7).unwrap());
+        assert!(!s.tops_up(r.id).unwrap());
+        assert!(s.mark_changed("a", &[VPath::root()]).unwrap());
+        assert!(s.tops_up(r.id).unwrap());
+    }
+
+    #[test]
+    fn the_integrity_check_notices_a_damaged_name_table() {
+        let (_d, s) = store();
+        let r = s.root("a", &VPath::root()).unwrap();
+        s.replace_folder(r.id, &VPath::root(), &[file("budget.ods")])
+            .unwrap();
+        assert!(s.integrity_ok());
+        s.lock()
+            .execute("DELETE FROM node_fts_data WHERE id > 10", [])
+            .unwrap();
+        assert!(!s.integrity_ok());
+    }
+
+    #[test]
     fn a_crawl_from_before_a_rebuild_writes_nothing() {
         let (_d, s) = store();
         let r = s.root("a", &VPath::root()).unwrap();

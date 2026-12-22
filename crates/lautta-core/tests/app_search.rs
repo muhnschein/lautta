@@ -158,6 +158,22 @@ async fn clear_cache_empties_thumbnails_listings_and_archives_only() {
 }
 
 #[tokio::test]
+async fn clear_cache_reports_a_cache_folder_it_cannot_read() {
+    let h = home().await;
+    let paths = AppPaths::new(&h.root);
+    write(&paths.thumbs_dir(), b"not a folder");
+    assert!(h.core.clear_cache().is_err());
+}
+
+#[tokio::test]
+async fn clear_app_data_reports_server_data_it_cannot_remove() {
+    let h = home().await;
+    let paths = AppPaths::new(&h.root);
+    write(&paths.data_dir().join("netvfs"), b"not a folder");
+    assert!(h.core.clear_app_data().is_err());
+}
+
+#[tokio::test]
 async fn clear_cache_resets_the_thumbnail_index() {
     let h = home().await;
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
@@ -809,6 +825,114 @@ mod scope {
         assert!(
             steps.iter().any(|s| *s > per_root as u64),
             "the second root counts on from the first: {steps:?}"
+        );
+    }
+
+    async fn bare_home() -> Home {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let paths = AppPaths::new(&root);
+        let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+        let core = Core::open_with(paths, registry).await.unwrap();
+        Home {
+            _dir: dir,
+            root,
+            core,
+        }
+    }
+
+    fn searching_user_folder(h: &Home, id: &str) -> MemoryProvider {
+        let m = MemoryProvider::new(Capabilities::with(&[lautta_core::entry::cap::SEARCH]));
+        let loc = Location::remote(id, LocationKind::UserFolder, id, None);
+        h.core.locations.register(loc, Arc::new(m.clone()));
+        m
+    }
+
+    #[tokio::test]
+    async fn a_device_folder_a_server_searched_counts_beside_one_that_failed() {
+        let h = bare_home().await;
+        searching_user_folder(&h, "user-cloud").add_file("Docs/budget.txt", b"x", 0);
+        let office = searching_user_folder(&h, "user-office");
+        office.add_file("budget.txt", b"x", 0);
+        office.fail_next("search", "", Error::kind(ErrorKind::ConnectionLost));
+        let (groups, seen) = run(&h, SearchScope::Device, None, "budget").await;
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].roots.len(), 2);
+        let done = seen.done[&0].as_ref().expect("one folder answered");
+        assert_eq!((done.hits, done.errors), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn two_device_folders_whose_servers_fill_their_limit_say_the_list_is_cut() {
+        use lautta_core::provider::SEARCH_LIMIT;
+        let h = bare_home().await;
+        for id in ["user-cloud", "user-office"] {
+            let m = searching_user_folder(&h, id);
+            for i in 0..SEARCH_LIMIT {
+                m.add_file(&format!("Docs/note-{i}.txt"), b"x", 0);
+            }
+        }
+        let (_, seen) = run(&h, SearchScope::Device, None, "note").await;
+        let done = seen.done[&0].as_ref().unwrap();
+        assert_eq!(done.hits, 2 * u64::from(SEARCH_LIMIT));
+        assert!(done.limited);
+    }
+
+    #[tokio::test]
+    async fn a_walked_server_counts_each_folder_it_could_not_read() {
+        let h = home().await;
+        let m = nas(&h, "nv-nas", "NAS");
+        m.add_file("shared/budget.txt", b"x", 0);
+        m.add_file("locked/budget.txt", b"x", 0);
+        m.fail_next("list", "locked", Error::kind(ErrorKind::PermissionDenied));
+        let (_, seen) = run(&h, SearchScope::Location("nv-nas".into()), None, "budget").await;
+        let done = seen.done[&0].as_ref().unwrap();
+        assert_eq!((done.hits, done.errors), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn a_walk_stopped_halfway_says_it_was_canceled() {
+        let h = home().await;
+        let m = nas(&h, "nv-nas", "NAS");
+        m.add_file("shared/budget.txt", b"x", 0);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        m.call_on_next("list", "shared", move || {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let groups = h
+            .core
+            .search_groups(&SearchScope::Location("nv-nas".into()), None);
+        let req = SearchRequest {
+            text: "budget".into(),
+            ..Default::default()
+        };
+        let (tx, mut rx) = mpsc::channel(4);
+        let core = h.core.clone();
+        let task = tokio::spawn(async move { core.search_scope(&groups, &req, cancel, tx).await });
+        let mut done = None;
+        while let Some(event) = rx.recv().await {
+            if let ScopeEvent::Done { result, .. } = event {
+                done = Some(result.unwrap());
+            }
+        }
+        task.await.unwrap();
+        assert!(done.expect("the group finished").canceled);
+    }
+
+    #[tokio::test]
+    async fn a_memory_card_in_the_scope_list_shows_a_drive_not_a_server() {
+        let h = home().await;
+        card(&h);
+        let icons: Vec<(String, GroupKind, &str)> = h
+            .core
+            .scope_locations()
+            .into_iter()
+            .map(|l| (l.id, l.kind, l.icon))
+            .collect();
+        assert_eq!(
+            icons,
+            vec![("vol-sd".to_owned(), GroupKind::Volume, "image://theme/icon-m-usb")]
         );
     }
 

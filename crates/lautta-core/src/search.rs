@@ -1232,6 +1232,29 @@ mod tests {
     }
 
     #[test]
+    fn a_remembered_search_is_listed() {
+        let rs = RecentSearches::new(Db::open_in_memory().unwrap());
+        rs.remember("nas", "report").unwrap();
+        assert_eq!(rs.list("nas").unwrap(), ["report"]);
+    }
+
+    #[tokio::test]
+    async fn a_walk_canceled_before_it_starts_lists_nothing() {
+        let (m, res) = fixture();
+        m.add_file("a/x.txt", b"", 0);
+        let opts = WalkOptions {
+            depth_limit: None,
+            include_hidden: false,
+            cancel: Arc::new(AtomicBool::new(true)),
+        };
+        let (tx, _rx) = mpsc::channel(8);
+        let root = Uri::parse("lautta://l/").unwrap();
+        let stats = ListWalker::new(&res).walk(&root, &opts, tx).await.unwrap();
+        assert_eq!(stats, WalkStats::default());
+        assert!(m.calls().is_empty(), "{:?}", m.calls());
+    }
+
+    #[test]
     fn a_remembered_search_replaces_the_latest_one_it_grew_from() {
         let rs = RecentSearches::new(Db::open_in_memory().unwrap());
         rs.remember_at("nas", "tes", 1).unwrap();

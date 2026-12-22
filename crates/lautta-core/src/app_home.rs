@@ -965,10 +965,26 @@ mod tests {
 
     #[test]
     fn file_systems_have_names() {
-        assert_eq!(fs_kind_name(0x2011_BAB0), "exFAT");
-        assert_eq!(fs_kind_name(0x4d44), "vfat");
-        assert_eq!(fs_kind_name(0xEF53), "ext4");
-        assert_eq!(fs_kind_name(1), "");
+        for (magic, name) in [
+            (0x2011_BAB0, "exFAT"),
+            (0x4d44, "vfat"),
+            (0x5346_544e, "NTFS"),
+            (0x6573_5546, "FUSE"),
+            (0xEF53, "ext4"),
+            (0x9123_683E, "btrfs"),
+            (0xF2F5_2010, "f2fs"),
+            (0x5846_5342, "XFS"),
+            (0x0102_1994, "tmpfs"),
+            (1, ""),
+        ] {
+            assert_eq!(fs_kind_name(magic), name, "{magic:#x}");
+        }
+    }
+
+    #[test]
+    fn sizes_past_i64_are_capped() {
+        assert_eq!(clamp_i64(5), 5);
+        assert_eq!(clamp_i64(u64::MAX), i64::MAX);
     }
 
     #[test]

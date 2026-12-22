@@ -467,6 +467,87 @@ async fn verify_on_a_server_marks_read_errors_per_file() {
 }
 
 #[tokio::test]
+async fn verify_refuses_a_list_that_grew_past_the_largest_size_after_it_was_looked_at() {
+    let h = home().await;
+    let mem = server(&h, MemoryProvider::new(Capabilities::with(&[cap::WRITE])));
+    mem.add_file("r/a", b"abc", 0);
+    let line = format!("{ABC_MD5}  a\n");
+    mem.add_file("r/MD5SUMS", line.as_bytes(), 0);
+    let grown = {
+        let mem = mem.clone();
+        move || {
+            let mut data = line.into_bytes();
+            data.resize(1 << 20, b' ');
+            data.push(b'\n');
+            mem.add_file("r/MD5SUMS", &data, 0);
+        }
+    };
+    mem.call_on_next("open_read", "r/MD5SUMS", grown);
+    let (sink, seen) = collect();
+    let err = h
+        .core
+        .verify_list(&uri("lautta://nas/r/MD5SUMS"), sink, &Cancel::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Unsupported);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn verify_marks_a_file_gone_before_it_was_read_as_missing() {
+    let h = home().await;
+    let mem = server(&h, MemoryProvider::new(Capabilities::with(&[cap::WRITE])));
+    mem.add_file("r/a", b"abc", 0);
+    mem.add_file("r/MD5SUMS", format!("{ABC_MD5}  a\n").as_bytes(), 0);
+    mem.fail_next("open_read", "r/a", Error::kind(ErrorKind::NotFound));
+    let (sink, seen) = collect();
+    h.core
+        .verify_list(&uri("lautta://nas/r/MD5SUMS"), sink, &Cancel::default())
+        .await
+        .unwrap();
+    assert!(seen.lock().unwrap().contains(&VerifyEvent::Checked {
+        index: 0,
+        state: ItemState::Missing
+    }));
+}
+
+#[tokio::test]
+async fn verify_stopped_during_a_file_marks_no_file_as_failed() {
+    let h = home().await;
+    let mem = server(&h, MemoryProvider::new(Capabilities::with(&[cap::WRITE])));
+    mem.add_file("r/a", b"abc", 0);
+    mem.add_file("r/b", b"abc", 0);
+    mem.add_file("r/MD5SUMS", format!("{ABC_MD5}  a\n{ABC_MD5}  b\n").as_bytes(), 0);
+    let cancel = Cancel::default();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink: Sink = {
+        let (seen, cancel) = (seen.clone(), cancel.clone());
+        Arc::new(move |e| {
+            if matches!(e, VerifyEvent::Progress { .. }) {
+                cancel.cancel();
+            }
+            seen.lock().unwrap().push(e);
+        })
+    };
+    let err = h
+        .core
+        .verify_list(&uri("lautta://nas/r/MD5SUMS"), sink, &cancel)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Canceled);
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, VerifyEvent::Progress { index: 0, .. })),
+        "stopped while reading the first file: {seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|e| matches!(e, VerifyEvent::Checked { .. })),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
 async fn verify_reads_a_list_of_exactly_the_largest_size() {
     let h = home().await;
     let d = h.root.join("Documents");

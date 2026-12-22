@@ -271,6 +271,7 @@ async fn questions_carry_what_the_conflict_screen_shows() {
 #[tokio::test]
 async fn unfinished_transfers_come_back_paused_or_resumed() {
     let h = home().await;
+    assert_eq!(h.core.pending_at_close(), 0, "nothing to finish yet");
     let id = conflicting_copy(&h).await;
     h.core.engine.flush().await;
     assert_eq!(h.core.pending_at_close(), 1, "counts unfinished work");

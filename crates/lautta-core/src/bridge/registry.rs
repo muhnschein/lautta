@@ -144,6 +144,18 @@ mod tests {
     }
 
     #[test]
+    fn the_last_256_forgotten_ids_stay_ignored() {
+        let r: Registry<u32> = Registry::default();
+        for id in 0..=MAX_IGNORED_IDS as u32 {
+            r.forget(id);
+        }
+        r.push(1, 1);
+        assert_eq!(r.len(), 0, "the oldest that is still kept");
+        r.push(0, 0);
+        assert_eq!(r.len(), 1, "one forgotten too long ago");
+    }
+
+    #[test]
     fn closing_ends_receivers_and_refuses_new_ones() {
         let r: Registry<u32> = Registry::default();
         let mut rx = r.subscribe(1);

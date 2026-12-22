@@ -420,6 +420,29 @@ mod tests {
     }
 
     #[test]
+    fn stat_gives_no_birth_time_where_the_file_system_keeps_none() {
+        assert_eq!(stat(Path::new("/proc/self/stat"), true).unwrap().btime, None);
+    }
+
+    #[test]
+    fn stat_device_carries_major_and_minor() {
+        let d = tmp();
+        let raw = std::fs::metadata(d.path()).unwrap().dev();
+        let (major, minor) = (rustix::fs::major(raw), rustix::fs::minor(raw));
+        assert_eq!(
+            stat(d.path(), true).unwrap().dev,
+            (u64::from(major) << 32) | u64::from(minor)
+        );
+    }
+
+    #[test]
+    fn stat_falls_back_to_std_when_statx_calls_the_request_invalid() {
+        let err = stat(Path::new("a\0b"), true).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(err.raw_os_error(), None);
+    }
+
+    #[test]
     fn stat_handles_non_utf8_path() {
         let d = tmp();
         let f = d.path().join(std::ffi::OsStr::from_bytes(b"\xc3\x28"));
@@ -461,6 +484,11 @@ mod tests {
     }
 
     #[test]
+    fn fs_magic_names_procfs() {
+        assert_eq!(fs_magic(Path::new("/proc")).unwrap(), 0x9fa0);
+    }
+
+    #[test]
     fn statvfs_is_consistent() {
         let d = tmp();
         let v = statvfs(d.path()).unwrap();
@@ -485,6 +513,9 @@ mod tests {
         let old = SystemTime::UNIX_EPOCH - Duration::new(86_400, 250_000_000);
         set_mtime(&f, old).unwrap();
         assert_eq!(stat(&f, true).unwrap().mtime, old);
+        let whole = SystemTime::UNIX_EPOCH - Duration::from_secs(86_400);
+        set_mtime(&f, whole).unwrap();
+        assert_eq!(stat(&f, true).unwrap().mtime, whole);
         assert_eq!(
             set_mtime(&d.path().join("missing"), t).unwrap_err().kind(),
             io::ErrorKind::NotFound
