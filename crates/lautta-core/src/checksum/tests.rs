@@ -354,6 +354,31 @@ fn one_hash_file_names_its_stem() {
 }
 
 #[test]
+fn wrapped_single_hash_preserves_the_filename_bytes_and_algorithm() {
+    let list = b"Disk-\xff.ISO.B3.TxT.AsC";
+    assert_eq!(list_kind(list), Some(Some(Algorithm::Blake3)));
+    let got = parse(list, SUM.as_bytes()).unwrap();
+    assert_eq!(got[0].name, b"Disk-\xff.ISO");
+    assert_eq!(got[0].algorithm, Algorithm::Blake3);
+    assert!(parse(b"SHA256SUMS.asc", SUM.as_bytes()).unwrap().is_empty());
+}
+
+#[test]
+fn wrapped_generic_list_does_not_infer_a_filename_from_a_version_number() {
+    assert!(parse(b"app-1.2-checksums.txt", SUM.as_bytes())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn wrapped_sfv_reads_the_crc_after_the_name() {
+    assert_eq!(
+        parse(b"disc.sfv.txt", b"track.bin 352441C2").unwrap(),
+        [entry("track.bin", Algorithm::Crc32, "352441c2")]
+    );
+}
+
+#[test]
 fn caps() {
     let big = vec![b' '; MAX_BYTES as usize + 1];
     assert_eq!(
