@@ -1315,3 +1315,42 @@ async fn tar_refuses_a_file_of_unknown_size_over_64_mib() {
     let err = tar_of_unsized((64 << 20) + 1).await.err().map(|e| e.kind);
     assert_eq!(err, Some(ErrorKind::Unsupported));
 }
+
+#[tokio::test]
+async fn compression_rejects_a_source_rewritten_between_chunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log");
+    std::fs::write(&path, vec![1; 2 * CHUNK]).unwrap();
+    let local = crate::provider::local::LocalProvider::new(dir.path().to_owned());
+    let resolver = StaticResolver::default().with("loc", Arc::new(local));
+    let mut opts = CompressOptions::new(ArchiveKind::Zip);
+    opts.progress = Arc::new(move |done, _| {
+        if done == CHUNK as u64 {
+            std::fs::write(&path, vec![2; 3 * CHUNK]).unwrap();
+        }
+    });
+    let sink = SharedBuf::default();
+    let result = compress(&resolver, &[uri("loc", "log")], sink, &opts).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::SourceChanged);
+    assert_eq!(error.subject, Some(uri("loc", "log")));
+}
+
+#[tokio::test]
+async fn compression_rejects_a_replacement_with_the_same_length_and_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log");
+    let other = dir.path().join("other");
+    std::fs::write(&path, b"old").unwrap();
+    std::fs::write(&other, b"new").unwrap();
+    let date = path.metadata().unwrap().modified().unwrap();
+    std::fs::File::open(&other).unwrap().set_modified(date).unwrap();
+    let local = crate::provider::local::LocalProvider::new(dir.path().to_owned());
+    let resolver = StaticResolver::default().with("loc", Arc::new(local));
+    let mut opts = CompressOptions::new(ArchiveKind::Zip);
+    opts.progress = Arc::new(move |_, _| std::fs::rename(&other, &path).unwrap());
+    let err = compress(&resolver, &[uri("loc", "log")], SharedBuf::default(), &opts)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::SourceChanged);
+}

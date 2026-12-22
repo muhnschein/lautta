@@ -448,7 +448,7 @@ impl Walker<'_> {
             self.check_cancel()?;
             match item.entry.kind {
                 Kind::Dir => self.add_dir(item, &mut stack, &mut loops).await?,
-                Kind::File => self.add_file(&item).await?,
+                Kind::File => self.add_file(item).await?,
                 Kind::Symlink => self.add_link(&item).await?,
                 _ => self.stats.skipped += 1,
             }
@@ -536,14 +536,26 @@ impl Walker<'_> {
         Ok(())
     }
 
-    async fn add_file(&mut self, item: &Item) -> Result<()> {
+    async fn add_file(&mut self, mut item: Item) -> Result<()> {
         let at = item.uri();
+        if item.depth != 0 {
+            item.entry = item
+                .provider
+                .stat(&item.path, false, Lane::Bulk)
+                .await
+                .map_err(|e| e.about(&at))?;
+        }
+        let id = item.provider.file_id(&item.path).await;
+        let changed = || Error::kind(ErrorKind::SourceChanged).about(&at);
+        if item.entry.kind != Kind::File {
+            return Err(changed());
+        }
         let handle = item
             .provider
             .open_read(&item.path, Lane::Bulk)
             .await
             .map_err(|e| e.about(&at))?;
-        let mut meta = Self::meta(item);
+        let mut meta = Self::meta(&item);
         meta.size = item.entry.size.or_else(|| handle.size());
         let mut spool = None;
         if meta.size.is_none() && self.opts.kind.needs_size() {
@@ -564,6 +576,15 @@ impl Walker<'_> {
         match spool {
             Some(data) => self.send_data(data).await?,
             None => self.stream_file(handle.as_ref(), size, &at).await?,
+        }
+        let after = item
+            .provider
+            .stat(&item.path, false, Lane::Bulk)
+            .await
+            .map_err(|e| e.about(&at))?;
+        let version = |e: &Entry| (e.kind, e.size, e.modified, e.etag.clone());
+        if version(&after) != version(&item.entry) || item.provider.file_id(&item.path).await != id {
+            return Err(changed());
         }
         self.send(Msg::EndData).await?;
         self.stats.files += 1;
