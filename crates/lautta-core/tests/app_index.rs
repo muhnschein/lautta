@@ -83,6 +83,8 @@ struct Seen {
     gone: Vec<String>,
     hits: BTreeMap<usize, u64>,
     limited: BTreeMap<usize, bool>,
+    errors: BTreeMap<usize, u64>,
+    failed: BTreeMap<usize, lautta_core::ErrorKind>,
     sizes: BTreeMap<String, Option<u64>>,
 }
 
@@ -108,6 +110,17 @@ async fn search_with(
     folder: Option<&lautta_core::Uri>,
     req: SearchRequest,
 ) -> Seen {
+    let seen = search_reporting_failures(h, scope, folder, req).await;
+    assert!(seen.failed.is_empty(), "{:?}", seen.failed);
+    seen
+}
+
+async fn search_reporting_failures(
+    h: &Home,
+    scope: SearchScope,
+    folder: Option<&lautta_core::Uri>,
+    req: SearchRequest,
+) -> Seen {
     let groups = h.core.search_groups(&scope, folder);
     let (tx, mut rx) = mpsc::channel(8);
     let core = h.core.clone();
@@ -127,11 +140,16 @@ async fn search_with(
                 seen.batches.push((group, names));
             }
             ScopeEvent::Gone { uris, .. } => seen.gone.extend(uris.iter().map(ToString::to_string)),
-            ScopeEvent::Done { group, result } => {
-                let summary = result.unwrap();
-                seen.hits.insert(group, summary.hits);
-                seen.limited.insert(group, summary.limited);
-            }
+            ScopeEvent::Done { group, result } => match result {
+                Ok(summary) => {
+                    seen.hits.insert(group, summary.hits);
+                    seen.limited.insert(group, summary.limited);
+                    seen.errors.insert(group, summary.errors);
+                }
+                Err(e) => {
+                    seen.failed.insert(group, e.kind);
+                }
+            },
             _ => {}
         }
     }
@@ -547,6 +565,65 @@ async fn an_indexed_search_past_its_limit_shows_the_limit_and_says_the_list_is_c
 }
 
 #[tokio::test]
+async fn an_indexed_device_counts_as_searched_beside_a_folder_that_fails() {
+    let h = home().await;
+    write(&h.root.join("Documents/budget.txt"));
+    index_everything(&h).await;
+    let broken = MemoryProvider::new(Capabilities::with(&[]));
+    broken.fail_next(
+        "list",
+        "",
+        lautta_core::Error::kind(lautta_core::ErrorKind::PermissionDenied),
+    );
+    h.core.locations.register(
+        Location::remote("user-broken", LocationKind::UserFolder, "Broken", None),
+        Arc::new(broken),
+    );
+    let seen = search(&h, SearchScope::Device, None, "budget", false).await;
+    assert_eq!((seen.hits[&0], seen.errors[&0]), (1, 1));
+}
+
+#[tokio::test]
+async fn two_indexed_folders_past_their_limit_say_the_list_is_cut() {
+    use lautta_core::index::store::QUERY_LIMIT;
+    let h = home().await;
+    for folder in ["Documents", "Downloads"] {
+        for i in 0..=QUERY_LIMIT {
+            write(&h.root.join(format!("{folder}/note-{i}.txt")));
+        }
+    }
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "note", false).await;
+    assert!(seen.limited[&0]);
+}
+
+#[tokio::test]
+async fn a_broken_pattern_on_an_indexed_device_fails_the_search() {
+    let h = home().await;
+    write(&h.root.join("Documents/budget.txt"));
+    index_everything(&h).await;
+    let req = SearchRequest {
+        text: "[budget".into(),
+        mode: MatchMode::for_text("[budget", false),
+        ..Default::default()
+    };
+    let seen = search_reporting_failures(&h, SearchScope::Device, None, req).await;
+    assert_eq!(
+        seen.failed.get(&0),
+        Some(&lautta_core::ErrorKind::InvalidArgument)
+    );
+}
+
+#[tokio::test]
+async fn folders_found_through_the_index_show_no_size() {
+    let h = home().await;
+    std::fs::create_dir_all(h.root.join("Documents/Holiday")).unwrap();
+    index_everything(&h).await;
+    let seen = search(&h, SearchScope::Device, None, "Holiday", false).await;
+    assert_eq!(seen.sizes.get("lautta://user-documents/Holiday"), Some(&None));
+}
+
+#[tokio::test]
 async fn forgetting_a_removed_account_drops_its_names_and_recent_searches() {
     let h = home().await;
     let index = h.core.index.as_ref().unwrap();
@@ -578,13 +655,13 @@ async fn a_search_inside_a_hidden_folder_finds_its_files_once_indexed() {
     let walked = search(&h, SearchScope::Folder, Some(&notes), "todo", false).await;
     index_everything(&h).await;
     let indexed = search(&h, SearchScope::Folder, Some(&notes), "todo", false).await;
-    let hits = |s: &Seen| s.hits.get(&0).copied().unwrap_or(0);
+    let hits = |s: &Seen| s.hits.get(&0).copied();
     assert_eq!(
         hits(&walked),
-        1,
+        Some(1),
         "the walk finds it, not the one in a hidden folder below"
     );
-    assert_eq!(hits(&indexed), 1, "the index finds the same");
+    assert_eq!(hits(&indexed), Some(1), "the index finds the same");
 }
 
 #[tokio::test]
@@ -597,9 +674,9 @@ async fn a_glob_with_character_classes_finds_the_same_once_indexed() {
     let walked = search(&h, SearchScope::Folder, Some(&documents), "*.[jp][pn]g", false).await;
     index_everything(&h).await;
     let indexed = search(&h, SearchScope::Folder, Some(&documents), "*.[jp][pn]g", false).await;
-    let hits = |s: &Seen| s.hits.get(&0).copied().unwrap_or(0);
-    assert_eq!(hits(&walked), 2, "the walk finds both pictures");
-    assert_eq!(hits(&indexed), 2, "the index finds both pictures too");
+    let hits = |s: &Seen| s.hits.get(&0).copied();
+    assert_eq!(hits(&walked), Some(2), "the walk finds both pictures");
+    assert_eq!(hits(&indexed), Some(2), "the index finds both pictures too");
 }
 
 fn set_modified(path: &Path, ago: std::time::Duration) {
@@ -631,7 +708,7 @@ async fn a_file_grown_in_place_matches_a_size_filter_once_indexed() {
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
-    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 1, "{seen:?}");
+    assert_eq!(seen.hits.get(&0), Some(&1), "{seen:?}");
     assert_eq!(
         seen.sizes.get("lautta://user-documents/log.txt"),
         Some(&Some(2 << 20)),
@@ -650,7 +727,7 @@ async fn a_file_saved_in_place_today_matches_today_once_indexed() {
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
-    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 1, "{seen:?}");
+    assert_eq!(seen.hits.get(&0), Some(&1), "{seen:?}");
 }
 
 #[tokio::test]
@@ -669,7 +746,7 @@ async fn a_file_shrunk_in_place_no_longer_matches_a_size_filter_once_indexed() {
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
-    assert_eq!(seen.hits.get(&0).copied().unwrap_or(0), 0, "{seen:?}");
+    assert_eq!(seen.hits.get(&0), Some(&0), "{seen:?}");
 }
 
 fn best_first(h: &Home, below: &str, text: &str, hidden: bool) -> (Vec<String>, bool) {
@@ -1114,6 +1191,16 @@ async fn a_rename_on_an_indexed_server_shows_in_search_at_once() {
         seen.batches,
         vec![(0, vec!["lautta://nv-nas/share/final.txt".to_owned()])]
     );
+}
+
+#[tokio::test]
+async fn a_search_answered_from_a_server_index_does_not_walk_the_server() {
+    let h = home().await;
+    let nas = indexed_server(&h, &["/share/report.txt"]).await;
+    nas.clear_calls();
+    let seen = search(&h, SearchScope::Location("nv-nas".into()), None, "report", false).await;
+    assert_eq!(seen.hits[&0], 1);
+    assert_eq!(nas.calls(), Vec::<String>::new());
 }
 
 #[tokio::test]

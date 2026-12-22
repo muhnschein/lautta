@@ -241,6 +241,42 @@ mod tests {
         assert_eq!(f.metadata().unwrap().len(), RECHECK_EVERY + (1 << 20));
     }
 
+    struct Buffered {
+        file: File,
+        held: Vec<u8>,
+    }
+
+    impl Write for Buffered {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.held.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.write_all(&std::mem::take(&mut self.held))
+        }
+    }
+
+    impl AsFd for Buffered {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            self.file.as_fd()
+        }
+    }
+
+    #[test]
+    fn guard_passes_a_flush_on_to_what_it_guards() {
+        let f = scratch();
+        let inner = Buffered {
+            file: f.try_clone().unwrap(),
+            held: Vec::new(),
+        };
+        let mut w = fixed(1 << 30, 1 << 40).guard(inner, 0).unwrap();
+        w.write_all(b"abc").unwrap();
+        assert_eq!(f.metadata().unwrap().len(), 0, "still held");
+        w.flush().unwrap();
+        assert_eq!(f.metadata().unwrap().len(), 3);
+    }
+
     #[test]
     fn meter_checks_on_first_write_then_every_step() {
         let calls = Arc::new(AtomicU64::new(0));

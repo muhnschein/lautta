@@ -354,6 +354,81 @@ async fn summary_conflicts_and_start_with_options() {
     assert_eq!(std::fs::read(h.root.join("Downloads/dup.txt")).unwrap(), b"old");
 }
 
+fn restricted_server(h: &Home) -> Arc<MemoryProvider> {
+    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[
+        cap::WRITE,
+        cap::RESTRICTED_NAMES,
+    ])));
+    h.core.locations.register(
+        Location::remote(
+            "share",
+            LocationKind::Server {
+                provider: "smb".into(),
+            },
+            "Share",
+            None,
+        ),
+        mem.clone(),
+    );
+    mem
+}
+
+#[tokio::test]
+async fn names_a_server_cannot_hold_change_only_when_the_sheet_says_so() {
+    let h = home().await;
+    write(&h.root.join("Documents/set/a*b.txt"), b"x");
+    let share = restricted_server(&h);
+    for (suggested, folder) in [(true, "yes"), (false, "no")] {
+        share.add_dir(folder);
+        let plan = h
+            .core
+            .plan(
+                OperationKind::Copy,
+                vec![uri("lautta://user-documents/set")],
+                uri(&format!("lautta://share/{folder}")),
+            )
+            .await
+            .unwrap();
+        let options = StartOptions {
+            suggested_names: suggested,
+            ..h.core.plan_summary(&plan).await.options
+        };
+        let id = h.core.start_plan_with(plan, options).await.unwrap();
+        let s = h
+            .core
+            .engine
+            .wait_for(id, |s| s.state.is_finished())
+            .await
+            .unwrap();
+        assert_eq!(s.state, TransferState::Completed, "{folder}");
+    }
+    assert!(share.exists("yes/set/a_b.txt"), "{:?}", share.paths());
+    assert!(share.exists("no/set/a*b.txt"), "{:?}", share.paths());
+}
+
+#[tokio::test]
+async fn file_modes_are_offered_only_where_both_places_keep_them() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"x");
+    let _share = restricted_server(&h);
+    let summary = |dest: &'static str| {
+        let core = &h.core;
+        async move {
+            let plan = core
+                .plan(
+                    OperationKind::Copy,
+                    vec![uri("lautta://user-documents/f.txt")],
+                    uri(dest),
+                )
+                .await
+                .unwrap();
+            core.plan_summary(&plan).await.permissions_supported
+        }
+    };
+    assert!(summary("lautta://user-downloads/").await);
+    assert!(!summary("lautta://share/").await);
+}
+
 #[tokio::test]
 async fn summary_shows_origin_and_destination_as_tiles() {
     let h = home().await;
@@ -808,6 +883,8 @@ async fn shared_files_are_probed() {
         "files outside every location cannot be received"
     );
     assert!(!probed[2].readable);
+    let folder = h.core.probe_shared(&[h.root.join("Downloads")]);
+    assert!(!folder[0].readable, "a folder is not a file to receive");
 }
 
 #[tokio::test]
