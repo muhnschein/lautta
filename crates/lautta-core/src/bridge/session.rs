@@ -50,7 +50,7 @@ async fn connect_loop(inner: &Arc<Inner>, socket_changed: &AtomicBool) {
         if socket_changed.swap(false, Ordering::Relaxed) {
             attempt = 0;
         }
-        if !lost && !socket_present(&inner.config.socket).await {
+        if !lost && !socket_found(&inner).await {
             attempt = 0;
             inner.set_status(BridgeStatus::Absent);
             idle(&inner).await;
@@ -104,6 +104,12 @@ async fn wait_foreground(inner: &Inner) {
             break;
         }
     }
+}
+
+async fn socket_found(inner: &Inner) -> bool {
+    let present = socket_present(&inner.config.socket).await;
+    inner.socket_looks.fetch_add(1, Ordering::SeqCst);
+    present
 }
 
 async fn socket_present(path: &Path) -> bool {
