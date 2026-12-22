@@ -66,27 +66,7 @@ clippy-report:
 MUTANTS_SHARD ?= 0/1
 MUTANTS_DIFF ?= mutants.diff
 MUTANTS_PATHS = crates/lautta-core/src crates/lautta-pdf/src
-MUTANTS_KNOWN_MISSES = crates/lautta-core/src/app.rs \
-	crates/lautta-core/src/app_checksum.rs \
-	crates/lautta-core/src/app_home.rs \
-	crates/lautta-core/src/app_index.rs \
-	crates/lautta-core/src/app_operations.rs \
-	crates/lautta-core/src/app_search.rs \
-	crates/lautta-core/src/app_transfers.rs \
-	crates/lautta-core/src/app_viewers.rs \
-	crates/lautta-core/src/bridge/client.rs \
-	crates/lautta-core/src/bridge/link.rs \
-	crates/lautta-core/src/bridge/registry.rs \
-	crates/lautta-core/src/bridge/session.rs \
-	crates/lautta-core/src/bridge/socket_watch.rs \
-	crates/lautta-core/src/error.rs \
-	crates/lautta-core/src/index/crawl.rs \
-	crates/lautta-core/src/index/store.rs \
-	crates/lautta-core/src/locations.rs \
-	crates/lautta-core/src/powersave.rs \
-	crates/lautta-core/src/room.rs \
-	crates/lautta-core/src/search.rs \
-	crates/lautta-core/src/sys.rs
+MUTANTS_KNOWN_MISSES =
 MUTANTS_QT_KNOWN_MISSES =
 MUTANTS_COMMON = --no-shuffle -j 2 --timeout 300 --test-tool nextest
 MUTANTS_ARGS = $(MUTANTS_COMMON) -p lautta-core -p lautta-pdf
