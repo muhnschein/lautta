@@ -1089,6 +1089,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_upload_from_a_pipe_cannot_start_part_way() {
+        let m = MemoryProvider::default();
+        m.add_file("partial", b"0123", 0);
+        let (r, w) = rustix::pipe::pipe().unwrap();
+        std::io::Write::write_all(&mut std::fs::File::from(w), b"0123456789").unwrap();
+        let opts = WriteOptions {
+            disposition: Disposition::Resume,
+            offset: 4,
+            ..WriteOptions::default()
+        };
+        m.upload_from(r, &vp("partial"), opts, no_progress())
+            .await
+            .unwrap_err();
+        assert_eq!(m.read_file("partial").unwrap(), b"0123");
+    }
+
+    #[tokio::test]
     async fn server_copy_checksum_space() {
         let m = MemoryProvider::default();
         m.add_file("a", b"abc", 0);
