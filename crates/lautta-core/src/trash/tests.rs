@@ -448,8 +448,10 @@ fn the_trash_cannot_swallow_itself() {
 }
 
 #[test]
-fn row_failure_puts_the_item_back() {
-    for e in both() {
+fn a_refused_trash_row_never_frees_the_original_name() {
+    let mut watched = env();
+    watched.trash.rename = |_, _| panic!("the original name could be taken before the row exists");
+    for e in both().into_iter().chain([watched]) {
         e.trash
             .db
             .lock()
@@ -458,8 +460,10 @@ fn row_failure_puts_the_item_back() {
             )
             .unwrap();
         let f = e.put("f", "x");
-        assert!(e.trash(&f, "f").is_err());
+        let error = e.trash(&f, "f").unwrap_err();
+        assert!(error.message.contains("full"), "{error:?}");
         assert_eq!(std::fs::read(&f).unwrap(), b"x");
+        assert!(e.trash.list().unwrap().is_empty());
         assert_eq!(count(e.trash.dir()), 0, "no copy without a row");
     }
 }
