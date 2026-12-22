@@ -1124,6 +1124,23 @@ async fn an_answer_for_all_leaves_questions_it_does_not_fit_open() {
 }
 
 #[tokio::test]
+async fn answering_the_last_question_of_a_paused_transfer_keeps_it_paused() {
+    let r = rig();
+    r.local.add_file("b", b"new!!", 1);
+    r.remote.add_file("b", b"old", 1);
+    let items = vec![item(LOCAL, "b", REMOTE, "b", Kind::File, 5)];
+    let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+    r.engine.pause(id).unwrap();
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Paused);
+    r.engine.answer(id, 0, ConflictChoice::Replace, false).unwrap();
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Paused);
+    r.engine.resume(id).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("b").unwrap(), b"new!!");
+}
+
+#[tokio::test]
 async fn merge_answer_for_folders() {
     let r = rig();
     r.local.add_file("d/f", b"12345", 1);
