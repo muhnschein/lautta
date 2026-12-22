@@ -40,6 +40,7 @@ pub(super) struct Inner {
     pub refreshes: AtomicU64,
     pub drive_refreshes: AtomicU64,
     pub attempts: AtomicU64,
+    pub socket_looks: AtomicU64,
     pub info: Mutex<Info>,
     pub task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -80,6 +81,7 @@ impl BridgeClient {
             refreshes: AtomicU64::new(0),
             drive_refreshes: AtomicU64::new(0),
             attempts: AtomicU64::new(0),
+            socket_looks: AtomicU64::new(0),
             info: Mutex::new(Info::default()),
             task: Mutex::new(None),
         });
@@ -167,6 +169,10 @@ impl BridgeClient {
 
     pub fn connection_attempts(&self) -> u64 {
         self.inner.attempts.load(Ordering::SeqCst)
+    }
+
+    pub fn socket_looks(&self) -> u64 {
+        self.inner.socket_looks.load(Ordering::SeqCst)
     }
 
     pub fn bridge_version(&self) -> Option<String> {

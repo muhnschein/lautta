@@ -296,6 +296,26 @@ async fn a_socket_without_a_bridge_behind_it_is_standalone_not_an_error() {
 }
 
 #[tokio::test]
+async fn in_the_background_a_poke_never_looks_for_the_socket() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = lautta_core::paths::AppPaths::new(home.path());
+    std::fs::create_dir_all(paths.bridge_socket().parent().unwrap()).unwrap();
+    let client = BridgeClient::start(bridge_support::config(&paths)).unwrap();
+    eventually("a first look", || client.socket_looks() == 1).await;
+    status(&client, BridgeStatus::Absent).await;
+    client.set_foreground(false);
+    let _listener = tokio::net::UnixListener::bind(paths.bridge_socket()).unwrap();
+    client.poke();
+    sleep(ms(300)).await;
+    assert_eq!(client.socket_looks(), 1, "looked in the background");
+    assert_eq!(client.connection_attempts(), 0);
+    client.set_foreground(true);
+    eventually("a look once back", || client.socket_looks() >= 2).await;
+    eventually("a try once back", || client.connection_attempts() >= 1).await;
+    client.shutdown();
+}
+
+#[tokio::test]
 async fn a_silent_bridge_is_given_up_on_after_the_handshake_timeout() {
     let home = tempfile::tempdir().unwrap();
     let paths = lautta_core::paths::AppPaths::new(home.path());
