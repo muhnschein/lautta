@@ -326,8 +326,14 @@ mod tests {
         let socket = paths.bridge_socket();
         std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         let core = crate::runtime::init(paths).unwrap();
-        crate::wait::eventually_blocking("no bridge yet", || status_of(&core) == BridgeStatus::Absent);
+        crate::wait::eventually_blocking("a first look finds no bridge", || {
+            looks(&core) >= 1 && status_of(&core) == BridgeStatus::Absent
+        });
         (home, core, socket)
+    }
+
+    fn looks(core: &lautta_core::app::Core) -> u64 {
+        core.bridge.as_ref().unwrap().socket_looks()
     }
 
     fn status_of(core: &lautta_core::app::Core) -> BridgeStatus {
@@ -366,9 +372,13 @@ mod tests {
         let mut bridge = Bridge::default();
         bridge.setForeground(false);
         let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let before = looks(&core);
         bridge.poke();
         assert!(stays_absent_for(&core, 300));
+        assert_eq!(looks(&core), before, "looked for the bridge in the background");
         bridge.setForeground(true);
-        crate::wait::eventually_blocking("bridge found", || status_of(&core) == BridgeStatus::Connecting);
+        crate::wait::eventually_blocking("bridge found", || {
+            looks(&core) > before && status_of(&core) == BridgeStatus::Connecting
+        });
     }
 }
