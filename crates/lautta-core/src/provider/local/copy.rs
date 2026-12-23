@@ -75,7 +75,18 @@ pub fn copy_fd(
         Err(e) if stop.is_set() => return Err(e),
         Err(_) => {}
     }
-    let done = copied;
+    copy_rest_buffered(src, dst, base, copied, total, progress, stop)
+}
+
+fn copy_rest_buffered(
+    src: &File,
+    dst: &File,
+    base: u64,
+    done: u64,
+    total: Option<u64>,
+    progress: &ProgressSink,
+    stop: &Stop,
+) -> io::Result<u64> {
     let rest = copy_buffered(src, dst, &mut |t| {
         progress(base + done + t, total);
         stop.check()
@@ -140,6 +151,26 @@ mod tests {
         let log = log.lock().unwrap();
         assert_eq!(log.last(), Some(&(1_000_000, Some(1_000_000))));
         assert!(log.windows(2).all(|w| w[0].0 <= w[1].0));
+    }
+
+    #[test]
+    fn the_buffered_rest_of_a_copy_counts_on_from_what_the_kernel_copied() {
+        let d = tempfile::tempdir().unwrap();
+        let data = pattern(5000);
+        std::fs::write(d.path().join("s"), &data).unwrap();
+        std::fs::write(d.path().join("d"), &data[..3000]).unwrap();
+        let mut src = File::open(d.path().join("s")).unwrap();
+        src.seek(SeekFrom::Start(3000)).unwrap();
+        let mut dst = std::fs::OpenOptions::new()
+            .write(true)
+            .open(d.path().join("d"))
+            .unwrap();
+        dst.seek(SeekFrom::Start(3000)).unwrap();
+        let (sink, log) = recorder();
+        let n = copy_rest_buffered(&src, &dst, 1000, 2000, Some(5000), &sink, &Stop::default()).unwrap();
+        assert_eq!(n, 4000);
+        assert_eq!(std::fs::read(d.path().join("d")).unwrap(), data);
+        assert_eq!(*log.lock().unwrap(), [(5000, Some(5000))]);
     }
 
     #[test]
