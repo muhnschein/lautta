@@ -1590,10 +1590,6 @@
         <source>About</source>
         <translation>Кушымта турында</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Версия %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Sailfish OS өчен яхшырак файл менеджеры.</translation>
@@ -1605,26 +1601,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Халәт</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Лицензия һәм чыганак</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Лицензия</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Чыганак коды</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHub&apos;та</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2815,6 +2791,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Копияләнде</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Чыганак коды һәм лицензия</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta — LGPL-2.1 лицензиясе астындагы ирекле программа.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Проблема турында хәбәр итү</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>Версияләр сезнең хәбәрегез өчен күчерелә.</translation>
     </message>
 </context>
 </TS>

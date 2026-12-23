@@ -1635,10 +1635,6 @@
         <source>About</source>
         <translation>വിവരം</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>പതിപ്പ് %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Sailfish OS-നുള്ള മെച്ചപ്പെട്ട ഫയൽ മാനേജർ.</translation>
@@ -1650,26 +1646,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>നില</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>ലൈസൻസും സോഴ്സും</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>ലൈസൻസ്</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>സോഴ്സ് കോഡ്</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHub-ൽ</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2876,6 +2852,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>പകർത്തി</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>സോഴ്സ് കോഡും ലൈസൻസും</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta LGPL-2.1 പ്രകാരമുള്ള സ്വതന്ത്ര സോഫ്റ്റ്‌വെയറാണ്.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>പ്രശ്നം റിപ്പോർട്ട് ചെയ്യുക</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>നിങ്ങളുടെ റിപ്പോർട്ടിനായി പതിപ്പുകൾ പകർത്തുന്നു.</translation>
     </message>
 </context>
 </TS>
