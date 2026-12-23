@@ -10,7 +10,7 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths clippy-report rpm check-rpm clean
+.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths rpm check-rpm clean
 
 check: fmt-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check translations-check clippy test
 
@@ -58,10 +58,6 @@ coverage:
 	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/cover_lanes_test.py
 	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/changelog_test.py
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml
-
-clippy-report:
-	mkdir -p coverage
-	$(CARGO) clippy --workspace --all-targets $(HOST_FEATURES) --message-format=json > coverage/clippy.json
 
 MUTANTS_SHARD ?= 0/1
 MUTANTS_DIFF ?= mutants.diff
