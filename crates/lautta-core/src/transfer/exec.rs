@@ -247,7 +247,7 @@ fn unseen_twin(plan: &PlanItem) -> Entry {
 
 async fn placed_before(env: &ItemEnv, job: &ItemJob, found: &Entry) -> bool {
     let plan = &job.plan;
-    if job.fresh || !unanswered(plan) || found.kind != Kind::File {
+    if job.fresh || env.options.resolve_all.is_some() || !unanswered(plan) || found.kind != Kind::File {
         return false;
     }
     if found.size.is_none() || found.size != plan.size {

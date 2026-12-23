@@ -2949,3 +2949,19 @@ async fn a_merged_folder_that_gained_a_new_empty_folder_still_counts_as_moved() 
     );
     assert!(r.remote.exists("d/new"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn replace_all_retried_after_a_transient_error_still_replaces() {
+    let r = rig();
+    r.local.add_file("f", b"new!!", 1);
+    r.remote.add_file("f", b"old!!", 1);
+    r.local.fail_next("stat", "f", Error::kind(ErrorKind::TimedOut));
+    let options = TransferOptions {
+        resolve_all: Some(ConflictChoice::Replace),
+        ..TransferOptions::default()
+    };
+    let id = r.engine.add(copy_one("f"), "", options).await.unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("f").unwrap(), b"new!!");
+}
