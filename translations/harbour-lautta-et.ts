@@ -1631,10 +1631,6 @@
         <source>About</source>
         <translation>Teave</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Versioon %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Parem failihaldur Sailfish OS-ile.</translation>
@@ -1646,26 +1642,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Olek</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Litsents ja lähtekood</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Litsents</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Lähtekood</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHubis</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2872,6 +2848,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Kopeeritud</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Lähtekood ja litsents</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta on vaba tarkvara LGPL-2.1 litsentsi all.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Teata probleemist</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>Versioonid kopeeritakse sinu teate jaoks.</translation>
     </message>
 </context>
 </TS>

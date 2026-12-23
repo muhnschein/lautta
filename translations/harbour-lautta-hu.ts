@@ -1586,10 +1586,6 @@
         <source>About</source>
         <translation>Névjegy</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Verzió: %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Jobb fájlkezelő Sailfish OS-re.</translation>
@@ -1601,26 +1597,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Állapot</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Licenc és forráskód</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Licenc</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Forráskód</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>A GitHubon</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2811,6 +2787,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Másolva</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Forráskód és licenc</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>A Lautta szabad szoftver az LGPL-2.1 licenc alatt.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Hiba bejelentése</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>A verziók a bejelentésedhez kimásolódnak.</translation>
     </message>
 </context>
 </TS>

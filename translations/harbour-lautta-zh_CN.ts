@@ -1586,10 +1586,6 @@
         <source>About</source>
         <translation>关于</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>版本 %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>适用于 Sailfish OS 的更佳文件管理器。</translation>
@@ -1601,26 +1597,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>状态</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>许可证和源代码</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>许可证</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>源代码</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>在 GitHub 上</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2811,6 +2787,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>已复制</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>源代码和许可证</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta 是基于 LGPL-2.1 许可证的自由软件。</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>报告问题</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>版本信息会被复制，供你报告时使用。</translation>
     </message>
 </context>
 </TS>

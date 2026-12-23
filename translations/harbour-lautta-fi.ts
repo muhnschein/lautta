@@ -1631,10 +1631,6 @@
         <source>About</source>
         <translation>Tietoja</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Versio %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Parempi tiedostonhallinta Sailfish OS:lle.</translation>
@@ -1646,26 +1642,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Tila</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Lisenssi ja lähdekoodi</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Lisenssi</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Lähdekoodi</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHubissa</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2872,6 +2848,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Kopioitu</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Lähdekoodi ja lisenssi</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta on vapaa ohjelmisto LGPL-2.1-lisenssillä.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Ilmoita ongelmasta</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>Versiot kopioidaan ilmoitustasi varten.</translation>
     </message>
 </context>
 </TS>
