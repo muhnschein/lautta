@@ -1590,10 +1590,6 @@
         <source>About</source>
         <translation>Giới thiệu</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Phiên bản %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Trình quản lý tệp tốt hơn cho Sailfish OS.</translation>
@@ -1605,26 +1601,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Trạng thái</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Giấy phép và mã nguồn</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Giấy phép</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Mã nguồn</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>Trên GitHub</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2815,6 +2791,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Đã sao chép</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Mã nguồn và giấy phép</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta là phần mềm tự do theo giấy phép LGPL-2.1.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Báo cáo sự cố</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>Các phiên bản được sao chép cho báo cáo của bạn.</translation>
     </message>
 </context>
 </TS>

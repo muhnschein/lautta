@@ -1680,10 +1680,6 @@
         <source>About</source>
         <translation>O aplikácii</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Verzia %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Lepší správca súborov pre Sailfish OS.</translation>
@@ -1695,26 +1691,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Stav</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Licencia a zdrojový kód</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Licencia</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Zdrojový kód</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>Na GitHube</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2937,6 +2913,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Skopírované</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Zdrojový kód a licencia</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta je slobodný softvér pod licenciou LGPL-2.1.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Nahlásiť problém</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>Verzie sa skopírujú pre tvoje hlásenie.</translation>
     </message>
 </context>
 </TS>

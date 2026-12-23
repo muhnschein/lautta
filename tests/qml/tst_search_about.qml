@@ -37,22 +37,62 @@ ApplicationWindow {
         var texts = items.filter(function (x) { return typeof x.text === "string" && x.visible })
                          .map(function (x) { return x.text })
         expect(texts.indexOf(qsTrId("lautta-about-tagline")) >= 0, "the claim: " + JSON.stringify(texts))
+        expect(named("accessHint") === undefined, "no hint to change access")
         expect(texts.indexOf(qsTrId("lautta-about-permissions")) < 0 && texts.indexOf("Permissions") < 0,
                "no Permissions section: " + JSON.stringify(texts))
-        var labels = items.filter(function (x) { return typeof x.label === "string" && typeof x.value === "string" })
-                          .map(function (x) { return x.label })
-                          .filter(function (label, i, all) { return all.indexOf(label) === i })
-        var want = [qsTrId("lautta-about-status"), qsTrId("lautta-about-licence"), qsTrId("lautta-about-source")]
-        expect(JSON.stringify(labels) === JSON.stringify(want), "Network locations shows the status only, no access: " + JSON.stringify(labels))
-        expect(named("accessHint") === undefined, "and no hint to change access")
-        expect(named("sourceCode") !== undefined, "Source code is a row to tap")
+        return named
+    }
+
+    function labels(page) {
+        return walk(page, []).filter(function (x) { return typeof x.label === "string" && typeof x.value === "string" && x.visible })
+                             .map(function (x) { return x.label })
+                             .filter(function (label, i, all) { return all.indexOf(label) === i })
+    }
+
+    function copiedByReport(page) {
+        Clipboard.text = ""
+        page.reportProblem()
+        return Clipboard.text
+    }
+
+    function checkWithoutNetvfs(page) {
+        var named = check(page)
+        var entries = [qsTrId("lautta-about-source-licence"), qsTrId("lautta-about-report")]
+        expect(named("appVersion").text === qsTrId("lautta-app-name") + " " + App.version && /\d/.test(App.version),
+               "app and version on one line: " + named("appVersion").text)
+        expect(!named("netvfsVersion").visible, "no netvfs line without netvfs: " + named("netvfsVersion").text)
+        expect(JSON.stringify(labels(page)) === JSON.stringify(entries), "only the two entries: " + JSON.stringify(labels(page)))
+        expect(/^Sailfish OS \d/.test(App.osName()), "the system's name and version: " + App.osName())
+        var copied = copiedByReport(page)
+        expect(copied === named("appVersion").text + "\n" + App.osName(), "a report without netvfs: " + copied)
+
+        page.bridgeVersion = "2.0.2"
+        expect(!named("netvfsVersion").visible, "no netvfs line once netvfs is gone: " + named("netvfsVersion").text)
+    }
+
+    function checkWithNetvfs(page) {
+        var named = check(page)
+        var want = [qsTrId("lautta-about-status"), qsTrId("lautta-about-source-licence"), qsTrId("lautta-about-report")]
+        page.bridgeVersion = ""
+        page.bridgeStatus = "connecting"
+        expect(!named("netvfsVersion").visible, "no netvfs line before its version is known")
+        page.bridgeVersion = "2.0.2"
+        page.bridgeStatus = "ready"
+        expect(named("netvfsVersion").visible && named("netvfsVersion").text === "netvfs 2.0.2",
+               "netvfs and its version: " + named("netvfsVersion").text)
+        expect(JSON.stringify(labels(page)) === JSON.stringify(want), "status, no access, then the entries: " + JSON.stringify(labels(page)))
+        Clipboard.text = ""
+        named("reportEntry").clicked(null)
+        expect(Clipboard.text === named("appVersion").text + "\nnetvfs 2.0.2\n" + App.osName(),
+               "a report names all versions: " + Clipboard.text)
     }
 
     initialPage: Component {
         AboutPage {
             onStatusChanged: {
                 if (status === PageStatus.Active && !test.reachedEnd) {
-                    test.check(this)
+                    test.checkWithoutNetvfs(this)
+                    test.checkWithNetvfs(this)
                     test.reachedEnd = true
                 }
             }
