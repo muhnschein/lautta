@@ -714,14 +714,11 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         }),
         Resumed::Decide => {
             let same = existing.is_some() && same_file(env, plan).await;
-            decide(
-                plan,
-                existing.as_ref(),
-                same,
-                env.options.resolve_all,
-                can_resume,
-                add_only,
-            )
+            let answered = existing.as_ref().and_then(|found| {
+                env.options
+                    .answer_for(&build_conflict(plan, found, same, can_resume, add_only))
+            });
+            decide(plan, existing.as_ref(), same, answered, can_resume, add_only)
         }
     };
     let mode = match decision {
