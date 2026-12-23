@@ -660,3 +660,92 @@ async fn canceled_verify_stops_before_the_next_file() {
         .iter()
         .any(|e| matches!(e, VerifyEvent::Checked { index: 1, .. })));
 }
+
+#[tokio::test]
+async fn verification_rejects_a_truncated_file_even_when_its_prefix_matches() {
+    let h = home().await;
+    let path = h.root.join("Documents/log");
+    let n = lautta_core::checksum::CHUNK;
+    write(&path, &vec![1; n]);
+    let digest = sum(&h, "lautta://user-documents/log", Algorithm::Sha256)
+        .await
+        .unwrap();
+    write(
+        &h.root.join("Documents/SHA256SUMS"),
+        format!("{digest}  log\n").as_bytes(),
+    );
+    write(&path, &vec![1; n * 2]);
+    let (sink, seen) = collect();
+    let watch = Arc::new(move |event| {
+        if matches!(event, VerifyEvent::Progress { done, .. } if done == n as u64) {
+            write(&path, b"new");
+        }
+        sink(event);
+    });
+    h.core
+        .verify_list(
+            &uri("lautta://user-documents/SHA256SUMS"),
+            watch,
+            &Cancel::default(),
+        )
+        .await
+        .unwrap();
+    let events = seen.lock().unwrap();
+    assert!(
+        events.contains(&VerifyEvent::Checked {
+            index: 0,
+            state: ItemState::Failed(ErrorKind::SourceChanged)
+        }),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn checksum_rejects_a_same_length_rewrite_after_the_read() {
+    let h = home().await;
+    let path = h.root.join("Documents/log");
+    write(&path, b"old");
+    let change = Arc::new(move |_, _| {
+        write(&path, b"new");
+        std::fs::File::open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+    });
+    let err = h
+        .core
+        .checksum(
+            &uri("lautta://user-documents/log"),
+            Algorithm::Sha256,
+            change,
+            &Cancel::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::SourceChanged);
+}
+
+#[tokio::test]
+async fn checksum_rejects_a_path_that_now_points_at_another_file() {
+    let h = home().await;
+    let dir = h.root.join("Documents");
+    write(&dir.join("old"), b"old");
+    write(&dir.join("new"), b"new");
+    let link = dir.join("link");
+    std::os::unix::fs::symlink("old", &link).unwrap();
+    let change = Arc::new(move |_, _| {
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("new", &link).unwrap();
+    });
+    let err = h
+        .core
+        .checksum(
+            &uri("lautta://user-documents/link"),
+            Algorithm::Sha256,
+            change,
+            &Cancel::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::SourceChanged);
+}

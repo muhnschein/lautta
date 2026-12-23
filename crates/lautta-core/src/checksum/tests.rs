@@ -398,3 +398,24 @@ fn caps() {
         ErrorKind::Unsupported
     );
 }
+
+#[tokio::test]
+async fn a_known_length_must_match_the_number_of_bytes_hashed() {
+    struct Short;
+    #[async_trait::async_trait]
+    impl ReadHandle for Short {
+        fn size(&self) -> Option<u64> {
+            Some(3)
+        }
+        async fn read_at(&self, _: u64, _: usize) -> Result<Vec<u8>> {
+            Ok(Vec::new())
+        }
+    }
+    let cancel = Cancel::default();
+    let err = digest_handle(Box::new(Short), Algorithm::Sha256, no_progress(), &cancel)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::SourceChanged);
+    let err = digest_reader(&b"abc"[..], Algorithm::Sha256, Some(2), no_progress(), &cancel).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::SourceChanged);
+}

@@ -269,8 +269,12 @@ impl Throttle {
         }
     }
 
-    fn end(&self, done: u64) {
+    fn end(&self, done: u64) -> Result<()> {
+        if self.total.is_some_and(|size| size != done) {
+            return Err(Error::kind(ErrorKind::SourceChanged));
+        }
         (self.sink)(done, self.total.or(Some(done)));
+        Ok(())
     }
 }
 
@@ -297,7 +301,7 @@ pub fn digest_reader(
         done += n as u64;
         throttle.tick(done);
     }
-    throttle.end(done);
+    throttle.end(done)?;
     Ok(hasher.finish())
 }
 
@@ -333,7 +337,7 @@ pub async fn digest_handle(
     let digest = hashing
         .await
         .map_err(|e| Error::new(ErrorKind::Internal, format!("checksum thread: {e}")))?;
-    throttle.end(done);
+    throttle.end(done)?;
     Ok(digest)
 }
 

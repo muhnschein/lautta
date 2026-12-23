@@ -5,9 +5,10 @@ use crate::checksum::list::{self, ListEntry};
 use crate::checksum::{digest_handle, digest_reader, Algorithm, Cancel};
 use crate::entry::{cap, Kind};
 use crate::error::{Error, ErrorKind, Result};
-use crate::provider::{list_all, read_all, Lane, ProgressSink, Provider};
+use crate::provider::{list_all, read_all, FileId, Lane, ProgressSink, Provider};
 use crate::uri::Uri;
 use crate::vpath::VPath;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
 const MAX_LISTS: usize = 16;
@@ -205,9 +206,29 @@ async fn file_digest(
         let file = std::fs::File::from(fd);
         let total = entry.size;
         let cancel = cancel.clone();
-        return tokio::task::spawn_blocking(move || digest_reader(file, algorithm, total, progress, &cancel))
-            .await
-            .map_err(|e| Error::new(ErrorKind::Internal, format!("checksum thread: {e}")))?;
+        let (digest, id) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let before = file.metadata()?;
+            let digest = digest_reader(&file, algorithm, total, progress, &cancel)?;
+            let after = file.metadata()?;
+            let version =
+                |m: &std::fs::Metadata| (m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+            if version(&before) != version(&after) {
+                return Err(Error::kind(ErrorKind::SourceChanged));
+            }
+            Ok((
+                digest,
+                FileId {
+                    device: after.dev(),
+                    inode: after.ino(),
+                },
+            ))
+        })
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, format!("checksum thread: {e}")))??;
+        if provider.file_id(path).await != Some(id) {
+            return Err(Error::kind(ErrorKind::SourceChanged));
+        }
+        return Ok(digest);
     }
     let caps = provider.known_capabilities().await;
     if caps.has(cap::CHECKSUMS) && caps.checksum_algorithms.iter().any(|a| a == algorithm.id()) {
