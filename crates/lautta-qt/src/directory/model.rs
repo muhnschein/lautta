@@ -2,6 +2,7 @@
 
 use crate::home::Guard;
 use crate::json::from_json;
+use crate::runtime::queued_callback;
 use crate::runtime::{self, core, spawn_then};
 use cpp::cpp;
 use lautta_core::app::Core;
@@ -21,7 +22,7 @@ use lautta_core::viewprefs::{suggest_grid, ViewMode, ViewPrefs};
 use lautta_core::watch::DirWatch;
 use lautta_core::{Error, Uri};
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QByteArray, QPointer, QVariantList};
+use qmetaobject::{QByteArray, QPointer, QVariantList};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;

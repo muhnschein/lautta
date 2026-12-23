@@ -3,6 +3,7 @@
 use super::images::{finished, spawn_cancellable, Reply};
 use super::{parse_uri, qstr, run_then};
 use crate::json::to_json;
+use crate::runtime::queued_callback;
 use crate::runtime::{core, handle};
 use lautta_core::app::Core;
 use lautta_core::app_pdf::{
@@ -11,7 +12,7 @@ use lautta_core::app_pdf::{
 };
 use lautta_core::pdf_pages::{sheet_ratio, MAX_PAGE_THUMB_WIDTH};
 use qmetaobject::prelude::*;
-use qmetaobject::{qml_register_type, queued_callback, QPointer};
+use qmetaobject::{qml_register_type, QPointer};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 

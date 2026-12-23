@@ -392,7 +392,7 @@ impl Operations {
         elapsed_ms: impl Fn() -> u64 + Send + Sync + 'static,
     ) -> lautta_core::provider::ProgressSink {
         let me = QPointer::from(self);
-        let deliver = qmetaobject::queued_callback(move |(done, total): (i64, i64)| {
+        let deliver = crate::runtime::queued_callback(move |(done, total): (i64, i64)| {
             if let Some(p) = me.as_pinned() {
                 p.borrow().jobProgress(job, done, total);
             }

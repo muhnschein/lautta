@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{error_parts, Guard};
+use crate::runtime::queued_callback;
 use crate::runtime::{core, handle, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QPointer, QSingletonInit, QVariant, QVariantList};
+use qmetaobject::{QPointer, QSingletonInit, QVariant, QVariantList};
 use std::sync::{Arc, Once};
 
 static PURGE: Once = Once::new();
