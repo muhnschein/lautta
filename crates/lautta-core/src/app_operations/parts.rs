@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+use crate::app::Core;
+use crate::db::Db;
+use crate::error::{ErrorKind, Result};
+use crate::locations::{ConnectionState, Location, LocationKind, LocationStatus};
+use crate::provider::Provider;
+use crate::uri::Uri;
+use std::sync::Arc;
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+
+pub(crate) struct Cleanup(UnboundedSender<Request>);
+
+type Part = (Uri, Option<String>);
+
+pub(crate) enum Request {
+    Added(Uri, Option<String>),
+    Listed(String),
+}
+
+impl Cleanup {
+    pub(crate) fn new() -> (Self, UnboundedReceiver<Request>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Self(tx), rx)
+    }
+
+    pub(crate) fn listed(&self, dir: &Uri) {
+        let _ = self.0.send(Request::Listed(dir.location.clone()));
+    }
+}
+
+pub(super) async fn remove(provider: &dyn Provider, part: &Uri) -> bool {
+    match provider.remove_file(&part.path).await {
+        Ok(()) => true,
+        Err(e) => e.kind == ErrorKind::NotFound,
+    }
+}
+
+pub(super) async fn remember(core: &Core, part: Uri, address: Option<String>) {
+    let db = core.db.clone();
+    let row = (part.to_string(), address.clone());
+    let saved = tokio::task::spawn_blocking(move || {
+        db.lock()
+            .execute("INSERT INTO archive_parts(uri, address) VALUES (?, ?)", row)
+    })
+    .await;
+    if let Ok(Err(e)) = saved {
+        log::warn!("could not save pending archive cleanup: {e}");
+    }
+    let _ = core.archive_parts.0.send(Request::Added(part, address));
+}
+
+fn pending(db: Db) -> Result<Vec<Part>> {
+    let conn = db.lock();
+    let mut query = conn.prepare("SELECT uri, address FROM archive_parts")?;
+    let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
+    rows.map(|row| {
+        let (text, address) = row?;
+        Ok((Uri::parse(&text)?, address))
+    })
+    .collect()
+}
+
+pub(crate) async fn follow(core: &Arc<Core>, mut requests: UnboundedReceiver<Request>) {
+    let mut changes = core.locations.subscribe();
+    let db = core.db.clone();
+    let weak = Arc::downgrade(core);
+    let mut parts = match tokio::task::spawn_blocking(move || pending(db)).await {
+        Ok(Ok(parts)) => parts,
+        _ => {
+            log::warn!("could not read pending archive cleanup");
+            Vec::new()
+        }
+    };
+    tokio::spawn(async move {
+        let mut listed = None;
+        loop {
+            let Some(core) = weak.upgrade() else { return };
+            let mut retained = Vec::new();
+            for (part, address) in parts {
+                if !retry(&core, &part, address.as_deref(), listed.as_deref()).await {
+                    retained.push((part, address));
+                }
+            }
+            parts = retained;
+            drop(core);
+            listed = None;
+            tokio::select! {
+                changed = changes.changed() => if changed.is_err() { return },
+                request = requests.recv() => match request {
+                    None => return,
+                    Some(Request::Added(part, address)) => parts.push((part, address)),
+                    Some(Request::Listed(id)) => listed = Some(id),
+                }
+            }
+        }
+    });
+}
+
+async fn retry(core: &Core, part: &Uri, address: Option<&str>, listed: Option<&str>) -> bool {
+    let Some(server) = core.location(&part.location) else {
+        return false;
+    };
+    if !reachable(&server, address, listed) {
+        return false;
+    }
+    let Ok(provider) = core.provider(&part.location) else {
+        return false;
+    };
+    if !remove(provider.as_ref(), part).await {
+        return false;
+    }
+    if let Some(dir) = part.parent() {
+        core.invalidate(&dir);
+    }
+    let db = core.db.clone();
+    let key = part.to_string();
+    let deleted = tokio::task::spawn_blocking(move || {
+        db.lock()
+            .execute("DELETE FROM archive_parts WHERE uri = ?", [key])
+    })
+    .await;
+    if let Ok(Err(e)) = deleted {
+        log::warn!("could not clear completed archive cleanup: {e}");
+    }
+    true
+}
+
+fn reachable(server: &Location, address: Option<&str>, listed: Option<&str>) -> bool {
+    matches!(server.kind, LocationKind::Server { .. })
+        && server.address.as_deref() == address
+        && server.status == LocationStatus::Ready
+        && listed.map_or(server.connection == ConnectionState::Connected, |id| {
+            id == server.id
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_reachable_server_at_the_original_address_can_clean_up() {
+        let address = "sftp://example.org";
+        let mut server = Location::remote(
+            "nas",
+            LocationKind::Server {
+                provider: "sftp".into(),
+            },
+            "NAS",
+            None,
+        );
+        server.address = Some(address.into());
+        let ready = |s: &Location, listed| reachable(s, Some(address), listed);
+        assert!(!ready(&server, None));
+        assert!(ready(&server, Some("nas")));
+        server.connection = ConnectionState::Connected;
+        assert!(ready(&server, None));
+        assert!(!ready(&server, Some("elsewhere")));
+        assert!(!reachable(&server, Some("sftp://other.example.org"), None));
+        server.status = LocationStatus::NeedsAttention;
+        assert!(!ready(&server, Some("nas")));
+        server.status = LocationStatus::Ready;
+        server.kind = LocationKind::UserFolder;
+        assert!(!ready(&server, None));
+    }
+}

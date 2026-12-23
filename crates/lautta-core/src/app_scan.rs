@@ -13,7 +13,7 @@ use std::path::Path;
 const EXTENSION: &str = ".pdf";
 
 pub fn scan_part_name(final_name: &[u8]) -> Vec<u8> {
-    [b".", final_name, b".lautta-part"].concat()
+    crate::app_operations::server_part_name(final_name)
 }
 
 pub fn pdf_file_name(name: &str) -> String {
@@ -60,6 +60,7 @@ impl Core {
             size: Some(size),
             ..WriteOptions::default()
         };
+        provider.make_file(&part.path).await?;
         let mut placed = provider
             .upload_from(OwnedFd::from(file), &part.path, opts, progress)
             .await;
@@ -82,7 +83,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn temporary_names_are_the_ones_netvfs_writes_on_every_interop_server() {
+    fn scans_use_the_same_part_format_as_transfers_on_interop_servers() {
         let written = netvfs_bridge_proto::fake::replay::contract_dir().join("names/written.json");
         let contract: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(written).unwrap()).unwrap();
@@ -98,6 +99,13 @@ mod tests {
             .collect();
         let transfer = "report ä.pdf".as_bytes();
         let scan = b"Scan 2026-11-29.pdf";
+        let part = scan_part_name(transfer);
+        assert_ne!(part, scan_part_name(transfer));
+        let pattern = crate::transfer::exec::temp_name_for(transfer, 1, 0);
+        let prefix = b".report ".len() + "ä.pdf.lautta-".len();
+        assert_eq!(&part[..prefix], &pattern[..prefix]);
+        assert_eq!(&part[prefix + 8..], b".partial");
+        assert!(part[prefix..prefix + 8].iter().all(u8::is_ascii_hexdigit));
         assert_eq!(
             listed,
             [
@@ -105,7 +113,7 @@ mod tests {
                     crate::transfer::exec::temp_name_for(transfer, 1, 0),
                     transfer.to_vec()
                 ),
-                (scan_part_name(scan), scan.to_vec()),
+                (b".Scan 2026-11-29.pdf.lautta-part".to_vec(), scan.to_vec()),
             ]
         );
     }

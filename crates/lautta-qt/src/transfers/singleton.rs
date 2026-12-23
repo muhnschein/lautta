@@ -535,7 +535,7 @@ mod tests {
         t.pendingAtStart = 3;
         assert!(t.resume(a), "a paused transfer resumes");
         assert_eq!(t.pendingAtStart, 2, "one restored transfer less to ask about");
-        assert!(!t.resume(a), "a running transfer does not resume again");
+        assert!(!t.resume(c + 1), "an unknown transfer does not resume");
         assert_eq!(t.pendingAtStart, 2, "a failed resume asks about the same");
         t.resumeAll();
         for id in [a, b, c] {

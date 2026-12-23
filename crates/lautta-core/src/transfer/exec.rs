@@ -34,7 +34,7 @@ pub struct ItemEnv {
     pub trasher: Option<Arc<dyn Trasher>>,
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
-    pub placed: Arc<dyn Fn() + Send + Sync>,
+    pub placed: Arc<dyn Fn(Option<i64>) + Send + Sync>,
 }
 
 #[derive(Debug, Clone)]
@@ -187,9 +187,22 @@ async fn remove_moved_source(env: &ItemEnv, plan: &PlanItem) -> Result<()> {
     remove_if_exists(&*env.src, &plan.src.path).await
 }
 
+async fn still_the_file_that_was_placed(env: &ItemEnv, plan: &PlanItem) -> Result<()> {
+    let src = match env.src.stat(&plan.src.path, true, Lane::Bulk).await {
+        Err(e) if e.kind == ErrorKind::NotFound => return Ok(()),
+        found => found?,
+    };
+    let dst = env.dst.stat(&plan.dst.path, false, Lane::Bulk).await?;
+    if src.size != dst.size || src.modified_ms() != plan.mtime_ms {
+        return Err(source_changed(plan));
+    }
+    Ok(())
+}
+
 async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     if job.placed && moves_source(env, plan) {
+        still_the_file_that_was_placed(env, plan).await?;
         remove_moved_source(env, plan).await?;
         return Ok(Outcome::Done);
     }
@@ -247,7 +260,7 @@ fn unseen_twin(plan: &PlanItem) -> Entry {
 
 async fn placed_before(env: &ItemEnv, job: &ItemJob, found: &Entry) -> bool {
     let plan = &job.plan;
-    if job.fresh || !unanswered(plan) || found.kind != Kind::File {
+    if job.fresh || env.options.resolve_all.is_some() || !unanswered(plan) || found.kind != Kind::File {
         return false;
     }
     if found.size.is_none() || found.size != plan.size {
@@ -295,7 +308,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     }
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
     if moves_source(env, plan) {
-        (env.placed)();
+        (env.placed)(src_entry.modified_ms());
         remove_moved_source(env, plan).await?;
     }
     Ok(())
@@ -605,13 +618,17 @@ async fn finish_placement(
 async fn source_unchanged(env: &ItemEnv, plan: &PlanItem, before: &Entry) -> Result<()> {
     let now = env.src.stat(&plan.src.path, true, Lane::Bulk).await?;
     if now.size != before.size || now.modified != before.modified {
-        return Err(Error::new(
-            ErrorKind::SourceChanged,
-            "the file changed while it was being copied",
-        )
-        .about(&plan.src));
+        return Err(source_changed(plan));
     }
     Ok(())
+}
+
+fn source_changed(plan: &PlanItem) -> Error {
+    Error::new(
+        ErrorKind::SourceChanged,
+        "the file changed while it was being copied",
+    )
+    .about(&plan.src)
 }
 
 async fn check_written(
@@ -922,7 +939,7 @@ mod tests {
             trasher: None,
             progress: no_progress(),
             commit: Arc::new(|_| true),
-            placed: Arc::new(|| {}),
+            placed: Arc::new(|_| {}),
         }
     }
 
@@ -1361,7 +1378,7 @@ mod tests {
             trasher: None,
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
-            placed: Arc::new(|| {}),
+            placed: Arc::new(|_| {}),
         };
         let out = run_item(&e, &job(item("a", "b", Kind::File, 9 << 20))).await;
         assert_eq!(out.unwrap(), Outcome::Done);
@@ -1655,7 +1672,7 @@ mod tests {
     #[tokio::test]
     async fn a_moved_file_already_in_place_only_has_its_source_removed() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
-        src.add_file("a", b"data", 1);
+        src.add_file("a", b"data", 5000);
         dst.add_file("a", b"data", 1);
         let e = env(&src, &dst, false, OperationKind::Move);
         let j = ItemJob {
@@ -1664,7 +1681,63 @@ mod tests {
         };
         assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
         assert!(!src.exists("a"));
-        assert_eq!(dst.calls(), vec!["sync a".to_owned()]);
+        assert_eq!(dst.calls(), ["stat a", "sync a"]);
+        assert!(!src
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("open_read") || c.starts_with("checksum")));
+    }
+
+    #[tokio::test]
+    async fn a_moved_file_changed_on_either_side_since_keeps_its_source() {
+        for (source, mtime_ms, placed) in [
+            (&b"newer"[..], 5000, Some(&b"data"[..])),
+            (b"more", 6000, Some(b"data")),
+            (b"data", 5000, Some(b"cut")),
+            (b"data", 5000, None),
+        ] {
+            let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+            src.add_file("a", source, mtime_ms);
+            if let Some(bytes) = placed {
+                dst.add_file("a", bytes, 1);
+            }
+            let e = env(&src, &dst, false, OperationKind::Move);
+            let j = ItemJob {
+                placed: true,
+                ..job(item("a", "a", Kind::File, 4))
+            };
+            let kind = run_item(&e, &j).await.unwrap_err().kind;
+            let expected = placed.map_or(ErrorKind::NotFound, |_| ErrorKind::SourceChanged);
+            assert_eq!(kind, expected);
+            assert_eq!(src.read_file("a").unwrap(), source);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_moved_file_whose_source_cannot_be_checked_keeps_it() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        src.add_file("a", b"data", 5000);
+        dst.add_file("a", b"data", 1);
+        src.fail_next("stat", "a", Error::kind(ErrorKind::TimedOut));
+        let e = env(&src, &dst, false, OperationKind::Move);
+        let j = ItemJob {
+            placed: true,
+            ..job(item("a", "a", Kind::File, 4))
+        };
+        assert_eq!(run_item(&e, &j).await.unwrap_err().kind, ErrorKind::TimedOut);
+        assert!(src.exists("a"));
+    }
+
+    #[tokio::test]
+    async fn a_moved_file_whose_source_is_gone_already_is_done() {
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        dst.add_file("a", b"data", 1);
+        let e = env(&src, &dst, false, OperationKind::Move);
+        let j = ItemJob {
+            placed: true,
+            ..job(item("a", "a", Kind::File, 4))
+        };
+        assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
     }
 
     #[tokio::test]
@@ -1688,7 +1761,7 @@ mod tests {
         let seen = Arc::new(std::sync::Mutex::new(None));
         let (s2, d2, out) = (src.clone(), dst.clone(), seen.clone());
         let e = ItemEnv {
-            placed: Arc::new(move || {
+            placed: Arc::new(move |_| {
                 *out.lock().unwrap() = Some((s2.exists("a"), d2.read_file("a")));
             }),
             ..env(&src, &dst, false, OperationKind::Move)
@@ -1700,7 +1773,7 @@ mod tests {
         let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let t2 = told.clone();
         let copy = ItemEnv {
-            placed: Arc::new(move || t2.store(true, Ordering::SeqCst)),
+            placed: Arc::new(move |_| t2.store(true, Ordering::SeqCst)),
             ..copy
         };
         run_item(&copy, &job(item("b", "b", Kind::File, 4)))

@@ -1502,23 +1502,25 @@ impl Inner {
         st.sched.requeue(id, [(seq, barrier)]);
     }
 
-    fn mark_placed(&self, pick: ItemRef) {
+    fn mark_placed(&self, pick: ItemRef, source_mtime_ms: Option<i64>) {
         let mut st = self.lock();
         let Some(live) = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq)) else {
             return;
         };
         if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
             item.placed = true;
+            item.plan.mtime_ms = source_mtime_ms;
         }
         self.write_item(live, pick.seq);
     }
 
-    fn placed(&self, pick: ItemRef) -> bool {
+    fn note_placed(&self, pick: ItemRef, job: &mut ItemJob) {
         let st = self.lock();
-        st.live
-            .get(&pick.transfer)
-            .and_then(|l| l.t.items.get(pick.seq as usize))
-            .is_some_and(|i| i.placed)
+        let live = st.live.get(&pick.transfer);
+        if let Some(item) = live.and_then(|l| l.t.items.get(pick.seq as usize)) {
+            job.placed = item.placed;
+            job.plan.mtime_ms = item.plan.mtime_ms;
+        }
     }
 
     fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
@@ -1563,7 +1565,7 @@ impl Inner {
         let inner = self.clone();
         let commit = Arc::new(move |on| inner.commit(pick, on));
         let inner = self.clone();
-        let mark_placed = Arc::new(move || inner.mark_placed(pick));
+        let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
@@ -1603,7 +1605,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         }
         let res = exec::run_item(&env, &job).await;
         job.fresh = false;
-        job.placed = inner.placed(pick);
+        inner.note_placed(pick, &mut job);
         match inner.on_result(pick, &mut job, res, attempt) {
             Next::Stop => return,
             Next::Rerun => {}

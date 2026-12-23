@@ -2148,3 +2148,75 @@ async fn remote_compress_of_a_long_name_stays_within_the_name_limit() {
         written[0].len()
     );
 }
+
+mod wait;
+
+async fn disconnected_upload(h: &Home) -> Arc<MemoryProvider> {
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(h);
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        let path = part.to_owned();
+        let down = server.clone();
+        server.call_on_next("upload_from", part, move || {
+            down.add_file(&path, b"incomplete", 0);
+            down.fail_next("upload_from", &path, Error::kind(ErrorKind::ConnectionLost));
+            down.fail_next("remove_file", &path, Error::kind(ErrorKind::ConnectionLost));
+        });
+    });
+    assert!(compress_f_to_nas(h).await.is_err());
+    assert_eq!(mem.paths().len(), 1);
+    assert!(!mem.exists("out.zip"));
+    mem
+}
+
+fn pending_parts(core: &Core) -> i64 {
+    core.db
+        .lock()
+        .query_row("SELECT COUNT(*) FROM archive_parts", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn remote_compress_retries_only_its_own_part_after_restarting_and_reconnecting() {
+    let h = home().await;
+    let mem = disconnected_upload(&h).await;
+    let mut location = h.core.location("nas").unwrap();
+    assert_eq!(pending_parts(&h.core), 1);
+    drop(h.core);
+    let paths = AppPaths::new(&h.root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
+    let core = Core::open_with(paths, registry).await.unwrap();
+    mem.add_file(".out.zip.lautta-deadbeef.partial", b"other", 0);
+    mem.add_file("out.zip", b"finished", 0);
+    location.connection = lautta_core::locations::ConnectionState::Connected;
+    core.locations.register(location, mem.clone());
+    wait::eventually("completed cleanup", || pending_parts(&core) == 0).await;
+    assert_eq!(mem.paths(), [".out.zip.lautta-deadbeef.partial", "out.zip"]);
+}
+
+#[tokio::test]
+async fn remote_compress_retries_after_another_failure_and_forgets_missing_parts() {
+    let h = home().await;
+    let mem = disconnected_upload(&h).await;
+    let part = mem.paths().pop().unwrap();
+    let dir = uri("lautta://nas/");
+    mem.fail_next("remove_file", &part, Error::kind(ErrorKind::ConnectionLost));
+    h.core.list(&dir, |_| {}).await.unwrap();
+    wait::eventually("second removal", || {
+        mem.calls()
+            .iter()
+            .filter(|s| s.starts_with("remove_file "))
+            .count()
+            == 2
+    })
+    .await;
+    assert_eq!(pending_parts(&h.core), 1);
+    use lautta_core::provider::Provider;
+    mem.remove_file(&dir.join(part.as_bytes()).unwrap().path)
+        .await
+        .unwrap();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    h.core.list_stream(&dir, false, tx).await;
+    wait::eventually("missing part forgotten", || pending_parts(&h.core) == 0).await;
+}
