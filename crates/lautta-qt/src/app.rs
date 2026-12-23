@@ -2,6 +2,7 @@
 
 use crate::json::{from_json, json_value_to_qvariant, to_json};
 use crate::runtime::{blocking_then, core, handle, spawn_then};
+use cpp::cpp;
 use lautta_core::app_directory::file_url;
 use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
@@ -18,6 +19,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use tokio::sync::oneshot;
 
+cpp! {{
+    #include <QtCore/QSysInfo>
+}}
+
 #[derive(QObject, Default)]
 pub struct App {
     base: qt_base_class!(trait QObject),
@@ -31,6 +36,8 @@ pub struct App {
     clipboardCount: qt_property!(i32; NOTIFY clipboard_changed),
     clipboardCut: qt_property!(bool; NOTIFY clipboard_changed),
     clipboard_changed: qt_signal!(),
+
+    osName: qt_method!(fn(&self) -> QString),
 
     loadSettings: qt_method!(fn(&mut self, json: QString)),
     setting: qt_method!(fn(&self, key: QString) -> QVariant),
@@ -135,6 +142,10 @@ fn name_part(s: &str) -> Vec<u8> {
 }
 
 impl App {
+    fn osName(&self) -> QString {
+        cpp!(unsafe [] -> QString as "QString" { return QSysInfo::prettyProductName(); })
+    }
+
     fn loadSettings(&mut self, json: QString) {
         let Some(core) = core() else { return };
         let map = from_json(&json.to_string()).unwrap_or_default();
@@ -478,6 +489,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_system_goes_by_its_full_name_and_version() {
+        let release = std::fs::read_to_string("/etc/os-release").unwrap();
+        let name = release
+            .lines()
+            .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+            .unwrap()
+            .trim_matches('"');
+        assert_eq!(App::default().osName().to_string(), name);
+    }
 
     #[test]
     fn activity_search_and_volume_words_reach_the_core() {

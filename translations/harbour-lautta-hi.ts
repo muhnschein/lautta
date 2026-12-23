@@ -1635,10 +1635,6 @@
         <source>About</source>
         <translation>परिचय</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>संस्करण %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Sailfish OS के लिए एक बेहतर फ़ाइल मैनेजर।</translation>
@@ -1650,26 +1646,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>स्थिति</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>लाइसेंस और सोर्स</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>लाइसेंस</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>सोर्स कोड</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHub पर</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2876,6 +2852,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>कॉपी किया गया</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>सोर्स कोड और लाइसेंस</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta LGPL-2.1 के तहत मुक्त सॉफ़्टवेयर है।</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>समस्या की रिपोर्ट करें</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>आपकी रिपोर्ट के लिए संस्करण कॉपी किए जाते हैं।</translation>
     </message>
 </context>
 </TS>

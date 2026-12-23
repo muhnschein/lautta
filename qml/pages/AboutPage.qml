@@ -7,8 +7,19 @@ import "../components/FileIcons.js" as FileIcons
 Page {
     id: page
 
-    readonly property string bridgeStatus: typeof Bridge !== "undefined" ? String(Bridge.status) : "absent"
+    property string bridgeStatus: typeof Bridge !== "undefined" ? String(Bridge.status) : "absent"
+    property string bridgeVersion: typeof Bridge !== "undefined" ? String(Bridge.version) : ""
     readonly property bool hasBridge: bridgeStatus !== "absent" && bridgeStatus !== "undefined"
+    readonly property string sourceUrl: "https://github.com/muhnschein/lautta"
+    //% "Lautta"
+    readonly property string appLine: qsTrId("lautta-app-name") + " " + App.version
+    readonly property string netvfsLine: hasBridge && bridgeVersion.length > 0 ? "netvfs " + bridgeVersion : ""
+
+    function reportProblem() {
+        var versions = [appLine, netvfsLine, App.osName()]
+        Clipboard.text = versions.filter(function (line) { return line.length > 0 }).join("\n")
+        Qt.openUrlExternally(sourceUrl + "/issues")
+    }
 
     function statusText() {
         switch (bridgeStatus) {
@@ -67,17 +78,18 @@ Page {
             }
 
             Label {
+                objectName: "appVersion"
                 anchors.horizontalCenter: parent.horizontalCenter
-                //% "Lautta"
-                text: qsTrId("lautta-app-name")
-                font.pixelSize: Theme.fontSizeExtraLarge
+                text: page.appLine
+                font.pixelSize: Theme.fontSizeLarge
             }
 
             Label {
+                objectName: "netvfsVersion"
+                visible: text.length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
-                //% "Version %1"
-                text: qsTrId("lautta-about-version").arg(App.version)
-                color: Theme.secondaryColor
+                text: page.netvfsLine
+                color: Theme.highlightColor
                 font.pixelSize: Theme.fontSizeSmall
             }
 
@@ -104,30 +116,29 @@ Page {
                 value: page.statusText()
             }
 
-            SectionHeader {
-                //% "Licence and source"
-                text: qsTrId("lautta-about-licence-source")
+            Item {
+                width: 1
+                height: Theme.paddingLarge
             }
-            DetailItem {
-                //% "Licence"
-                label: qsTrId("lautta-about-licence")
-                //% "LGPL-2.1-or-later"
-                value: qsTrId("lautta-about-licence-name")
+
+            ValueButton {
+                objectName: "sourceEntry"
+                width: parent.width
+                //% "Source code and licence"
+                label: qsTrId("lautta-about-source-licence")
+                //% "Lautta is free software under the LGPL-2.1."
+                description: qsTrId("lautta-about-source-licence-description")
+                onClicked: Qt.openUrlExternally(page.sourceUrl)
             }
-            BackgroundItem {
-                objectName: "sourceCode"
-                width: column.width
-                height: source.height
-                onClicked: Qt.openUrlExternally("https://github.com/muhnschein/lautta")
 
-                DetailItem {
-                    id: source
-
-                    //% "Source code"
-                    label: qsTrId("lautta-about-source")
-                    //% "On GitHub"
-                    value: qsTrId("lautta-about-source-github")
-                }
+            ValueButton {
+                objectName: "reportEntry"
+                width: parent.width
+                //% "Report a problem"
+                label: qsTrId("lautta-about-report")
+                //% "The versions are copied for your report."
+                description: qsTrId("lautta-about-report-description")
+                onClicked: page.reportProblem()
             }
         }
 

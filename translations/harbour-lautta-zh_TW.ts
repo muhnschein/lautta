@@ -1590,10 +1590,6 @@
         <source>About</source>
         <translation>關於</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>版本 %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>適用於 Sailfish OS 的更佳檔案管理員。</translation>
@@ -1605,26 +1601,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>狀態</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>授權與原始碼</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>授權</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>原始碼</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>在 GitHub 上</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2815,6 +2791,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>已複製</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>原始碼與授權</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta 是以 LGPL-2.1 授權的自由軟體。</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>回報問題</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>版本資訊會被複製，供你回報時使用。</translation>
     </message>
 </context>
 </TS>
