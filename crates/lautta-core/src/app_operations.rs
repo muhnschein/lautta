@@ -861,7 +861,7 @@ fn being_written(path: &Path, part: &Path) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn server_part_name(name: &[u8]) -> Vec<u8> {
+pub(crate) fn server_part_name(name: &[u8]) -> Vec<u8> {
     static STATE: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);

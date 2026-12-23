@@ -119,11 +119,10 @@ async fn cut_upload_leaves_no_file_behind() {
     let h = home().await;
     let mem = server(&h, &[cap::WRITE]);
     let dest = uri("lautta://nas/scans");
-    mem.fail_next(
-        "upload_from",
-        "scans/.contract.pdf.lautta-part",
-        Error::kind(ErrorKind::ConnectionLost),
-    );
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |name| {
+        server.fail_next("upload_from", name, Error::kind(ErrorKind::ConnectionLost));
+    });
     let e = h
         .core
         .save_scan(&h.pdf, &dest, "contract", no_progress())
@@ -131,11 +130,10 @@ async fn cut_upload_leaves_no_file_behind() {
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::ConnectionLost);
     assert_eq!(mem.paths(), ["scans"]);
-    mem.fail_next(
-        "rename",
-        "scans/.contract.pdf.lautta-part",
-        Error::kind(ErrorKind::NoSpace),
-    );
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("rename", move |name| {
+        server.fail_next("rename", name, Error::kind(ErrorKind::NoSpace));
+    });
     let e = h
         .core
         .save_scan(&h.pdf, &dest, "contract", no_progress())
@@ -164,7 +162,11 @@ async fn leftover_of_an_earlier_try_does_not_block_saving() {
         )
         .await
         .unwrap();
-    assert_eq!(names(&folder), ["bill.pdf"]);
+    assert_eq!(names(&folder), [".bill.pdf.lautta-part", "bill.pdf"]);
+    assert_eq!(
+        std::fs::read(folder.join(".bill.pdf.lautta-part")).unwrap(),
+        b"half"
+    );
     assert_eq!(std::fs::read(folder.join("bill.pdf")).unwrap(), PDF);
 }
 
@@ -224,4 +226,51 @@ async fn saved_scan_shows_up_in_a_cached_folder_listing() {
         .await
         .unwrap();
     assert!(h.core.dircache.get(&dest).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_failed_scan_keeps_another_upload() {
+    let h = home().await;
+    let mem = server(&h, &[cap::WRITE]);
+    let dest = uri("lautta://nas/scans");
+    let part = "scans/.contract.pdf.lautta-part";
+    mem.add_file(part, b"other upload", 10);
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |name| {
+        server.fail_next("upload_from", name, Error::kind(ErrorKind::ConnectionLost))
+    });
+    let result = h.core.save_scan(&h.pdf, &dest, "contract", no_progress()).await;
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ConnectionLost);
+    assert_eq!(mem.read_file(part).as_deref(), Some(&b"other upload"[..]));
+}
+
+#[tokio::test]
+async fn a_part_claimed_by_another_writer_is_never_overwritten_or_removed() {
+    let h = home().await;
+    let mem = server(&h, &[cap::WRITE]);
+    let other = mem.clone();
+    mem.call_on_next_of_any_path("make_file", move |part| other.add_file(part, b"theirs", 1));
+    let err = h
+        .core
+        .save_scan(&h.pdf, &uri("lautta://nas/scans"), "contract", no_progress())
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::AlreadyExists);
+    let paths = mem.paths();
+    assert_eq!(paths.len(), 2);
+    assert_eq!(mem.read_file(&paths[1]).unwrap(), b"theirs");
+}
+
+#[tokio::test]
+async fn a_scan_with_a_full_length_pdf_name_fits_on_disk() {
+    let h = home().await;
+    let stem = "x".repeat(251);
+    let dest = uri("lautta://user-documents/Letters");
+    h.core
+        .save_scan(&h.pdf, &dest, &stem, no_progress())
+        .await
+        .unwrap();
+    let folder = h.root.join("Documents/Letters");
+    assert_eq!(names(&folder), [format!("{stem}.pdf")]);
+    assert_eq!(std::fs::read(folder.join(format!("{stem}.pdf"))).unwrap(), PDF);
 }
