@@ -2800,6 +2800,32 @@ async fn a_move_whose_source_removal_fails_once_still_removes_the_source() {
 }
 
 #[tokio::test]
+async fn a_retried_move_keeps_a_source_saved_again_after_it_was_copied() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let src = r.local.clone();
+    r.remote
+        .call_on_next("sync", "f", move || src.add_file("f", b"newer", 2));
+    r.remote
+        .fail_next("sync", "f", Error::kind(ErrorKind::ConnectionLost));
+    let id = begin(&r, move_one()).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert_eq!(r.local.read_file("f").unwrap(), b"newer");
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn a_retried_move_finishes_when_the_file_was_saved_between_planning_and_copying() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 7000);
+    r.remote
+        .fail_next("sync", "f", Error::kind(ErrorKind::ConnectionLost));
+    let id = begin(&r, move_one()).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert!(!r.local.exists("f"));
+}
+
+#[tokio::test]
 async fn a_move_closed_just_before_its_source_is_removed_removes_it_after_the_restart() {
     let r = rig();
     r.local.add_file("f", b"hello", 1);
