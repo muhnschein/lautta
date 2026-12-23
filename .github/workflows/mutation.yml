@@ -43,7 +43,7 @@ jobs:
           PICKED: ${{ inputs.crates }}
           ONLY: ${{ inputs.shards }}
         run: |
-          counts='{"core":16,"qt":2}'
+          counts='{"core":67,"qt":13}'
           if [ -n "$PICKED" ]; then
             crates=$(jq -cn --arg c "$PICKED" '[$c]')
           else
@@ -67,7 +67,11 @@ jobs:
             last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow mutation.yml --branch main \
               --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
           fi
-          if [ "$last" = "$GITHUB_SHA" ]; then
+          week=$(date -u +%V)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ $((10#$week % 2)) -eq 1 ]; then
+            echo "week $week is odd: the full run is every other Saturday; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$last" = "$GITHUB_SHA" ]; then
             echo "main is still at $last, which passed; skipping."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else

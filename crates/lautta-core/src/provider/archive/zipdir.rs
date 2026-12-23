@@ -373,7 +373,12 @@ pub fn check_password(
     let mut entry = Checked::new(decode(loc.method, Box::new(dec))?, loc, None);
     match io::copy(&mut entry, &mut io::sink()) {
         Ok(_) => Ok(true),
-        Err(e) if matches!(e.kind(), io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput) => {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput | io::ErrorKind::UnexpectedEof
+            ) =>
+        {
             Err(Error::kind(ErrorKind::WrongPassword))
         }
         Err(e) => Err(from_io(e)),

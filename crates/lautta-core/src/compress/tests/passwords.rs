@@ -306,9 +306,10 @@ fn zip_crate_zipcrypto(files: &[(&str, &[u8], zip::CompressionMethod)], password
     w.finish().unwrap().into_inner()
 }
 
-fn passes_header_check(bytes: &[u8], name: &[u8], password: &str) -> bool {
+fn locked_data<'a>(bytes: &'a [u8], name: &[u8], password: &str) -> Option<impl std::io::Read + 'a> {
     let at = central_of(bytes, name);
     let flags = u16::from_le_bytes([bytes[at + 8], bytes[at + 9]]);
+    let compressed = u32::from_le_bytes(bytes[at + 20..at + 24].try_into().unwrap()) as usize;
     let local = u32::from_le_bytes(bytes[at + 42..at + 46].try_into().unwrap()) as usize;
     let check = if flags & 8 != 0 {
         bytes[local + 11]
@@ -317,8 +318,23 @@ fn passes_header_check(bytes: &[u8], name: &[u8], password: &str) -> bool {
     };
     let name_len = u16::from_le_bytes([bytes[local + 26], bytes[local + 27]]) as usize;
     let extra_len = u16::from_le_bytes([bytes[local + 28], bytes[local + 29]]) as usize;
-    let data = &bytes[local + 30 + name_len + extra_len..];
-    crate::zipcrypto::Decryptor::new(data, &pw(password), check).is_ok()
+    let start = local + 30 + name_len + extra_len;
+    crate::zipcrypto::Decryptor::new(&bytes[start..start + compressed], &pw(password), check).ok()
+}
+
+fn passes_header_check(bytes: &[u8], name: &[u8], password: &str) -> bool {
+    locked_data(bytes, name, password).is_some()
+}
+
+fn inflates_to_an_early_end(bytes: &[u8], name: &[u8], password: &str) -> bool {
+    let at = central_of(bytes, name);
+    let size = u32::from_le_bytes(bytes[at + 24..at + 28].try_into().unwrap());
+    locked_data(bytes, name, password).is_some_and(|data| {
+        let mut out = Vec::new();
+        let mut plain = std::io::Read::take(flate2::read::DeflateDecoder::new(data), size.into());
+        std::io::Read::read_to_end(&mut plain, &mut out)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
+    })
 }
 
 fn wrong_password_passing_header_check(bytes: &[u8], name: &[u8], right: &str) -> String {
@@ -396,6 +412,27 @@ async fn a_wrong_zipcrypto_password_that_passes_the_header_check_is_still_wrong(
     );
     let p = open("w.zip", &bytes, tmp.path(), Some("pw")).await.unwrap();
     assert_eq!(read(&p, "small.txt").await.unwrap(), b"small and checked");
+}
+
+#[tokio::test]
+async fn a_wrong_zipcrypto_password_whose_garbage_stream_ends_early_is_still_wrong() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bytes = zip_crate_zipcrypto(
+        &[(
+            "small.txt",
+            b"small and checked",
+            zip::CompressionMethod::Deflated,
+        )],
+        "pw",
+    );
+    let wrong = (0..20_000_000)
+        .map(|i| format!("pw{i}"))
+        .find(|p| inflates_to_an_early_end(&bytes, b"small.txt", p))
+        .unwrap();
+    assert_eq!(
+        kind_of(open("e.zip", &bytes, tmp.path(), Some(&wrong)).await),
+        Some(ErrorKind::WrongPassword)
+    );
 }
 
 #[tokio::test]

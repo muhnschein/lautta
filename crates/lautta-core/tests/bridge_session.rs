@@ -297,6 +297,10 @@ async fn consent_taken_back_while_the_list_is_on_its_way_stays_waiting_for_the_u
     fake.set_consent(Consent::Unknown).await;
     let rig = Rig::with_fake(fake, true, |c| c).await;
     status(&rig.client, BridgeStatus::ConsentUnknown).await;
+    eventually("the network kind at hello", || {
+        rig.client.network() == Network::Wifi
+    })
+    .await;
     let asked = rig.fake.calls_of("ListLocations").len();
     let replies = rig.fake.location_replies();
     rig.fake.set_latency(Duration::from_millis(300));
