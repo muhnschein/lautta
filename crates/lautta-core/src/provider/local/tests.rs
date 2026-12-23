@@ -1319,6 +1319,28 @@ async fn a_local_write_never_replaces_what_it_creates() {
     assert_eq!(std::fs::read(d.path().join("a")).unwrap(), b"old");
 }
 
+#[test]
+fn a_local_write_given_up_before_it_starts_creates_no_file() {
+    let (d, p) = setup();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let busy = tokio::task::spawn_blocking(move || held.recv());
+        let (path, opts) = (vp("part"), WriteOptions::default());
+        let mut open = p.open_local_write(&path, &opts);
+        let first = std::future::poll_fn(|cx| std::task::Poll::Ready(open.as_mut().poll(cx))).await;
+        assert!(first.is_pending(), "waits for the busy thread");
+        drop(open);
+        release.send(()).unwrap();
+        busy.await.unwrap().unwrap();
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+    });
+    assert!(!d.path().join("part").exists());
+}
+
 #[tokio::test]
 async fn sync_reaches_the_file_it_names() {
     let (d, p) = setup();
