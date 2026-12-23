@@ -33,7 +33,7 @@ exclude_re = [
     'compress/zipstream\.rs:\d+:47: replace \+ with - in ZipStream<W>::new_member',
     'compress\.rs:\d+:30: replace \| with \^ in SevenZ<W>::entry',
     'compress\.rs:\d+:13: replace \| with \^ in SevenZ<W>::entry',
-    'compress\.rs:313:13: delete match arm',
+    'compress\.rs:311:13: delete match arm',
     'archive/sevenz\.rs:\d+:48: replace \| with \^ in coder_memory',
     'archive/sevenz\.rs:\d+:22: replace -= with (\+|/)= in read_links',
     'archive\.rs:\d+:29: replace \|= with \^= in Inner::make_entry',

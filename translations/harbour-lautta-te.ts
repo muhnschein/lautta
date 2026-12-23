@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>వెనక్కి వెళ్ళు</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>కుదించిన ఫైల్ సృష్టించబడింది</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>సర్వర్</translation>

@@ -3,13 +3,20 @@
 use crate::app::Core;
 use crate::db::Db;
 use crate::error::{ErrorKind, Result};
-use crate::locations::{ConnectionState, Location, LocationKind, LocationStatus};
+use crate::locations::{ConnectionState, Location, LocationKind, LocationRegistry, LocationStatus};
 use crate::provider::Provider;
+use crate::transfer::LeftoverKeeper;
 use crate::uri::Uri;
+use async_trait::async_trait;
 use std::sync::Arc;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
-pub(crate) struct Cleanup(UnboundedSender<Request>);
+#[derive(Clone)]
+pub(crate) struct Cleanup {
+    db: Db,
+    locations: LocationRegistry,
+    requests: UnboundedSender<Request>,
+}
 
 type Part = (Uri, Option<String>);
 
@@ -19,35 +26,45 @@ pub(crate) enum Request {
 }
 
 impl Cleanup {
-    pub(crate) fn new() -> (Self, UnboundedReceiver<Request>) {
-        let (tx, rx) = mpsc::unbounded_channel();
-        (Self(tx), rx)
+    pub(crate) fn new(db: Db, locations: LocationRegistry) -> (Self, UnboundedReceiver<Request>) {
+        let (requests, rx) = mpsc::unbounded_channel();
+        let cleanup = Self {
+            db,
+            locations,
+            requests,
+        };
+        (cleanup, rx)
     }
 
     pub(crate) fn listed(&self, dir: &Uri) {
-        let _ = self.0.send(Request::Listed(dir.location.clone()));
+        let _ = self.requests.send(Request::Listed(dir.location.clone()));
     }
 }
 
-pub(super) async fn remove(provider: &dyn Provider, part: &Uri) -> bool {
+#[async_trait]
+impl LeftoverKeeper for Cleanup {
+    async fn keep(&self, part: Uri) {
+        let address = self.locations.get(&part.location).and_then(|l| l.address);
+        let (db, requests) = (self.db.clone(), self.requests.clone());
+        let saved = tokio::task::spawn_blocking(move || {
+            let conn = db.lock();
+            let row = (part.to_string(), &address);
+            let saved = conn.execute("INSERT INTO archive_parts(uri, address) VALUES (?, ?)", row);
+            let _ = requests.send(Request::Added(part, address));
+            saved
+        })
+        .await;
+        if let Ok(Err(e)) = saved {
+            log::warn!("could not save pending archive cleanup: {e}");
+        }
+    }
+}
+
+async fn remove(provider: &dyn Provider, part: &Uri) -> bool {
     match provider.remove_file(&part.path).await {
         Ok(()) => true,
         Err(e) => e.kind == ErrorKind::NotFound,
     }
-}
-
-pub(super) async fn remember(core: &Core, part: Uri, address: Option<String>) {
-    let db = core.db.clone();
-    let row = (part.to_string(), address.clone());
-    let saved = tokio::task::spawn_blocking(move || {
-        db.lock()
-            .execute("INSERT INTO archive_parts(uri, address) VALUES (?, ?)", row)
-    })
-    .await;
-    if let Ok(Err(e)) = saved {
-        log::warn!("could not save pending archive cleanup: {e}");
-    }
-    let _ = core.archive_parts.0.send(Request::Added(part, address));
 }
 
 fn pending(db: Db) -> Result<Vec<Part>> {

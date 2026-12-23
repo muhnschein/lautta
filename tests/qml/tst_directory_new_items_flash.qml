@@ -169,13 +169,13 @@ ApplicationWindow {
     }
 
     function finished(act, what) {
-        var done = { "ok": false, "uri": "" }
-        var on = function (job, ok, resultUri) { done.ok = ok; done.uri = resultUri }
+        var done = { "uri": "" }
+        var on = function (urisJson) { done.uri = JSON.parse(urisJson)[0] }
         flashes = []
-        Operations.jobFinished.connect(on)
+        Transfers.landed.connect(on)
         act()
-        waitFor(function () { return done.ok && flashes.indexOf(done.uri) >= 0 }, what + " and its flash")
-        Operations.jobFinished.disconnect(on)
+        waitFor(function () { return done.uri !== "" && flashes.indexOf(done.uri) >= 0 }, what + " and its flash")
+        Transfers.landed.disconnect(on)
         waitFor(function () { return flashes.indexOf(done.uri) >= 0 }, what + ": its flash")
         return done.uri
     }

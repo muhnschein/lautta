@@ -79,6 +79,8 @@ ApplicationWindow {
         same(TransferText.itemStatus(shown, "file", 0, "", "copy"), qsTrId("lautta-xfr-canceled"),
              "unfinished item of cancelled task")
         same(TransferText.itemIcon(shown), "image://theme/icon-m-dismiss", "cancelled item icon")
+        same(TransferText.itemStatus("done", "file", 5, "", "compress"), qsTrId("lautta-xfr-completed"),
+             "a compressed file: no size, only the size before packing is known")
         same(TransferText.itemState("pending", "paused"), "pending", "paused task keeps queued items")
         same(TransferText.itemState("done", "canceled"), "done", "done item of cancelled task stays done")
     }

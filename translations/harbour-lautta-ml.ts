@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>തിരികെ പോകുക</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>കംപ്രസ് ചെയ്ത ഫയൽ സൃഷ്ടിച്ചു</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>സെർവർ</translation>

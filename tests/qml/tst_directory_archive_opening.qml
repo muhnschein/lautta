@@ -22,8 +22,12 @@ ApplicationWindow {
     DirectoryModel { id: here }
 
     Connections {
-        target: Operations
-        onJobFinished: if (ok) window.made[resultUri.replace(/^.*\//, "")] = resultUri
+        target: Transfers
+        onLanded: {
+            var zip = JSON.parse(urisJson)[0]
+            if (/\.zip$/.test(zip))
+                window.made[zip.replace(/^.*\//, "")] = zip
+        }
     }
 
     Component {

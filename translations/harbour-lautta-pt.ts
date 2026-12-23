@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>Voltar</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>Ficheiro comprimido criado</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>Servidor</translation>

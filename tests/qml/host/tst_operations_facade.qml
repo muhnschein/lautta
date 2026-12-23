@@ -24,8 +24,6 @@ QtObject {
             failures.push(kind)
         })
 
-        check(Operations.jobsActive === 0, "no jobs at start")
-
         Operations.copyTo("not json", "lautta://user-documents/")
         check(lastFailure() === "InvalidArgument", "copyTo refuses bad uris: " + lastFailure())
         Operations.moveTo(JSON.stringify(["lautta://user-documents/a"]), "nope")
@@ -34,7 +32,6 @@ QtObject {
         check(failures.length === 3, "remove refuses bad uris")
         Operations.compress(JSON.stringify(["lautta://user-documents/a"]), "lautta://user-downloads/", "x", "rar", "")
         check(failures.length === 4 && lastFailure() === "InvalidArgument", "compress refuses unknown formats")
-        check(Operations.jobsActive === 0, "a refused compress starts no job")
         Operations.extract("nope", "")
         check(failures.length === 5, "extract refuses bad uris")
         Operations.openArchive("nope", "")
@@ -46,7 +43,6 @@ QtObject {
         check(lastFailure() === "InvalidArgument", "unknown choices are refused")
         Operations.discardPlan(999)
         check(Operations.conflictsJson(999) === "[]", "no conflicts for an unknown plan")
-        Operations.cancelJob(42)
 
         check(!Operations.isArchive("lautta://user-documents/"), "a user folder is not an archive")
         check(Operations.archiveSource("lautta://user-documents/") === "", "no archive source for a folder")

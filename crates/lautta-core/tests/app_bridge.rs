@@ -6,7 +6,7 @@ mod bridge_support;
 use bridge_support::{config, eventually};
 use lautta_core::app::{Core, Started};
 use lautta_core::bridge::Level;
-use lautta_core::compress::{ArchiveKind, CompressOptions};
+use lautta_core::compress::ArchiveKind;
 use lautta_core::error::ErrorKind;
 use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, PathToCopy};
 use lautta_core::ops::OperationKind;
@@ -142,6 +142,24 @@ async fn download_from_a_server() {
     );
 }
 
+async fn compressed(
+    core: &Core,
+    sources: &[Uri],
+    dest: &Uri,
+    name: &str,
+) -> std::result::Result<Uri, Option<String>> {
+    let id = core
+        .compress(sources, dest, name, ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    let item = core.engine.items(id).unwrap().remove(0);
+    match s.state {
+        TransferState::Completed => Ok(item.plan.dst),
+        _ => Err(item.error),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_compress_on_a_server_uploads_on_a_lane_its_own_reads_never_wait_on() {
     let fake = fake_with_files().await;
@@ -149,15 +167,14 @@ async fn a_compress_on_a_server_uploads_on_a_lane_its_own_reads_never_wait_on() 
     let (_home, core, _l) = core_with(&fake, true).await;
     eventually("server location", || core.location(SERVER).is_some()).await;
     fake.clear_calls();
-    let target = core
-        .compress_to(
-            &[Uri::parse("lautta://nv-account:1/photos").unwrap()],
-            &Uri::parse("lautta://nv-account:1/").unwrap(),
-            "photos",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let target = compressed(
+        &core,
+        &[Uri::parse("lautta://nv-account:1/photos").unwrap()],
+        &Uri::parse("lautta://nv-account:1/").unwrap(),
+        "photos",
+    )
+    .await
+    .unwrap();
     assert_eq!(target, Uri::parse("lautta://nv-account:1/photos.zip").unwrap());
     assert!(fake
         .file("account:1", b"photos.zip")
@@ -170,7 +187,7 @@ async fn a_compress_on_a_server_uploads_on_a_lane_its_own_reads_never_wait_on() 
             .map(|c| c.lane.clone())
             .collect()
     };
-    assert_eq!(lanes_of("Upload"), ["stream", "stream"]);
+    assert_eq!(lanes_of("Upload"), ["stream"]);
     let walk: Vec<String> = ["List", "Stat", "OpenRead"]
         .into_iter()
         .flat_map(lanes_of)
@@ -544,15 +561,14 @@ async fn compress_to_a_server_that_ignores_case_asks_it_before_naming_the_archiv
     eventually("server location", || core.location(SERVER).is_some()).await;
     std::fs::create_dir_all(home.path().join("Documents/Photos")).unwrap();
     std::fs::write(home.path().join("Documents/Photos/b.jpg"), b"jpeg").unwrap();
-    let made = core
-        .compress_to(
-            &[Uri::parse("lautta://user-documents/Photos").unwrap()],
-            &Uri::parse("lautta://nv-account:1/photos").unwrap(),
-            "Photos",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let made = compressed(
+        &core,
+        &[Uri::parse("lautta://user-documents/Photos").unwrap()],
+        &Uri::parse("lautta://nv-account:1/photos").unwrap(),
+        "Photos",
+    )
+    .await
+    .unwrap();
     assert_eq!(
         made,
         Uri::parse("lautta://nv-account:1/photos/Photos 2.zip").unwrap()
@@ -565,4 +581,42 @@ async fn compress_to_a_server_that_ignores_case_asks_it_before_naming_the_archiv
         .file("account:1", b"photos/Photos 2.zip")
         .unwrap()
         .starts_with(b"PK"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compress_works_where_lautta_may_only_read_and_add() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_at(&fake, Level::ReadAdd).await;
+    let sources = [Uri::parse("lautta://nv-account:1/photos/a.jpg").unwrap()];
+    let folder = Uri::parse("lautta://nv-account:1/photos").unwrap();
+    let first = compressed(&core, &sources, &folder, "a").await;
+    assert_eq!(first, Ok(folder.join(b"a.zip").unwrap()));
+    let second = compressed(&core, &sources, &folder, "a").await;
+    assert_eq!(second, Ok(folder.join(b"a 2.zip").unwrap()));
+    assert!(fake
+        .file("account:1", b"photos/a.zip")
+        .unwrap()
+        .starts_with(b"PK"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scan_is_saved_at_every_level_that_allows_adding() {
+    for level in [Level::Add, Level::ReadAdd, Level::Full] {
+        let fake = fake_with_files().await;
+        let (home, core, _l) = core_at(&fake, level).await;
+        let pdf = home.path().join("Documents/a.jpg");
+        let folder = Uri::parse("lautta://nv-account:1/photos").unwrap();
+        let mut saved = Vec::new();
+        for _ in 0..2 {
+            let scan = core
+                .save_scan(&pdf, &folder, "Scan", lautta_core::provider::no_progress())
+                .await;
+            saved.push(scan.unwrap().name().unwrap().to_vec());
+        }
+        assert_eq!(saved, [b"Scan.pdf".to_vec(), b"Scan 2.pdf".to_vec()], "{level:?}");
+        for name in ["photos/Scan.pdf", "photos/Scan 2.pdf"] {
+            let written = fake.file("account:1", name.as_bytes());
+            assert_eq!(written.as_deref(), Some(&b"new"[..]), "{level:?} {name}");
+        }
+    }
 }

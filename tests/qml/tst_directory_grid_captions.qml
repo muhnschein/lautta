@@ -30,8 +30,16 @@ ApplicationWindow {
     DirectoryModel { id: inner }
 
     Connections {
+        target: Transfers
+        onLanded: {
+            var zip = JSON.parse(urisJson)[0]
+            if (/\.zip$/.test(zip))
+                Operations.openArchive(zip, "")
+        }
+    }
+
+    Connections {
         target: Operations
-        onJobFinished: if (ok) Operations.openArchive(resultUri, "")
         onArchiveOpened: window.archiveRoot = rootUri
     }
 

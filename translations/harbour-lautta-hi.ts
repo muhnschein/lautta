@@ -615,10 +615,6 @@
         <source>Go back</source>
         <translation>वापस जाएँ</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>कंप्रेस की गई फ़ाइल बनाई गई</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>सर्वर</translation>

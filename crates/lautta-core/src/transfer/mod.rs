@@ -5,6 +5,7 @@ pub mod conflict;
 pub mod engine;
 pub mod exec;
 pub mod model;
+mod pack;
 pub mod progress;
 pub mod scheduler;
 pub mod store;
@@ -17,7 +18,7 @@ use async_trait::async_trait;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges};
 pub use model::{
-    ItemState, Transfer, TransferId, TransferItem, TransferOptions, TransferState, TransferSummary,
+    ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState, TransferSummary,
     WaitReason,
 };
 pub use scheduler::Scheduler;
@@ -26,6 +27,11 @@ pub use store::Store;
 #[async_trait]
 pub trait Trasher: Send + Sync {
     async fn trash(&self, uri: &Uri) -> Result<bool>;
+}
+
+#[async_trait]
+pub trait LeftoverKeeper: Send + Sync {
+    async fn keep(&self, part: Uri);
 }
 
 pub trait MoveListener: Send + Sync {

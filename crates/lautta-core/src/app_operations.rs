@@ -5,7 +5,7 @@ pub(crate) mod parts;
 use crate::app::{Core, Started};
 use crate::app_directory::file_url;
 use crate::app_home::RecentLook;
-use crate::compress::{compress, ArchiveKind, CompressOptions};
+use crate::compress::ArchiveKind;
 use crate::entry::{cap, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationKind;
@@ -14,23 +14,19 @@ use crate::ops::conflict as conflict_ops;
 use crate::ops::names::{
     fold_name, keep_both_dir_name, keep_both_name, numbered, split_extension, NameRules,
 };
-use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
+use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem, PlanTotals};
 use crate::password::Password;
-use crate::provider::{list_all, local, no_progress, Disposition, Lane, Provider, RenameMode, WriteOptions};
+use crate::provider::{list_all, Lane};
 use crate::settings::Settings;
-use crate::sys;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
-use crate::transfer::exec::temp_name_for;
-use crate::transfer::TransferId;
+use crate::transfer::{Packing, TransferId, TransferOptions};
 use crate::trash::TrashItem;
 use crate::uri::Uri;
 use crate::vpath::{display_name, validate_name};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::hash::BuildHasher;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -43,10 +39,6 @@ fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         Ok(g) => g,
         Err(p) => p.into_inner(),
     }
-}
-
-fn join_err(e: tokio::task::JoinError) -> Error {
-    Error::new(ErrorKind::Internal, e.to_string())
 }
 
 #[derive(Default)]
@@ -655,68 +647,70 @@ impl Core {
         self.start_plan(plan).await.map(Started::Transfer)
     }
 
-    pub async fn compress_to(
+    pub async fn compress(
         &self,
         sources: &[Uri],
         dest_dir: &Uri,
         name: &str,
-        mut opts: CompressOptions,
-    ) -> Result<Uri> {
+        kind: ArchiveKind,
+        password: Option<Password>,
+    ) -> Result<TransferId> {
+        let first = sources
+            .first()
+            .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "nothing to compress"))?;
         let provider = self.provider(&dest_dir.location)?;
         if !self.may_add_to(dest_dir) {
             return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
         }
-        let file_name = archive_file_name(name.trim(), opts.kind);
+        let name = name.trim();
+        let file_name = archive_file_name(name, kind);
         validate_name(file_name.as_bytes())?;
+        let size = self.measure(sources).await.ok().map(|m| m.bytes);
         let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
-        let taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
+        let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
             .into_iter()
             .map(|e| folded(&e.name, rules))
             .collect();
+        let coming = self.engine.unfinished_archives(dest_dir);
+        taken.extend(coming.iter().map(|n| folded(n, rules)));
         let final_name = free_name_by(file_name.as_bytes(), &|n| taken.contains(&folded(n, rules)));
-        let target = dest_dir.join(&final_name)?;
-        opts.total_hint = self.measure(sources).await.ok().map(|m| m.bytes);
-        opts.spool_dir = Some(self.paths.cache_dir());
-        match self.locations.to_local_path(&target) {
-            Some(path) => self.compress_local(sources, &path, opts).await?,
-            None => compress_remote(self, sources, provider.as_ref(), dest_dir, &final_name, opts).await?,
-        }
-        self.invalidate(dest_dir);
-        Ok(target)
-    }
-
-    async fn compress_local(&self, sources: &[Uri], path: &Path, mut opts: CompressOptions) -> Result<()> {
-        let part = local::staging_sibling(path);
-        opts.writing = being_written(path, &part);
-        let sink = {
-            let part = part.clone();
-            tokio::task::spawn_blocking(move || {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(part)
-            })
-            .await
-            .map_err(join_err)??
+        let plan = Plan {
+            kind: OperationKind::Compress,
+            destination: dest_dir.clone(),
+            items: vec![PlanItem {
+                src: first.clone(),
+                dst: dest_dir.join(&final_name)?,
+                kind: Kind::File,
+                size,
+                mtime_ms: None,
+                mode: None,
+                link_target: None,
+                conflict: None,
+                proposed_name: Some(file_name.into_bytes()),
+                resolution: None,
+                keep_source: false,
+                failure: None,
+            }],
+            totals: PlanTotals {
+                files: 1,
+                bytes: size.unwrap_or(0),
+                ..PlanTotals::default()
+            },
+            needs_summary: false,
+            hold: Default::default(),
         };
-        let done = compress(&self.locations, sources, sink, &opts).await;
-        let (from, to) = (part.clone(), path.to_path_buf());
-        let failed = done.is_err();
-        let finished = tokio::task::spawn_blocking(move || -> Result<()> {
-            if failed {
-                let _ = std::fs::remove_file(&from);
-                return Ok(());
-            }
-            sys::rename_noreplace(&from, &to).map_err(|e| {
-                let _ = std::fs::remove_file(&from);
-                Error::from(e)
-            })
-        })
-        .await
-        .map_err(join_err)?;
-        done.map(|_| ())?;
-        finished
+        let title = match sources {
+            [only] => self.display_title(only),
+            _ => name.to_owned(),
+        };
+        let options = TransferOptions {
+            packing: Some(Box::new(Packing::new(sources.to_vec(), kind, password))),
+            ..TransferOptions::default()
+        };
+        let id = self.engine.add(plan, &title, options).await?;
+        self.invalidate(dest_dir);
+        Ok(id)
     }
 
     pub fn trash_entries(&self, now_secs: i64) -> Result<Vec<TrashEntry>> {
@@ -851,98 +845,6 @@ fn folded(name: &[u8], rules: NameRules) -> Vec<u8> {
     } else {
         name.to_vec()
     }
-}
-
-fn being_written(path: &Path, part: &Path) -> Vec<Vec<u8>> {
-    [path, part]
-        .iter()
-        .filter_map(|p| p.file_name())
-        .map(|n| n.as_bytes().to_vec())
-        .collect()
-}
-
-pub(crate) fn server_part_name(name: &[u8]) -> Vec<u8> {
-    static STATE: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let token = STATE.get_or_init(Default::default).hash_one(n);
-    temp_name_for(name, i64::from_ne_bytes(token.to_ne_bytes()), 0)
-}
-
-async fn compress_remote(
-    core: &Core,
-    sources: &[Uri],
-    provider: &dyn Provider,
-    dest_dir: &Uri,
-    final_name: &[u8],
-    mut opts: CompressOptions,
-) -> Result<()> {
-    let target = dest_dir.join(final_name)?;
-    let part_name = server_part_name(final_name);
-    let part = dest_dir.join(&part_name)?;
-    opts.writing = vec![final_name.to_vec(), part_name];
-    let address = core.location(&part.location).and_then(|l| l.address);
-    if let Err(e) = create_empty_part(provider, &part).await {
-        if e.kind != ErrorKind::AlreadyExists {
-            remove_if_empty(provider, &part).await;
-        }
-        return Err(e);
-    }
-    let mut placed = write_part(core, sources, provider, &part, &opts).await;
-    if placed.is_ok() {
-        placed = provider
-            .rename(&part.path, &target.path, RenameMode::NoReplace)
-            .await;
-    }
-    if placed.is_err() && !parts::remove(provider, &part).await {
-        parts::remember(core, part, address).await;
-    }
-    placed
-}
-
-async fn create_empty_part(provider: &dyn Provider, part: &Uri) -> Result<()> {
-    let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
-    drop(write_end);
-    let write_opts = WriteOptions {
-        disposition: Disposition::Create,
-        size: Some(0),
-        lane: Lane::Stream,
-        ..WriteOptions::default()
-    };
-    provider
-        .upload_from(read_end, &part.path, write_opts, no_progress())
-        .await
-}
-
-async fn remove_if_empty(provider: &dyn Provider, part: &Uri) {
-    let empty = provider
-        .stat(&part.path, false, Lane::Stream)
-        .await
-        .is_ok_and(|entry| entry.size == Some(0));
-    if empty {
-        let _ = provider.remove_file(&part.path).await;
-    }
-}
-
-async fn write_part(
-    core: &Core,
-    sources: &[Uri],
-    provider: &dyn Provider,
-    part: &Uri,
-    opts: &CompressOptions,
-) -> Result<()> {
-    let (read_end, write_end) = rustix::pipe::pipe().map_err(|e| Error::from(std::io::Error::from(e)))?;
-    let sink = std::fs::File::from(write_end);
-    let write_opts = WriteOptions {
-        disposition: Disposition::Truncate,
-        lane: Lane::Stream,
-        ..WriteOptions::default()
-    };
-    let (packed, uploaded) = tokio::join!(
-        compress(&core.locations, sources, sink, opts),
-        provider.upload_from(read_end, &part.path, write_opts, opts.progress.clone()),
-    );
-    packed.and(uploaded)
 }
 
 pub fn parse_choice(name: &str) -> Option<ConflictChoice> {

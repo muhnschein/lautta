@@ -607,10 +607,6 @@
         <source>Go back</source>
         <translation>Geri dön</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>Sıkıştırılmış dosya oluşturuldu</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>Sunucu</translation>

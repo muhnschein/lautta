@@ -5,19 +5,18 @@ use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::*;
 use lautta_core::app_transfers::split_error;
-use lautta_core::compress::{ArchiveKind, CompressOptions};
+use lautta_core::compress::ArchiveKind;
 use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::local::LocalProvider;
-use lautta_core::provider::memory::MemoryProvider;
+use lautta_core::provider::memory::{Hold, MemoryProvider};
 use lautta_core::settings::Settings;
-use lautta_core::transfer::{TransferState, WaitReason};
+use lautta_core::transfer::{TransferId, TransferState, WaitReason};
 use lautta_core::{Error, ErrorKind, Uri};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 struct Home {
@@ -64,6 +63,26 @@ async fn finish(h: &Home, started: Started) {
     assert_eq!(s.state, TransferState::Completed, "{s:?}");
 }
 
+async fn compressed(
+    core: &Core,
+    sources: &[Uri],
+    dest: &Uri,
+    name: &str,
+    kind: ArchiveKind,
+    password: Option<Password>,
+) -> std::result::Result<Uri, String> {
+    let id = core
+        .compress(sources, dest, name, kind, password)
+        .await
+        .map_err(|e| e.kind.to_string())?;
+    let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    let item = core.engine.items(id).unwrap().remove(0);
+    match s.state {
+        TransferState::Completed => Ok(item.plan.dst),
+        _ => Err(split_error(&item.error.unwrap_or_default()).0),
+    }
+}
+
 #[tokio::test]
 async fn compress_local_then_extract_round_trip() {
     let h = home().await;
@@ -74,16 +93,12 @@ async fn compress_local_then_extract_round_trip() {
     let m = h.core.measure(&sources).await.unwrap();
     assert_eq!((m.files, m.dirs, m.bytes), (2, 2, 9));
 
-    let zip = h
-        .core
-        .compress_to(&sources, &dest, "bundle", CompressOptions::new(ArchiveKind::Zip))
+    let zip = compressed(&h.core, &sources, &dest, "bundle", ArchiveKind::Zip, None)
         .await
         .unwrap();
     assert_eq!(zip, uri("lautta://user-downloads/bundle.zip"));
     assert!(h.root.join("Downloads/bundle.zip").is_file());
-    let again = h
-        .core
-        .compress_to(&sources, &dest, "bundle", CompressOptions::new(ArchiveKind::Zip))
+    let again = compressed(&h.core, &sources, &dest, "bundle", ArchiveKind::Zip, None)
         .await
         .unwrap();
     assert_eq!(
@@ -117,42 +132,17 @@ async fn compress_tar_gz_and_errors() {
     write(&h.root.join("Documents/f.txt"), b"data");
     let dest = uri("lautta://user-downloads/");
     let src = [uri("lautta://user-documents/f.txt")];
-    let out = h
-        .core
-        .compress_to(&src, &dest, "pack", CompressOptions::new(ArchiveKind::TarGz))
+    let out = compressed(&h.core, &src, &dest, "pack", ArchiveKind::TarGz, None)
         .await
         .unwrap();
     assert_eq!(out.to_string(), "lautta://user-downloads/pack.tar.gz");
 
-    let canceled = h
-        .core
-        .compress_to(
-            &src,
-            &dest,
-            "stop",
-            CompressOptions {
-                cancel: Arc::new(AtomicBool::new(true)),
-                ..CompressOptions::new(ArchiveKind::Zip)
-            },
-        )
+    let bad = compressed(&h.core, &src, &dest, "a/b", ArchiveKind::Zip, None)
         .await
         .unwrap_err();
-    assert_eq!(canceled.kind, ErrorKind::Canceled);
-    assert!(!h.root.join("Downloads/stop.zip").exists());
-    let leftovers = std::fs::read_dir(h.root.join("Downloads")).unwrap().count();
-    assert_eq!(leftovers, 1, "a canceled run leaves nothing behind");
-
-    let bad = h
-        .core
-        .compress_to(&src, &dest, "a/b", CompressOptions::new(ArchiveKind::Zip))
-        .await
-        .unwrap_err();
-    assert_eq!(bad.kind, ErrorKind::InvalidName);
-    let none = h
-        .core
-        .compress_to(&[], &dest, "x", CompressOptions::new(ArchiveKind::Zip))
-        .await;
-    assert!(none.is_err());
+    assert_eq!(bad, "InvalidName");
+    let none = compressed(&h.core, &[], &dest, "x", ArchiveKind::Zip, None).await;
+    assert_eq!(none.unwrap_err(), "InvalidArgument");
 }
 
 fn register_remote(h: &Home) -> tempfile::TempDir {
@@ -220,16 +210,16 @@ async fn compress_to_a_remote_destination_goes_through_a_pipe() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = register_remote(&h);
-    let target = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/f.txt")],
-            &uri("lautta://nas/"),
-            "out",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let target = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/f.txt")],
+        &uri("lautta://nas/"),
+        "out",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(target, uri("lautta://nas/out.zip"));
     let bytes = std::fs::read(mem.path().join("out.zip")).unwrap();
     assert_eq!(&bytes[..2], b"PK");
@@ -239,16 +229,16 @@ async fn compress_to_a_remote_destination_goes_through_a_pipe() {
 async fn failed_remote_compress_removes_the_partial_file() {
     let h = home().await;
     let mem = register_remote(&h);
-    let res = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/missing.txt")],
-            &uri("lautta://nas/"),
-            "out",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await;
-    assert!(res.is_err());
+    let res = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/missing.txt")],
+        &uri("lautta://nas/"),
+        "out",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await;
+    assert_eq!(res.unwrap_err(), "NotFound");
     assert!(!mem.path().join("out.zip").exists());
     assert_eq!(std::fs::read_dir(mem.path()).unwrap().count(), 0);
 }
@@ -269,17 +259,17 @@ async fn read_only_destinations_are_refused() {
         ),
         Arc::new(mem),
     );
-    let err = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/f.txt")],
-            &uri("lautta://ro/"),
-            "x",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.kind, ErrorKind::ReadOnlyFilesystem);
+    let err = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/f.txt")],
+        &uri("lautta://ro/"),
+        "x",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err, "ReadOnlyFilesystem");
 }
 
 #[tokio::test]
@@ -970,16 +960,16 @@ async fn extract_runs_as_extract_titled_by_its_archive() {
     let h = home().await;
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
     write(&h.root.join("Documents/src/b.txt"), b"beta");
-    let zip = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/src")],
-            &uri("lautta://user-downloads/"),
-            "bundle",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let zip = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/src")],
+        &uri("lautta://user-downloads/"),
+        "bundle",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let done = |id| {
         let core = h.core.clone();
         async move { core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap() }
@@ -1052,19 +1042,19 @@ async fn extract_summary_left_unstarted_leaves_no_folder() {
     let h = home().await;
     write(&h.root.join("Documents/a.txt"), b"alpha");
     write(&h.root.join("Documents/b.txt"), b"beta");
-    let zip = h
-        .core
-        .compress_to(
-            &[
-                uri("lautta://user-documents/a.txt"),
-                uri("lautta://user-documents/b.txt"),
-            ],
-            &uri("lautta://user-documents/"),
-            "bundle",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let zip = compressed(
+        &h.core,
+        &[
+            uri("lautta://user-documents/a.txt"),
+            uri("lautta://user-documents/b.txt"),
+        ],
+        &uri("lautta://user-documents/"),
+        "bundle",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     h.core.apply_settings(Settings {
         large_op_items: 1,
         ..Settings::default()
@@ -1133,7 +1123,7 @@ async fn extract_follows_the_macos_rule() {
         let (core, docs) = (h.core.clone(), docs.clone());
         async move {
             let sources: Vec<Uri> = sources.into_iter().map(uri).collect();
-            core.compress_to(&sources, &docs, name, CompressOptions::new(ArchiveKind::Zip))
+            compressed(&core, &sources, &docs, name, ArchiveKind::Zip, None)
                 .await
                 .unwrap()
         }
@@ -1208,18 +1198,19 @@ async fn extract_never_merges_into_a_folder_made_meanwhile() {
         ),
         mem.clone(),
     );
-    h.core
-        .compress_to(
-            &[
-                uri("lautta://user-documents/one.txt"),
-                uri("lautta://user-documents/two.txt"),
-            ],
-            &uri("lautta://user-documents/"),
-            "many",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    compressed(
+        &h.core,
+        &[
+            uri("lautta://user-documents/one.txt"),
+            uri("lautta://user-documents/two.txt"),
+        ],
+        &uri("lautta://user-documents/"),
+        "many",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let bytes = std::fs::read(h.root.join("Documents/many.zip")).unwrap();
     mem.add_file("many.zip", &bytes, 1_700_000_000_000);
     let zip = uri("lautta://nas/many.zip");
@@ -1233,26 +1224,26 @@ async fn extract_never_merges_into_a_folder_made_meanwhile() {
 async fn extract_needs_a_folder_it_may_add_to() {
     let h = home().await;
     write(&h.root.join("Documents/inner/x.txt"), b"x");
-    let inner = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/inner")],
-            &uri("lautta://user-documents/"),
-            "inner",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
-    let outer = h
-        .core
-        .compress_to(
-            &[inner],
-            &uri("lautta://user-documents/"),
-            "outer",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let inner = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/inner")],
+        &uri("lautta://user-documents/"),
+        "inner",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
+    let outer = compressed(
+        &h.core,
+        &[inner],
+        &uri("lautta://user-documents/"),
+        "outer",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let (location, _hold) = h.core.open_archive(&outer, None).await.unwrap();
     let nested = Uri::root(location).join(b"inner.zip").unwrap();
     let err = h.core.extract(&nested, None).await.unwrap_err();
@@ -1265,35 +1256,39 @@ async fn compress_and_extract_need_a_folder_whose_permissions_allow_adding() {
     let h = home().await;
     write(&h.root.join("Documents/locked/a.txt"), b"a");
     let locked = uri("lautta://user-documents/locked");
-    let zip = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/locked/a.txt")],
-            &locked,
-            "a",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let zip = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/locked/a.txt")],
+        &locked,
+        "a",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let dir = h.root.join("Documents/locked");
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
     let allowed = lautta_core::sys::effective_ids().0 == 0;
     let may_add = h.core.may_add_to(&locked);
-    let compressed = h
+    let compressed = compressed(
+        &h.core,
+        std::slice::from_ref(&zip),
+        &locked,
+        "b",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await;
+    let extracted = h
         .core
-        .compress_to(
-            std::slice::from_ref(&zip),
-            &locked,
-            "b",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
+        .extract(&zip, None)
         .await
-        .map_err(|e| e.kind);
-    let extracted = h.core.extract(&zip, None).await.map(|_| ()).map_err(|e| e.kind);
+        .map(|_| ())
+        .map_err(|e| e.kind.to_string());
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(h.core.may_add_to(&uri("lautta://user-documents/")));
     assert_eq!(may_add, allowed);
-    let refused = (!allowed).then_some(ErrorKind::ReadOnlyFilesystem);
+    let refused = (!allowed).then(|| "ReadOnlyFilesystem".to_owned());
     assert_eq!(compressed.err(), refused);
     assert_eq!(extracted.err(), refused);
 }
@@ -1301,18 +1296,16 @@ async fn compress_and_extract_need_a_folder_whose_permissions_allow_adding() {
 async fn locked_zip(h: &Home, password: &str) -> Uri {
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
     write(&h.root.join("Documents/src/b.txt"), b"beta");
-    h.core
-        .compress_to(
-            &[uri("lautta://user-documents/src")],
-            &uri("lautta://user-documents/"),
-            "locked",
-            CompressOptions {
-                password: Password::new(password),
-                ..CompressOptions::new(ArchiveKind::Zip)
-            },
-        )
-        .await
-        .unwrap()
+    compressed(
+        &h.core,
+        &[uri("lautta://user-documents/src")],
+        &uri("lautta://user-documents/"),
+        "locked",
+        ArchiveKind::Zip,
+        pw(password),
+    )
+    .await
+    .unwrap()
 }
 
 fn pw(text: &str) -> Option<Password> {
@@ -1378,16 +1371,16 @@ async fn a_hold_prints_and_compares_without_its_archive() {
 async fn an_unlocked_archive_closes_with_its_last_hold() {
     let h = home().await;
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
-    let zip = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/src")],
-            &uri("lautta://user-documents/"),
-            "plain",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let zip = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/src")],
+        &uri("lautta://user-documents/"),
+        "plain",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let (id, first) = h.core.open_archive(&zip, pw("unused")).await.unwrap();
     assert!(!first.is_empty());
     let second = h.core.hold_archive(&id);
@@ -1481,15 +1474,16 @@ async fn reopening_a_replaced_archive_shows_its_new_contents() {
 
 async fn plain_zip(h: &Home) -> Uri {
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
-    h.core
-        .compress_to(
-            &[uri("lautta://user-documents/src")],
-            &uri("lautta://user-documents/"),
-            "plain",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap()
+    compressed(
+        &h.core,
+        &[uri("lautta://user-documents/src")],
+        &uri("lautta://user-documents/"),
+        "plain",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap()
 }
 
 fn nas(h: &Home) -> Arc<MemoryProvider> {
@@ -1559,16 +1553,16 @@ async fn a_failed_transfer_that_cannot_be_retried_leaves_its_archive_closed() {
     let h = home().await;
     write(&h.root.join("Documents/bs/ok.txt"), b"ok");
     write(&h.root.join("Documents/bs/..\\..\\up.txt"), b"up");
-    let zip = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/bs")],
-            &uri("lautta://user-downloads/"),
-            "bs",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let zip = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/bs")],
+        &uri("lautta://user-downloads/"),
+        "bs",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let changed = h.core.locations.subscribe();
     let Started::Transfer(t) = h.core.extract(&zip, None).await.unwrap() else {
         panic!("a small extract starts at once");
@@ -1830,16 +1824,16 @@ async fn an_archive_entry_lautta_cannot_unpack_is_reported_as_a_failed_item() {
     let h = home().await;
     write(&h.root.join("Documents/bs/ok.txt"), b"ok");
     write(&h.root.join("Documents/bs/..\\..\\up.txt"), b"up");
-    let zip = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/bs")],
-            &uri("lautta://user-downloads/"),
-            "bs",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let zip = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/bs")],
+        &uri("lautta://user-downloads/"),
+        "bs",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     let Started::Transfer(id) = h.core.extract(&zip, None).await.unwrap() else {
         panic!("a small extract starts at once");
     };
@@ -1922,9 +1916,7 @@ async fn a_leftover_of_an_interrupted_local_compress_blocks_no_later_one() {
     write(&leftover, b"unfinished");
     let long = "x".repeat(240);
     for stem in ["pack", long.as_str()] {
-        let made = h
-            .core
-            .compress_to(&src, &dest, stem, CompressOptions::new(ArchiveKind::Zip))
+        let made = compressed(&h.core, &src, &dest, stem, ArchiveKind::Zip, None)
             .await
             .unwrap();
         assert_eq!(made, dest.join(format!("{stem}.zip").as_bytes()).unwrap());
@@ -1946,7 +1938,7 @@ async fn a_leftover_of_an_interrupted_local_compress_blocks_no_later_one() {
 }
 
 #[tokio::test]
-async fn remote_compress_never_removes_a_file_it_did_not_create() {
+async fn an_archive_whose_name_is_taken_meanwhile_gets_the_next_free_one() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
@@ -1954,19 +1946,13 @@ async fn remote_compress_never_removes_a_file_it_did_not_create() {
     mem.call_on_next_of_any_path("rename", move |_| {
         other_client.add_file("out.zip", b"keep", 0);
     });
-    let err = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/f.txt")],
-            &uri("lautta://nas/"),
-            "out",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.kind, ErrorKind::AlreadyExists);
+    assert_eq!(
+        compress_f_to_nas(&h).await.unwrap(),
+        uri("lautta://nas/out%202.zip")
+    );
     assert_eq!(mem.read_file("out.zip").as_deref(), Some(b"keep".as_slice()));
-    assert_eq!(mem.paths(), ["out.zip"]);
+    assert!(mem.read_file("out 2.zip").unwrap().starts_with(b"PK"));
+    assert_eq!(mem.paths(), ["out 2.zip", "out.zip"]);
 }
 
 #[tokio::test]
@@ -1980,16 +1966,16 @@ async fn a_remote_archive_appears_under_its_name_only_once_complete() {
         let written = probe.read_file(part).unwrap_or_default();
         *record.lock().unwrap() = Some((probe.exists("out.zip"), written.starts_with(b"PK")));
     });
-    let made = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/f.txt")],
-            &uri("lautta://nas/"),
-            "out",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let made = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/f.txt")],
+        &uri("lautta://nas/"),
+        "out",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(made, uri("lautta://nas/out.zip"));
     assert_eq!(
         *seen.lock().unwrap(),
@@ -2020,60 +2006,53 @@ async fn compress_to_a_server_that_ignores_case_numbers_a_name_taken_in_other_ca
         ),
         mem.clone(),
     );
-    let made = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/Photos")],
-            &uri("lautta://smb/"),
-            "Photos",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let made = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/Photos")],
+        &uri("lautta://smb/"),
+        "Photos",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(made, uri("lautta://smb/Photos 2.zip"));
     assert_eq!(mem.read_file("photos.zip").as_deref(), Some(b"keep".as_slice()));
 }
 
-async fn compress_f_to_nas(h: &Home) -> lautta_core::Result<Uri> {
-    h.core
-        .compress_to(
-            &[uri("lautta://user-documents/f.txt")],
-            &uri("lautta://nas/"),
-            "out",
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
+async fn compress_f_to_nas(h: &Home) -> std::result::Result<Uri, String> {
+    compressed(
+        &h.core,
+        &[uri("lautta://user-documents/f.txt")],
+        &uri("lautta://nas/"),
+        "out",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
 }
 
 #[tokio::test]
-async fn remote_compress_leaves_another_writers_part_file_alone() {
+async fn remote_compress_uploads_once_into_a_new_part_of_its_own() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     mem.add_file(".out.zip.lautta-part", b"other upload", 0);
-    let (faulty, uploads) = (mem.clone(), Arc::new(std::sync::Mutex::new(Vec::new())));
-    let seen = uploads.clone();
-    mem.call_on_next_of_any_path("upload_from", move |part| {
-        seen.lock().unwrap().push(part.to_owned());
-        faulty.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
-    });
-    assert!(compress_f_to_nas(&h).await.is_err());
-    let seen = uploads.clone();
-    mem.call_on_next_of_any_path("upload_from", move |part| {
-        seen.lock().unwrap().push(part.to_owned())
-    });
     compress_f_to_nas(&h).await.unwrap();
-    let uploads = uploads.lock().unwrap().clone();
-    assert_eq!(uploads.len(), 2);
-    assert_ne!(
-        uploads[0], uploads[1],
-        "each compress writes a part file of its own"
-    );
+    compress_f_to_nas(&h).await.unwrap();
+    let uploads: Vec<String> = mem
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("upload_from "))
+        .collect();
+    assert_eq!(uploads.len(), 2, "one upload per archive: {uploads:?}");
+    assert_ne!(uploads[0], uploads[1]);
+    assert!(!mem.calls().iter().any(|c| c.starts_with("make_file ")));
     assert_eq!(
         mem.read_file(".out.zip.lautta-part").as_deref(),
         Some(b"other upload".as_slice())
     );
-    assert_eq!(mem.paths(), [".out.zip.lautta-part", "out.zip"]);
+    assert_eq!(mem.paths(), [".out.zip.lautta-part", "out 2.zip", "out.zip"]);
 }
 
 #[tokio::test]
@@ -2082,40 +2061,41 @@ async fn remote_compress_keeps_a_part_file_it_found_already_there() {
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     let other = mem.clone();
-    mem.call_on_next_of_any_path("upload_from", move |part| other.add_file(part, b"", 0));
-    let err = compress_f_to_nas(&h).await.unwrap_err();
-    assert_eq!(err.kind, ErrorKind::AlreadyExists);
-    let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
-    assert_eq!(left, [Vec::<u8>::new()]);
-}
-
-#[tokio::test]
-async fn remote_compress_keeps_another_writers_part_file_when_the_link_drops() {
-    let h = home().await;
-    write(&h.root.join("Documents/f.txt"), b"remote data");
-    let mem = nas(&h);
-    let other = mem.clone();
     mem.call_on_next_of_any_path("upload_from", move |part| {
-        other.add_file(part, b"other upload", 0);
-        other.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
+        other.add_file(part, b"other upload", 0)
     });
-    assert!(compress_f_to_nas(&h).await.is_err());
+    assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "AlreadyExists");
     let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
     assert_eq!(left, [b"other upload".to_vec()]);
 }
 
 #[tokio::test]
-async fn remote_compress_removes_the_empty_part_a_failed_create_left() {
+async fn remote_compress_removes_what_a_refused_upload_left() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     let server = mem.clone();
     mem.call_on_next_of_any_path("upload_from", move |part| {
-        server.add_file(part, b"", 0);
+        server.add_file(part, b"half", 0);
+        server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
+    });
+    assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "NoSpace");
+    assert_eq!(mem.paths(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn remote_compress_starts_over_by_itself_after_the_link_drops() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        server.add_file(part, b"half", 0);
         server.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
     });
-    assert!(compress_f_to_nas(&h).await.is_err());
-    assert_eq!(mem.paths(), Vec::<String>::new());
+    assert_eq!(compress_f_to_nas(&h).await.unwrap(), uri("lautta://nas/out.zip"));
+    assert!(mem.read_file("out.zip").unwrap().starts_with(b"PK"));
+    assert_eq!(mem.paths(), ["out.zip"]);
 }
 
 #[tokio::test]
@@ -2124,24 +2104,23 @@ async fn remote_compress_of_a_long_name_stays_within_the_name_limit() {
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     let stem = "x".repeat(251);
-    let made = h
-        .core
-        .compress_to(
-            &[uri("lautta://user-documents/f.txt")],
-            &uri("lautta://nas/"),
-            &stem,
-            CompressOptions::new(ArchiveKind::Zip),
-        )
-        .await
-        .unwrap();
+    let made = compressed(
+        &h.core,
+        &[uri("lautta://user-documents/f.txt")],
+        &uri("lautta://nas/"),
+        &stem,
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(made, uri(&format!("lautta://nas/{stem}.zip")));
     let written: Vec<String> = mem
         .calls()
         .into_iter()
         .filter_map(|c| c.strip_prefix("upload_from ").map(str::to_owned))
         .collect();
-    assert_eq!(written.len(), 2);
-    assert_eq!(written[0], written[1]);
+    assert_eq!(written.len(), 1);
     assert!(
         written[0].trim_start_matches('/').len() <= 255,
         "{}",
@@ -2151,22 +2130,26 @@ async fn remote_compress_of_a_long_name_stays_within_the_name_limit() {
 
 mod wait;
 
-async fn disconnected_upload(h: &Home) -> Arc<MemoryProvider> {
-    write(&h.root.join("Documents/f.txt"), b"remote data");
+async fn upload_canceled_on_a_dead_link(h: &Home) -> Arc<MemoryProvider> {
     let mem = nas(h);
-    let server = mem.clone();
-    mem.call_on_next_of_any_path("upload_from", move |part| {
-        let path = part.to_owned();
-        let down = server.clone();
-        server.call_on_next("upload_from", part, move || {
-            down.add_file(&path, b"incomplete", 0);
-            down.fail_next("upload_from", &path, Error::kind(ErrorKind::ConnectionLost));
-            down.fail_next("remove_file", &path, Error::kind(ErrorKind::ConnectionLost));
-        });
-    });
-    assert!(compress_f_to_nas(h).await.is_err());
-    assert_eq!(mem.paths().len(), 1);
-    assert!(!mem.exists("out.zip"));
+    let (id, _hold) = held_compress_to_nas(h, &mem, None).await;
+    let part = mem
+        .calls()
+        .iter()
+        .find_map(|c| Some(c.strip_prefix("upload_from ")?.to_owned()));
+    let part = part.unwrap();
+    mem.add_file(&part, b"incomplete", 0);
+    mem.fail_next("remove_file", &part, Error::kind(ErrorKind::ConnectionLost));
+    h.core.engine.cancel(id).unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Canceled);
+    wait::eventually("part noted for later", || pending_parts(&h.core) == 1).await;
+    assert_eq!(mem.paths(), [part.trim_start_matches('/')]);
     mem
 }
 
@@ -2180,7 +2163,7 @@ fn pending_parts(core: &Core) -> i64 {
 #[tokio::test]
 async fn remote_compress_retries_only_its_own_part_after_restarting_and_reconnecting() {
     let h = home().await;
-    let mem = disconnected_upload(&h).await;
+    let mem = upload_canceled_on_a_dead_link(&h).await;
     let mut location = h.core.location("nas").unwrap();
     assert_eq!(pending_parts(&h.core), 1);
     drop(h.core);
@@ -2198,7 +2181,7 @@ async fn remote_compress_retries_only_its_own_part_after_restarting_and_reconnec
 #[tokio::test]
 async fn remote_compress_retries_after_another_failure_and_forgets_missing_parts() {
     let h = home().await;
-    let mem = disconnected_upload(&h).await;
+    let mem = upload_canceled_on_a_dead_link(&h).await;
     let part = mem.paths().pop().unwrap();
     let dir = uri("lautta://nas/");
     mem.fail_next("remove_file", &part, Error::kind(ErrorKind::ConnectionLost));
@@ -2219,4 +2202,223 @@ async fn remote_compress_retries_after_another_failure_and_forgets_missing_parts
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     h.core.list_stream(&dir, false, tx).await;
     wait::eventually("missing part forgotten", || pending_parts(&h.core) == 0).await;
+}
+
+async fn held_compress_to_nas(
+    h: &Home,
+    mem: &Arc<MemoryProvider>,
+    password: Option<Password>,
+) -> (TransferId, Hold) {
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let server = mem.clone();
+    let (started, uploading) = tokio::sync::oneshot::channel();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        let _ = started.send(server.hold_next("upload_from", part));
+    });
+    let sources = [uri("lautta://user-documents/f.txt")];
+    let nas = uri("lautta://nas/");
+    let id = h
+        .core
+        .compress(&sources, &nas, "out", ArchiveKind::Zip, password)
+        .await
+        .unwrap();
+    let mut hold = uploading.await.unwrap();
+    (&mut hold.reached).await.unwrap();
+    (id, hold)
+}
+
+#[tokio::test]
+async fn compressing_is_listed_as_a_task_from_start_to_end() {
+    let h = home().await;
+    let mem = nas(&h);
+    h.core.dircache.put(&uri("lautta://nas/"), &[]).unwrap();
+    let (id, hold) = held_compress_to_nas(&h, &mem, None).await;
+    assert!(
+        h.core.dircache.get(&uri("lautta://nas/")).unwrap().is_none(),
+        "the kept listing misses the new file"
+    );
+    let listed = h.core.engine.list();
+    assert_eq!(listed.len(), 1);
+    let s = &listed[0];
+    assert_eq!(
+        (s.kind, s.state, s.title.as_str(), s.items_total, s.bytes_total),
+        (OperationKind::Compress, TransferState::Running, "f.txt", 1, 11)
+    );
+    hold.release.send(()).unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!((s.state, s.bytes_done), (TransferState::Completed, 11));
+    write(&h.root.join("Documents/g.txt"), b"more");
+    let both = ["f.txt", "g.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
+    compressed(
+        &h.core,
+        &both,
+        &uri("lautta://nas/"),
+        "both",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
+    let titles: Vec<String> = h.core.engine.list().into_iter().map(|s| s.title).collect();
+    assert_eq!(titles, ["f.txt", "both"]);
+}
+
+#[tokio::test]
+async fn a_name_an_unfinished_archive_will_take_is_spoken_for() {
+    let h = home().await;
+    let mem = nas(&h);
+    let (first, hold) = held_compress_to_nas(&h, &mem, None).await;
+    let second = h
+        .core
+        .compress(
+            &[uri("lautta://user-documents/f.txt")],
+            &uri("lautta://nas/"),
+            "out",
+            ArchiveKind::Zip,
+            None,
+        )
+        .await
+        .unwrap();
+    let planned = h.core.engine.first_item(second).unwrap().dst;
+    assert_eq!(planned, uri("lautta://nas/out%202.zip"));
+    hold.release.send(()).unwrap();
+    for id in [first, second] {
+        let s = h
+            .core
+            .engine
+            .wait_for(id, |s| s.state.is_finished())
+            .await
+            .unwrap();
+        assert_eq!(s.state, TransferState::Completed);
+    }
+    assert_eq!(mem.paths(), ["out 2.zip", "out.zip"]);
+}
+
+#[tokio::test]
+async fn canceling_a_compress_leaves_nothing_behind() {
+    let h = home().await;
+    let mem = nas(&h);
+    let (id, _hold) = held_compress_to_nas(&h, &mem, None).await;
+    let part = mem
+        .calls()
+        .iter()
+        .find_map(|c| Some(c.strip_prefix("upload_from ")?.to_owned()));
+    mem.add_file(&part.unwrap(), b"half", 0);
+    h.core.engine.cancel(id).unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Canceled);
+    wait::eventually("part removed", || mem.paths().is_empty()).await;
+}
+
+#[tokio::test]
+async fn a_compress_cut_off_by_a_restart_runs_again_unless_its_password_is_gone() {
+    for (password, end) in [
+        (None, TransferState::Completed),
+        (pw("secret"), TransferState::Canceled),
+    ] {
+        let h = home().await;
+        let mem = nas(&h);
+        let (id, _hold) = held_compress_to_nas(&h, &mem, password).await;
+        h.core.engine.pause(id).unwrap();
+        h.core.engine.flush().await;
+        let saved: String = h
+            .core
+            .db
+            .lock()
+            .query_row("SELECT options FROM transfers", [], |row| row.get(0))
+            .unwrap();
+        assert!(!saved.contains("secret"), "{saved}");
+        let mut location = h.core.location("nas").unwrap();
+        location.connection = lautta_core::locations::ConnectionState::Connected;
+        drop(h.core);
+        let paths = AppPaths::new(&h.root);
+        let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
+        let core = Core::open_with(paths, registry).await.unwrap();
+        core.locations.register(location, mem.clone());
+        core.engine.load(false).await.unwrap();
+        if end == TransferState::Completed {
+            core.engine.resume(id).unwrap();
+        }
+        let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+        assert_eq!(s.state, end);
+        assert_eq!(mem.exists("out.zip"), end == TransferState::Completed);
+    }
+}
+
+#[tokio::test]
+async fn a_compress_that_cannot_read_a_file_names_that_file() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"data");
+    let mem = nas(&h);
+    mem.add_file("album/a.jpg", b"a", 0);
+    mem.add_file("album/b.jpg", b"b", 0);
+    mem.fail_next(
+        "open_read",
+        "album/b.jpg",
+        Error::kind(ErrorKind::PermissionDenied),
+    );
+    let id = h
+        .core
+        .compress(
+            &[uri("lautta://nas/album")],
+            &uri("lautta://user-downloads/"),
+            "album",
+            ArchiveKind::Zip,
+            None,
+        )
+        .await
+        .unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Failed);
+    let item = h.core.engine.items(id).unwrap().remove(0);
+    assert_eq!(split_error(&item.error.unwrap()).0, "PermissionDenied");
+    assert_eq!(item.unreadable, Some(uri("lautta://nas/album/b.jpg")));
+    h.core.engine.retry_failed(id).unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state == TransferState::Completed)
+        .await
+        .unwrap();
+    assert_eq!(s.items_failed, 0);
+    assert_eq!(h.core.engine.items(id).unwrap()[0].unreadable, None);
+
+    mem.call_on_next_of_any_path("upload_from", {
+        let server = mem.clone();
+        move |part| server.fail_next("upload_from", part, Error::kind(ErrorKind::PermissionDenied))
+    });
+    let sources = [uri("lautta://user-documents/f.txt")];
+    let nas = uri("lautta://nas/");
+    let id = h
+        .core
+        .compress(&sources, &nas, "x", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let s = h
+        .core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    assert_eq!(s.state, TransferState::Failed);
+    assert_eq!(
+        h.core.engine.items(id).unwrap()[0].unreadable,
+        None,
+        "writing failed, not reading"
+    );
 }

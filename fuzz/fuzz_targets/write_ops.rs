@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,7 +11,7 @@ use lautta_core::app::{Core, Started};
 use lautta_core::app_operations::StartOptions;
 use lautta_core::app_transfers::choice_name;
 use lautta_core::bridge::BridgeConfig;
-use lautta_core::compress::{ArchiveKind, CompressOptions};
+use lautta_core::compress::ArchiveKind;
 use lautta_core::entry::Kind;
 use lautta_core::locations::{LocationRegistry, LocationStatus};
 use lautta_core::ops::{Conflict, ConflictChoice, OperationKind, Plan};
@@ -27,7 +26,6 @@ use libfuzzer_sys::fuzz_target;
 use netvfs_bridge_proto::fake::{FakeBridge, JobFailure, Listener};
 use tempfile::TempDir;
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::task::JoinHandle;
 
 const GUARD: Duration = Duration::from_secs(20);
 const MAX_OPS: usize = 32;
@@ -180,17 +178,8 @@ impl<'a> Arbitrary<'a> for Ops {
     }
 }
 
-enum Work {
-    Transfer(TransferId),
-    Compress {
-        task: Option<JoinHandle<lautta_core::Result<Uri>>>,
-        made: Option<lautta_core::Result<Uri>>,
-        cancel: Arc<AtomicBool>,
-    },
-}
-
 struct Job {
-    work: Work,
+    id: TransferId,
     kind: OperationKind,
     reads: Vec<Uri>,
     writes: Vec<Uri>,
@@ -410,10 +399,10 @@ impl World {
     }
 
     fn at_work(&self) -> bool {
-        self.jobs.iter().filter(|j| j.open).any(|j| match &j.work {
-            Work::Transfer(id) => self.core.engine.get(*id).is_some_and(|s| s.state.is_runnable()),
-            Work::Compress { task, .. } => task.as_ref().is_some_and(|t| !t.is_finished()),
-        })
+        self.jobs
+            .iter()
+            .filter(|j| j.open)
+            .any(|j| self.core.engine.get(j.id).is_some_and(|s| s.state.is_runnable()))
     }
 
     async fn calls(&self, more: u8) {
@@ -567,10 +556,7 @@ impl World {
 
     fn transfer_of(&self, job: u8) -> Option<(usize, TransferId)> {
         let j = usize::from(job) % self.jobs.len().max(1);
-        match self.jobs.get(j)?.work {
-            Work::Transfer(id) => Some((j, id)),
-            Work::Compress { .. } => None,
-        }
+        Some((j, self.jobs.get(j)?.id))
     }
 
     async fn settle_summary(&mut self, plan: &mut Plan, answer: u8) {
@@ -615,7 +601,7 @@ impl World {
             }
             Err(_) => return,
         };
-        job.work = Work::Transfer(id);
+        job.id = id;
         self.jobs.push(job);
     }
 
@@ -636,7 +622,7 @@ impl World {
             return;
         }
         let job = Job {
-            work: Work::Transfer(0),
+            id: 0,
             kind,
             before: self.files(&src).await,
             reads,
@@ -707,7 +693,7 @@ impl World {
         }
         match guard("a delete", self.core.delete(std::slice::from_ref(&src))).await {
             Ok(Some(id)) => self.jobs.push(Job {
-                work: Work::Transfer(id),
+                id,
                 kind: OperationKind::Delete,
                 reads: Vec::new(),
                 writes,
@@ -761,23 +747,18 @@ impl World {
         if !self.free(&reads, &writes) {
             return;
         }
-        let options = CompressOptions::new(kind);
-        let cancel = options.cancel.clone();
-        let core = self.core.clone();
-        let task = tokio::spawn(async move { core.compress_to(&[src], &dst, &name, options).await });
-        self.jobs.push(Job {
-            work: Work::Compress {
-                task: Some(task),
-                made: None,
-                cancel,
-            },
-            kind: OperationKind::Compress,
-            reads,
-            writes,
-            before: Vec::new(),
-            open: true,
-            settled: HashSet::new(),
-        });
+        let started = guard("a compress", self.core.compress(&[src], &dst, &name, kind, None)).await;
+        if let Ok(id) = started {
+            self.jobs.push(Job {
+                id,
+                kind: OperationKind::Compress,
+                reads,
+                writes,
+                before: Vec::new(),
+                open: true,
+                settled: HashSet::new(),
+            });
+        }
     }
 
     async fn extract(&mut self, archive: u8, answer: u8) {
@@ -797,7 +778,7 @@ impl World {
             return;
         }
         let job = Job {
-            work: Work::Transfer(0),
+            id: 0,
             kind: OperationKind::Extract,
             reads,
             writes,
@@ -865,30 +846,16 @@ impl World {
 
     async fn wait(&mut self, j: usize) {
         self.hold(false);
-        match &mut self.jobs[j].work {
-            Work::Transfer(id) => {
-                let id = *id;
-                let stopped = |s: &lautta_core::transfer::TransferSummary| {
-                    s.state.is_finished()
-                        || matches!(
-                            s.state,
-                            TransferState::Paused | TransferState::Waiting(WaitReason::Question)
-                        )
-                };
-                guard("a transfer", self.core.engine.wait_for(id, stopped))
-                    .await
-                    .expect("a started transfer is known");
-            }
-            Work::Compress { task, made, .. } => {
-                if let Some(running) = task.take() {
-                    *made = Some(
-                        guard("a compress", running)
-                            .await
-                            .expect("compress does not panic"),
-                    );
-                }
-            }
-        }
+        let stopped = |s: &lautta_core::transfer::TransferSummary| {
+            s.state.is_finished()
+                || matches!(
+                    s.state,
+                    TransferState::Paused | TransferState::Waiting(WaitReason::Question)
+                )
+        };
+        guard("a transfer", self.core.engine.wait_for(self.jobs[j].id, stopped))
+            .await
+            .expect("a started transfer is known");
     }
 
     async fn finish_all(&mut self) {
@@ -898,9 +865,7 @@ impl World {
         loop {
             let mut running = false;
             for j in 0..self.jobs.len() {
-                let Work::Transfer(id) = self.jobs[j].work else {
-                    continue;
-                };
+                let id = self.jobs[j].id;
                 match self.core.engine.get(id).map(|s| s.state) {
                     Some(TransferState::Paused) => {
                         self.core.engine.resume(id).expect("a paused transfer resumes");
@@ -929,36 +894,13 @@ impl World {
             if !self.jobs[j].open {
                 continue;
             }
-            match &mut self.jobs[j].work {
-                Work::Transfer(id) => {
-                    let id = *id;
-                    let summary = self.core.engine.get(id).expect("a started transfer is known");
-                    if summary.state.is_finished() {
-                        self.check_transfer(j, id, summary.state, summary.items_failed);
-                        self.jobs[j].open = false;
-                    }
-                }
-                Work::Compress { task, made, .. } => {
-                    if let Some(done) = task.take_if(|t| t.is_finished()) {
-                        *made = Some(guard("a compress", done).await.expect("compress does not panic"));
-                    }
-                    if let Some(made) = made.take() {
-                        self.check_archive(made);
-                        self.jobs[j].open = false;
-                    }
-                }
+            let id = self.jobs[j].id;
+            let summary = self.core.engine.get(id).expect("a started transfer is known");
+            if summary.state.is_finished() {
+                self.check_transfer(j, id, summary.state, summary.items_failed);
+                self.jobs[j].open = false;
             }
         }
-    }
-
-    fn check_archive(&mut self, made: lautta_core::Result<Uri>) {
-        let Ok(archive) = made else {
-            return;
-        };
-        let data = self
-            .read(&archive)
-            .unwrap_or_else(|| panic!("DISHONEST: compress made {archive} and it is not there"));
-        self.must_keep(&archive, data);
     }
 
     fn check_transfer(&mut self, j: usize, id: TransferId, state: TransferState, failed: u64) {
@@ -1182,20 +1124,11 @@ impl World {
                     let _ = self.core.engine.resume(id);
                 }
             }
-            Op::Cancel(job) => match self.jobs.get(usize::from(job) % self.jobs.len().max(1)) {
-                Some(Job {
-                    work: Work::Transfer(id),
-                    ..
-                }) => {
-                    let id = *id;
+            Op::Cancel(job) => {
+                if let Some((_, id)) = self.transfer_of(job) {
                     self.cancel(id);
                 }
-                Some(Job {
-                    work: Work::Compress { cancel, .. },
-                    ..
-                }) => cancel.store(true, Ordering::Relaxed),
-                None => {}
-            },
+            }
             Op::Retry(job) => self.retry(job).await,
             Op::Answer { job, choice, all } => {
                 if let Some((j, id)) = self.transfer_of(job) {

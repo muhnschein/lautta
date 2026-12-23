@@ -345,6 +345,7 @@ fn read_item(r: &Row<'_>) -> Result<TransferItem> {
         attempts: r.get(10)?,
         error: r.get(11)?,
         placed: extra.placed,
+        unreadable: extra.unreadable.and_then(|u| Uri::parse(&u).ok()),
     })
 }
 
@@ -418,6 +419,7 @@ mod tests {
         t.items[0].committed = 4;
         t.items[0].attempts = 3;
         t.items[0].placed = true;
+        t.items[0].unreadable = Some(Uri::parse("lautta://a/x/in%20it.txt").unwrap());
         t.items[0].error = Some("boom".into());
         t.items[1].state = ItemState::Skipped;
         t.state = TransferState::Waiting(crate::transfer::WaitReason::Volume);

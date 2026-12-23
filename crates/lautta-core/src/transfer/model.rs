@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::compress::ArchiveKind;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
+use crate::password::Password;
 use crate::uri::Uri;
 use serde::{Deserialize, Serialize};
 
@@ -164,6 +166,31 @@ impl ItemState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Packing {
+    #[serde(with = "crate::ops::uris_serde")]
+    pub sources: Vec<Uri>,
+    pub kind: ArchiveKind,
+    pub locked: bool,
+    #[serde(skip)]
+    pub password: Option<Password>,
+}
+
+impl Packing {
+    pub fn new(sources: Vec<Uri>, kind: ArchiveKind, password: Option<Password>) -> Packing {
+        Packing {
+            sources,
+            kind,
+            locked: password.is_some(),
+            password,
+        }
+    }
+
+    pub fn lost_its_password(&self) -> bool {
+        self.locked && self.password.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TransferOptions {
     pub verify_checksums: bool,
@@ -171,6 +198,8 @@ pub struct TransferOptions {
     pub preserve_mode: bool,
     pub resolve_all: Option<ConflictChoice>,
     pub trash: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub packing: Option<Box<Packing>>,
 }
 
 impl Default for TransferOptions {
@@ -181,6 +210,7 @@ impl Default for TransferOptions {
             preserve_mode: false,
             resolve_all: None,
             trash: false,
+            packing: None,
         }
     }
 }
@@ -199,6 +229,8 @@ pub struct ItemExtra {
     pub failure: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub placed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,6 +243,7 @@ pub struct TransferItem {
     pub attempts: u32,
     pub error: Option<String>,
     pub placed: bool,
+    pub unreadable: Option<Uri>,
 }
 
 impl TransferItem {
@@ -229,6 +262,7 @@ impl TransferItem {
             keep_source: self.plan.keep_source,
             failure: self.plan.failure.clone(),
             placed: self.placed,
+            unreadable: self.unreadable.as_ref().map(Uri::to_string),
         }
     }
 }
@@ -348,6 +382,7 @@ impl Transfer {
                 temp_name: None,
                 attempts: 0,
                 placed: false,
+                unreadable: None,
             })
             .collect();
         let mut t = Transfer {

@@ -623,10 +623,6 @@
         <source>Go back</source>
         <translation>Înapoi</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>Fișier comprimat creat</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>Server</translation>
