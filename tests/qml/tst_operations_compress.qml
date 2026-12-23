@@ -21,9 +21,9 @@ ApplicationWindow {
     Connections {
         target: Transfers
         onLanded: {
-            var zip = JSON.parse(urisJson)[0]
-            if (/\.zip$/.test(zip))
-                test.made = zip
+            var archive = JSON.parse(urisJson)[0]
+            if (/\/notes\.(tar\.xz|7z)$/.test(archive))
+                test.made = archive
         }
     }
 
