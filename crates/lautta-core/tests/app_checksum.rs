@@ -315,13 +315,17 @@ async fn lists_named_after_the_file_come_first() {
     write(&d.join("a.iso"), b"abc");
     write(&d.join("SHA256SUMS"), format!("{ZERO256}  a.iso\n").as_bytes());
     write(&d.join("a.iso.sha256"), format!("{ZERO256}\n").as_bytes());
+    write(&d.join("a.iso.sha256.txt"), ABC256.as_bytes());
     let got = h
         .core
         .lists_naming(&uri("lautta://user-documents/a.iso"), &Cancel::default())
         .await
         .unwrap();
     let names: Vec<_> = got.iter().map(|l| l.list_name.as_slice()).collect();
-    assert_eq!(names, [b"a.iso.sha256".as_slice(), b"SHA256SUMS"]);
+    assert_eq!(
+        names,
+        [b"a.iso.sha256".as_slice(), b"a.iso.sha256.txt", b"SHA256SUMS"]
+    );
 }
 
 #[tokio::test]

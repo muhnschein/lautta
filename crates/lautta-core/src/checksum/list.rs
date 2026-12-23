@@ -42,12 +42,25 @@ const HINTS: [(&str, Algorithm); 24] = [
 
 const GENERIC: [&str; 3] = ["checksums", "checksum", "sums"];
 
-pub fn list_kind(file_name: &[u8]) -> Option<Option<Algorithm>> {
-    let lower = String::from_utf8_lossy(file_name).to_lowercase();
-    let mut name = lower.as_str();
-    for wrapper in [".asc", ".txt"] {
-        name = name.strip_suffix(wrapper).unwrap_or(name);
+fn unwrapped(mut name: &[u8]) -> &[u8] {
+    for wrapper in [b".asc", b".txt"] {
+        if let Some((base, _)) = name
+            .split_last_chunk::<4>()
+            .filter(|(_, suffix)| suffix.eq_ignore_ascii_case(wrapper))
+        {
+            name = base;
+        }
     }
+    name
+}
+
+pub fn list_kind(file_name: &[u8]) -> Option<Option<Algorithm>> {
+    inner_kind(unwrapped(file_name))
+}
+
+fn inner_kind(file_name: &[u8]) -> Option<Option<Algorithm>> {
+    let lower = String::from_utf8_lossy(file_name).to_lowercase();
+    let name = lower.as_str();
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     let hint = |key: &str| HINTS.iter().find(|(k, _)| *k == key).map(|(_, a)| *a);
     if let Some(a) = hint(ext).or_else(|| hint(stem).filter(|_| ext.is_empty() && stem.ends_with("sums"))) {
@@ -61,8 +74,9 @@ pub fn parse(file_name: &[u8], data: &[u8]) -> Result<Vec<ListEntry>> {
     if data.len() as u64 > MAX_BYTES {
         return Err(Error::new(ErrorKind::Unsupported, "checksum list too large"));
     }
-    let hint = list_kind(file_name).flatten();
-    let sfv = hint == Some(Algorithm::Crc32) && file_name.to_ascii_lowercase().ends_with(b".sfv");
+    let file_name = unwrapped(file_name);
+    let hint = inner_kind(file_name).flatten();
+    let sfv = file_name.to_ascii_lowercase().ends_with(b".sfv");
     let mut out = Vec::new();
     for line in body_lines(data) {
         let parsed = if sfv {
@@ -78,7 +92,7 @@ pub fn parse(file_name: &[u8], data: &[u8]) -> Result<Vec<ListEntry>> {
         }
     }
     if out.is_empty() {
-        if let Some(entry) = single_hash(file_name, data, hint) {
+        if let Some(entry) = hint.and_then(|a| single_hash(file_name, data, a)) {
             out.push(entry);
         }
     }
@@ -187,7 +201,7 @@ fn parse_sfv(line: &[u8]) -> Option<ListEntry> {
     })
 }
 
-fn single_hash(file_name: &[u8], data: &[u8], hint: Option<Algorithm>) -> Option<ListEntry> {
+fn single_hash(file_name: &[u8], data: &[u8], hint: Algorithm) -> Option<ListEntry> {
     let text = body_lines(data)
         .into_iter()
         .map(<[u8]>::trim_ascii)
@@ -195,7 +209,7 @@ fn single_hash(file_name: &[u8], data: &[u8], hint: Option<Algorithm>) -> Option
     let digest = hex_digest(text)?;
     let dot = file_name.iter().rposition(|b| *b == b'.')?;
     let name = &file_name[..dot];
-    let algorithm = by_length(digest.len(), hint)?;
+    let algorithm = by_length(digest.len(), Some(hint))?;
     (!name.is_empty()).then(|| ListEntry {
         name: name.to_vec(),
         algorithm,
