@@ -44,8 +44,8 @@ pub(super) async fn remember(core: &Core, part: Uri, address: Option<String>) {
             .execute("INSERT INTO archive_parts(uri, address) VALUES (?, ?)", row)
     })
     .await;
-    if !matches!(saved, Ok(Ok(_))) {
-        log::warn!("could not save pending archive cleanup");
+    if let Ok(Err(e)) = saved {
+        log::warn!("could not save pending archive cleanup: {e}");
     }
     let _ = core.archive_parts.0.send(Request::Added(part, address));
 }
@@ -120,8 +120,8 @@ async fn retry(core: &Core, part: &Uri, address: Option<&str>, listed: Option<&s
             .execute("DELETE FROM archive_parts WHERE uri = ?", [key])
     })
     .await;
-    if !matches!(deleted, Ok(Ok(_))) {
-        log::warn!("could not clear completed archive cleanup");
+    if let Ok(Err(e)) = deleted {
+        log::warn!("could not clear completed archive cleanup: {e}");
     }
     true
 }
