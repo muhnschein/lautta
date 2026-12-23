@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::json::{from_json, to_json};
+use crate::runtime::queued_callback;
 use crate::runtime::{core, handle};
 use lautta_core::app::Core;
 use lautta_core::app_search::{
@@ -13,7 +14,7 @@ use lautta_core::search::{MatchMode, NameMatcher, Relevance, SearchHit, SearchSu
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QPointer, QVariantList, USER_ROLE};
+use qmetaobject::{QPointer, QVariantList, USER_ROLE};
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
