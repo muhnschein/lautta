@@ -2147,10 +2147,11 @@ async fn a_failed_task_retried_after_the_update_keeps_its_earlier_skips() {
     assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
     r.engine.flush().await;
     r.db.lock()
-        .execute_batch(&format!(
-            "ALTER TABLE transfers DROP COLUMN items_skipped; PRAGMA user_version = {};",
-            lautta_core::db::SCHEMA_VERSION - 1
-        ))
+        .execute_batch(
+            "DROP TABLE archive_parts; \
+             ALTER TABLE transfers DROP COLUMN items_skipped; \
+             PRAGMA user_version = 12;",
+        )
         .unwrap();
 
     let r2 = rig_on(Db::open(&path).unwrap(), r.local.clone(), r.remote.clone());

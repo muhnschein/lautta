@@ -62,6 +62,7 @@ pub const EXIT_IO_LIMIT: std::time::Duration = std::time::Duration::from_secs(1)
 pub struct Core {
     pub paths: AppPaths,
     pub db: Db,
+    pub(crate) archive_parts: crate::app_operations::parts::Cleanup,
     pub locations: LocationRegistry,
     pub engine: Engine,
     pub trash: Trash,
@@ -198,7 +199,9 @@ impl Core {
             .map_err(|e| log::warn!("search index not opened: {e}"))
             .ok()
             .map(crate::app_index::NameIndex::new);
+        let (archive_parts, requests) = crate::app_operations::parts::Cleanup::new();
         let core = Core {
+            archive_parts,
             index,
             runtime: tokio::runtime::Handle::current(),
             dircache: DirCache::new(db.clone(), DIRCACHE_ENTRIES)?,
@@ -225,6 +228,7 @@ impl Core {
             trash,
         };
         let core = Arc::new(core);
+        crate::app_operations::parts::follow(&core, requests).await;
         crate::app_index::follow_changes(&core);
         if let Some(client) = client {
             spawn_network_sync(&core, &client);
@@ -308,6 +312,7 @@ impl Core {
         let provider = self.provider(&dir.location)?;
         let fresh = list_all(provider.as_ref(), &dir.path, Lane::Interactive).await?;
         let _ = self.dircache.put(dir, &fresh);
+        self.archive_parts.listed(dir);
         Ok(fresh)
     }
 
