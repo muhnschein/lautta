@@ -308,7 +308,6 @@ impl<W: Sink> MemberWriter for SevenZ<W> {
         let methods = self.methods(options)?;
         self.archive.set_content_methods(methods);
         let pushed = match meta.kind {
-            Kind::Dir => self.archive.push_archive_entry::<&[u8]>(entry, None),
             Kind::Symlink => {
                 let target = meta.link.as_deref().unwrap_or_default();
                 self.archive.push_archive_entry(entry, Some(target))

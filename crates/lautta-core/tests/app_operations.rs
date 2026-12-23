@@ -14,7 +14,7 @@ use lautta_core::paths::AppPaths;
 use lautta_core::provider::local::LocalProvider;
 use lautta_core::provider::memory::{Hold, MemoryProvider};
 use lautta_core::settings::Settings;
-use lautta_core::transfer::{TransferId, TransferState, WaitReason};
+use lautta_core::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
 use lautta_core::{Error, ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
@@ -63,6 +63,14 @@ async fn finish(h: &Home, started: Started) {
     assert_eq!(s.state, TransferState::Completed, "{s:?}");
 }
 
+async fn ended(core: &Core, id: TransferId) -> TransferSummary {
+    let end = core.engine.wait_for(id, |s| s.state.is_finished());
+    tokio::time::timeout(std::time::Duration::from_secs(30), end)
+        .await
+        .expect("the task ends")
+        .unwrap()
+}
+
 async fn compressed(
     core: &Core,
     sources: &[Uri],
@@ -75,7 +83,7 @@ async fn compressed(
         .compress(sources, dest, name, kind, password)
         .await
         .map_err(|e| e.kind.to_string())?;
-    let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    let s = ended(core, id).await;
     let item = core.engine.items(id).unwrap().remove(0);
     match s.state {
         TransferState::Completed => Ok(item.plan.dst),
@@ -2141,12 +2149,7 @@ async fn upload_canceled_on_a_dead_link(h: &Home) -> Arc<MemoryProvider> {
     mem.add_file(&part, b"incomplete", 0);
     mem.fail_next("remove_file", &part, Error::kind(ErrorKind::ConnectionLost));
     h.core.engine.cancel(id).unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let s = ended(&h.core, id).await;
     assert_eq!(s.state, TransferState::Canceled);
     wait::eventually("part noted for later", || pending_parts(&h.core) == 1).await;
     assert_eq!(mem.paths(), [part.trim_start_matches('/')]);
@@ -2245,12 +2248,7 @@ async fn compressing_is_listed_as_a_task_from_start_to_end() {
         (OperationKind::Compress, TransferState::Running, "f.txt", 1, 11)
     );
     hold.release.send(()).unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let s = ended(&h.core, id).await;
     assert_eq!((s.state, s.bytes_done), (TransferState::Completed, 11));
     write(&h.root.join("Documents/g.txt"), b"more");
     let both = ["f.txt", "g.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
@@ -2288,12 +2286,7 @@ async fn a_name_an_unfinished_archive_will_take_is_spoken_for() {
     assert_eq!(planned, uri("lautta://nas/out%202.zip"));
     hold.release.send(()).unwrap();
     for id in [first, second] {
-        let s = h
-            .core
-            .engine
-            .wait_for(id, |s| s.state.is_finished())
-            .await
-            .unwrap();
+        let s = ended(&h.core, id).await;
         assert_eq!(s.state, TransferState::Completed);
     }
     assert_eq!(mem.paths(), ["out 2.zip", "out.zip"]);
@@ -2310,12 +2303,7 @@ async fn canceling_a_compress_leaves_nothing_behind() {
         .find_map(|c| Some(c.strip_prefix("upload_from ")?.to_owned()));
     mem.add_file(&part.unwrap(), b"half", 0);
     h.core.engine.cancel(id).unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let s = ended(&h.core, id).await;
     assert_eq!(s.state, TransferState::Canceled);
     wait::eventually("part removed", || mem.paths().is_empty()).await;
 }
@@ -2349,7 +2337,7 @@ async fn a_compress_cut_off_by_a_restart_runs_again_unless_its_password_is_gone(
         if end == TransferState::Completed {
             core.engine.resume(id).unwrap();
         }
-        let s = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+        let s = ended(&core, id).await;
         assert_eq!(s.state, end);
         assert_eq!(mem.exists("out.zip"), end == TransferState::Completed);
     }
@@ -2378,12 +2366,7 @@ async fn a_compress_that_cannot_read_a_file_names_that_file() {
         )
         .await
         .unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let s = ended(&h.core, id).await;
     assert_eq!(s.state, TransferState::Failed);
     let item = h.core.engine.items(id).unwrap().remove(0);
     assert_eq!(split_error(&item.error.unwrap()).0, "PermissionDenied");
@@ -2409,12 +2392,7 @@ async fn a_compress_that_cannot_read_a_file_names_that_file() {
         .compress(&sources, &nas, "x", ArchiveKind::Zip, None)
         .await
         .unwrap();
-    let s = h
-        .core
-        .engine
-        .wait_for(id, |s| s.state.is_finished())
-        .await
-        .unwrap();
+    let s = ended(&h.core, id).await;
     assert_eq!(s.state, TransferState::Failed);
     assert_eq!(
         h.core.engine.items(id).unwrap()[0].unreadable,
