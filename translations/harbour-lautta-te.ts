@@ -1635,10 +1635,6 @@
         <source>About</source>
         <translation>గురించి</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>వెర్షన్ %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Sailfish OS కోసం మెరుగైన ఫైల్ మేనేజర్.</translation>
@@ -1650,26 +1646,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>స్థితి</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>లైసెన్స్ మరియు సోర్స్</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>లైసెన్స్</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>సోర్స్ కోడ్</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHub లో</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2876,6 +2852,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>కాపీ చేయబడింది</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>సోర్స్ కోడ్ మరియు లైసెన్స్</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta అనేది LGPL-2.1 కింద స్వేచ్ఛా సాఫ్ట్‌వేర్.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>సమస్యను నివేదించు</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>మీ నివేదిక కోసం వెర్షన్లు కాపీ అవుతాయి.</translation>
     </message>
 </context>
 </TS>

@@ -1635,10 +1635,6 @@
         <source>About</source>
         <translation>વિશે</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>આવૃત્તિ %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Sailfish OS માટે વધુ સારું ફાઇલ મેનેજર.</translation>
@@ -1650,26 +1646,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>સ્થિતિ</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>લાઇસન્સ અને સોર્સ</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>લાઇસન્સ</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>સોર્સ કોડ</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHub પર</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2876,6 +2852,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>કૉપિ થયું</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>સોર્સ કોડ અને લાઇસન્સ</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta એ LGPL-2.1 હેઠળનું મુક્ત સોફ્ટવેર છે.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>સમસ્યાની જાણ કરો</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>તમારા રિપોર્ટ માટે આવૃત્તિઓ કૉપિ થાય છે.</translation>
     </message>
 </context>
 </TS>

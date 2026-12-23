@@ -117,10 +117,6 @@
         <source>About</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <oldsource>A file manager for Sailfish OS.</oldsource>
@@ -132,18 +128,6 @@
     </message>
     <message id="lautta-about-status">
         <source>Status</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-filters-type-folder">
@@ -2000,14 +1984,6 @@
         <source>This server isn&apos;t set up yet. Proceed to add it as an account in Settings › Accounts. After that, you can access it in Lautta.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-viewers-media-track-of">
         <source>Track %1 of %2</source>
         <translation type="unfinished"></translation>
@@ -2920,6 +2896,22 @@
     </message>
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

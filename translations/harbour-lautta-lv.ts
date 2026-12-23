@@ -1680,10 +1680,6 @@
         <source>About</source>
         <translation>Par</translation>
     </message>
-    <message id="lautta-about-version">
-        <source>Version %1</source>
-        <translation>Versija %1</translation>
-    </message>
     <message id="lautta-about-tagline">
         <source>A better file manager for Sailfish OS.</source>
         <translation>Labāks Sailfish OS datņu pārvaldnieks.</translation>
@@ -1695,26 +1691,6 @@
     <message id="lautta-about-status">
         <source>Status</source>
         <translation>Statuss</translation>
-    </message>
-    <message id="lautta-about-licence-source">
-        <source>Licence and source</source>
-        <translation>Licence un pirmkods</translation>
-    </message>
-    <message id="lautta-about-licence">
-        <source>Licence</source>
-        <translation>Licence</translation>
-    </message>
-    <message id="lautta-about-licence-name">
-        <source>LGPL-2.1-or-later</source>
-        <translation>LGPL-2.1-or-later</translation>
-    </message>
-    <message id="lautta-about-source">
-        <source>Source code</source>
-        <translation>Pirmkods</translation>
-    </message>
-    <message id="lautta-about-source-github">
-        <source>On GitHub</source>
-        <translation>GitHub vietnē</translation>
     </message>
     <message id="lautta-checksum-copied">
         <source>Copied</source>
@@ -2937,6 +2913,22 @@
     <message id="lautta-dir-path-copied">
         <source>Copied</source>
         <translation>Nokopēts</translation>
+    </message>
+    <message id="lautta-about-source-licence">
+        <source>Source code and licence</source>
+        <translation>Pirmkods un licence</translation>
+    </message>
+    <message id="lautta-about-source-licence-description">
+        <source>Lautta is free software under the LGPL-2.1.</source>
+        <translation>Lautta ir brīva programmatūra ar LGPL-2.1 licenci.</translation>
+    </message>
+    <message id="lautta-about-report">
+        <source>Report a problem</source>
+        <translation>Ziņot par problēmu</translation>
+    </message>
+    <message id="lautta-about-report-description">
+        <source>The versions are copied for your report.</source>
+        <translation>Versijas tiek nokopētas tavam ziņojumam.</translation>
     </message>
 </context>
 </TS>
