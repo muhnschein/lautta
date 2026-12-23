@@ -2,13 +2,14 @@
 
 use crate::json::to_json;
 use crate::operations::{error_parts, parse_uri};
+use crate::runtime::queued_callback;
 use crate::runtime::{core, handle};
 use lautta_core::app_checksum::{verdict, ItemState, Verdict, VerifyEvent};
 use lautta_core::checksum::{list, to_hex, Algorithm, Cancel};
 use lautta_core::provider::ProgressSink;
 use lautta_core::{Error, Result};
 use qmetaobject::prelude::*;
-use qmetaobject::{qml_register_type, queued_callback, QPointer, USER_ROLE};
+use qmetaobject::{qml_register_type, QPointer, USER_ROLE};
 use std::collections::HashMap;
 use std::sync::Arc;
 

@@ -8,10 +8,11 @@ mod recents;
 mod textthumb;
 
 use crate::runtime::handle;
+use crate::runtime::queued_callback;
 use cpp::cpp;
 use lautta_core::app::Core;
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QPointer};
+use qmetaobject::QPointer;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;

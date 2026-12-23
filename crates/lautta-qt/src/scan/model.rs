@@ -117,7 +117,7 @@ impl ScanModel {
             let dir = session.dir().to_path_buf();
             let (jobs, queue) = tokio::sync::mpsc::unbounded_channel();
             let me = QPointer::from(&*self);
-            let deliver = qmetaobject::queued_callback(move |msg: Msg| {
+            let deliver = crate::runtime::queued_callback(move |msg: Msg| {
                 if let Some(p) = me.as_pinned() {
                     p.borrow_mut().arrived(msg);
                 }

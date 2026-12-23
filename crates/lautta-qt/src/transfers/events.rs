@@ -47,7 +47,7 @@ pub fn ensure_forwarder() {
     FORWARDER.call_once(|| {
         let Some(core) = core() else { return };
         let rx = core.engine.subscribe();
-        let to_gui = qmetaobject::queued_callback(|ev: TransferEvent| dispatch(&ev));
+        let to_gui = crate::runtime::queued_callback(|ev: TransferEvent| dispatch(&ev));
         handle().spawn(forward_throttled(rx, CHANGED_EVERY, move |f| match f {
             Forwarded::Event(ev) => to_gui(ev),
             Forwarded::Lagged => to_gui(TransferEvent::Changed(RELOAD)),

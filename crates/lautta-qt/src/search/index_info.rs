@@ -2,9 +2,10 @@
 
 use crate::home::Guard;
 use crate::json::to_json;
+use crate::runtime::queued_callback;
 use crate::runtime::{core, handle};
 use qmetaobject::prelude::*;
-use qmetaobject::{queued_callback, QPointer};
+use qmetaobject::QPointer;
 use serde::Serialize;
 
 #[derive(Serialize)]

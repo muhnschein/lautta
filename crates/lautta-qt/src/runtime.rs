@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::paths::AppPaths;
 use lautta_core::Result;
+use std::cell::Cell;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
 use tokio::runtime::{Handle, Runtime};
@@ -64,6 +66,25 @@ pub fn flush_transfers() {
     }
 }
 
+cpp! {{
+    #include <QtCore/QObject>
+}}
+
+fn keep_thread_for_callbacks() {
+    thread_local! {
+        static KEPT: Cell<bool> = const { Cell::new(false) };
+    }
+    if !KEPT.with(|kept| kept.replace(true)) {
+        cpp!(unsafe [] { new QObject(); });
+    }
+}
+
+#[allow(clippy::disallowed_methods)]
+pub fn queued_callback<T: Send, F: FnMut(T) + 'static>(func: F) -> impl Fn(T) + Send + Sync + Clone {
+    keep_thread_for_callbacks();
+    qmetaobject::queued_callback(func)
+}
+
 pub fn spawn_then<T, F, D>(fut: F, done: D) -> AbortHandle
 where
     T: Send + 'static,
@@ -71,7 +92,7 @@ where
     D: FnOnce(T) + 'static,
 {
     let mut done = Some(done);
-    let callback = qmetaobject::queued_callback(move |value: T| {
+    let callback = queued_callback(move |value: T| {
         if let Some(d) = done.take() {
             d(value);
         }
@@ -110,6 +131,31 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    cpp! {{
+        #include <QtCore/QPointer>
+        #include <QtCore/QThread>
+    }}
+
+    #[test]
+    fn a_thread_that_made_a_callback_keeps_its_qt_thread_after_it_ends() {
+        own_process!();
+        let thread = std::thread::spawn(|| {
+            let _post = queued_callback(|()| {});
+            cpp!(unsafe [] -> usize as "size_t" {
+                return reinterpret_cast<size_t>(new QPointer<QThread>(QThread::currentThread()));
+            })
+        })
+        .join()
+        .unwrap();
+        let alive = cpp!(unsafe [thread as "size_t"] -> bool as "bool" {
+            return !reinterpret_cast<QPointer<QThread> *>(thread)->isNull();
+        });
+        assert!(
+            alive,
+            "the thread's Qt object went away while callbacks may still post to it"
+        );
+    }
 
     #[test]
     fn a_failed_start_says_why() {
