@@ -23,6 +23,7 @@ pub mod sys;
 pub mod uri;
 pub mod vpath;
 
+pub mod departures;
 pub mod dircache;
 pub mod filter;
 pub mod foldercount;

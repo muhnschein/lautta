@@ -2,6 +2,7 @@
 
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
 use crate::db::Db;
+use crate::departures::Departures;
 use crate::dircache::DirCache;
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
@@ -70,6 +71,7 @@ pub struct Core {
     pub favourites: Favourites,
     pub recents: Recents,
     pub recent_searches: RecentSearches,
+    pub departures: Departures,
     pub location_prefs: LocationPrefsStore,
     pub home_layout: HomeLayout,
     pub working_copies: WorkingCopies,
@@ -112,11 +114,13 @@ impl Trasher for LocalTrasher {
 struct FollowChanges {
     favourites: Favourites,
     recents: Recents,
+    departures: Departures,
     locations: LocationRegistry,
 }
 
 impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
+        self.departures.tell(from, Some(to));
         if from.parent() != to.parent() {
             let _ = self.favourites.on_moved(from, to);
             let _ = self.recents.on_moved(from, to);
@@ -124,6 +128,7 @@ impl MoveListener for FollowChanges {
     }
 
     fn deleted(&self, uri: &Uri) {
+        self.departures.tell(uri, None);
         if self.locations.to_local_path(uri).is_none() {
             let _ = self.recents.forget(uri);
         }
@@ -177,9 +182,11 @@ impl Core {
             trash: trash.clone(),
         }));
         let recents = Recents::new(db.clone());
+        let departures = Departures::default();
         deps.moves = Some(Arc::new(FollowChanges {
             favourites: Favourites::new(db.clone()),
             recents: recents.clone(),
+            departures: departures.clone(),
             locations: locations.clone(),
         }));
         let (archive_parts, requests) =
@@ -209,6 +216,7 @@ impl Core {
             dircache: DirCache::new(db.clone(), DIRCACHE_ENTRIES)?,
             favourites: Favourites::new(db.clone()),
             recents,
+            departures,
             recent_searches: RecentSearches::new(db.clone()),
             location_prefs: LocationPrefsStore::new(db.clone()),
             home_layout: HomeLayout::new(db.clone()),
@@ -350,6 +358,7 @@ impl Core {
     fn after_move(&self, from: &Uri, to: &Uri) {
         let _ = self.favourites.on_moved(from, to);
         let _ = self.recents.on_moved(from, to);
+        self.departures.tell(from, Some(to));
     }
 
     pub fn deletes_to_trash(&self, uri: &Uri) -> bool {
@@ -386,6 +395,7 @@ impl Core {
     async fn trash_now(&self, items: &[Uri]) -> Result<()> {
         for uri in items {
             trash_one(&self.locations, &self.trash, uri).await?;
+            self.departures.tell(uri, None);
         }
         Ok(())
     }
