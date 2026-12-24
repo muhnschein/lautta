@@ -14,6 +14,7 @@ Page {
     property int transferId
     readonly property var s: items.summaryJson.length > 0 ? JSON.parse(items.summaryJson) : null
     readonly property bool running: s !== null && (s.state === "running" || s.state === "queued")
+    readonly property bool failed: s !== null && s.state === "failed"
     readonly property bool finished: s !== null && (s.state === "completed" || s.state === "failed" || s.state === "canceled")
 
     function retry() {
@@ -169,7 +170,7 @@ Page {
                         wrapMode: Text.WordWrap
                     }
                     Label {
-                        visible: retryable && page.finished
+                        visible: retryable && page.failed
                         height: visible ? implicitHeight : 0
                         //% "Retry"
                         text: qsTrId("lautta-xfr-item-retry")
@@ -210,7 +211,7 @@ Page {
             }
             MenuItem {
                 text: qsTrId("lautta-xfr-menu-retry")
-                visible: page.s !== null && page.finished && page.s.itemsFailed > 0
+                visible: page.failed && page.s.itemsFailed > 0
                 onClicked: page.retry()
             }
             MenuItem {
