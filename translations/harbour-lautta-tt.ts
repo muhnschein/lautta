@@ -1769,8 +1769,9 @@
         <translation>Соңгылар сүндерелгән</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Сез ачкан, үзгәрткән яки тапшырган файллар монда күренә</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Сез ачкан файллар монда күренә</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2819,6 +2820,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Әзерләнә</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta яңартылды. Аны ябып, яңадан ачыгыз.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Телефон бу саклагычны укый алмый.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Хәтер картасы яки USB-саклагыч</translation>
     </message>
 </context>
 </TS>

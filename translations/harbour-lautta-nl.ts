@@ -1813,8 +1813,9 @@
         <translation>Recent staat uit</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Bestanden die je opent, bewerkt of overdraagt, verschijnen hier</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Bestanden die je opent, verschijnen hier</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Voorbereiden</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta is bijgewerkt. Sluit de app en open die opnieuw.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>De telefoon kan dit opslagmedium niet lezen.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Geheugenkaart of USB-stick</translation>
     </message>
 </context>
 </TS>

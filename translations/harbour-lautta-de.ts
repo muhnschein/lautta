@@ -1813,8 +1813,9 @@
         <translation>„Zuletzt verwendet“ ist aus</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Dateien, die du öffnest, bearbeitest oder überträgst, erscheinen hier</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Dateien, die du öffnest, erscheinen hier</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Wird vorbereitet</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta wurde aktualisiert. Schließe die App und öffne sie wieder.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Das Telefon kann dieses Laufwerk nicht lesen.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Speicherkarte oder USB-Laufwerk</translation>
     </message>
 </context>
 </TS>

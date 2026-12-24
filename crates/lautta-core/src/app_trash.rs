@@ -112,7 +112,7 @@ async fn move_in(trash: &Trash, path: &Path, uri: &Uri) -> Result<Moved<crate::t
 
 async fn move_now(trash: &Trash, path: &Path, uri: &Uri, out: &mut Outcome) -> Option<Weight> {
     match move_in(trash, path, uri).await {
-        Ok(Moved::Done(_)) => out.done += 1,
+        Ok(Moved::Done(_)) => out.trashed(uri),
         Ok(Moved::NeedsCopy(weight)) => match trash.has_room(weight.bytes) {
             Ok(true) => return Some(weight),
             Ok(false) => out.too_big.push(uri.clone()),
@@ -129,7 +129,7 @@ async fn copy_now(trash: &Trash, path: PathBuf, uri: Uri, out: &mut Outcome) {
     let (copying, from, original) = (trash.clone(), path.clone(), uri.clone());
     let copied = blocking(move || copying.copy_in(&from, &original, &Watch::default())?.finish()).await;
     match copied {
-        Ok(_) => out.done += 1,
+        Ok(_) => out.trashed(&uri),
         Err(e) if e.kind == ErrorKind::NoSpace => out.too_big.push(uri),
         Err(_) if is_gone(&path).await => out.vanished(&uri),
         Err(e) => out.failed(uri, e),
@@ -156,6 +156,7 @@ fn outermost(items: &[Uri]) -> Vec<Uri> {
 #[derive(Default)]
 struct Outcome {
     done: usize,
+    trashed: Vec<Uri>,
     transfer: Option<TransferId>,
     left: Vec<Uri>,
     too_big: Vec<Uri>,
@@ -164,6 +165,11 @@ struct Outcome {
 }
 
 impl Outcome {
+    fn trashed(&mut self, uri: &Uri) {
+        self.done += 1;
+        self.trashed.push(uri.clone());
+    }
+
     fn failed(&mut self, uri: Uri, e: Error) {
         self.error.get_or_insert(e);
         self.left.push(uri);
@@ -210,6 +216,9 @@ impl Core {
         }
         if !permanent.is_empty() {
             self.remove_for_good(permanent, &mut out).await;
+        }
+        for uri in &out.trashed {
+            self.departures.tell(uri, None);
         }
         let mut parents: Vec<Uri> = asked.iter().filter_map(Uri::parent).collect();
         parents.sort_by_key(Uri::to_string);

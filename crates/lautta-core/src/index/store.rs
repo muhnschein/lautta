@@ -627,6 +627,18 @@ impl IndexStore {
         tops_up_in(&self.lock(), root)
     }
 
+    pub fn forget_versions(&self, root: i64) -> Result<()> {
+        let mut conn = self.lock();
+        let conn = conn.transaction().map_err(sql)?;
+        for forget in [
+            "UPDATE root SET checked_pass = 0, dir_version = NULL WHERE id = ?1",
+            "UPDATE node SET checked_pass = 0, dir_version = NULL WHERE root = ?1 AND kind = 1",
+        ] {
+            conn.execute(forget, params![root]).map_err(sql)?;
+        }
+        conn.commit().map_err(sql)
+    }
+
     pub fn mark_changed(&self, location: &str, folders: &[VPath]) -> Result<bool> {
         let mut conn = self.lock();
         let conn = conn.transaction().map_err(sql)?;
@@ -963,6 +975,17 @@ impl IndexStore {
             }
         }
         Ok(())
+    }
+
+    pub fn modified_times(&self, root: i64) -> Result<HashMap<i64, i64>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT id, mtime_ms FROM node WHERE root = ?1 AND mtime_ms IS NOT NULL")
+            .map_err(sql)?;
+        let times = stmt
+            .query_map(params![root], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(sql)?;
+        times.collect::<rusqlite::Result<_>>().map_err(sql)
     }
 
     pub fn entries(&self, ids: &[i64]) -> Result<HashMap<i64, IndexedEntry>> {

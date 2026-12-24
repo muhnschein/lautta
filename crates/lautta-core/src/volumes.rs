@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+const LOCATION_PREFIX: &str = "vol-";
 pub const VOLUME_DEBOUNCE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,7 @@ pub struct Volume {
 pub struct VolumeWords {
     pub card: String,
     pub usb: String,
+    pub any: String,
 }
 
 impl Default for VolumeWords {
@@ -32,6 +34,7 @@ impl Default for VolumeWords {
         VolumeWords {
             card: "Memory card".to_owned(),
             usb: "USB drive".to_owned(),
+            any: "Memory card or USB drive".to_owned(),
         }
     }
 }
@@ -50,6 +53,15 @@ impl VolumeWords {
         } else {
             v.name.clone()
         }
+    }
+
+    pub fn name_of_absent(&self, location: &str) -> Option<String> {
+        let name = unsanitize_id(location.strip_prefix(LOCATION_PREFIX)?);
+        Some(if is_fallback_name(&name) {
+            self.any.clone()
+        } else {
+            name
+        })
     }
 }
 
@@ -114,7 +126,7 @@ fn unescape_mount(field: &str) -> Vec<u8> {
 
 impl Volume {
     pub fn location_id(&self) -> String {
-        format!("vol-{}", self.id)
+        format!("{LOCATION_PREFIX}{}", self.id)
     }
 }
 
@@ -124,10 +136,33 @@ pub enum VolumeEvent {
     Disappeared(Volume),
 }
 
+fn kept_in_id(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':' | b'_')
+}
+
+fn unsanitize_id(id: &str) -> String {
+    let mut out = Vec::with_capacity(id.len());
+    let mut rest = id.as_bytes();
+    while let Some((&b, tail)) = rest.split_first() {
+        let coded = tail
+            .get(..2)
+            .filter(|_| b == b'_')
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
+            .filter(|&c| !c.is_ascii() || (c == b' ' && !is_year(tail)));
+        out.push(coded.unwrap_or(b));
+        rest = if coded.is_some() { &tail[2..] } else { tail };
+    }
+    String::from_utf8(out).unwrap_or_else(|_| id.to_owned())
+}
+
+fn is_year(text: &[u8]) -> bool {
+    text.iter().take_while(|b| b.is_ascii_digit()).count() == 4
+}
+
 pub fn sanitize_id(name: &OsStr) -> String {
     let mut out = String::with_capacity(name.len());
     for &b in name.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':' | b'_') {
+        if kept_in_id(b) {
             out.push(char::from(b));
         } else {
             out.push_str(&format!("_{b:02x}"));
@@ -137,7 +172,11 @@ pub fn sanitize_id(name: &OsStr) -> String {
 }
 
 pub fn location_id_of(name: &OsStr) -> String {
-    format!("vol-{}", sanitize_id(name))
+    format!("{LOCATION_PREFIX}{}", sanitize_id(name))
+}
+
+pub fn is_volume(location: &str) -> bool {
+    location.starts_with(LOCATION_PREFIX)
 }
 
 pub fn media_root(paths: &AppPaths) -> PathBuf {
@@ -349,6 +388,29 @@ mod tests {
     }
 
     #[test]
+    fn a_drive_that_is_out_keeps_its_name() {
+        let words = VolumeWords::default();
+        for name in [
+            "STICK",
+            "My Card",
+            "SD-CARD_1.x:y",
+            "Fotos_é 2026",
+            "FOTOS_2024",
+            "SANDISK_256GB",
+            "DISK_80GB",
+            "a_",
+        ] {
+            let id = location_id_of(OsStr::new(name));
+            assert_eq!(words.name_of_absent(&id).as_deref(), Some(name));
+        }
+        assert_eq!(
+            words.name_of_absent("vol-0A1B-2C3D").as_deref(),
+            Some("Memory card or USB drive")
+        );
+        assert_eq!(words.name_of_absent("user-music"), None);
+    }
+
+    #[test]
     fn udisks_fallback_names_are_told_from_labels() {
         for name in [
             "0123-4567",
@@ -387,6 +449,7 @@ mod tests {
         let words = VolumeWords {
             card: "Card".into(),
             usb: "Stick".into(),
+            any: "Drive".into(),
         };
         let mut v = vol("0123-4567");
         assert_eq!(words.name_of(&v), "Stick");

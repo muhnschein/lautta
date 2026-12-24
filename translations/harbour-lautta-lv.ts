@@ -1857,8 +1857,9 @@
         <translation>Nesenie ir izslēgti</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Šeit parādās datnes, ko atver, labo vai pārsūti</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Šeit parādās datnes, ko atver</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2941,6 +2942,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Notiek sagatavošana</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta tika atjaunināta. Aizver to un atver vēlreiz.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Tālrunis nevar nolasīt šo disku.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Atmiņas karte vai USB disks</translation>
     </message>
 </context>
 </TS>

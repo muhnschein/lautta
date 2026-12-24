@@ -540,7 +540,11 @@ impl DirectoryModel {
     }
 
     fn revisit(&mut self) {
-        if self.watcher.is_none() && !self.archive && !self.loading {
+        if self.watcher.is_some() {
+            if self.state.has_folders() {
+                self.on_watch(self.generation);
+            }
+        } else if !self.archive && !self.loading {
             self.refresh();
         }
     }

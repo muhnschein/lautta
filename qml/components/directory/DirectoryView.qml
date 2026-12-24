@@ -203,6 +203,7 @@ Item {
 
     function showIndex(index) {
         var f = flickable
+        listPlace.keepTop = false
         var row = gridMode ? GridRows.rowOf(index, grid.columns) : index
         f.positionViewAtIndex(row, ListView.Contain)
         var covered = f.indexAt(f.width / 2, f.contentY + f.height - coveredHeight)
@@ -231,6 +232,11 @@ Item {
         showIndex(Math.max.apply(null, rows))
         showIndex(Math.min.apply(null, rows))
         pointOut(found)
+    }
+
+    function revisitShown() {
+        if (view.visible && Qt.application.state === Qt.ApplicationActive)
+            dir.revisit()
     }
 
     function fitGridRows() {
@@ -487,8 +493,12 @@ Item {
         }
         var text = ServerWarning.level(errorKind)
                    ? ServerWarning.hint(errorKind, dir.locationName)
-                   : ErrorText.message(errorKind, { "location": dir.locationName, "item": dir.title, "open": true, "relists": App.isRemote(uri) })
+                   : ErrorText.message(outdated(errorKind) ? "AppUpdated" : errorKind, { "location": dir.locationName, "item": dir.title, "open": true, "relists": App.isRemote(uri) })
         return detailsShown ? text + "\n\n" + dir.errorMessage : text
+    }
+
+    function outdated(errorKind) {
+        return Bridge.outdated && errorKind === "BridgeUnavailable"
     }
 
     function placeholderButtons(kind, errorKind) {
@@ -497,7 +507,7 @@ Item {
         var buttons = []
         if (ServerWarning.level(errorKind))
             buttons.push({ "text": ServerWarning.fixText(errorKind), "action": "account", "primary": true })
-        else
+        else if (!outdated(errorKind))
             //% "Retry"
             buttons.push({ "text": qsTrId("lautta-dir-retry"), "action": "retry" })
         //% "Details"
@@ -597,7 +607,12 @@ Item {
     Connections {
         target: Transfers
         onLanded: view.landed(JSON.parse(urisJson), true)
-        onFinished: if (view.visible && Qt.application.state === Qt.ApplicationActive) dir.revisit()
+        onFinished: view.revisitShown()
+    }
+
+    Connections {
+        target: Operations
+        onRemoved: view.revisitShown()
     }
 
     ViewerPrefetch { id: prefetch }

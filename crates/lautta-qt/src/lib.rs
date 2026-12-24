@@ -23,6 +23,7 @@ pub mod home;
 pub mod icons;
 pub mod json;
 pub mod operations;
+mod rows;
 pub mod runtime;
 pub mod scan;
 pub mod search;

@@ -152,11 +152,10 @@ impl Recents {
     }
 
     pub fn remove(&self, id: i64) -> Result<bool> {
-        Ok(self
-            .db
-            .lock()
-            .execute("DELETE FROM recents WHERE id = ?1", [id])?
-            > 0)
+        Ok(self.db.lock().execute(
+            "DELETE FROM recents WHERE uri = (SELECT uri FROM recents WHERE id = ?1)",
+            [id],
+        )? > 0)
     }
 
     pub fn clear(&self) -> Result<usize> {

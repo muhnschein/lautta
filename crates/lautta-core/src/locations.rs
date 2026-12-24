@@ -843,6 +843,7 @@ mod tests {
         let words = VolumeWords {
             card: "Muistikortti".into(),
             usb: "USB-asema".into(),
+            any: "Muistikortti tai USB-asema".into(),
         };
         e.reg.set_volume_words(words.clone());
         assert!(rx.has_changed().unwrap());

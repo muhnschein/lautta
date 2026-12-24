@@ -1769,8 +1769,9 @@
         <translation>Gần đây đang tắt</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tệp bạn mở, sửa hoặc truyền sẽ hiện ở đây</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tệp bạn mở sẽ hiện ở đây</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2819,6 +2820,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Đang chuẩn bị</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta đã được cập nhật. Hãy đóng rồi mở lại.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Điện thoại không đọc được ổ này.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Thẻ nhớ hoặc ổ USB</translation>
     </message>
 </context>
 </TS>

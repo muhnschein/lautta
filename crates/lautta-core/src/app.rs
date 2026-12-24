@@ -3,6 +3,7 @@
 use crate::app_trash::LocalTrasher;
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
 use crate::db::Db;
+use crate::departures::Departures;
 use crate::dircache::DirCache;
 use crate::entry::Entry;
 use crate::error::{Error, ErrorKind, Result};
@@ -84,6 +85,7 @@ pub struct Core {
     pub favourites: Favourites,
     pub recents: Recents,
     pub recent_searches: RecentSearches,
+    pub departures: Departures,
     pub location_prefs: LocationPrefsStore,
     pub home_layout: HomeLayout,
     pub working_copies: WorkingCopies,
@@ -111,11 +113,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct FollowChanges {
     favourites: Favourites,
     recents: Recents,
+    departures: Departures,
     locations: LocationRegistry,
 }
 
 impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
+        self.departures.tell(from, Some(to));
         if from.parent() != to.parent() {
             let _ = self.favourites.on_moved(from, to);
             let _ = self.recents.on_moved(from, to);
@@ -123,6 +127,7 @@ impl MoveListener for FollowChanges {
     }
 
     fn deleted(&self, uri: &Uri) {
+        self.departures.tell(uri, None);
         if self.locations.to_local_path(uri).is_none() {
             let _ = self.recents.forget(uri);
         }
@@ -166,9 +171,11 @@ impl Core {
         if let Err(e) = recents.drop_archives() {
             log::warn!("recents inside archives stay: {e}");
         }
+        let departures = Departures::default();
         deps.moves = Some(Arc::new(FollowChanges {
             favourites: Favourites::new(db.clone()),
             recents: recents.clone(),
+            departures: departures.clone(),
             locations: locations.clone(),
         }));
         let (archive_parts, requests) =
@@ -198,6 +205,7 @@ impl Core {
             dircache: DirCache::new(db.clone(), DIRCACHE_ENTRIES)?,
             favourites: Favourites::new(db.clone()),
             recents,
+            departures,
             recent_searches: RecentSearches::new(db.clone()),
             location_prefs: LocationPrefsStore::new(db.clone()),
             home_layout: HomeLayout::new(db.clone()),
@@ -348,6 +356,7 @@ impl Core {
     fn after_move(&self, from: &Uri, to: &Uri) {
         let _ = self.favourites.on_moved(from, to);
         let _ = self.recents.on_moved(from, to);
+        self.departures.tell(from, Some(to));
     }
 
     pub fn deletes_to_trash(&self, uri: &Uri) -> bool {
@@ -547,7 +556,7 @@ fn remote_entries(
             let (status, attention) = match (status, r.attention) {
                 (BridgeStatus::Reconnecting, _) => (LocationStatus::Connecting, None),
                 (BridgeStatus::Unavailable, _) => (LocationStatus::Offline, None),
-                (_, Attention::AuthFailed) => {
+                (_, Attention::AuthFailed) if r.connection != ConnectionState::Connected => {
                     (LocationStatus::NeedsAttention, Some("auth-failed".to_owned()))
                 }
                 (_, Attention::ServerIdentityChanged) => (

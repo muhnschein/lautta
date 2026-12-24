@@ -76,7 +76,9 @@ Page {
                 pageStack.push(Qt.resolvedUrl("../components/home/ServerAttentionPage.qml"), {
                                    "locationId": row.itemId,
                                    "serverName": row.name,
-                                   "attention": row.attention
+                                   "attention": row.attention,
+                                   "folderUri": row.uri,
+                                   "locations": locations
                                })
             else
                 openDirectory(row.uri)
@@ -317,17 +319,18 @@ Page {
                 spacing: Theme.paddingMedium
 
                 Label {
-                    width: parent.width - actionButton.width - parent.spacing
+                    width: parent.width - (actionButton.visible ? actionButton.width + parent.spacing : 0)
                     anchors.verticalCenter: parent.verticalCenter
                     wrapMode: Text.Wrap
                     text: row.kind === "consent"
                           //% "Network locations need your permission"
                           ? qsTrId("lautta-home-consent-needed")
-                          : ErrorText.message("BridgeUnavailable")
+                          : ErrorText.message(Bridge.outdated ? "AppUpdated" : "BridgeUnavailable")
                     font.pixelSize: Theme.fontSizeSmall
                 }
                 Button {
                     id: actionButton
+                    visible: row.kind === "consent" || !Bridge.outdated
                     anchors.verticalCenter: parent.verticalCenter
                     preferredWidth: Theme.buttonWidthSmall
                     text: row.kind === "consent"

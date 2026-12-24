@@ -7,6 +7,7 @@ use lautta_core::app::Core;
 use lautta_core::app_search::{
     section_label, ScopeEvent, SearchGroup, SearchRequest, SearchScope, LOCATION_SCOPE_PREFIX,
 };
+use lautta_core::departures::Departure;
 use lautta_core::fuzzy::Scratch;
 use lautta_core::locations::LocationKind;
 use lautta_core::mime::{self, category_of_name};
@@ -20,6 +21,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(Default)]
 struct Row {
@@ -69,6 +71,7 @@ struct GroupState {
 type Rank = (Relevance, Reverse<i64>, String);
 
 const EXACT_RUNS: usize = 256;
+const DEPARTURES_EVERY: Duration = Duration::from_millis(100);
 
 struct Finished {
     scope: SearchScope,
@@ -138,6 +141,7 @@ pub struct SearchModel {
     recentChanged: qt_signal!(),
 
     start: qt_method!(fn(&mut self) -> bool),
+    forgetFailed: qt_method!(fn(&mut self)),
     cancel: qt_method!(fn(&mut self)),
     clear: qt_method!(fn(&mut self)),
     refreshRecent: qt_method!(fn(&mut self)),
@@ -171,12 +175,16 @@ pub struct SearchModel {
     running_search: Option<(SearchScope, Option<Uri>, SearchRequest, Vec<SearchGroup>)>,
     collected: Vec<(usize, usize, SearchHit)>,
     finished: Option<Finished>,
+    following: Option<tokio::task::AbortHandle>,
 }
 
 impl Drop for SearchModel {
     fn drop(&mut self) {
         if let Some(flag) = &self.cancel_flag {
             flag.store(true, Ordering::Relaxed);
+        }
+        if let Some(following) = &self.following {
+            following.abort();
         }
     }
 }
@@ -449,6 +457,55 @@ impl SearchModel {
         }
     }
 
+    fn follow_departures(&mut self, core: &Core) {
+        if self.following.is_some() {
+            return;
+        }
+        let me = QPointer::from(&*self);
+        let post = queued_callback(move |left: Vec<Departure>| {
+            if let Some(model) = me.as_pinned() {
+                model.borrow_mut().drop_departed(&left);
+            }
+        });
+        let mut departures = core.departures.follow();
+        let following = handle().spawn(async move {
+            while let Some(first) = departures.recv().await {
+                tokio::time::sleep(DEPARTURES_EVERY).await;
+                let mut left = vec![first];
+                while let Ok(more) = departures.try_recv() {
+                    left.push(more);
+                }
+                post(left);
+            }
+        });
+        self.following = Some(following.abort_handle());
+    }
+
+    fn drop_departed(&mut self, left: &[Departure]) {
+        for departure in left {
+            if let Some(to) = departure.renamed_to() {
+                let (from, to) = (departure.from.to_string(), to.to_string());
+                self.replaceUri(from.as_str().into(), to.as_str().into());
+                self.finished = None;
+            }
+        }
+        let gone: HashSet<String> = left.iter().map(|d| d.from.to_string()).collect();
+        let departed = |uri: &str| {
+            gone.contains(uri) || uri.rmatch_indices('/').any(|(end, _)| gone.contains(&uri[..end]))
+        };
+        self.edited |= self.running;
+        if let Some(finished) = &mut self.finished {
+            finished
+                .hits
+                .retain(|(_, _, hit)| !departed(&hit.uri.to_string()));
+        }
+        self.remove_matching(|_, uri| departed(uri));
+    }
+
+    fn forgetFailed(&mut self) {
+        self.finished = self.finished.take().filter(|f| !f.has_failures());
+    }
+
     fn start(&mut self) -> bool {
         let Some(core) = core() else {
             return false;
@@ -459,6 +516,7 @@ impl SearchModel {
         if !request.is_restricted() || (scope == SearchScope::Folder && root.is_none()) {
             return false;
         }
+        self.follow_departures(&core);
         let settings = core.settings();
         if let Some(prior) = self.finished.take() {
             let narrows = prior.narrowed_by(&scope, root.as_ref(), &request);
@@ -646,26 +704,32 @@ impl SearchModel {
 
     fn remove_rows(&mut self, group: usize, uris: &[String]) {
         let gone: std::collections::HashSet<&str> = uris.iter().map(String::as_str).collect();
+        self.remove_matching(|g, uri| g == group && gone.contains(uri));
+    }
+
+    fn remove_matching(&mut self, gone: impl Fn(usize, &str) -> bool) {
         self.collected
-            .retain(|(g, _, hit)| *g != group || !gone.contains(hit.uri.to_string().as_str()));
-        let mut removed = 0u64;
-        let mut i = self.rows.len();
+            .retain(|(g, _, hit)| !gone(*g, &hit.uri.to_string()));
+        let before = self.rows.len();
+        let mut i = before;
         while i > 0 {
             i -= 1;
-            if self.rows[i].group == group && gone.contains(self.rows[i].uri.as_str()) {
+            if gone(self.rows[i].group, &self.rows[i].uri) {
                 self.begin_remove_rows(i as i32, i as i32);
                 let row = self.rows.remove(i);
                 self.end_remove_rows();
                 self.selected.remove(&row.uri);
-                removed += 1;
-                if let Some(n) = self.group_sizes.get_mut(group) {
+                if let Some(n) = self.group_sizes.get_mut(row.group) {
                     *n = n.saturating_sub(1);
+                }
+                if let Some(g) = self.groups.get_mut(row.group) {
+                    g.rows = g.rows.saturating_sub(1);
+                    g.hits = g.hits.saturating_sub(1);
                 }
             }
         }
-        if let Some(g) = self.groups.get_mut(group) {
-            g.rows = self.group_sizes.get(group).copied().unwrap_or(0);
-            g.hits = g.hits.saturating_sub(removed);
+        if self.rows.len() == before {
+            return;
         }
         self.hitCount = self.rows.len() as i32;
         self.publish_groups();
@@ -930,6 +994,10 @@ fn merged(old: Vec<Row>, new: Vec<Row>) -> Vec<Row> {
 }
 
 impl Finished {
+    fn has_failures(&self) -> bool {
+        self.states.iter().any(|g| g.state == "failed" || g.errors > 0)
+    }
+
     fn narrowed_by(&self, scope: &SearchScope, root: Option<&Uri>, request: &SearchRequest) -> bool {
         self.scope == *scope
             && self.root.as_ref() == root
@@ -946,6 +1014,7 @@ mod tests {
     };
     use lautta_core::app_search::{GroupKind, SearchGroup, SearchRoot};
     use lautta_core::app_search::{SearchRequest, SearchScope};
+    use lautta_core::departures::Departure;
     use lautta_core::entry::{Entry, Kind};
     use lautta_core::fuzzy::Scratch;
     use lautta_core::locations::{Location, LocationKind};
@@ -1527,6 +1596,27 @@ mod tests {
     }
 
     #[test]
+    fn files_that_leave_elsewhere_change_nothing_on_screen() {
+        own_process!();
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        model.rows = vec![row("report.txt", 0, "lautta://user-documents/a.txt")];
+        model.groups = vec![group("done", "")];
+        model.group_sizes = vec![1];
+        let left = |uri: &str| Departure {
+            from: Uri::parse(uri).unwrap(),
+            to: None,
+        };
+        model.drop_departed(&[left("lautta://user-documents/b.txt")]);
+        assert_eq!(model.groupsJson.to_string(), "");
+        model.drop_departed(&[left("lautta://user-documents/a.txt")]);
+        assert_ne!(model.groupsJson.to_string(), "");
+        assert!(model.rows.is_empty());
+    }
+
+    #[test]
     fn a_narrowed_result_keeps_the_error_of_its_only_failed_place() {
         own_process!();
         let (_home, core) = with_core();
@@ -1545,6 +1635,25 @@ mod tests {
         prior.states = vec![group("failed", "permission_denied")];
         model.show_narrowed(&core, &prior, &request);
         assert_eq!(model.errorKind.to_string(), "permission_denied");
+    }
+
+    #[test]
+    fn asking_again_drops_only_a_result_with_failures() {
+        own_process!();
+        let mut model = SearchModel::default();
+        let mut some_folders = finished(false);
+        some_folders.states[0].errors = 1;
+        let mut whole_place = finished(false);
+        whole_place.states.push(group("failed", "disconnected"));
+        for (result, kept) in [
+            (finished(false), true),
+            (some_folders, false),
+            (whole_place, false),
+        ] {
+            model.finished = Some(result);
+            model.forgetFailed();
+            assert_eq!(model.finished.is_some(), kept);
+        }
     }
 
     #[test]

@@ -1769,8 +1769,9 @@
         <translation>A legutóbbiak ki vannak kapcsolva</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Az általad megnyitott, szerkesztett vagy átvitt fájlok itt jelennek meg</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Az általad megnyitott fájlok itt jelennek meg</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2819,6 +2820,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Előkészítés</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>A Lautta frissült. Zárd be, és nyisd meg újra.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>A telefon nem tudja olvasni ezt a meghajtót.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Memóriakártya vagy USB-meghajtó</translation>
     </message>
 </context>
 </TS>

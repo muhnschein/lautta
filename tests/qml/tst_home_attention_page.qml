@@ -11,6 +11,18 @@ ApplicationWindow {
 
     ViewerTools { id: tools }
 
+    QtObject {
+        id: servers
+
+        property string cleared
+
+        signal countChanged()
+
+        function serverCleared(id) {
+            return id === cleared
+        }
+    }
+
     function expect(ok, what) {
         if (!ok)
             console.error("FAILED: " + what)
@@ -106,8 +118,27 @@ ApplicationWindow {
         expect(hintOf(warning) === qsTrId("lautta-err-auth-failed").arg("NAS"), "sign-in hint names the server: " + hintOf(warning))
         var buttons = named(warning, "placeholderButton")
         expect(buttons.length === 2 && buttons[0].text === qsTrId("lautta-attention-update")
-               && buttons[1].text === qsTrId("lautta-attention-back"), "update sign-in, then go back")
+               && buttons[1].text === qsTrId("lautta-viewers-retry"), "update sign-in, or try again")
+        page.act("retry")
+        waitForFolder("try again opens the folder")
+    }
+
+    function waitForFolder(what) {
+        waitFor(function () { return pageStack.currentPage.uri === "lautta://nv-account:1/Photos" && !pageStack.busy }, what)
+        expect(pageStack.depth === 2, what + " in place of the warning")
         pageStack.pop(null, PageStackAction.Immediate)
+    }
+
+    function checkMarkGone() {
+        servers.cleared = ""
+        var page = open("auth-failed")
+        servers.countChanged()
+        servers.cleared = "nv-account:2"
+        servers.countChanged()
+        expect(pageStack.currentPage === page, "the warning stays while the server is marked")
+        servers.cleared = "nv-account:1"
+        servers.countChanged()
+        waitForFolder("a new password opens the folder")
     }
 
     Component.onCompleted: {
@@ -115,6 +146,7 @@ ApplicationWindow {
             pageStack.push(blank, {}, PageStackAction.Immediate)
         checkIdentity()
         checkSignIn()
+        checkMarkGone()
         reachedEnd = true
     }
 
@@ -130,6 +162,8 @@ ApplicationWindow {
         ServerAttentionPage {
             locationId: "nv-account:1"
             serverName: "NAS"
+            folderUri: "lautta://nv-account:1/Photos"
+            locations: servers
         }
     }
 }

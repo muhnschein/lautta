@@ -1813,8 +1813,9 @@
         <translation>സമീപകാലം ഓഫാണ്</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>നിങ്ങൾ തുറക്കുന്നതോ തിരുത്തുന്നതോ കൈമാറുന്നതോ ആയ ഫയലുകൾ ഇവിടെ കാണാം</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>നിങ്ങൾ തുറക്കുന്ന ഫയലുകൾ ഇവിടെ കാണാം</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>തയ്യാറാക്കുന്നു</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta പുതുക്കി. അത് അടച്ച് വീണ്ടും തുറക്കുക.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ഫോണിന് ഈ ഡ്രൈവ് വായിക്കാനാകില്ല.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>മെമ്മറി കാർഡ് അല്ലെങ്കിൽ USB ഡ്രൈവ്</translation>
     </message>
 </context>
 </TS>

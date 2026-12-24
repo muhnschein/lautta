@@ -1813,8 +1813,9 @@
         <translation>Τα πρόσφατα είναι ανενεργά</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Τα αρχεία που ανοίγετε, επεξεργάζεστε ή μεταφέρετε εμφανίζονται εδώ</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Τα αρχεία που ανοίγετε εμφανίζονται εδώ</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Προετοιμασία</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Το Lautta ενημερώθηκε. Κλείστε το και ανοίξτε το ξανά.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Το τηλέφωνο δεν μπορεί να διαβάσει αυτή τη μονάδα.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Κάρτα μνήμης ή μονάδα USB</translation>
     </message>
 </context>
 </TS>
