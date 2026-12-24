@@ -9,6 +9,7 @@ ApplicationWindow {
     id: test
     property bool reachedEnd
     property int transferId: 0
+    property int failures: 0
 
     ViewerTools { id: tools }
 
@@ -25,6 +26,10 @@ ApplicationWindow {
     Connections {
         target: Transfers
         onQueued: test.transferId = id
+        onFinished: {
+            if (id === test.transferId && !ok)
+                ++test.failures
+        }
     }
 
     function expect(ok, what) {
@@ -92,9 +97,28 @@ ApplicationWindow {
         Transfers.cancel(test.transferId)
     }
 
+    function checkRetryTap() {
+        var depth = pageStack.depth
+        var link = "lautta://user-documents/tap-retry"
+        test.transferId = 0
+        if (!expect(tools.installLink("nowhere", link), "a link to nothing"))
+            return
+        Transfers.queueCopy(JSON.stringify([link]), "lautta://user-downloads/")
+        if (!waitFor(function () { return test.failures === 1 }, "the copy of a link to nothing to fail"))
+            return
+        if (!tap("retry", test.transferId))
+            return
+        waitFor(function () { return test.failures === 2 }, "the retry to run and to tell its end")
+        waitFor(function () {
+            return !pageStack.busy && pageStack.currentPage.objectName === "transfersPage"
+        }, "Activity to open for a retry")
+        backToStart(depth)
+    }
+
     Component.onCompleted: {
         checkTransfersTap()
         checkConflictTap()
+        checkRetryTap()
         reachedEnd = true
     }
 }

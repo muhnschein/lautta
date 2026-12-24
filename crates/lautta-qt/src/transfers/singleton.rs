@@ -51,7 +51,7 @@ pub struct Transfers {
     cancel: qt_method!(fn(&self, id: i64) -> bool),
     setCancelPending: qt_method!(fn(&self, id: i64, pending: bool) -> bool),
     cancelPending: qt_method!(fn(&self, id: i64) -> bool),
-    retryFailed: qt_method!(fn(&self, id: i64) -> bool),
+    retryFailed: qt_method!(fn(&mut self, id: i64) -> bool),
     moveUp: qt_method!(fn(&self, id: i64) -> bool),
     moveDown: qt_method!(fn(&self, id: i64) -> bool),
     moveToTop: qt_method!(fn(&self, id: i64) -> bool),
@@ -345,7 +345,8 @@ impl Transfers {
         core().is_some_and(|c| c.engine.cancel_pending(id).unwrap_or(false))
     }
 
-    fn retryFailed(&self, id: i64) -> bool {
+    fn retryFailed(&mut self, id: i64) -> bool {
+        self.notified.remove(&id);
         self.report(core().map_or(Ok(()), |c| c.engine.retry_failed(id)))
     }
 
@@ -567,7 +568,7 @@ mod tests {
     fn a_failed_copy_can_be_retried() {
         own_process!();
         let w = world();
-        let t = Transfers::default();
+        let mut t = Transfers::default();
         std::fs::write(w.file("Documents/src/gone.txt"), "x").unwrap();
         let uri = |s: &str| Uri::parse(s).unwrap();
         let id = crate::runtime::handle().block_on(async {
@@ -590,7 +591,10 @@ mod tests {
         w.until(id, TransferState::is_finished);
         assert_eq!(w.state(id), TransferState::Failed);
         std::fs::write(w.file("Documents/src/gone.txt"), "x").unwrap();
+        t.notify_finished(id);
+        assert!(t.notified.contains(&id), "its end is told once");
         assert!(t.retryFailed(id), "the retry is accepted");
+        assert!(!t.notified.contains(&id), "and told again after a retry");
         w.until(id, |s| s == TransferState::Completed);
     }
 
