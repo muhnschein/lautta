@@ -181,6 +181,8 @@ mod tests {
     use super::*;
     use std::future::{pending, ready};
 
+    const HANG_GUARD: Duration = Duration::from_secs(30);
+
     fn request(name: &str) -> Request {
         Request {
             kind: OperationKind::Copy,
@@ -251,17 +253,16 @@ mod tests {
         let (p, _) = world();
         let (a, b) = (begin(&p, "a"), begin(&p, "b"));
         p.cancel(a.id);
-        let early = a.watch(pending::<Result<()>>()).await.unwrap_err();
+        let early = tokio::time::timeout(HANG_GUARD, a.watch(pending::<Result<()>>()));
+        let early = early.await.unwrap().unwrap_err();
         assert_eq!(early.kind, ErrorKind::Canceled, "before it is shown");
         assert_eq!(p.list(), []);
-        let late = b
-            .watch(async {
-                tokio::time::sleep(SHOWN_AFTER * 2).await;
-                p.cancel(b.id);
-                pending::<Result<()>>().await
-            })
-            .await
-            .unwrap_err();
+        let late = b.watch(async {
+            tokio::time::sleep(SHOWN_AFTER * 2).await;
+            p.cancel(b.id);
+            pending::<Result<()>>().await
+        });
+        let late = tokio::time::timeout(HANG_GUARD, late).await.unwrap().unwrap_err();
         assert_eq!(late.kind, ErrorKind::Canceled, "while it is shown");
     }
 }

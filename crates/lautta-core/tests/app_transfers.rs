@@ -8,8 +8,8 @@ use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::OperationKind;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::memory::MemoryProvider;
-use lautta_core::transfer::{TransferState, WaitReason};
-use lautta_core::{ErrorKind, Uri};
+use lautta_core::transfer::{TransferEvent, TransferState, TransferSummary, WaitReason};
+use lautta_core::{Error, ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -353,6 +353,7 @@ async fn a_long_preparation_shows_in_activity_runs_once_and_can_be_cancelled() {
         core.copy_or_move(OperationKind::Copy, album, uri("lautta://user-downloads/"))
             .await
     };
+    let mut events = h.core.engine.subscribe();
     let first = tokio::spawn(paste(h.core.clone()));
     held.reached.await.unwrap();
     assert_eq!(
@@ -365,6 +366,7 @@ async fn a_long_preparation_shows_in_activity_runs_once_and_can_be_cancelled() {
     let row = rows().remove(0);
     let id = row.summary.id;
     assert_eq!(shown_state(&row.summary), "preparing");
+    assert_eq!(events.recv().await.unwrap(), TransferEvent::Changed(id));
     assert_eq!(
         (
             row.group,
@@ -396,8 +398,15 @@ async fn a_delete_on_a_server_is_prepared_once_and_stops_before_anything_is_gone
     let delete = |core: Arc<Core>| async move { core.delete(&[uri("lautta://nv-nas/album")]).await };
     let first = tokio::spawn(delete(h.core.clone()));
     held.reached.await.unwrap();
-    let again = delete(h.core.clone()).await.unwrap();
-    assert_eq!((again.transfer, again.gone.len(), again.error), (None, 0, None));
+    write(&h.root.join("Documents/a.txt"), b"a");
+    let doc = uri("lautta://user-documents/a.txt");
+    let inside = uri("lautta://nv-nas/album/a.jpg");
+    let again = h
+        .core
+        .delete(&[doc.clone(), uri("lautta://nv-nas/album"), inside])
+        .await;
+    let again = again.unwrap();
+    assert_eq!((again.transfer, again.gone, again.error), (None, vec![doc], None));
     wait::eventually("the preparation shows", || !h.core.tasks().is_empty()).await;
     let row = h.core.tasks().remove(0);
     assert_eq!(h.core.task_direction(&row), Direction::Delete);
@@ -425,6 +434,46 @@ async fn a_compress_cancelled_while_its_size_is_read_leaves_nothing() {
     assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
     assert_eq!(h.core.tasks(), []);
     assert_eq!(std::fs::read_dir(h.root.join("Downloads")).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn compress_goes_on_when_the_size_cannot_be_read() {
+    let h = home().await;
+    let nas = nas(&h);
+    nas.fail_next("list", "/album", Error::kind(ErrorKind::ConnectionLost));
+    let (album, dest) = (uri("lautta://nv-nas/album"), uri("lautta://user-downloads/"));
+    let id = h
+        .core
+        .compress(&[album], &dest, "album", ArchiveKind::Zip, None)
+        .await;
+    assert_eq!(h.core.engine.items(id.unwrap()).unwrap()[0].plan.size, None);
+}
+
+#[tokio::test]
+async fn a_single_question_about_a_file_and_a_folder_covers_nothing_more() {
+    let h = home().await;
+    write(&h.root.join("Documents/a"), b"a file");
+    write(&h.root.join("Downloads/a/inside"), b"in a folder");
+    let from = vec![uri("lautta://user-documents/a")];
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Copy, from, uri("lautta://user-downloads/"));
+    let Started::Transfer(id) = started.await.unwrap() else {
+        panic!("small copies start at once")
+    };
+    let asked = |s: &TransferSummary| s.state == TransferState::Waiting(WaitReason::Question);
+    h.core.engine.wait_for(id, asked).await.unwrap();
+    assert_eq!(h.core.question_list(id).unwrap()[0]["more"], false);
+}
+
+#[tokio::test]
+async fn deleting_something_that_is_gone_already_is_no_failure() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"a");
+    let doc = uri("lautta://user-documents/a.txt");
+    let gone = uri("lautta://user-documents/gone.txt");
+    let deleted = h.core.delete(&[doc.clone(), gone.clone()]).await.unwrap();
+    assert_eq!((deleted.gone, deleted.error), (vec![doc, gone], None));
 }
 
 #[tokio::test]

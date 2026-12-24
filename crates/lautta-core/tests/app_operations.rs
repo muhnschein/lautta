@@ -1540,6 +1540,36 @@ async fn an_extract_is_prepared_once_and_cancelled_it_leaves_no_folder() {
     assert!(!nas.exists("/two"));
 }
 
+#[tokio::test]
+async fn a_plan_fits_on_a_server_by_its_free_space_unless_nothing_leaves_its_place() {
+    let h = home().await;
+    let mem = MemoryProvider::default();
+    mem.set_free(1_000);
+    let nas = nas_on(&h, mem);
+    nas.add_dir("/to");
+    nas.add_file("/a.txt", b"a", 1_000);
+    write(&h.root.join("Documents/a.txt"), b"a");
+    let fits = |kind: OperationKind, from: &str, bytes: u64| {
+        let (core, from) = (h.core.clone(), uri(from));
+        async move {
+            let mut plan = core.plan(kind, vec![from], uri("lautta://nas/to")).await.unwrap();
+            plan.totals.bytes = bytes;
+            core.plan_summary(&plan).await.fits
+        }
+    };
+    let phone = "lautta://user-documents/a.txt";
+    assert!(fits(OperationKind::Copy, phone, 1_000).await);
+    assert!(!fits(OperationKind::Copy, phone, 1_001).await);
+    assert!(
+        !fits(OperationKind::Move, phone, 1_001).await,
+        "it leaves the phone"
+    );
+    assert!(
+        fits(OperationKind::Move, "lautta://nas/a.txt", 1_001).await,
+        "it stays there"
+    );
+}
+
 async fn plain_zip(h: &Home) -> Uri {
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
     compressed(

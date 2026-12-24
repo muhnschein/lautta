@@ -110,6 +110,31 @@ async fn move_in(trash: &Trash, path: &Path, uri: &Uri) -> Result<Moved<crate::t
     blocking(move || trash.move_in(&path, &uri)).await
 }
 
+async fn move_now(trash: &Trash, path: &Path, uri: &Uri, out: &mut Outcome) -> Option<Weight> {
+    match move_in(trash, path, uri).await {
+        Ok(Moved::Done(_)) => out.done += 1,
+        Ok(Moved::NeedsCopy(weight)) => match trash.has_room(weight.bytes) {
+            Ok(true) => return Some(weight),
+            Ok(false) => out.too_big.push(uri.clone()),
+            Err(e) => out.failed(uri.clone(), e),
+        },
+        Err(_) if is_gone(path).await => out.vanished(uri),
+        Err(e) => out.failed(uri.clone(), e),
+    }
+    None
+}
+
+async fn copy_now(trash: &Trash, path: PathBuf, uri: Uri, out: &mut Outcome) {
+    let (copying, from, original) = (trash.clone(), path.clone(), uri.clone());
+    let copied = blocking(move || copying.copy_in(&from, &original, &Watch::default())?.finish()).await;
+    match copied {
+        Ok(_) => out.done += 1,
+        Err(e) if e.kind == ErrorKind::NoSpace => out.too_big.push(uri),
+        Err(_) if is_gone(&path).await => out.vanished(&uri),
+        Err(e) => out.failed(uri, e),
+    }
+}
+
 async fn is_gone(path: &Path) -> bool {
     tokio::fs::symlink_metadata(path)
         .await
@@ -217,21 +242,12 @@ impl Core {
     async fn trash_now(&self, items: Vec<Uri>, out: &mut Outcome) {
         let mut to_copy: Vec<(Uri, PathBuf, Weight)> = Vec::new();
         for uri in items {
-            let path = match path_of(&self.locations, &uri) {
-                Ok(path) => path,
-                Err(e) => {
-                    out.failed(uri, e);
-                    continue;
+            match path_of(&self.locations, &uri) {
+                Ok(path) => {
+                    if let Some(weight) = move_now(&self.trash, &path, &uri, out).await {
+                        to_copy.push((uri, path, weight));
+                    }
                 }
-            };
-            match move_in(&self.trash, &path, &uri).await {
-                Ok(Moved::Done(_)) => out.done += 1,
-                Ok(Moved::NeedsCopy(weight)) => match self.trash.has_room(weight.bytes) {
-                    Ok(true) => to_copy.push((uri, path, weight)),
-                    Ok(false) => out.too_big.push(uri),
-                    Err(e) => out.failed(uri, e),
-                },
-                Err(_) if is_gone(&path).await => out.vanished(&uri),
                 Err(e) => out.failed(uri, e),
             }
         }
@@ -244,14 +260,7 @@ impl Core {
             return self.trash_in_background(uris, &sizes, out).await;
         }
         for (uri, path, _) in to_copy {
-            let (trash, from, original) = (self.trash.clone(), path.clone(), uri.clone());
-            let copied = blocking(move || trash.copy_in(&from, &original, &Watch::default())?.finish()).await;
-            match copied {
-                Ok(_) => out.done += 1,
-                Err(e) if e.kind == ErrorKind::NoSpace => out.too_big.push(uri),
-                Err(_) if is_gone(&path).await => out.vanished(&uri),
-                Err(e) => out.failed(uri, e),
-            }
+            copy_now(&self.trash, path, uri, out).await;
         }
     }
 
@@ -312,7 +321,6 @@ impl Core {
         sizes: &HashMap<Uri, u64>,
         out: &mut Outcome,
     ) -> Result<Option<Plan>> {
-        let mut totals = PlanTotals::default();
         let mut plan_items = Vec::with_capacity(items.len());
         let mut listed = self.listed_parents(items).await?;
         for uri in items {
@@ -332,17 +340,11 @@ impl Core {
                 out.vanished(uri);
                 continue;
             };
-            match entry.kind {
-                Kind::Dir => totals.dirs += 1,
-                _ => totals.files += 1,
-            }
-            let size = sizes.get(uri).copied().or(entry.size);
-            totals.bytes += size.unwrap_or(0);
             plan_items.push(PlanItem {
                 dst: uri.clone(),
                 src: uri.clone(),
                 kind: entry.kind,
-                size,
+                size: sizes.get(uri).copied().or(entry.size),
                 mtime_ms: entry.modified_ms(),
                 mode: entry.mode,
                 link_target: None,
@@ -359,8 +361,12 @@ impl Core {
         Ok(Some(Plan {
             kind: OperationKind::Delete,
             destination: first.src.parent().unwrap_or_else(|| first.src.clone()),
+            totals: PlanTotals {
+                files: plan_items.len() as u64,
+                bytes: plan_items.iter().filter_map(|i| i.size).sum(),
+                ..PlanTotals::default()
+            },
             items: plan_items,
-            totals,
             needs_summary: false,
             hold: Default::default(),
         }))
@@ -420,8 +426,7 @@ impl Core {
         let plan = Plan {
             kind: OperationKind::Move,
             totals: PlanTotals {
-                files: u64::from(kind != Kind::Dir),
-                dirs: u64::from(kind == Kind::Dir),
+                files: 1,
                 bytes: weight.bytes,
                 ..PlanTotals::default()
             },
@@ -529,6 +534,66 @@ mod tests {
         fn stored(&self) -> usize {
             std::fs::read_dir(self.trasher.trash.dir()).unwrap().count()
         }
+    }
+
+    #[tokio::test]
+    async fn each_item_that_does_not_reach_the_trash_says_why() {
+        let e = on_another_mount(0);
+        let trash = &e.trasher.trash;
+        let path = |name: &str| e.documents.path().join(name);
+        let uri = |name: &str| Uri::parse(&format!("lautta://user-documents/{name}")).unwrap();
+        std::fs::write(path("a.txt"), b"data").unwrap();
+
+        let mut out = Outcome::default();
+        let weight = move_now(trash, &path("a.txt"), &uri("a.txt"), &mut out).await;
+        assert_eq!(weight.map(|w| w.bytes), Some(4), "still to be copied");
+        assert_eq!(move_now(trash, &path("gone"), &uri("gone"), &mut out).await, None);
+        assert!(out.vanished.is_some() && out.left.is_empty());
+        let own = trash.dir().to_path_buf();
+        std::fs::create_dir_all(&own).unwrap();
+        assert_eq!(move_now(trash, &own, &uri("own"), &mut out).await, None);
+        assert_eq!(out.left, [uri("own")], "there, but it can't go");
+
+        let mut out = Outcome::default();
+        copy_now(
+            &trash.clone().with_free(0, &Arc::default()),
+            path("a.txt"),
+            uri("a.txt"),
+            &mut out,
+        )
+        .await;
+        assert_eq!((&out.too_big[..], out.done), (&[uri("a.txt")][..], 0));
+        copy_now(trash, path("gone"), uri("gone"), &mut out).await;
+        assert!(out.vanished.is_some() && out.left.is_empty());
+        copy_now(trash, own, uri("own"), &mut out).await;
+        assert_eq!(out.left, [uri("own")]);
+        copy_now(trash, path("a.txt"), uri("a.txt"), &mut out).await;
+        assert_eq!((out.done, out.too_big.len()), (1, 1));
+        assert!(!path("a.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn an_item_that_cannot_be_looked_at_is_not_taken_for_gone() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("Documents")).unwrap();
+        std::fs::write(home.path().join("Documents/a.txt"), b"data").unwrap();
+        let paths = AppPaths::new(home.path());
+        let registry = LocationRegistry::with_media_root(paths.clone(), home.path().join("media"));
+        let core = Core::open_with(paths, registry).await.unwrap();
+        let mut out = Outcome::default();
+        let plan = core
+            .trash_plan(&[doc()], &HashMap::new(), &mut out)
+            .await
+            .unwrap();
+        let totals = plan.unwrap().totals;
+        assert_eq!((totals.files, totals.bytes), (1, 4));
+        let long = Uri::root("user-documents").join(&[b'x'; 300]).unwrap();
+        let err = core
+            .trash_plan(&[long], &HashMap::new(), &mut out)
+            .await
+            .unwrap_err();
+        assert_ne!(err.kind, ErrorKind::NotFound);
+        assert!(out.vanished.is_none());
     }
 
     #[tokio::test]

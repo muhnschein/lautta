@@ -48,7 +48,7 @@ impl Trash {
         }
     }
 
-    fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Trash {
+    pub(crate) fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Trash {
         let asked = asked.clone();
         let probe: crate::room::SpaceProbe = Arc::new(move |fd| {
             use std::os::fd::AsRawFd;
@@ -1117,6 +1117,63 @@ fn a_copy_into_the_trash_reports_how_far_it_is() {
     assert!(told.iter().all(|(_, total)| *total == Some(PROJECT_BYTES)));
     let last = told.last().unwrap().0;
     assert!((PROJECT_BYTES - 5..=PROJECT_BYTES).contains(&last), "{told:?}");
+}
+
+#[test]
+fn the_progress_of_a_folder_adds_up_its_files() {
+    let e = env();
+    e.put("Two/a", "one");
+    e.put("Two/b", "two");
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let sink = told.clone();
+    let watch = Watch {
+        progress: Arc::new(move |done, _| sink.lock().unwrap().push(done)),
+        ..Watch::default()
+    };
+    e.sandboxed()
+        .copy_in(&e.loc.join("Two"), &uri("Two"), &watch)
+        .unwrap();
+    assert_eq!(told.lock().unwrap().last(), Some(&6));
+}
+
+#[test]
+fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
+    let e = env();
+    let f = e.put("a.txt", "x");
+    let denied = Trash {
+        rename: |_, _| Err(Error::kind(ErrorKind::PermissionDenied)),
+        ..e.trash.clone()
+    };
+    let moved = denied.move_in(&f, &uri("a.txt")).unwrap_err();
+    assert_eq!(moved.kind, ErrorKind::PermissionDenied);
+    assert!(f.exists());
+    assert!(!e.trash.clone().with_free(0, &Arc::default()).has_room(1).unwrap());
+    let nowhere = Trash::new(f.join("trash"), Db::open_in_memory().unwrap());
+    assert!(nowhere.has_room(1).is_err(), "no folder is not a full disk");
+}
+
+#[test]
+fn another_name_is_tried_only_when_the_first_is_taken() {
+    let tried = |answers: Vec<Result<()>>| {
+        let left = std::cell::RefCell::new(answers.into_iter());
+        let calls = std::cell::Cell::new(0);
+        let put = place_beside(Path::new("/d/a.txt"), false, &|_| {
+            calls.set(calls.get() + 1);
+            left.borrow_mut().next().unwrap_or(Ok(()))
+        });
+        (put.map_err(|e| e.kind), calls.get())
+    };
+    let taken = || Err(Error::kind(ErrorKind::AlreadyExists));
+    let denied = || Err(Error::kind(ErrorKind::PermissionDenied));
+    assert_eq!(tried(vec![denied()]), (Err(ErrorKind::PermissionDenied), 1));
+    assert_eq!(
+        tried(vec![taken(), denied()]),
+        (Err(ErrorKind::PermissionDenied), 2)
+    );
+    assert_eq!(
+        tried(vec![taken(), taken()]),
+        (Ok(PathBuf::from("/d/a 3.txt")), 3)
+    );
 }
 
 #[test]
