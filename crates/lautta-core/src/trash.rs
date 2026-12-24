@@ -57,6 +57,7 @@ pub enum Moved<T> {
 struct Underway {
     partials: HashSet<PathBuf>,
     restoring: HashSet<i64>,
+    leaving: HashSet<PathBuf>,
 }
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
@@ -149,6 +150,9 @@ impl Trash {
     pub fn move_in(&self, path: &Path, original_uri: &Uri) -> Result<Moved<TrashItem>> {
         let st = sys::stat(path, false)?;
         self.guard(path)?;
+        if self.underway().leaving.contains(path) {
+            return Err(being_trashed());
+        }
         self.make_dir()?;
         let weight = weigh(path);
         let item = self.new_item(original_uri, st.is_dir(), weight.bytes);
@@ -179,13 +183,17 @@ impl Trash {
                 "the folder of the item cannot be changed",
             ));
         }
-        let bytes = weigh(path).bytes;
+        let leaving = Leaving::new(self, path)?;
+        let look = look(path)?;
+        let bytes = look.weight.bytes;
         self.ensure_room(bytes)?;
         let partial = Partial::new(self, self.dir.join(unique_name(PARTIAL_PREFIX)));
         copy_tree(path, &partial.path, bytes, watch)?;
+        (self.sync)(&partial.path)?;
         Ok(CopiedIn {
             item: self.new_item(original_uri, st.is_dir(), bytes),
-            from: path.to_owned(),
+            look,
+            leaving,
             partial,
         })
     }
@@ -309,6 +317,7 @@ impl Trash {
         self.room.ensure(into.as_fd(), bytes)?;
         let partial = Partial::new(self, restoring_sibling(&dest));
         copy_tree(&stored, &partial.path, bytes, watch)?;
+        (self.sync)(&partial.path)?;
         Ok(CopiedBack {
             item,
             dest,
@@ -348,26 +357,27 @@ impl Trash {
         self.delete_row(id)
     }
 
-    pub fn empty(&self) -> Result<usize> {
+    pub fn empty(&self, keep: &HashSet<i64>) -> Result<usize> {
         let _turn = self.turn();
-        let removed = self.delete_all(&self.list()?);
+        let removed = self.delete_all(&self.list()?, keep);
         let mut known: HashSet<PathBuf> = self.list()?.iter().map(TrashItem::stored_path).collect();
         known.extend(self.underway().partials.iter().cloned());
         remove_strays(&self.dir, &known)?;
         removed
     }
 
-    pub fn purge_before(&self, cutoff: i64) -> Result<usize> {
+    pub fn purge_before(&self, cutoff: i64, keep: &HashSet<i64>) -> Result<usize> {
         let _turn = self.turn();
         let mut old = self.list()?;
         old.retain(|i| i.trashed_at < cutoff);
-        self.delete_all(&old)
+        self.delete_all(&old, keep)
     }
 
-    fn delete_all(&self, items: &[TrashItem]) -> Result<usize> {
+    fn delete_all(&self, items: &[TrashItem], keep: &HashSet<i64>) -> Result<usize> {
         let mut first_error = None;
         let mut removed = 0;
-        for item in items.iter().filter(|i| !self.is_restoring(i.id)) {
+        let stays = |id: &i64| keep.contains(id) || self.is_restoring(*id);
+        for item in items.iter().filter(|i| !stays(&i.id)) {
             match self.delete_unlocked(item.id) {
                 Ok(()) => removed += 1,
                 Err(e) => {
@@ -379,7 +389,7 @@ impl Trash {
     }
 
     pub fn purge_older_than(&self, days: u32) -> Result<usize> {
-        self.purge_before(now_secs() - i64::from(days) * SECS_PER_DAY)
+        self.purge_before(now_secs() - i64::from(days) * SECS_PER_DAY, &HashSet::new())
     }
 
     pub fn purge_expired(&self) -> Result<usize> {
@@ -412,8 +422,53 @@ impl Trash {
     }
 }
 
-fn being_restored() -> Error {
+pub(crate) fn being_restored() -> Error {
     Error::new(ErrorKind::Locked, "the item is being restored")
+}
+
+fn being_trashed() -> Error {
+    Error::new(ErrorKind::Locked, "the item is being moved to the trash")
+}
+
+#[derive(PartialEq, Eq)]
+struct Look {
+    ino: u64,
+    size: u64,
+    mtime: SystemTime,
+    weight: Weight,
+}
+
+fn look(path: &Path) -> Result<Look> {
+    let st = sys::stat(path, false)?;
+    Ok(Look {
+        ino: st.ino,
+        size: st.size,
+        mtime: st.mtime,
+        weight: weigh(path),
+    })
+}
+
+struct Leaving {
+    trash: Trash,
+    from: PathBuf,
+}
+
+impl Leaving {
+    fn new(trash: &Trash, from: &Path) -> Result<Leaving> {
+        if !trash.underway().leaving.insert(from.to_owned()) {
+            return Err(being_trashed());
+        }
+        Ok(Leaving {
+            trash: trash.clone(),
+            from: from.to_owned(),
+        })
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        self.trash.underway().leaving.remove(&self.from);
+    }
 }
 
 struct Partial {
@@ -463,7 +518,8 @@ impl Drop for Restoring {
 
 pub struct CopiedIn {
     item: TrashItem,
-    from: PathBuf,
+    look: Look,
+    leaving: Leaving,
     partial: Partial,
 }
 
@@ -472,13 +528,19 @@ impl CopiedIn {
         let trash = &self.partial.trash;
         let item = trash.store(self.item, &|to| move_without_replace(&self.partial.path, to))?;
         let stored = item.stored_path();
-        if let Err(e) = (trash.sync)(&stored) {
+        let from = &self.leaving.from;
+        let safe = (trash.sync)(&stored).and_then(|()| {
+            let same = look(from)? == self.look;
+            same.then_some(())
+                .ok_or_else(|| Error::new(ErrorKind::Locked, "the item changed meanwhile"))
+        });
+        if let Err(e) = safe {
             let _turn = trash.turn();
             let _ = remove_tree(&stored);
             let _ = trash.delete_row(item.id);
             return Err(e);
         }
-        remove_tree(&self.from)?;
+        remove_tree(from)?;
         Ok(item)
     }
 }

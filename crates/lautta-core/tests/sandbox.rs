@@ -387,6 +387,9 @@ async fn restoring_an_item_that_is_already_on_its_way_starts_no_second_task() {
     let first = s.core.restore(id).await.unwrap();
     s.core.engine.pause(first.transfer.unwrap()).unwrap();
     assert_eq!(s.core.restore(id).await.unwrap(), first);
+    assert_eq!(s.core.empty_trash().unwrap(), 0, "it still has to come back");
+    assert_eq!(s.core.purge_trash(i64::MAX).unwrap(), 0);
+    assert_eq!(s.core.delete_trashed(id).unwrap_err().kind, ErrorKind::Locked);
     s.core.engine.resume(first.transfer.unwrap()).unwrap();
     completed(&s.core, first.transfer.unwrap()).await;
     assert_eq!(names_in(&s.home.join("Documents")), ["Uni"]);
@@ -500,6 +503,7 @@ async fn home_shows_the_trash_while_it_holds_something_even_when_switched_off() 
     s.core.apply_settings(settings);
     let shown = |rows: &[Row]| rows.iter().any(|r| r.kind == "deleted");
     assert!(shown(&s.core.home_rows().await));
-    s.core.empty_trash().unwrap();
+    let id = s.core.trash.list().unwrap()[0].id;
+    s.core.delete_trashed(id).unwrap();
     assert!(!shown(&s.core.home_rows().await));
 }

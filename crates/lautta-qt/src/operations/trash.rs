@@ -209,7 +209,7 @@ impl TrashModel {
 
     fn remove(&mut self, id: i64) {
         self.run(
-            move |core| core.trash.delete(id),
+            move |core| core.delete_trashed(id),
             move |this, ()| this.removedItem(id),
         );
     }

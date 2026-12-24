@@ -121,8 +121,8 @@ impl Transfers {
 
     fn recompute(&mut self) {
         let Some(core) = core() else { return };
-        let preparing = core.preparations.list().len();
         let list = core.tasks();
+        let preparing = list.iter().filter(|s| is_preparing(s.id)).count();
         let ids: HashSet<i64> = list.iter().map(|s| s.id).collect();
         self.book.retain(&ids);
         self.notified.retain(|id| ids.contains(id));

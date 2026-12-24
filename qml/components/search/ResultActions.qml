@@ -16,6 +16,7 @@ Item {
     property Item moreActionsPage
     readonly property bool selecting: selectionMode
     readonly property QtObject model: chosen
+    property var deleting: ({})
 
     function accessOf(uris) {
         var folder = uris.length > 0 ? App.parentUri(uris[0]) : ""
@@ -26,6 +27,25 @@ Item {
                         && App.canAddTo(folder),
             "inFolder": false
         }
+    }
+
+    function isDone(task) {
+        var summary = Transfers.summaryJson(task)
+        return summary.length > 0 && JSON.parse(summary).state === "completed"
+    }
+
+    function removedBy(task, urisJson) {
+        if (task < 0 || isDone(task))
+            results.forget(urisJson)
+        else
+            deleting[task] = urisJson
+    }
+
+    function taskEnded(task, ok) {
+        var urisJson = deleting[task]
+        delete deleting[task]
+        if (ok && urisJson !== undefined)
+            results.forget(urisJson)
     }
 
     function setSelection(state) {
@@ -191,7 +211,12 @@ Item {
 
     Connections {
         target: Operations
-        onRemoved: actions.results.forget(urisJson)
+        onRemoved: actions.removedBy(transferId, urisJson)
+    }
+
+    Connections {
+        target: Transfers
+        onFinished: actions.taskEnded(id, ok)
     }
 
     DirectoryModel {

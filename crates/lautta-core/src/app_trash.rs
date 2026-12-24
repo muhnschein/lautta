@@ -118,6 +118,7 @@ async fn move_now(trash: &Trash, path: &Path, uri: &Uri, out: &mut Outcome) -> O
             Ok(false) => out.too_big.push(uri.clone()),
             Err(e) => out.failed(uri.clone(), e),
         },
+        Err(e) if e.kind == ErrorKind::Locked => out.left.push(uri.clone()),
         Err(_) if is_gone(path).await => out.vanished(uri),
         Err(e) => out.failed(uri.clone(), e),
     }

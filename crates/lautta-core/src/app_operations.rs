@@ -21,7 +21,7 @@ use crate::room::Room;
 use crate::settings::Settings;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
 use crate::transfer::{Packing, TransferId, TransferOptions};
-use crate::trash::TrashItem;
+use crate::trash::{being_restored, TrashItem};
 use crate::uri::Uri;
 use crate::vpath::display_name;
 use serde::Serialize;
@@ -780,8 +780,10 @@ impl Core {
 
     pub fn purge_trash(&self, now_secs: i64) -> Result<usize> {
         let retention = self.settings().recently_deleted_retention_days;
-        self.trash
-            .purge_before(now_secs.saturating_sub(i64::from(retention) * SECS_PER_DAY))
+        self.trash.purge_before(
+            now_secs.saturating_sub(i64::from(retention) * SECS_PER_DAY),
+            &self.awaited(),
+        )
     }
 
     pub fn tidy_trash(&self, now_secs: i64) -> Result<usize> {
@@ -791,7 +793,22 @@ impl Core {
     }
 
     pub fn empty_trash(&self) -> Result<usize> {
-        self.trash.empty()
+        self.trash.empty(&self.awaited())
+    }
+
+    pub fn delete_trashed(&self, id: i64) -> Result<()> {
+        if self.awaited().contains(&id) {
+            return Err(being_restored());
+        }
+        self.trash.delete(id)
+    }
+
+    fn awaited(&self) -> HashSet<i64> {
+        let tasks = self.engine.list().into_iter();
+        tasks
+            .filter(|t| !t.state.is_finished())
+            .filter_map(|t| t.options.restore)
+            .collect()
     }
 
     pub fn probe_shared(&self, paths: &[PathBuf]) -> Vec<SharedFile> {
