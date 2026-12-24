@@ -193,6 +193,14 @@ ApplicationWindow {
         return find(details, function (x) { return x.text === qsTrId("lautta-xfr-item-retry") && x.visible && x.height > 0 })
     }
 
+    function retryInPulley(details) {
+        var menu = find(details, function (x) { return x._isPullDownMenu === true })
+        menu.active = true
+        var shown = menuItem(details, "lautta-xfr-menu-retry").visible
+        menu.active = false
+        return shown
+    }
+
     function checkACancelledDeleteOffersNoRetry() {
         var depth = pageStack.depth
         var first = askingCopy("tap-first.md")
@@ -210,7 +218,7 @@ ApplicationWindow {
             return find(details, function (x) { return x.text === ErrorText.message("NotCopied", {}) && x.visible }) !== null
         }, "the kept file in the details")
         expect(retryLabel(details) === null, "no Retry below a file of a cancelled delete")
-        expect(!menuItem(details, "lautta-xfr-menu-retry").visible, "no Retry in the pulley of a cancelled delete")
+        expect(!retryInPulley(details), "no Retry in the pulley of a cancelled delete")
         backToStart(depth)
     }
 
@@ -257,6 +265,7 @@ ApplicationWindow {
             label = retryLabel(details)
             return label !== null
         }, "Retry below the kept file")
+        expect(retryInPulley(details), "Retry in the pulley of a failed delete")
         checkAsksBeforeDeleting(id, function () { label.children[0].clicked(null) }, "Retry below the file")
         checkAsksBeforeDeleting(id, function () { menuItem(details, "lautta-xfr-menu-retry").clicked() }, "Retry in the pulley")
         backToStart(depth)
