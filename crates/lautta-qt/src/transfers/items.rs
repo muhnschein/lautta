@@ -670,7 +670,7 @@ mod tests {
         for r in ROLES {
             assert!(d.value(r).is_valid(), "{r}");
         }
-        assert_eq!(ROLES.len(), 13);
+        assert_eq!(ROLES.len(), 14);
     }
 
     #[test]
