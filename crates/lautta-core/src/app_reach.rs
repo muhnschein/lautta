@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 use tokio::sync::watch;
-use tokio::time::Instant;
+use tokio::time::{sleep, Instant};
 
 pub const TRIES_IN_A_ROW: u32 = 5;
 pub const ROW_ENDS_AFTER: Duration = Duration::from_secs(60);
@@ -115,10 +115,10 @@ impl Core {
                 done => return done,
             };
             let _shown = shown.then(|| self.reach.show(uri, kind));
-            if tries == TRIES_IN_A_ROW {
-                std::future::pending::<()>().await;
-            }
             let failed = Instant::now();
+            if tries == TRIES_IN_A_ROW {
+                sleep(ROW_ENDS_AFTER).await;
+            }
             let _ = returns
                 .wait_for(|now| now.get(&uri.location).copied() != seen)
                 .await;
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn what_fails_at_every_return_is_not_asked_forever() {
+    async fn what_fails_at_every_return_is_not_asked_more_until_a_minute_is_over() {
         let (_home, core) = core().await;
         let asked = Asked::of(&core, photo(), u32::MAX, ErrorKind::ConnectionLost);
         for n in 1..TRIES_IN_A_ROW {
@@ -268,7 +268,7 @@ mod tests {
         }
         asked.waits_after(&core, TRIES_IN_A_ROW).await;
         core.server_returned("nv-a");
-        tokio::time::sleep(ROW_ENDS_AFTER).await;
+        tokio::time::sleep(ROW_ENDS_AFTER / 2).await;
         assert_eq!(asked.tries(), TRIES_IN_A_ROW);
         assert_eq!(
             core.out_of_reach(&photo()),
@@ -277,6 +277,24 @@ mod tests {
         );
         asked.task.abort();
         eventually("no longer wanted", || core.out_of_reach(&photo()).is_none()).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_photo_that_failed_often_shows_once_the_server_is_back_for_good() {
+        for back_after in [ROW_ENDS_AFTER / 2, 10 * ROW_ENDS_AFTER] {
+            let (_home, core) = core().await;
+            let works = TRIES_IN_A_ROW + 1;
+            let asked = Asked::of(&core, photo(), works, ErrorKind::ConnectionLost);
+            for n in 1..TRIES_IN_A_ROW {
+                asked.waits_after(&core, n).await;
+                core.server_returned("nv-a");
+            }
+            asked.waits_after(&core, TRIES_IN_A_ROW).await;
+            tokio::time::sleep(back_after).await;
+            assert_eq!(asked.tries(), TRIES_IN_A_ROW, "not asked while it is away");
+            core.server_returned("nv-a");
+            assert_eq!(asked.task.await.unwrap().unwrap(), works);
+        }
     }
 
     #[tokio::test(start_paused = true)]
