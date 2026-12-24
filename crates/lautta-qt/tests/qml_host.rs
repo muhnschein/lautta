@@ -3,9 +3,11 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Mutex;
 
 const FILE_VAR: &str = "LAUTTA_QML_HOST_FILE";
 const PASSED_VAR: &str = "LAUTTA_QML_HOST_PASSED";
+const AT_ONCE: usize = 16;
 
 #[test]
 fn host_qml_tests_pass() {
@@ -29,32 +31,35 @@ fn host_qml_tests_pass() {
     assert!(!files.is_empty());
     let exe = std::env::current_exe().unwrap();
     let marks = tempfile::tempdir().unwrap();
-    let children: Vec<_> = files
-        .iter()
-        .enumerate()
-        .map(|(i, file)| {
-            let passed = marks.path().join(i.to_string());
-            let child = Command::new(&exe)
-                .args([
-                    "--exact",
-                    "host_qml_tests_pass",
-                    "--nocapture",
-                    "--test-threads=1",
-                ])
-                .env(FILE_VAR, file)
-                .env(PASSED_VAR, &passed)
-                .spawn()
-                .unwrap();
-            (file, passed, child)
-        })
-        .collect();
-    let failed: Vec<&String> = children
-        .into_iter()
-        .filter_map(|(file, passed, mut child)| {
-            let ok = child.wait().unwrap().success() && passed.exists();
-            (!ok).then_some(file)
-        })
-        .collect();
+    let waiting = Mutex::new(files.iter().enumerate());
+    let failed = Mutex::new(Vec::new());
+    let run_files = || loop {
+        let next = waiting.lock().unwrap().next();
+        let Some((i, file)) = next else {
+            return;
+        };
+        let passed = marks.path().join(i.to_string());
+        let status = Command::new(&exe)
+            .args([
+                "--exact",
+                "host_qml_tests_pass",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(FILE_VAR, file)
+            .env(PASSED_VAR, &passed)
+            .status()
+            .unwrap();
+        if !status.success() || !passed.exists() {
+            failed.lock().unwrap().push(file);
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..AT_ONCE {
+            s.spawn(run_files);
+        }
+    });
+    let failed = failed.into_inner().unwrap();
     assert!(
         failed.is_empty(),
         "QML host tests failed (see output): {failed:?}"
