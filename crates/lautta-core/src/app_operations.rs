@@ -17,6 +17,7 @@ use crate::ops::names::{
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem, PlanTotals};
 use crate::password::Password;
 use crate::provider::{list_all, Lane};
+use crate::room::Room;
 use crate::settings::Settings;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
 use crate::transfer::{Packing, TransferId, TransferOptions};
@@ -190,6 +191,7 @@ pub struct PlanSummary {
     pub destination_folder: String,
     pub origin: Option<Origin>,
     pub free_bytes: Option<u64>,
+    pub fits: bool,
     pub renames: Vec<RenamePair>,
     pub permissions_supported: bool,
     pub options: StartOptions,
@@ -478,16 +480,33 @@ impl Core {
 
     pub async fn plan_summary(&self, plan: &Plan) -> PlanSummary {
         let dest = &plan.destination;
-        let free_bytes = match self.provider(&dest.location) {
+        let space = match self.provider(&dest.location) {
             Ok(p) => match p.space(&dest.path).await {
-                Ok(s) => Some(s.free),
+                Ok(s) => Some(s),
                 Err(_) => match dest.path.parent() {
-                    Some(up) => p.space(&up).await.ok().map(|s| s.free),
+                    Some(up) => p.space(&up).await.ok(),
                     None => None,
                 },
             },
             Err(_) => None,
         };
+        let on_the_phone = |location: &str| {
+            self.provider(location)
+                .is_ok_and(|p| p.capabilities().has(cap::TRASH))
+        };
+        let stays_put = plan.kind == OperationKind::Move
+            && plan.items.iter().all(|it| {
+                let from = &it.src.location;
+                *from == dest.location || (on_the_phone(from) && on_the_phone(&dest.location))
+            });
+        let fits = stays_put
+            || space.is_none_or(|s| {
+                if on_the_phone(&dest.location) {
+                    Room::default().check(s.free, s.total, plan.totals.bytes).is_ok()
+                } else {
+                    s.free >= plan.totals.bytes
+                }
+            });
         let has_modes = |location: &str| {
             self.provider(location)
                 .is_ok_and(|p| p.capabilities().has(cap::PERMISSIONS))
@@ -519,7 +538,8 @@ impl Core {
             destination_name: self.display_title(dest),
             destination_folder: self.parent_title(dest),
             origin: self.origin(plan, &settings),
-            free_bytes,
+            free_bytes: space.map(|s| s.free),
+            fits,
             renames,
             permissions_supported,
             options: StartOptions::from_settings(&settings),
