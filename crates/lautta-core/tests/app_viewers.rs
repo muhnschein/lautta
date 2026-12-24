@@ -1984,6 +1984,10 @@ async fn while_the_server_is_away_the_last_listing_finds_a_known_tile() {
     let id = tile_id("lautta://nv-nas/p/a.jpg#@7?size=256");
     let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
     assert_eq!(width_of(&tile), 256);
+    let refused = lautta_core::error::Error::kind(ErrorKind::PermissionDenied);
+    h.nas.fail_next("stat", "p/a.jpg", refused);
+    let gone = previews.show(&h.core, &id, PreviewKind::Thumb).await;
+    assert_eq!(gone.unwrap_err().kind, ErrorKind::PermissionDenied);
 }
 
 #[tokio::test]

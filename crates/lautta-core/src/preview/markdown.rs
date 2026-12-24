@@ -1855,6 +1855,14 @@ mod tests {
     }
 
     #[test]
+    fn an_item_without_text_keeps_its_mark() {
+        let html = plain("- a\n-\n- c\n");
+        assert_eq!(html.matches("<li>").count(), 3, "{html}");
+        let html = plain("1. a\n2.\n3. c\n");
+        assert_eq!(numbers(&html), [1, 2, 3], "{html}");
+    }
+
+    #[test]
     fn a_split_numbered_list_with_gaps_has_no_empty_or_repeated_step() {
         let mut split_steps = 0;
         for size in 250..350 {

@@ -58,3 +58,20 @@ impl KeptTiles {
             .find_map(|s| self.get(cache, s, s))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::Kind;
+
+    #[test]
+    fn only_photos_of_servers_have_a_key_of_their_own() {
+        let own_key = |name: &str, local: bool| {
+            let entry = Entry::new(name.as_bytes(), Kind::File);
+            KeptTiles::of(name, &entry, local).key(256) != thumb_key(name, 256, None, None)
+        };
+        assert!(own_key("a.jpg", false));
+        assert!(!own_key("a.jpg", true));
+        assert!(!own_key("a.pdf", false));
+    }
+}

@@ -142,6 +142,10 @@ fn desk_that_ends_just_below_the_sheet_is_not_part_of_the_page() {
     ] {
         assert_close(find_page(&on_a_desk_that_ends(corners, gap)), corners, 0.005);
     }
+    let mut img = on_a_desk_that_ends(straight, 0.1);
+    fill(&mut img, 96..102, 530..542, [60, 55, 50]);
+    fill(&mut img, 378..384, 530..542, [60, 55, 50]);
+    assert_close(find_page(&img), straight, 0.005);
 }
 
 #[test]
