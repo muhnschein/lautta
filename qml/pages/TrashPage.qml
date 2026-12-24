@@ -7,6 +7,7 @@ import "../components"
 import "../components/directory"
 import "../components/directory/GridRows.js" as GridRows
 import "../components/operations"
+import "../components/transfers"
 import "../components/ErrorText.js" as ErrorText
 
 Page {
@@ -92,6 +93,11 @@ Page {
         }
     }
 
+    Connections {
+        target: Transfers
+        onFinished: trash.reload()
+    }
+
     DelegateModel {
         id: dates
 
@@ -170,6 +176,7 @@ Page {
                 left: parent.left
                 right: parent.right
                 bottom: parent.bottom
+                bottomMargin: activityBar.space
             }
             clip: true
 
@@ -209,6 +216,10 @@ Page {
 
             VerticalScrollDecorator { }
         }
+    }
+
+    ActivityBar {
+        id: activityBar
     }
 
     Component {

@@ -147,6 +147,7 @@ ApplicationWindow {
         expect(dialog.weakPassword && password.label === qsTrId("lautta-compress-weak-password"),
                "a guessable password is called weak: " + password.label)
         expect(Qt.colorEqual(labelColour(password), Theme.presenceColor(Theme.PresenceAway)), "in orange")
+        expect(dialog.zipLine === qsTrId("lautta-compress-zip-locked-line"), "a locked zip doesn't open everywhere")
         expect(!dialog.canAccept && !confirm.errorHighlight, "not confirmed yet: no error, no Compress")
         confirm.text = "summer2023"
         expect(!dialog.canAccept && confirm.errorHighlight && confirm.label === qsTrId("lautta-compress-passwords-differ"),

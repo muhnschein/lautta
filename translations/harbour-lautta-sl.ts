@@ -412,12 +412,12 @@
         <translation>Element je v uporabi drugje.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Povezava do %1 je prekinjena. Ponovno poskušanje…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Povezava do %1 je prekinjena. Poskusi znova.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Povezava je prekinjena. Ponovno poskušanje…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Povezava je prekinjena. Poskusi znova.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1472,15 +1472,6 @@
         <source>Further conflicts</source>
         <translation>Nadaljnji konflikti</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Naredi to za preostali %n konflikt</numerusform>
-            <numerusform>Naredi to za preostala %n konflikta</numerusform>
-            <numerusform>Naredi to za preostale %n konflikte</numerusform>
-            <numerusform>Naredi to za preostalih %n konfliktov</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Element »%1« bo izbrisan iz %2. Tega ni mogoče razveljaviti.</translation>
@@ -2333,8 +2324,8 @@
         <translation>Preveri s kontrolnimi vsotami</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Pri premikanju vedno vklopljeno</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Samo med telefonom in kartico SD, tam pri premikanju vedno vklopljeno. Datoteke v strežnikih se preverjajo po velikosti.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2986,6 +2977,31 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Različice se kopirajo za tvojo prijavo.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Ni dovolj prostora za premik %n elementa v Smeti.</numerusform>
+            <numerusform>Ni dovolj prostora za premik %n elementov v Smeti.</numerusform>
+            <numerusform>Ni dovolj prostora za premik %n elementov v Smeti.</numerusform>
+            <numerusform>Ni dovolj prostora za premik %n elementov v Smeti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Oba imata isti datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Z geslom nekateri telefoni in računalniki potrebujejo aplikacijo</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Naredi to za vse nadaljnje konflikte</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Pripravljanje</translation>
     </message>
 </context>
 </TS>

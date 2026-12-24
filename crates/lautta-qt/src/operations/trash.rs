@@ -196,7 +196,10 @@ impl TrashModel {
             let Some(p) = me.as_pinned() else { return };
             p.borrow_mut().busy = false;
             match res {
-                Ok(uri) => p.borrow().restored(id, QString::from(uri.to_string().as_str())),
+                Ok(back) if back.transfer.is_none() => p
+                    .borrow()
+                    .restored(id, QString::from(back.uri.to_string().as_str())),
+                Ok(_) => {}
                 Err(e) => p.borrow().report(&e),
             }
             p.borrow().changed();
@@ -206,7 +209,7 @@ impl TrashModel {
 
     fn remove(&mut self, id: i64) {
         self.run(
-            move |core| core.trash.delete(id),
+            move |core| core.delete_trashed(id),
             move |this, ()| this.removedItem(id),
         );
     }

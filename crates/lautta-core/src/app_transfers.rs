@@ -7,9 +7,11 @@ use crate::date_group::DateGroup;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
 use crate::ops::{Conflict, ConflictChoice, OperationKind};
-use crate::transfer::exec::keep_both_guess;
+use crate::preparing::is_preparing;
+use crate::transfer::exec::{common_algorithm, keep_both_guess};
 use crate::transfer::model::operation_name;
-use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
+use crate::transfer::scheduler::is_bridge_location;
+use crate::transfer::{TransferId, TransferItem, TransferState, TransferSummary, WaitReason};
 use crate::uri::Uri;
 use std::collections::{HashMap, HashSet};
 
@@ -130,7 +132,7 @@ pub fn parse_choice(name: &str) -> Option<ConflictChoice> {
 pub struct QuestionAbout {
     pub name: String,
     pub kind: &'static str,
-    pub open: usize,
+    pub more: bool,
     pub source: String,
     pub destination: String,
     pub source_look: RecentLook,
@@ -144,7 +146,7 @@ pub fn conflict_json(id: TransferId, item: u32, about: &QuestionAbout, c: &Confl
         "item": item,
         "name": about.name,
         "kind": about.kind,
-        "open": about.open,
+        "more": about.more,
         "source": about.source,
         "destination": about.destination,
         "source_look": about.source_look,
@@ -272,6 +274,14 @@ pub fn shown_kind(s: &TransferSummary) -> &'static str {
     }
 }
 
+pub fn shown_state(s: &TransferSummary) -> &'static str {
+    if is_preparing(s.id) {
+        "preparing"
+    } else {
+        state_name(s.state)
+    }
+}
+
 impl TransferRow {
     pub fn kind_name(&self) -> &'static str {
         shown_kind(&self.summary)
@@ -335,11 +345,31 @@ impl Core {
         self.engine.pending_summary()
     }
 
+    pub fn tasks(&self) -> Vec<TransferSummary> {
+        let mut tasks = self.preparations.list();
+        tasks.extend(self.engine.list());
+        tasks
+    }
+
+    pub fn task(&self, id: TransferId) -> Option<TransferSummary> {
+        self.engine
+            .get(id)
+            .or_else(|| self.preparations.list().into_iter().find(|s| s.id == id))
+    }
+
+    pub fn task_direction(&self, s: &TransferSummary) -> Direction {
+        let item = self.engine.first_item(s.id).map(|i| (i.src, i.dst));
+        let (src, dst) = item.unwrap_or_else(|| {
+            let src = self.preparations.source(s.id);
+            (src.unwrap_or_else(|| s.dest.clone()), s.dest.clone())
+        });
+        direction_of(&self.locations, s.kind, &src, &dst)
+    }
+
     pub fn transfer_rows(&self, book: &ProgressBook) -> Vec<TransferRow> {
         let now = crate::org::now_ms();
         let mut rows: Vec<TransferRow> = self
-            .engine
-            .list()
+            .tasks()
             .into_iter()
             .map(|s| self.row_of(book, s, now))
             .collect();
@@ -349,10 +379,7 @@ impl Core {
 
     fn row_of(&self, book: &ProgressBook, s: TransferSummary, now_ms: i64) -> TransferRow {
         let group = group_of(s.state);
-        let direction = match self.engine.first_item(s.id) {
-            Some(i) => direction_of(&self.locations, s.kind, &i.src, &i.dst),
-            None => direction_of(&self.locations, s.kind, &s.dest, &s.dest),
-        };
+        let direction = self.task_direction(&s);
         let questions = if s.state == TransferState::Waiting(WaitReason::Question) {
             self.engine.questions(s.id).map_or(0, |q| q.len())
         } else {
@@ -396,7 +423,8 @@ impl Core {
             .map(|(seq, c)| {
                 let mut about = QuestionAbout {
                     kind,
-                    open: questions.len(),
+                    more: (c.src_is_dir && c.dst_is_dir)
+                        || items.iter().any(|i| i.seq != *seq && !i.state.is_settled()),
                     ..QuestionAbout::default()
                 };
                 if let Some(plan) = items.get(*seq as usize).map(|i| &i.plan) {
@@ -414,6 +442,58 @@ impl Core {
                 conflict_json(id, *seq, &about, c)
             })
             .collect())
+    }
+
+    pub fn error_place(&self, item: &TransferItem, dest: &Uri) -> String {
+        let kind = item.error.as_deref().map(|e| split_error(e).0);
+        let kind = ErrorKind::ALL
+            .into_iter()
+            .find(|k| Some(k.name()) == kind.as_deref());
+        let named = |u: &Uri| self.locations.name(&u.location).unwrap_or_default();
+        let src = self
+            .archive_file(&item.plan.src)
+            .unwrap_or_else(|| item.plan.src.clone());
+        let on_server = |u: &Uri| is_bridge_location(&u.location);
+        let ends = (on_server(&src), on_server(&item.plan.dst));
+        match kind {
+            Some(ErrorKind::LocationGone) if ends == (false, false) => [&src, &item.plan.dst]
+                .into_iter()
+                .find(|u| self.location(&u.location).is_none())
+                .map(|u| {
+                    let name = self.locations.name(&u.location);
+                    name.unwrap_or_else(|| self.locations.volume_words().card)
+                })
+                .unwrap_or_default(),
+            Some(k) if k.is_about_a_server() => match (&item.unreadable, ends) {
+                (Some(blamed), _) => named(blamed),
+                (None, (true, false)) => named(&src),
+                (None, (true, true)) if src.location != item.plan.dst.location => String::new(),
+                _ => named(&item.plan.dst),
+            },
+            Some(ErrorKind::NoSpace) if ends == (true, true) => String::new(),
+            _ => self.display_title(dest),
+        }
+    }
+
+    pub fn checked_by(&self, s: &TransferSummary, from: &Uri) -> &'static str {
+        let stays = s.kind == OperationKind::Move && from.location == s.dest.location;
+        if stays
+            || !matches!(
+                s.kind,
+                OperationKind::Copy | OperationKind::Move | OperationKind::Extract
+            )
+        {
+            return "";
+        }
+        let (Ok(src), Ok(dst)) = (self.provider(&from.location), self.provider(&s.dest.location)) else {
+            return "";
+        };
+        let wanted = s.options.verify_checksums || s.kind == OperationKind::Move;
+        if wanted && common_algorithm(&src.capabilities(), &dst.capabilities()).is_some() {
+            "checksum"
+        } else {
+            "size"
+        }
     }
 
     pub fn answer_question(&self, id: TransferId, item: u32, choice: &str, apply_all: bool) -> Result<()> {
@@ -701,7 +781,7 @@ mod tests {
         let about = QuestionAbout {
             name: "a.txt".into(),
             kind: "move",
-            open: 3,
+            more: true,
             keep_both_name: "a 2.txt".into(),
             ..QuestionAbout::default()
         };
@@ -711,7 +791,7 @@ mod tests {
         assert_eq!(j["name"], "a.txt");
         assert_eq!(j["keep_both_name"], "a 2.txt");
         assert_eq!(j["kind"], "move");
-        assert_eq!(j["open"], 3);
+        assert_eq!(j["more"], true);
         assert_eq!(j["source_look"]["thumbnailSource"], "");
         assert_eq!(j["dst_size"], 4);
         assert!(j["dst_mtime_ms"].is_null());

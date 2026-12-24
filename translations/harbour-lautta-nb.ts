@@ -396,12 +396,12 @@
         <translation>Elementet er åpent et annet sted.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Tilkoblingen til %1 ble brutt. Prøver igjen…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Tilkoblingen til %1 ble brutt. Prøv igjen.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Tilkoblingen ble brutt. Prøver igjen…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Tilkoblingen ble brutt. Prøv igjen.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>Flere konflikter</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Gjør dette for den gjenværende %n konflikten</numerusform>
-            <numerusform>Gjør dette for de gjenværende %n konfliktene</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>«%1» slettes fra %2. Dette kan ikke angres.</translation>
@@ -2231,8 +2224,8 @@
         <translation>Kontroller med sjekksummer</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Alltid på ved flytting</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Bare mellom telefon og SD-kort, der det alltid er på ved flytting. Filer på servere kontrolleres etter størrelse.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2857,29 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versjonene kopieres til rapporten din.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Det er ikke nok plass til å flytte %n element til papirkurven.</numerusform>
+            <numerusform>Det er ikke nok plass til å flytte %n elementer til papirkurven.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Begge har samme dato</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Med passord trenger noen telefoner og datamaskiner en app</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Gjør dette for alle flere konflikter</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Forbereder</translation>
     </message>
 </context>
 </TS>

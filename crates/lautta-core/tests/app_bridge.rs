@@ -5,6 +5,7 @@ mod bridge_support;
 
 use bridge_support::{config, eventually};
 use lautta_core::app::{Core, Started};
+use lautta_core::app_directory::ListEvent;
 use lautta_core::bridge::Level;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::error::ErrorKind;
@@ -12,6 +13,7 @@ use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, 
 use lautta_core::ops::OperationKind;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
+use lautta_core::provider::no_progress;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::Uri;
 use netvfs_bridge_proto::fake::{FakeBridge, InfoValue};
@@ -231,6 +233,41 @@ async fn uploads_follow_the_server_name_rules() {
     assert!(!fake.exists("account:1", b"photos/a:b.txt"));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_typed_name_the_place_does_not_take_is_refused_as_a_name() {
+    let fake = fake_with_files().await;
+    fake.set_capabilities("account:1", &["WindowsNames"], &[], 255);
+    let (home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let photos = Uri::parse("lautta://nv-account:1/photos").unwrap();
+    let photo = photos.join(b"a.jpg").unwrap();
+    let scan = home.path().join("scan.pdf");
+    std::fs::write(&scan, b"%PDF").unwrap();
+    let refused = |r: Result<(), lautta_core::Error>| r.unwrap_err().kind == ErrorKind::InvalidName;
+
+    let made = core.make_folder(&photos, b"Trip 10:30").await;
+    assert!(refused(made.map(|_| ())));
+    assert!(refused(core.rename(&photo, b"Really?.jpg").await.map(|_| ())));
+    let packed = core
+        .compress(
+            std::slice::from_ref(&photo),
+            &photos,
+            "10:30",
+            ArchiveKind::Zip,
+            None,
+        )
+        .await;
+    assert!(refused(packed.map(|_| ())));
+    let saved = core.save_scan(&scan, &photos, "10:30", no_progress()).await;
+    assert!(refused(saved.map(|_| ())));
+
+    for method in ["MakeDir", "Rename", "Upload", "Walk"] {
+        assert!(fake.calls_of(method).is_empty(), "{method} for a refused name");
+    }
+    assert!(core.engine.list().is_empty());
+    core.make_folder(&photos, b"Trip 10.30").await.unwrap();
+}
+
 async fn core_at(
     fake: &FakeBridge,
     level: Level,
@@ -296,6 +333,27 @@ async fn a_conflict_where_items_stay_offers_no_replace() {
     let questions = core.question_list(id).unwrap();
     assert_eq!(questions[0]["add_only"], true);
     assert_eq!(questions[0]["choices"], serde_json::json!(["KeepBoth", "Skip"]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opening_a_folder_waits_only_once_for_a_server_that_does_not_answer() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let photos = Uri::parse("lautta://nv-account:1/photos").unwrap();
+    fake.fail_next("Capabilities", "TimedOut", "no answer");
+    let open = || async {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        core.list_stream(&photos, false, tx).await;
+        loop {
+            match rx.recv().await.expect("a listing always ends") {
+                ListEvent::Done(result) => return result,
+                ListEvent::Batch(_) | ListEvent::Cached { .. } => {}
+            }
+        }
+    };
+    assert_eq!(open().await.unwrap_err().kind, ErrorKind::TimedOut);
+    open().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -490,6 +548,7 @@ async fn server_recents_hide_once_lautta_deletes_them() {
         .delete(&[photo("a.jpg")])
         .await
         .unwrap()
+        .transfer
         .expect("a delete transfer");
     let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
     assert_eq!(done.state, TransferState::Completed);

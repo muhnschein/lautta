@@ -16,7 +16,8 @@ ListItem {
         itemsFailed: 0, itemsSkipped: 0, direction: "local", destName: "", destUri: "", finishedMs: -1, questions: 0, progress: 0
     })
     readonly property bool finished: row.group === "history"
-    readonly property bool hasProgress: row.group === "active" || row.group === "paused"
+    readonly property bool preparing: TransferText.preparing(row)
+    readonly property bool hasProgress: (row.group === "active" && !preparing) || row.group === "paused"
     readonly property var r: ({
         group: row.group, dateGroup: row.dateGroup, kind: row.kind, state: row.state, title: row.title,
         direction: row.direction, waitReason: row.waitReason, bytesDone: row.bytesDone, bytesTotal: row.bytesTotal,
@@ -33,6 +34,10 @@ ListItem {
 
     function cancelLater() {
         var id = row.transferId
+        if (preparing) {
+            Transfers.cancel(id)
+            return
+        }
         if (!Transfers.setCancelPending(id, true))
             return
         //% "Cancelling"
@@ -54,7 +59,7 @@ ListItem {
             MenuItem {
                 //% "Pause"
                 text: qsTrId("lautta-xfr-menu-pause")
-                visible: row.group === "active" || (row.group === "waiting" && row.waitReason !== "question")
+                visible: (row.group === "active" && !item.preparing) || (row.group === "waiting" && row.waitReason !== "question")
                 onClicked: Transfers.pause(row.transferId)
             }
             MenuItem {
@@ -66,7 +71,7 @@ ListItem {
             MenuItem {
                 //% "Move to the top of the queue"
                 text: qsTrId("lautta-xfr-menu-top")
-                visible: !item.finished
+                visible: !item.finished && !item.preparing
                 onClicked: Transfers.moveToTop(row.transferId)
             }
             MenuItem {

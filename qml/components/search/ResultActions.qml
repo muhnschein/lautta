@@ -16,6 +16,7 @@ Item {
     property Item moreActionsPage
     readonly property bool selecting: selectionMode
     readonly property QtObject model: chosen
+    property var deleting: ({})
 
     function accessOf(uris) {
         var folder = uris.length > 0 ? App.parentUri(uris[0]) : ""
@@ -26,6 +27,25 @@ Item {
                         && App.canAddTo(folder),
             "inFolder": false
         }
+    }
+
+    function isDone(task) {
+        var summary = Transfers.summaryJson(task)
+        return summary.length > 0 && JSON.parse(summary).state === "completed"
+    }
+
+    function removedBy(task, urisJson) {
+        if (task < 0 || isDone(task))
+            results.forget(urisJson)
+        else
+            deleting[task] = urisJson
+    }
+
+    function taskEnded(task, ok) {
+        var urisJson = deleting[task]
+        delete deleting[task]
+        if (ok && urisJson !== undefined)
+            results.forget(urisJson)
     }
 
     function setSelection(state) {
@@ -65,13 +85,15 @@ Item {
     function remove(uris, listItem) {
         var action = function () {
             Operations.remove(JSON.stringify(uris))
-            results.forget(JSON.stringify(uris))
-            if (actions.selecting)
-                actions.endSelection()
         }
+        var chosen = selecting && !listItem
         if (Operations.deletesPermanently(JSON.stringify(uris))) {
             var dialog = pageStack.push(Qt.resolvedUrl("../../dialogs/DeleteDialog.qml"), { "uris": uris })
-            dialog.accepted.connect(action)
+            dialog.accepted.connect(function () {
+                action()
+                if (chosen)
+                    actions.endSelection()
+            })
             return
         }
         var timeout = App.setting("remorse_seconds") * 1000
@@ -80,6 +102,8 @@ Item {
         } else {
             settleRemorse()
             remorsePopup.execute(qsTrId("lautta-dir-trashing-many", uris.length), action, timeout)
+            if (chosen)
+                endSelection()
         }
     }
 
@@ -183,6 +207,16 @@ Item {
     Connections {
         target: actions.results
         onSelectionChanged: actions.selectionChanged()
+    }
+
+    Connections {
+        target: Operations
+        onRemoved: actions.removedBy(transferId, urisJson)
+    }
+
+    Connections {
+        target: Transfers
+        onFinished: actions.taskEnded(id, ok)
     }
 
     DirectoryModel {

@@ -80,7 +80,7 @@ Item {
     function testRemovingToTheTrashNamesNoTransfer() {
         Operations.remove(JSON.stringify([root.docs + "one.zip"]))
         check(until(function () { return root.removedWith !== null }), "the zip goes to the Trash")
-        check(root.removedWith.trashed === 1 && root.removedWith.transfer === -1,
+        check(root.removedWith.uris[0] === root.docs + "one.zip" && root.removedWith.transfer === -1,
               "one item trashed at once, no transfer: " + JSON.stringify(root.removedWith))
     }
 
@@ -106,7 +106,7 @@ Item {
         Operations.failed.connect(function (kind, message) { root.failures = root.failures.concat([{ "kind": kind, "message": message }]) })
         Operations.needsSummary.connect(function (id) { root.planId = id })
         Operations.started.connect(function (id) { root.ids = root.ids.concat([id]) })
-        Operations.removed.connect(function (trashed, transfer) { root.removedWith = { "trashed": trashed, "transfer": transfer } })
+        Operations.removed.connect(function (uris, transfer) { root.removedWith = { "uris": JSON.parse(uris), "transfer": transfer } })
         Operations.archiveOpened.connect(function (uri, rootUri) { root.opened = rootUri })
         testCompressingIsATaskLikeAnyOther()
         testACompressThatCannotStartSaysSo()

@@ -767,6 +767,40 @@ async fn an_unlabelled_drive_is_named_by_kind_before_and_after_mounting() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_named_stick_keeps_its_name_once_it_is_mounted_under_its_id() {
+    let (fake, e) = drives_env().await;
+    let stick = || FakeDrive::new("sdb1", "HOLIDAY", "usb", 8).with_uuid("9C33-6BBD");
+    fake.set_drives(vec![stick()]).await;
+    let client = e.core.bridge.clone().unwrap();
+    eventually("the stick", || client.drives().len() == 1).await;
+    let before = volumes(&e.core.home_rows().await);
+    assert_eq!(before[0], volume("HOLIDAY", "unmounted", "sdb1", "vol-9C33-6BBD"));
+
+    let point = e.home.path().join("media/9C33-6BBD");
+    std::fs::create_dir_all(&point).unwrap();
+    let mut mounted = stick();
+    mounted.mount_point = point.as_os_str().as_encoded_bytes().to_vec();
+    fake.set_drives(vec![mounted]).await;
+    e.core.locations.refresh_volumes();
+    eventually("the name", || {
+        e.core
+            .location("vol-9C33-6BBD")
+            .is_some_and(|l| l.name == "HOLIDAY")
+    })
+    .await;
+    let after = volumes(&e.core.home_rows().await);
+    assert_eq!(after[0], volume("HOLIDAY", "ready", "sdb1", "vol-9C33-6BBD"));
+    assert_eq!(
+        e.core.place_of(&uri("lautta://vol-9C33-6BBD/DCIM")),
+        "HOLIDAY › DCIM"
+    );
+
+    fake.set_drives(vec![]).await;
+    eventually("no drives known", || client.drives().is_empty()).await;
+    assert_eq!(e.core.location("vol-9C33-6BBD").unwrap().name, "HOLIDAY");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mounted_drive_opens_and_unmounts() {
     let (fake, e) = drives_env().await;
     let client = e.core.bridge.clone().unwrap();

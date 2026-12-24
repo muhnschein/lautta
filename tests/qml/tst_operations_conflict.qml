@@ -61,8 +61,10 @@ ApplicationWindow {
         expect(d.choice === "Skip" && one(d, "choiceSkip").checked && !one(d, "choiceKeepBoth").checked,
                "choices are exclusive")
         var applyAll = one(d, "applyAll")
-        expect(d.remaining === 9 && applyAll.text === qsTrId("lautta-conflict-apply-all", 9),
-               "apply-all counts the conflicts after this one")
+        expect(d.more && applyAll.text === qsTrId("lautta-conflict-apply-further"),
+               "apply-all is offered while conflicts follow")
+        expect(one(d, "choiceReplaceIfNewer").description === qsTrId("lautta-conflict-src-newer"),
+               "Replace if newer says which one is newer")
     }
 
     function checkTransferConflict(d) {
@@ -75,13 +77,14 @@ ApplicationWindow {
         expect(incoming.look.category === "pdf", "the incoming tile shows its look")
         expect(one(d, "choiceKeepBoth").description === qsTrId("lautta-conflict-keep-both-hint").arg("report 3.pdf"),
                "Keep both names the copy the transfer makes")
-        expect(d.remaining === 0, "no apply-all for the last conflict")
+        expect(!d.more, "no apply-all for the last conflict")
+        expect(one(d, "choiceReplaceIfNewer").description === "", "without dates nothing is said to be newer")
     }
 
-    function checkTransferCount(d) {
-        expect(one(d, "conflictPosition").text === qsTrId("lautta-conflict-position").arg(1).arg(3),
-               "a running transfer's open questions are counted")
-        expect(d.remaining === 2, "apply-all counts a running transfer's other questions")
+    function checkTransferWithMore(d) {
+        expect(one(d, "conflictPosition").text === qsTrId("lautta-conflict-one"),
+               "a running transfer doesn't know how many conflicts follow")
+        expect(d.more, "apply-all is offered while a running transfer has more items")
     }
 
     Component {
@@ -90,7 +93,7 @@ ApplicationWindow {
         ConflictDialog {
             transferId: 4
             item: 1
-            conflict: ({ "name": "a.txt", "kind": "copy", "open": 3, "choices": [ "KeepBoth", "Skip" ] })
+            conflict: ({ "name": "a.txt", "kind": "copy", "more": true, "choices": [ "KeepBoth", "Skip" ] })
         }
     }
 
@@ -101,7 +104,7 @@ ApplicationWindow {
             transferId: 4
             item: 0
             conflict: ({
-                "name": "report.pdf", "kind": "move", "open": 1,
+                "name": "report.pdf", "kind": "move", "more": false,
                 "source": "lautta://user-documents/report.pdf", "destination": "lautta://user-downloads/report.pdf",
                 "source_look": { "category": "pdf", "mimeType": "application/pdf" }, "destination_look": {},
                 "keep_both_name": "report 3.pdf",
@@ -130,7 +133,7 @@ ApplicationWindow {
             Component.onCompleted: {
                 test.checkPlanConflict(this)
                 test.checkTransferConflict(transferConflict.createObject(test))
-                test.checkTransferCount(transferConflicts.createObject(test))
+                test.checkTransferWithMore(transferConflicts.createObject(test))
                 test.reachedEnd = true
             }
         }

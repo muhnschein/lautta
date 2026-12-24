@@ -63,8 +63,8 @@ Item {
     }
 
     Component.onCompleted: {
-        Operations.removed.connect(function(count) {
-            test.trashed = count
+        Operations.removed.connect(function(urisJson) {
+            test.trashed = JSON.parse(urisJson).length
             test.removed = true
         })
         Operations.failed.connect(function(kind) { test.fail("the delete failed: " + kind) })
@@ -94,7 +94,7 @@ Item {
                 if (!test.removed)
                     break
                 if (test.trashed !== 3)
-                    return test.fail("the delete says how many went to the Trash: " + test.trashed)
+                    return test.fail("the delete says what went to the Trash: " + test.trashed)
                 trash.reload()
                 test.next()
                 break

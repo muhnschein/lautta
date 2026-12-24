@@ -381,7 +381,7 @@ async fn delete_to_the_trash_and_restore() {
     write(&h.root.join("Documents/old.txt"), b"old");
     let item = uri("lautta://user-documents/old.txt");
     let transfer = h.core.delete(std::slice::from_ref(&item)).await.unwrap();
-    assert!(transfer.is_none(), "trashed locally, no transfer");
+    assert!(transfer.transfer.is_none(), "trashed locally, no transfer");
     assert!(!h.root.join("Documents/old.txt").exists());
     let rows = h.core.trash.list().unwrap();
     assert_eq!(rows.len(), 1);
@@ -403,6 +403,7 @@ async fn delete_permanently_when_the_trash_is_off() {
         .delete(&[uri("lautta://user-documents/gone")])
         .await
         .unwrap()
+        .transfer
         .expect("a delete transfer");
     let done = h
         .core
@@ -431,6 +432,7 @@ async fn only_this_devices_folders_delete_to_the_trash() {
         .delete(std::slice::from_ref(&card))
         .await
         .unwrap()
+        .transfer
         .expect("a delete transfer");
     let done = h
         .core

@@ -41,13 +41,16 @@ QtObject {
         var doc = "lautta://user-documents/Uni/thesis.odt"
         var down = "lautta://user-downloads/a.txt"
         var server = "lautta://nv-1/srv/photo.jpg"
-        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc, server]))),
+        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc, server]), false)),
              summary(1, "photo.jpg", "", 1), "Operations counts what is lost")
-        same(JSON.parse(Operations.deleteSummary("junk")), summary(0, "", "", 0), "junk is nothing")
+        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc]), true)),
+             summary(1, "thesis.odt", "Documents", 0), "for good, the Trash is passed over")
+        same(DeleteText.trashFull(2), "lautta-delete-trash-full", "why it can't go to Trash")
+        same(JSON.parse(Operations.deleteSummary("junk", false)), summary(0, "", "", 0), "junk is nothing")
         App.setSetting("recently_deleted", JSON.stringify(false))
-        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc, down]))),
+        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc, down]), false)),
              summary(2, "", "", 0), "two places on this device")
-        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc, doc]))),
+        same(JSON.parse(Operations.deleteSummary(JSON.stringify([doc, doc]), false)),
              summary(2, "", "Documents", 0), "one place on this device")
         App.setSetting("recently_deleted", JSON.stringify(true))
         reachedEnd = true

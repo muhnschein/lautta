@@ -409,7 +409,7 @@ impl Core {
             .collect();
         let settings = self.settings();
         let mut device = self.folder_rows("device", &LocationKind::UserFolder, &prefs);
-        if settings.recently_deleted {
+        if settings.recently_deleted || self.trash.holds_something() {
             let mut row = Row::new("device", "deleted");
             row.icon = "image://theme/icon-m-delete".to_owned();
             device.push(row);
@@ -853,7 +853,7 @@ fn unmounted_row(d: &Drive, words: &VolumeWords) -> Row {
     row.name = if d.label.is_empty() {
         words.of(d.kind).to_owned()
     } else {
-        d.mount_name()
+        d.label.clone()
     };
     row.icon = drive_icon(d.kind).to_owned();
     row.total = d.size;

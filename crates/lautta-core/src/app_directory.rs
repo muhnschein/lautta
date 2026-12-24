@@ -102,7 +102,7 @@ impl Core {
             }
         }
         let provider = self.provider(&dir.location)?;
-        provider.known_capabilities().await;
+        provider.reach().await?;
         let (tx, mut rx) = mpsc::channel::<Vec<Entry>>(BATCH_QUEUE);
         let collect = async {
             let mut all = Vec::new();

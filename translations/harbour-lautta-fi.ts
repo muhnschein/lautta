@@ -396,12 +396,12 @@
         <translation>Kohde on auki muualla.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Yhteys sijaintiin %1 katkesi. Yritetään uudelleen…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Yhteys sijaintiin %1 katkesi. Yritä uudelleen.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Yhteys katkesi. Yritetään uudelleen…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Yhteys katkesi. Yritä uudelleen.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>Muut ristiriidat</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Tee näin myös jäljellä olevalle ristiriidalle (%n)</numerusform>
-            <numerusform>Tee näin myös jäljellä oleville ristiriidoille (%n)</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>”%1” poistetaan sijainnista %2. Tätä ei voi perua.</translation>
@@ -2231,8 +2224,8 @@
         <translation>Tarkista tarkistussummilla</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Aina käytössä siirrettäessä</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Vain puhelimen ja SD-kortin välillä, missä se on aina käytössä siirrettäessä. Palvelimilla olevat tiedostot tarkistetaan koon perusteella.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2857,29 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versiot kopioidaan ilmoitustasi varten.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Tila ei riitä %n kohteen siirtämiseen roskakoriin.</numerusform>
+            <numerusform>Tila ei riitä %n kohteen siirtämiseen roskakoriin.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Molemmilla on sama päiväys</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Salasanan kanssa osa puhelimista ja tietokoneista tarvitsee sovelluksen</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Tee näin kaikille seuraaville ristiriidoille</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Valmistellaan</translation>
     </message>
 </context>
 </TS>

@@ -642,6 +642,10 @@ impl Engine {
         self.inner.pump(&mut st);
     }
 
+    pub fn tell_changed(&self, id: TransferId) {
+        self.inner.emit(TransferEvent::Changed(id));
+    }
+
     pub fn is_busy(&self) -> bool {
         self.inner.lock().busy
     }
@@ -718,7 +722,7 @@ impl Inner {
     }
 
     fn write_summary(&self, live: &Live) {
-        self.send(Write::Summary(live.summary()));
+        self.send(Write::Summary(Box::new(live.summary())));
     }
 
     fn next_rev(&self) -> u64 {
@@ -1180,7 +1184,7 @@ impl Inner {
             });
         }
         if due {
-            self.send(Write::Summary(summary));
+            self.send(Write::Summary(Box::new(summary)));
         }
     }
 
@@ -1259,7 +1263,7 @@ impl Inner {
             self.emit(TransferEvent::Changed(id));
             let summary = live.summary();
             if st.throttle.due(id, self.deps.clock.monotonic_ms()) {
-                self.send(Write::Summary(summary));
+                self.send(Write::Summary(Box::new(summary)));
             }
         }
         self.maybe_finish(st, id);
