@@ -5,6 +5,7 @@ use crate::db::Db;
 use crate::error::{ErrorKind, Result};
 use crate::locations::{ConnectionState, Location, LocationKind, LocationRegistry, LocationStatus};
 use crate::provider::Provider;
+use crate::transfer::scheduler::is_bridge_location;
 use crate::transfer::LeftoverKeeper;
 use crate::uri::Uri;
 use async_trait::async_trait;
@@ -44,7 +45,15 @@ impl Cleanup {
 #[async_trait]
 impl LeftoverKeeper for Cleanup {
     async fn keep(&self, part: Uri) {
-        let address = self.locations.get(&part.location).and_then(|l| l.address);
+        let location = self.locations.get(&part.location);
+        let on_a_server = location.as_ref().map_or_else(
+            || is_bridge_location(&part.location),
+            |l| matches!(l.kind, LocationKind::Server { .. }),
+        );
+        if !on_a_server {
+            return;
+        }
+        let address = location.and_then(|l| l.address);
         let (db, requests) = (self.db.clone(), self.requests.clone());
         let saved = tokio::task::spawn_blocking(move || {
             let conn = db.lock();
@@ -145,7 +154,7 @@ async fn retry(core: &Core, part: &Uri, address: Option<&str>, listed: Option<&s
 
 fn reachable(server: &Location, address: Option<&str>, listed: Option<&str>) -> bool {
     matches!(server.kind, LocationKind::Server { .. })
-        && server.address.as_deref() == address
+        && (address.is_none() || server.address.as_deref() == address)
         && server.status == LocationStatus::Ready
         && listed.map_or(server.connection == ConnectionState::Connected, |id| {
             id == server.id
@@ -155,6 +164,32 @@ fn reachable(server: &Location, address: Option<&str>, listed: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_parts_on_servers_are_noted() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("Documents")).unwrap();
+        let locations = LocationRegistry::new(crate::paths::AppPaths::new(home.path()));
+        locations.refresh();
+        let server = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        locations.register(
+            Location::remote("nas", server, "NAS", None),
+            Arc::new(crate::provider::memory::MemoryProvider::default()),
+        );
+        let db = Db::open_in_memory().unwrap();
+        let (cleanup, _requests) = Cleanup::new(db.clone(), locations);
+        for place in ["user-documents", "vol-gone", "nas", "nv-not-known-yet"] {
+            cleanup.keep(Uri::root(place).join(b".f.partial").unwrap()).await;
+        }
+        let noted: Vec<String> = pending(db)
+            .unwrap()
+            .into_iter()
+            .map(|(uri, _)| uri.location)
+            .collect();
+        assert_eq!(noted, ["nas", "nv-not-known-yet"]);
+    }
 
     #[test]
     fn only_a_reachable_server_at_the_original_address_can_clean_up() {
@@ -175,6 +210,10 @@ mod tests {
         assert!(ready(&server, None));
         assert!(!ready(&server, Some("elsewhere")));
         assert!(!reachable(&server, Some("sftp://other.example.org"), None));
+        assert!(
+            reachable(&server, None, None),
+            "noted before the servers were known"
+        );
         server.status = LocationStatus::NeedsAttention;
         assert!(!ready(&server, Some("nas")));
         server.status = LocationStatus::Ready;

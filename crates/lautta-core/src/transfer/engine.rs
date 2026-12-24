@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::clock::{Clock, SystemClock};
-use super::exec::{self, ItemEnv, ItemJob, Outcome};
+use super::exec::{self, ItemEnv, ItemJob, Outcome, ServerCopies};
 use super::model::{ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
 use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
@@ -13,7 +13,7 @@ use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
-use crate::provider::{ProgressSink, Provider, ProviderResolver};
+use crate::provider::{ProgressSink, ProviderResolver};
 use crate::room::Room;
 use crate::uri::Uri;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -187,6 +187,7 @@ struct Inner {
     writer: mpsc::UnboundedSender<Cmd>,
     rt: tokio::runtime::Handle,
     rev: AtomicU64,
+    server_copies: ServerCopies,
 }
 
 #[derive(Clone)]
@@ -312,6 +313,7 @@ impl Engine {
                 state: Mutex::new(state),
                 events,
                 rev: AtomicU64::new(0),
+                server_copies: ServerCopies::default(),
             }),
         }
     }
@@ -920,30 +922,34 @@ impl Inner {
             return;
         }
         for item in items {
-            let Some(temp_name) = item.temp_name.clone() else {
-                continue;
-            };
-            if let Ok(dst) = self.deps.resolver.provider(&item.plan.dst.location) {
-                let job = ItemJob {
-                    plan: item.plan,
-                    temp_name,
-                    fresh: false,
-                    children_planned: false,
-                    placed: false,
-                };
-                self.clean_up(op, &*dst, &job).await;
+            let part = item
+                .temp_name
+                .and_then(|name| exec::part_of(&item.plan.dst, &name));
+            if let Some(part) = part {
+                self.clean_up(part).await;
             }
         }
     }
 
-    async fn clean_up(&self, op: OperationKind, dst: &dyn Provider, job: &ItemJob) {
-        let removed = exec::cleanup_temp(dst, job).await;
-        if removed || op != OperationKind::Compress {
-            return;
-        }
-        let part = job.plan.dst.parent().and_then(|d| d.join(&job.temp_name).ok());
-        if let (Some(leftovers), Some(part)) = (&self.deps.leftovers, part) {
+    async fn clean_up(&self, part: Uri) {
+        self.server_copies.ended(&part).await;
+        let removed = match self.deps.resolver.provider(&part.location) {
+            Ok(dst) => exec::remove_part(&*dst, &part).await,
+            Err(_) => false,
+        };
+        if let (false, Some(leftovers)) = (removed, &self.deps.leftovers) {
             leftovers.keep(part).await;
+        }
+    }
+
+    fn renew_temp_name(&self, pick: ItemRef) {
+        let mut st = self.lock();
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize).filter(|i| !i.placed) {
+            let name = item.plan.dst.name().unwrap_or(b"item");
+            item.temp_name = Some(exec::own_temp_name(name));
         }
     }
 
@@ -1635,6 +1641,7 @@ impl Inner {
             progress,
             commit,
             placed: mark_placed,
+            server_copies: self.server_copies.clone(),
         };
         Some(Prepared {
             env,
@@ -1671,8 +1678,11 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
                 attempt += 1;
             }
             Next::Fail(e) => {
-                if e.kind != ErrorKind::AlreadyExists {
-                    inner.clean_up(env.op, &*env.dst, &job).await;
+                if e.kind != ErrorKind::AlreadyExists && env.op != OperationKind::Delete {
+                    if let Some(part) = exec::part_of(&job.plan.dst, &job.temp_name) {
+                        inner.clean_up(part).await;
+                    }
+                    inner.renew_temp_name(pick);
                 }
                 inner.note_unreadable(pick, &e);
                 inner.settle(pick, ItemState::Failed, Some(e.to_string()));

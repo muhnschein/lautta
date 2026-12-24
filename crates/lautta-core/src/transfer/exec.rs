@@ -2,11 +2,12 @@
 
 use super::conflict::{build_conflict, decide, Decision, WriteMode};
 use super::model::TransferOptions;
+use super::scheduler::is_bridge_location;
 use super::Trasher;
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
-use crate::ops::{Conflict, OperationKind, PlanItem};
+use crate::ops::{Conflict, ConflictChoice, OperationKind, PlanItem};
 use crate::provider::{
     list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ProviderResolver,
     ReadOptions, RenameMode, WriteOptions,
@@ -15,12 +16,15 @@ use crate::room::Room;
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::hash_map::RandomState;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
+use std::future::Future;
 use std::hash::BuildHasher;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use tokio::sync::watch;
 
 const MAX_TEMP_STEM: usize = 200;
 
@@ -38,6 +42,39 @@ pub struct ItemEnv {
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
     pub placed: Arc<dyn Fn(Option<i64>) + Send + Sync>,
+    pub server_copies: ServerCopies,
+}
+
+#[derive(Clone, Default)]
+pub struct ServerCopies {
+    running: Arc<Mutex<HashMap<Uri, watch::Receiver<()>>>>,
+}
+
+impl ServerCopies {
+    fn lock(&self) -> MutexGuard<'_, HashMap<Uri, watch::Receiver<()>>> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn run(&self, to: Uri, copy: impl Future<Output = Result<()>> + Send + 'static) -> Result<()> {
+        let (running, ended) = watch::channel(());
+        self.lock().insert(to.clone(), ended);
+        let copies = self.clone();
+        tokio::spawn(async move {
+            let copied = copy.await;
+            copies.lock().remove(&to);
+            drop(running);
+            copied
+        })
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+    }
+
+    pub async fn ended(&self, to: &Uri) {
+        let running = self.lock().get(to).cloned();
+        if let Some(mut running) = running {
+            let _ = running.changed().await;
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -185,11 +222,20 @@ pub(super) fn temp_path(dst: &Uri, temp_name: &[u8]) -> Result<VPath> {
         .join(temp_name)
 }
 
+pub fn part_of(dst: &Uri, temp_name: &[u8]) -> Option<Uri> {
+    let path = temp_path(dst, temp_name).ok()?;
+    Some(Uri::new(dst.location.clone(), path))
+}
+
 pub async fn cleanup_temp(dst: &dyn Provider, job: &ItemJob) -> bool {
-    let Ok(p) = temp_path(&job.plan.dst, &job.temp_name) else {
-        return true;
-    };
-    match remove_if_exists(dst, &p).await {
+    match part_of(&job.plan.dst, &job.temp_name) {
+        Some(part) => remove_part(dst, &part).await,
+        None => true,
+    }
+}
+
+pub async fn remove_part(dst: &dyn Provider, part: &Uri) -> bool {
+    match remove_if_exists(dst, &part.path).await {
         Ok(()) => true,
         Err(e) => {
             log::debug!("could not remove temporary: {e}");
@@ -203,9 +249,54 @@ async fn same_file(env: &ItemEnv, plan: &PlanItem) -> bool {
     src.is_some() && src == env.dst.file_id(&plan.dst.path).await
 }
 
-async fn remove_moved_source(env: &ItemEnv, plan: &PlanItem) -> Result<()> {
+async fn remove_moved_source(env: &ItemEnv, job: &ItemJob) -> Result<()> {
+    let plan = &job.plan;
     env.dst.sync(&plan.dst.path).await?;
-    remove_if_exists(&*env.src, &plan.src.path).await
+    if !may_be_one_file_seen_twice(env, plan).await {
+        return remove_if_exists(&*env.src, &plan.src.path).await;
+    }
+    let aside = temp_path(&plan.src, &set_aside_name(&job.temp_name))?;
+    let (src, dst) = (env.src.clone(), env.dst.clone());
+    let (from, to) = (plan.src.path.clone(), plan.dst.path.clone());
+    tokio::spawn(async move { remove_unless_it_is_the_target(&*src, &from, &aside, &*dst, &to).await })
+        .await
+        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+}
+
+async fn may_be_one_file_seen_twice(env: &ItemEnv, plan: &PlanItem) -> bool {
+    let replaces = matches!(
+        plan.resolution.or(env.options.resolve_all),
+        Some(ConflictChoice::Replace | ConflictChoice::ReplaceIfNewer)
+    );
+    replaces
+        && env.src.file_id(&plan.src.path).await.is_none()
+        && env.dst.file_id(&plan.dst.path).await.is_none()
+}
+
+fn set_aside_name(temp_name: &[u8]) -> Vec<u8> {
+    let stem = temp_name.strip_suffix(b".partial").unwrap_or(temp_name);
+    [stem, b".moved"].concat()
+}
+
+async fn remove_unless_it_is_the_target(
+    src: &dyn Provider,
+    from: &VPath,
+    aside: &VPath,
+    dst: &dyn Provider,
+    to: &VPath,
+) -> Result<()> {
+    match src.rename(from, aside, RenameMode::NoReplace).await {
+        Err(e) if e.kind != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    match stat_opt(dst, to).await {
+        Ok(Some(_)) => remove_if_exists(src, aside).await,
+        Ok(None) => src.rename(aside, from, RenameMode::NoReplace).await,
+        Err(e) => {
+            let _ = src.rename(aside, from, RenameMode::NoReplace).await;
+            Err(e)
+        }
+    }
 }
 
 async fn still_the_file_that_was_placed(env: &ItemEnv, plan: &PlanItem) -> Result<()> {
@@ -224,7 +315,7 @@ async fn run_file(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     if job.placed && moves_source(env, plan) {
         still_the_file_that_was_placed(env, plan).await?;
-        remove_moved_source(env, plan).await?;
+        remove_moved_source(env, job).await?;
         return Ok(Outcome::Done);
     }
     let can_resume = env.dst.capabilities().has(cap::RESUME_UPLOAD);
@@ -322,8 +413,10 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     };
     let total = src_entry.size;
     if server_copies {
+        let part = Uri::new(plan.dst.location.clone(), write_path.clone());
+        env.server_copies.ended(&part).await;
         remove_if_exists(&*env.dst, &write_path).await?;
-        server_copy_to(env, plan, &write_path).await?;
+        server_copy_to(env, plan, part).await?;
     } else {
         let partial_is_ours =
             !job.fresh && plan.size == src_entry.size && plan.mtime_ms == src_entry.modified_ms();
@@ -333,23 +426,24 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     finish_placement(env, job, &write_path, total, mode, temp_used, &src_entry).await?;
     if moves_source(env, plan) {
         (env.placed)(src_entry.modified_ms());
-        remove_moved_source(env, plan).await?;
+        remove_moved_source(env, job).await?;
     }
     Ok(())
 }
 
-async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, write_path: &VPath) -> Result<()> {
-    env.dst
-        .server_copy(
-            &plan.src.path,
-            write_path,
-            CopyOptions {
-                replace: false,
-                preserve_mtime: env.options.preserve_mtime,
-            },
-            env.progress.clone(),
-        )
-        .await
+async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, part: Uri) -> Result<()> {
+    let (dst, from, to) = (env.dst.clone(), plan.src.path.clone(), part.path.clone());
+    let opts = CopyOptions {
+        replace: false,
+        preserve_mtime: env.options.preserve_mtime,
+    };
+    let progress = env.progress.clone();
+    let copy = async move { dst.server_copy(&from, &to, opts, progress).await };
+    if is_bridge_location(&part.location) {
+        env.server_copies.run(part, copy).await
+    } else {
+        copy.await
+    }
 }
 
 async fn committed_offset(
@@ -903,7 +997,6 @@ pub async fn remove_tree(p: &dyn Provider, root: &VPath, is_dir: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{ConflictChoice, PlanItem};
     use crate::provider::memory::MemoryProvider;
     use crate::provider::no_progress;
 
@@ -953,6 +1046,7 @@ mod tests {
             progress: no_progress(),
             commit: Arc::new(|_| true),
             placed: Arc::new(|_| {}),
+            server_copies: ServerCopies::default(),
         }
     }
 
@@ -1057,6 +1151,62 @@ mod tests {
             ErrorKind::PermissionDenied
         );
         assert!(p.exists("f"));
+    }
+
+    async fn finish_set_aside(p: &MemoryProvider) -> Result<()> {
+        remove_unless_it_is_the_target(p, &vp("a/f"), &vp("a/.f.moved"), p, &vp("b/f")).await
+    }
+
+    #[tokio::test]
+    async fn a_source_set_aside_before_the_app_closed_is_removed_or_put_back_afterwards() {
+        for (there, left) in [(true, "b/f"), (false, "a/f")] {
+            let p = MemoryProvider::default();
+            p.add_dir("a");
+            p.add_dir("b");
+            p.add_file("a/.f.moved", b"x", 1);
+            if there {
+                p.add_file("b/f", b"x", 1);
+            }
+            finish_set_aside(&p).await.unwrap();
+            let files: Vec<String> = p.paths().into_iter().filter(|f| f.contains('/')).collect();
+            assert_eq!(files, [left]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_source_set_aside_comes_back_when_nobody_can_say_whether_the_target_is_there() {
+        let p = MemoryProvider::default();
+        p.add_file("a/f", b"x", 1);
+        p.add_file("b/f", b"x", 1);
+        p.fail_next("stat", "b/f", Error::kind(ErrorKind::ConnectionLost));
+        assert_eq!(
+            finish_set_aside(&p).await.unwrap_err().kind,
+            ErrorKind::ConnectionLost
+        );
+        assert_eq!(p.paths(), ["a", "a/f", "b", "b/f"]);
+    }
+
+    #[tokio::test]
+    async fn a_source_that_cannot_be_set_aside_stays_and_says_so() {
+        let p = MemoryProvider::default();
+        p.add_file("a/f", b"x", 1);
+        p.add_file("b/f", b"x", 1);
+        p.fail_next("rename", "a/f", Error::kind(ErrorKind::PermissionDenied));
+        assert_eq!(
+            finish_set_aside(&p).await.unwrap_err().kind,
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(p.paths(), ["a", "a/f", "b", "b/f"]);
+    }
+
+    #[test]
+    fn a_source_is_set_aside_under_a_name_no_cleanup_removes() {
+        let part = temp_name_for(b"f", 1, 0);
+        let aside = String::from_utf8(set_aside_name(&part)).unwrap();
+        assert!(
+            aside.starts_with(".f.lautta-") && aside.ends_with(".moved"),
+            "{aside}"
+        );
     }
 
     #[tokio::test]
@@ -1456,6 +1606,7 @@ mod tests {
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
             placed: Arc::new(|_| {}),
+            server_copies: ServerCopies::default(),
         };
         let out = run_item(&e, &job(item("a", "b", Kind::File, 9 << 20))).await;
         assert_eq!(out.unwrap(), Outcome::Done);

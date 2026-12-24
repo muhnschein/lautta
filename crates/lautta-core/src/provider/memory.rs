@@ -822,6 +822,7 @@ impl Provider for MemoryProvider {
         if !self.caps.has(cap::SERVER_COPY) {
             return Err(Error::kind(ErrorKind::Unsupported));
         }
+        self.held("server_copy", from).await;
         let mut st = self.lock();
         let node = st
             .nodes
