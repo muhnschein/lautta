@@ -357,6 +357,8 @@ enum View {
     Viewer(Option<(i32, i32)>),
 }
 
+const NO_SIZE: (i32, i32) = (i32::MIN, i32::MIN);
+
 pub(crate) struct Reply(*mut c_void);
 
 unsafe impl Send for Reply {}
@@ -370,8 +372,8 @@ impl Reply {
         let (data, len) = (bytes.as_ptr(), bytes.len());
         let orientation = i32::from(orientation);
         let (viewer, (ew, eh)) = match view {
-            View::Tile => (false, (-1, -1)),
-            View::Viewer(exact) => (true, exact.unwrap_or((-1, -1))),
+            View::Tile => (false, NO_SIZE),
+            View::Viewer(exact) => (true, exact.unwrap_or(NO_SIZE)),
         };
         unsafe {
             cpp!([handle as "void*", data as "const char*", len as "size_t", w as "int", h as "int",
