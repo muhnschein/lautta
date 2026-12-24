@@ -2998,6 +2998,125 @@ async fn a_copy_out_of_an_archive_in_an_archive_goes_on_after_the_next_start() {
     }
 }
 
+async fn copied_out_of_nested_archives_once_every_page_is_left(
+    h: &Home,
+    mem: &Arc<MemoryProvider>,
+    outermost: &str,
+    password: Option<Password>,
+    depth: usize,
+) -> TransferId {
+    let (mut id, hold) = h.core.open_archive(&uri(outermost), password).await.unwrap();
+    let mut pages = vec![hold];
+    for _ in 1..depth {
+        let next = uri(&format!("lautta://{id}/inner.zip"));
+        let (inner, hold) = h.core.open_archive(&next, None).await.unwrap();
+        pages.push(hold);
+        id = inner;
+    }
+    let clipboard = h.core.hold_archive(&id);
+    let changed = h.core.locations.subscribe();
+    let outer = Uri::parse(&h.core.location(&id).unwrap().url.unwrap())
+        .unwrap()
+        .location;
+    drop(pages);
+    until_closed(h, &outer, changed).await;
+
+    mem.add_dir("out");
+    let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{id}/{n}")));
+    let out = uri("lautta://nas/out/");
+    let copying = h.core.copy_or_move(OperationKind::Copy, sources.to_vec(), out);
+    let Started::Transfer(copy) = copying.await.unwrap() else {
+        panic!("small copies start at once");
+    };
+    drop(clipboard);
+    copy
+}
+
+async fn nested_zips(h: &Home, mem: &MemoryProvider, depth: usize) -> Vec<u8> {
+    zip_on_the_nas(h, mem, "outer.zip", &[("a.txt", b"a"), ("b.txt", b"b")], 1_000).await;
+    for _ in 1..depth {
+        let inner = mem.read_file("outer.zip").unwrap();
+        zip_on_the_nas(h, mem, "outer.zip", &[("inner.zip", &inner)], 1_000).await;
+    }
+    mem.read_file("outer.zip").unwrap()
+}
+
+#[tokio::test]
+async fn a_copy_pasted_after_leaving_the_archives_around_it_goes_on_after_the_next_start() {
+    for depth in [2, 3] {
+        let h = home().await;
+        let mem = nas(&h);
+        nested_zips(&h, &mem, depth).await;
+        let outermost = "lautta://nas/outer.zip";
+        let uploading = first_upload(&mem);
+        let id =
+            copied_out_of_nested_archives_once_every_page_is_left(&h, &mem, outermost, None, depth).await;
+        let h = closed_and_opened(h, &mem, uploading).await;
+        h.core.start_transfers(true).await.unwrap();
+        let s = ended(&h.core, id).await;
+        let failed: Vec<_> = h
+            .core
+            .engine
+            .items(id)
+            .unwrap()
+            .into_iter()
+            .filter_map(|i| i.error)
+            .collect();
+        assert_eq!(
+            (s.state, s.items_done),
+            (TransferState::Completed, 2),
+            "{depth}: {failed:?}"
+        );
+        assert_eq!(mem.read_file("out/a.txt").unwrap(), b"a");
+        assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
+    }
+}
+
+#[tokio::test]
+async fn a_copy_out_of_an_archive_in_a_locked_one_goes_on_once_that_is_unlocked() {
+    let h = home().await;
+    let mem = nas(&h);
+    let inner = nested_zips(&h, &mem, 1).await;
+    write(&h.root.join("Documents/inner.zip"), &inner);
+    let sources = [uri("lautta://user-documents/inner.zip")];
+    let made = uri("lautta://user-downloads/");
+    let locked = compressed(&h.core, &sources, &made, "locked", ArchiveKind::Zip, pw("pw"));
+    locked.await.unwrap();
+    mem.add_file(
+        "locked.zip",
+        &std::fs::read(h.root.join("Downloads/locked.zip")).unwrap(),
+        0,
+    );
+
+    let zip = uri("lautta://nas/locked.zip");
+    let uploading = first_upload(&mem);
+    let id = copied_out_of_nested_archives_once_every_page_is_left(
+        &h,
+        &mem,
+        "lautta://nas/locked.zip",
+        pw("pw"),
+        2,
+    )
+    .await;
+    let h = closed_and_opened(h, &mem, uploading).await;
+    h.core.start_transfers(true).await.unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
+    let items = h.core.engine.items(id).unwrap().into_iter();
+    let blamed: Vec<_> = items
+        .filter_map(|i| Some((split_error(&i.error?).0.to_owned(), i.unreadable)))
+        .collect();
+    assert!(
+        blamed.contains(&("PasswordRequired".to_owned(), Some(zip.clone()))),
+        "{blamed:?}"
+    );
+
+    let _page = h.core.open_archive(&zip, pw("pw")).await.unwrap();
+    h.core.engine.retry_failed(id).unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    assert_eq!(mem.read_file("out/a.txt").unwrap(), b"a");
+    assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
+}
+
 #[tokio::test]
 async fn an_extract_cut_off_by_closing_lautta_goes_on_after_the_next_start() {
     let h = home().await;

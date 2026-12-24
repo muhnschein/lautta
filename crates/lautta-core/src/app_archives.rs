@@ -20,7 +20,7 @@ use tokio::runtime::Handle;
 #[derive(Default)]
 pub(crate) struct Opened {
     holds: HashMap<String, usize>,
-    stamps: HashMap<String, Option<Stamp>>,
+    sources: HashMap<String, ArchiveSource>,
     waiting: HashSet<String>,
 }
 
@@ -121,7 +121,7 @@ impl OpenArchives {
                 self.with(|m| {
                     if m.holds.get(&id) == Some(&0) {
                         m.holds.remove(&id);
-                        m.stamps.remove(&id);
+                        m.sources.remove(&id);
                         self.locations.unregister(&id);
                     }
                 });
@@ -150,6 +150,7 @@ impl OpenArchives {
     ) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
         let source = self.locations.provider(&uri.location)?;
+        let inside = self.source_of(uri).map(Box::new);
         let now = source.stat(&uri.path, true, Lane::Interactive).await;
         let stamp = now.as_ref().ok().map(Stamp::of);
         if let Some(planned) = planned {
@@ -160,7 +161,7 @@ impl OpenArchives {
         }
         let held = self.hold_if_open(engine, &id);
         if let Some(hold) = &held {
-            if self.with(|m| m.stamps.get(&id) == Some(&stamp)) {
+            if self.with(|m| m.sources.get(&id).is_some_and(|open| open.version == stamp)) {
                 return Ok((id, hold.clone()));
             }
         }
@@ -188,7 +189,13 @@ impl OpenArchives {
             }
         };
         self.with(|m| {
-            m.stamps.insert(id.clone(), stamp);
+            let source = ArchiveSource {
+                location: id.clone(),
+                file: uri.clone(),
+                version: stamp,
+                inside,
+            };
+            m.sources.insert(id.clone(), source);
             self.locations.register(location, Arc::new(provider));
         });
         Ok((id, hold))
@@ -209,28 +216,18 @@ impl OpenArchives {
     }
 
     pub(crate) fn source_of(&self, item: &Uri) -> Option<ArchiveSource> {
-        let place = self.locations.get(&item.location)?;
-        let file = (place.kind == LocationKind::Archive).then_some(place.url)??;
-        let file = Uri::parse(&file).ok()?;
-        Some(ArchiveSource {
-            version: self.with(|m| m.stamps.get(&place.id).cloned()).flatten(),
-            inside: self.source_of(&file).map(Box::new),
-            location: place.id,
-            file,
-        })
+        self.with(|m| m.sources.get(&item.location).cloned())
     }
 }
 
 #[async_trait]
 impl ArchiveOpener for OpenArchives {
     fn is_open(&self, archive: &ArchiveSource) -> bool {
-        let as_planned = |version: &Stamp| {
-            self.with(|m| m.stamps.get(&archive.location).cloned())
-                .flatten()
-                .as_ref()
-                == Some(version)
-        };
-        self.locations.provider(&archive.location).is_ok() && archive.version.as_ref().is_none_or(as_planned)
+        self.with(|m| {
+            m.sources
+                .get(&archive.location)
+                .is_some_and(|open| archive.version.is_none() || open.version == archive.version)
+        })
     }
 
     async fn reopen(&self, engine: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold> {
