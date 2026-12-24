@@ -404,12 +404,12 @@
         <translation>Elementas atvertas kitur.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Ryšys su %1 nutrūko. Bandoma iš naujo…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Ryšys su %1 nutrūko. Bandyk dar kartą.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Ryšys nutrūko. Bandoma iš naujo…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Ryšys nutrūko. Bandyk dar kartą.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1436,6 @@
         <source>Further conflicts</source>
         <translation>Kiti konfliktai</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Taikyti ir likusiam %n konfliktui</numerusform>
-            <numerusform>Taikyti ir likusiems %n konfliktams</numerusform>
-            <numerusform>Taikyti ir likusiems %n konfliktų</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Elementas „%1“ bus ištrintas iš %2. To nebus galima atšaukti.</translation>
@@ -2282,8 +2274,8 @@
         <translation>Tikrinti kontrolinėmis sumomis</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Perkeliant visada įjungta</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Tik tarp telefono ir SD kortelės, ten perkeliant visada įjungta. Failai serveriuose tikrinami pagal dydį.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2925,6 +2917,26 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versijos nukopijuojamos tavo pranešimui.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Nepakanka vietos %n elementui perkelti į šiukšlinę.</numerusform>
+            <numerusform>Nepakanka vietos %n elementams perkelti į šiukšlinę.</numerusform>
+            <numerusform>Nepakanka vietos %n elementų perkelti į šiukšlinę.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Abiejų data ta pati</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Su slaptažodžiu kai kuriems telefonams ir kompiuteriams reikia programėlės</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Taikyti ir visiems kitiems konfliktams</translation>
     </message>
 </context>
 </TS>

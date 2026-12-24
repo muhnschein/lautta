@@ -404,12 +404,12 @@
         <translation>Elementul este deschis în altă parte.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Conexiunea cu %1 s-a pierdut. Se reîncearcă…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Conexiunea cu %1 s-a pierdut. Încearcă din nou.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Conexiunea s-a pierdut. Se reîncearcă…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Conexiunea s-a pierdut. Încearcă din nou.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1436,6 @@
         <source>Further conflicts</source>
         <translation>Conflictele următoare</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Fă asta pentru %n conflict rămas</numerusform>
-            <numerusform>Fă asta pentru %n conflicte rămase</numerusform>
-            <numerusform>Fă asta pentru %n de conflicte rămase</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1” va fi șters din %2. Acțiunea nu poate fi anulată.</translation>
@@ -2282,8 +2274,8 @@
         <translation>Verifică prin sume de control</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Mereu activat la mutare</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Doar între telefon și cardul SD, unde e mereu activat la mutare. Fișierele de pe servere sunt verificate după dimensiune.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2925,6 +2917,26 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versiunile sunt copiate pentru raportul tău.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Nu este destul spațiu pentru a muta %n element în coșul de gunoi.</numerusform>
+            <numerusform>Nu este destul spațiu pentru a muta %n elemente în coșul de gunoi.</numerusform>
+            <numerusform>Nu este destul spațiu pentru a muta %n de elemente în coșul de gunoi.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Ambele au aceeași dată</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Cu parolă, unele telefoane și computere au nevoie de o aplicație</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Fă asta pentru toate conflictele următoare</translation>
     </message>
 </context>
 </TS>

@@ -404,12 +404,12 @@
         <translation>Объект открыт в другом месте.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Соединение с %1 потеряно. Повторная попытка…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Соединение с %1 потеряно. Попробуйте ещё раз.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Соединение потеряно. Повторная попытка…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Соединение потеряно. Попробуйте ещё раз.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1436,6 @@
         <source>Further conflicts</source>
         <translation>Следующие конфликты</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Применить к оставшемуся %n конфликту</numerusform>
-            <numerusform>Применить к оставшимся %n конфликтам</numerusform>
-            <numerusform>Применить к оставшимся %n конфликтам</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Объект «%1» будет удалён из %2. Это нельзя отменить.</translation>
@@ -2282,8 +2274,8 @@
         <translation>Проверять по контрольным суммам</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Всегда включено при перемещении</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Только между телефоном и SD-картой, там всегда включено при перемещении. Файлы на серверах проверяются по размеру.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2925,6 +2917,26 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версии копируются для вашего сообщения.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Недостаточно места, чтобы переместить %n объект в Корзину.</numerusform>
+            <numerusform>Недостаточно места, чтобы переместить %n объекта в Корзину.</numerusform>
+            <numerusform>Недостаточно места, чтобы переместить %n объектов в Корзину.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>У обоих одинаковая дата</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>С паролем на некоторых телефонах и компьютерах нужно приложение</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Применить ко всем следующим конфликтам</translation>
     </message>
 </context>
 </TS>

@@ -396,12 +396,12 @@
         <translation>Das Element ist anderswo geöffnet.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Die Verbindung zu %1 wurde unterbrochen. Wird erneut versucht…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Die Verbindung zu %1 wurde unterbrochen. Versuche es noch einmal.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Die Verbindung wurde unterbrochen. Wird erneut versucht…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Die Verbindung wurde unterbrochen. Versuche es noch einmal.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>Weitere Konflikte</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Für den verbleibenden %n Konflikt übernehmen</numerusform>
-            <numerusform>Für die verbleibenden %n Konflikte übernehmen</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1“ wird von %2 gelöscht. Das lässt sich nicht rückgängig machen.</translation>
@@ -2231,8 +2224,8 @@
         <translation>Mit Prüfsummen überprüfen</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Beim Verschieben immer an</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Nur zwischen Telefon und SD-Karte, dort beim Verschieben immer an. Dateien auf Servern werden anhand der Größe geprüft.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2857,25 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Die Versionen werden für deine Meldung kopiert.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Der Speicherplatz reicht nicht, um %n Element in den Papierkorb zu verschieben.</numerusform>
+            <numerusform>Der Speicherplatz reicht nicht, um %n Elemente in den Papierkorb zu verschieben.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Beide haben dasselbe Datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Mit Passwort brauchen manche Telefone und Computer eine App</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Für alle weiteren Konflikte übernehmen</translation>
     </message>
 </context>
 </TS>

@@ -396,12 +396,12 @@
         <translation>O item está aberto em outro lugar.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>A conexão com %1 foi perdida. Tentando novamente…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>A conexão com %1 foi perdida. Tente novamente.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>A conexão foi perdida. Tentando novamente…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>A conexão foi perdida. Tente novamente.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>Outros conflitos</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Fazer isso para o %n conflito restante</numerusform>
-            <numerusform>Fazer isso para os %n conflitos restantes</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1” será excluído de %2. Isso não pode ser desfeito.</translation>
@@ -2231,8 +2224,8 @@
         <translation>Verificar com somas de verificação</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Sempre ativo ao mover</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Só entre o celular e o cartão SD, onde fica sempre ativo ao mover. Arquivos em servidores são verificados pelo tamanho.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2857,25 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>As versões são copiadas para o seu relato.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Não há espaço suficiente para mover %n item para a lixeira.</numerusform>
+            <numerusform>Não há espaço suficiente para mover %n itens para a lixeira.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Os dois têm a mesma data</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Com senha, alguns celulares e computadores precisam de um aplicativo</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Fazer isso para todos os próximos conflitos</translation>
     </message>
 </context>
 </TS>
