@@ -576,10 +576,10 @@ impl Inner {
                     tarfmt::SPILL_CAP,
                 )?),
             };
-            if size > spill.cap() {
-                return spill.copy(offset, size, out, open, stop);
+            match spill.keep(offset, size, open, stop)? {
+                Some(kept) => kept,
+                None => return spill.copy(offset, size, out, open, stop),
             }
-            spill.fetch(offset, size, open, stop)?
         };
         io::copy(&mut FileRange::new(file, at, size), out).map_err(from_io)
     }

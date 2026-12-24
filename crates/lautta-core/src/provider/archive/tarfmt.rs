@@ -185,7 +185,7 @@ pub fn index_single(mut input: impl Read, name: Vec<u8>) -> Result<RawEntry> {
 
 type Input = Box<dyn Read + Send>;
 
-pub const PIECE: usize = 256 * 1024;
+pub const PIECE: usize = 1 << 18;
 
 pub struct Spill {
     dir: PathBuf,
@@ -216,8 +216,17 @@ impl Spill {
         })
     }
 
-    pub fn cap(&self) -> u64 {
-        self.cap
+    pub fn keep(
+        &mut self,
+        offset: u64,
+        len: u64,
+        reopen: impl FnOnce() -> Result<Input>,
+        stop: &AtomicBool,
+    ) -> Result<Option<(Arc<File>, u64)>> {
+        if len > self.cap {
+            return Ok(None);
+        }
+        self.fetch(offset, len, reopen, stop).map(Some)
     }
 
     pub fn copy(
@@ -253,7 +262,7 @@ impl Spill {
         Ok(done)
     }
 
-    pub fn fetch(
+    fn fetch(
         &mut self,
         offset: u64,
         len: u64,
@@ -315,8 +324,7 @@ impl Spill {
     fn fill(&mut self, end: u64, stop: &AtomicBool) -> Result<()> {
         let mut buf = vec![0u8; PIECE];
         while self.pos < end {
-            let want = (end - self.pos).min(PIECE as u64);
-            self.meter.before_write(self.file.as_fd(), want)?;
+            self.meter.before_write(self.file.as_fd(), PIECE as u64)?;
             let n = self.read(&mut buf, end, stop)?;
             if n == 0 {
                 break;
@@ -663,6 +671,7 @@ mod tests {
         );
         assert_eq!(reopened.load(Ordering::SeqCst), 0);
     }
+
     fn copied(spill: &mut Spill, loc: (u64, u64), path: &Path, reopened: &AtomicUsize) -> Vec<u8> {
         let mut out = Vec::new();
         let open = || {
@@ -756,6 +765,53 @@ mod tests {
             inner: Box::new(io::repeat(0)),
             kind: Some(kind),
         }));
+    }
+
+    #[test]
+    fn only_an_entry_over_the_cap_is_not_kept() {
+        let data = entries();
+        let (_d, path, locs, mut spill) = spill_of(&data);
+        let stop = AtomicBool::new(false);
+        let keep = |spill: &mut Spill, i: usize| {
+            let kept = spill.keep(locs[i].0, locs[i].1, || open_gz(&path), &stop);
+            kept.map(|kept| kept.is_some()).map_err(|e| e.kind)
+        };
+        spill.cap = data[1].len() as u64;
+        assert_eq!(keep(&mut spill, 1), Ok(true));
+        assert_eq!(keep(&mut spill, 2), Ok(false));
+        breaking_at(&mut spill, locs[2].0 + 10, io::ErrorKind::InvalidData);
+        spill.cap = SPILL_CAP;
+        assert_eq!(keep(&mut spill, 2), Err(ErrorKind::ProtocolError));
+    }
+
+    #[test]
+    fn a_read_error_on_the_way_to_an_entry_fails_its_copy() {
+        let data = entries();
+        let (_d, path, locs, mut spill) = spill_of(&data);
+        breaking_at(&mut spill, locs[1].0 + 10, io::ErrorKind::BrokenPipe);
+        let mut out = Vec::new();
+        let stop = AtomicBool::new(false);
+        let copied = spill.copy(locs[3].0, locs[3].1, &mut out, || open_gz(&path), &stop);
+        assert!(copied.is_err());
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn an_entry_kept_in_a_later_window_is_copied_from_its_place_there() {
+        let data = entries();
+        let (_d, path, locs, mut spill) = spill_of(&data);
+        spill.cap = locs[5].0 + locs[5].1 - locs[4].0;
+        let reopened = AtomicUsize::new(0);
+        assert_eq!(read(&mut spill, locs[4], &path, &reopened), data[4]);
+        assert_eq!(read(&mut spill, locs[5], &path, &reopened), data[5]);
+        assert_eq!(spill.base, locs[4].0);
+        for i in [4, 5] {
+            assert_eq!(
+                copied(&mut spill, locs[i], &path, &reopened),
+                data[i],
+                "entry {i}"
+            );
+        }
     }
 
     #[test]

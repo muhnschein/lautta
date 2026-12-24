@@ -467,16 +467,12 @@ fn copy_range(
     open: impl Fn() -> Result<Box<dyn Read + Send>>,
     stop: &AtomicBool,
 ) -> Result<u64> {
-    if size <= from.cap() {
-        match from.fetch(at, size, &open, stop) {
-            Err(e) if e.kind == ErrorKind::NoSpace => {}
-            fetched => {
-                let (file, start) = fetched?;
-                return io::copy(&mut super::FileRange::new(file, start, size), out).map_err(from_io);
-            }
+    match from.keep(at, size, &open, stop) {
+        Ok(Some((file, start))) => {
+            io::copy(&mut super::FileRange::new(file, start, size), out).map_err(from_io)
         }
+        Ok(None) | Err(_) => from.copy(at, size, out, open, stop),
     }
-    from.copy(at, size, out, open, stop)
 }
 
 fn unpack_err(e: io::Error, password: Option<&Password>) -> Error {
@@ -544,7 +540,6 @@ fn unpack_block(
     tx: &SyncSender<io::Result<Vec<u8>>>,
 ) {
     let mut failure = None;
-    let mut gone = false;
     let res = BlockDecoder::new(THREADS, block, archive, &key(password), &mut file).for_each_entries(
         &mut |_, data| {
             let mut ready = Vec::new();
@@ -556,7 +551,6 @@ fn unpack_block(
                 }
                 let last = next.is_empty();
                 if !ready.is_empty() && tx.send(Ok(ready)).is_err() {
-                    gone = true;
                     return Ok(false);
                 }
                 if last {
@@ -567,7 +561,6 @@ fn unpack_block(
         },
     );
     let end = match (failure, res) {
-        _ if gone => return,
         (Some(e), _) => Err(unpack_err(e, password)),
         (None, Err(e)) => Err(map_err(e)),
         (None, Ok(_)) => Ok(Vec::new()),
@@ -588,6 +581,28 @@ mod tests {
         let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
         let index = position(&archive, name)?;
         copy_member(file, &archive, index, out, password, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn a_read_larger_than_what_is_left_of_a_piece_gets_just_that() {
+        let (tx, pieces) = sync_channel(3);
+        for piece in [&b"abcde"[..], b"fg", b""] {
+            tx.send(Ok(piece.to_vec())).unwrap();
+        }
+        drop(tx);
+        let mut stream = BlockStream {
+            pieces,
+            piece: Vec::new(),
+            at: 0,
+            ended: false,
+        };
+        let mut buf = [0u8; 100];
+        let mut read = |len: usize| {
+            let n = stream.read(&mut buf[..len]).unwrap();
+            buf[..n].to_vec()
+        };
+        let reads = [2, 100, 100, 100].map(&mut read);
+        assert_eq!(reads, [&b"ab"[..], b"cde", b"fg", b""]);
     }
 
     #[test]
