@@ -426,6 +426,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_block_that_came_with_the_header_is_not_read_again() {
+        let server = noted(4);
+        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), 4 * BLOCK, None);
+        tokio::task::spawn_blocking(move || {
+            let mut r = src.reader();
+            r.read_exact_at(0, 30).unwrap();
+            r.take_out(3 * BLOCK - 30);
+            r.take(3 * BLOCK - 30).read_to_end(&mut Vec::new()).unwrap();
+        })
+        .await
+        .unwrap();
+        let calls = server.calls.lock().unwrap().clone();
+        assert_eq!(calls, [("read", 0, BLOCK), ("read", 1, 2 * BLOCK)]);
+    }
+
+    #[tokio::test]
     async fn a_file_that_ends_early_on_the_server_is_an_error() {
         let server = noted(4);
         let src = BlockSource::new(server, tokio::runtime::Handle::current(), 40 * BLOCK, None);
