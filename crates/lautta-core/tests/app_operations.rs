@@ -1192,6 +1192,38 @@ async fn extract_follows_the_macos_rule() {
 }
 
 #[tokio::test]
+async fn extract_leaves_out_what_a_mac_adds_to_a_zip() {
+    let h = home().await;
+    write(&h.root.join("Downloads/Photos/a.jpg"), b"jpeg");
+    write(&h.root.join("Downloads/__MACOSX/Photos/._a.jpg"), b"junk");
+    let docs = uri("lautta://user-documents/");
+    let (photos, junk) = (
+        uri("lautta://user-downloads/Photos"),
+        uri("lautta://user-downloads/__MACOSX"),
+    );
+    let both = [photos, junk.clone()];
+    let mac = compressed(&h.core, &both, &docs, "mac", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    finish(&h, h.core.extract(&mac, None).await.unwrap()).await;
+    assert_eq!(
+        std::fs::read(h.root.join("Documents/Photos/a.jpg")).unwrap(),
+        b"jpeg"
+    );
+    assert!(!h.root.join("Documents/mac").exists());
+    assert!(!h.root.join("Documents/__MACOSX").exists());
+
+    let only = compressed(&h.core, &[junk], &docs, "only", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    finish(&h, h.core.extract(&only, None).await.unwrap()).await;
+    assert!(
+        h.root.join("Documents/__MACOSX/Photos/._a.jpg").is_file(),
+        "a zip with nothing else still extracts"
+    );
+}
+
+#[tokio::test]
 async fn single_compressed_file_extracts_and_browses_as_its_one_file() {
     use std::io::Write;
     let h = home().await;
@@ -1396,6 +1428,32 @@ async fn a_hold_prints_and_compares_without_its_archive() {
     assert_eq!(format!("{held:?}"), "ArchiveHold(held)");
     assert_eq!(format!("{none:?}"), "ArchiveHold(none)");
     assert_eq!(held, none, "plans compare equal whatever they hold");
+}
+
+#[tokio::test]
+async fn items_opened_inside_an_archive_leave_no_recents_even_from_before() {
+    use lautta_core::org::recents::{RecentKind, RecentsFilter};
+    let h = home().await;
+    let zip = plain_zip(&h).await;
+    let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let inside = Uri::root(location).join(b"src").unwrap().join(b"a.txt").unwrap();
+    h.core.recents.clear().unwrap();
+    h.core.note_viewed(&inside, RecentKind::Previewed);
+    assert!(h.core.recents.list(&RecentsFilter::default()).unwrap().is_empty());
+    h.core
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO recents(uri, name, kind, location_id, at_ms) VALUES (?1, 'a.txt', 'opened', ?2, 1)",
+            [&inside.to_string(), &inside.location],
+        )
+        .unwrap();
+    assert_eq!(h.core.recents.list(&RecentsFilter::default()).unwrap().len(), 1);
+    drop(h.core);
+    let paths = AppPaths::new(&h.root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
+    let core = Core::open_with(paths, registry).await.unwrap();
+    assert!(core.recents.list(&RecentsFilter::default()).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -2182,6 +2240,22 @@ async fn remote_compress_removes_what_a_refused_upload_left() {
     let server = mem.clone();
     mem.call_on_next_of_any_path("upload_from", move |part| {
         server.add_file(part, b"half", 0);
+        server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
+    });
+    assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "NoSpace");
+    assert_eq!(mem.paths(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_server_that_runs_full_while_an_archive_streams_to_it_is_named_as_full() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), &vec![7u8; 1 << 20]);
+    let mem = nas_on(
+        &h,
+        MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::RESUME_UPLOAD])),
+    );
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
         server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
     });
     assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "NoSpace");

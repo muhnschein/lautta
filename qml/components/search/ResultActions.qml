@@ -162,7 +162,7 @@ Item {
         case "rename": rename(info); break
         case "delete": remove(uris, listItem); break
         case "more": moreActions(info); break
-        case "compress": openDialog("../../dialogs/CompressDialog.qml", { "uris": uris }); break
+        case "compress": openDialog("../../dialogs/CompressDialog.qml", { "uris": uris, "isDir": info.isDir === true }); break
         case "extract": Operations.extract(uris[0], ""); break
         case "checksums": openDialog("../../pages/ChecksumsPage.qml", { "uri": uris[0] }); break
         case "verify": openDialog("../../pages/VerifyFilesPage.qml", { "uri": uris[0] }); break

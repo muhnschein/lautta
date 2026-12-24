@@ -163,6 +163,9 @@ impl Core {
             trash: trash.clone(),
         }));
         let recents = Recents::new(db.clone());
+        if let Err(e) = recents.drop_archives() {
+            log::warn!("recents inside archives stay: {e}");
+        }
         deps.moves = Some(Arc::new(FollowChanges {
             favourites: Favourites::new(db.clone()),
             recents: recents.clone(),

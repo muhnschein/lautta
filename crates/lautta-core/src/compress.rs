@@ -42,6 +42,10 @@ impl ArchiveKind {
     }
 }
 
+pub trait Spool: Read + Write + Seek + Send {}
+
+impl<T: Read + Write + Seek + Send> Spool for T {}
+
 pub trait Sink: Write + Send + 'static {
     fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self>
     where
@@ -228,10 +232,6 @@ fn sevenz_err(e: sevenz_rust2::Error) -> io::Error {
     };
     io::Error::new(kind, format!("7z: {e}"))
 }
-
-pub trait Spool: Read + Write + Seek + Send {}
-
-impl<T: Read + Write + Seek + Send> Spool for T {}
 
 struct SevenZ<W: Sink> {
     archive: sevenz_rust2::ArchiveWriter<Box<dyn Spool>>,

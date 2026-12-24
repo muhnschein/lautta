@@ -1085,7 +1085,6 @@ pub fn viewer_for(category: FileCategory, mime: &str) -> Viewer {
         FileCategory::Video => Viewer::Video,
         FileCategory::Pdf => Viewer::Pdf,
         FileCategory::Archive => archive_viewer(mime),
-        FileCategory::Package if mime == "application/vnd.android.package-archive" => Viewer::Archive,
         FileCategory::Other => other_viewer(mime),
         FileCategory::Mail | FileCategory::Key | FileCategory::Executable | FileCategory::Notebook
             if TEXT_MIMES.contains(&mime) =>
@@ -1515,7 +1514,7 @@ mod tests {
         assert_eq!(viewer_of(b"a.m2ts", "", None), Viewer::Video);
         assert_eq!(viewer_of(b"a.txt", "", None), Viewer::Prose);
         assert_eq!(viewer_of(b"a.rar", "", None), Viewer::External);
-        assert_eq!(viewer_of(b"a.apk", "", None), Viewer::Archive);
+        assert_eq!(viewer_of(b"a.apk", "", None), Viewer::External);
         assert_eq!(viewer_of(b"noext", "text/plain", None), Viewer::Text);
         assert_eq!(viewer_of(b"noext", "image/png", None), Viewer::Image);
         assert_eq!(viewer_of(b"noext", "image/heic", None), Viewer::External);
@@ -2061,7 +2060,7 @@ mod tests {
         assert_eq!(viewer_for(Archive, "application/vnd.rar"), Viewer::External);
         assert_eq!(
             viewer_for(Package, "application/vnd.android.package-archive"),
-            Viewer::Archive
+            Viewer::External
         );
         assert_eq!(viewer_for(Package, "application/x-rpm"), Viewer::External);
         assert_eq!(viewer_for(Pdf, "application/pdf"), Viewer::Pdf);

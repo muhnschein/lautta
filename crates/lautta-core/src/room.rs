@@ -94,6 +94,12 @@ pub struct Guarded<W> {
     meter: Meter,
 }
 
+impl<W> Guarded<W> {
+    pub fn get_ref(&self) -> &W {
+        &self.inner
+    }
+}
+
 impl<W: Write + AsFd> Write for Guarded<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.meter
