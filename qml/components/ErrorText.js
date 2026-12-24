@@ -64,9 +64,9 @@ function message(kind, context) {
         if (c.open)
             return message("NetworkUnreachable", c)
         return _pick(loc,
-                     //% "Connection to %1 was lost. Retrying…"
+                     //% "Connection to %1 was lost. Try again."
                      qsTrId("lautta-err-connection-lost"),
-                     //% "The connection was lost. Retrying…"
+                     //% "The connection was lost. Try again."
                      qsTrId("lautta-err-connection-lost-unnamed"))
     case "NetworkUnreachable":
     case "TimedOut":

@@ -34,9 +34,9 @@ ApplicationWindow {
         same(ErrorText.message("ConnectionLost", { "open": true }),
              qsTrId("lautta-err-unreachable-unnamed"), "unnamed open file promises no retry")
         same(ErrorText.message("ConnectionLost", { "location": "NAS" }),
-             qsTrId("lautta-err-connection-lost").arg("NAS"), "a folder that retries says so")
+             qsTrId("lautta-err-connection-lost").arg("NAS"), "a change that failed asks to try again")
         same(ErrorText.message("ConnectionLost", {}),
-             qsTrId("lautta-err-connection-lost-unnamed"), "unnamed folder that retries says so")
+             qsTrId("lautta-err-connection-lost-unnamed"), "unnamed place asks to try again")
     }
 
     function checkPasswords() {

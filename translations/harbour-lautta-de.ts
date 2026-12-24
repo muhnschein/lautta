@@ -1989,7 +1989,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta merkt sich, wo deine Dateien liegen. Damit findet die Suche sie sofort, auch wenn ein Server nicht erreichbar ist. Es merkt sich nur Eckdaten über jede Datei.</translation>
+        <translation>Lautta merkt sich, wo deine Dateien liegen. Damit findet die Suche sie sofort, auch wenn ein Server nicht erreichbar ist. Es merkt sich nur Eckdaten über jede Datei, &lt;b&gt;nie&lt;/b&gt; ihren Inhalt.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2685,7 +2685,7 @@
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta merkt sich, wo die Dateien auf deinem Telefon und deiner SD-Karte liegen. Damit findet die Suche sie sofort. Es merkt sich nur Eckdaten über jede Datei.</translation>
+        <translation>Lautta merkt sich, wo die Dateien auf deinem Telefon und deiner SD-Karte liegen. Damit findet die Suche sie sofort. Es merkt sich nur Eckdaten über jede Datei, &lt;b&gt;nie&lt;/b&gt; ihren Inhalt.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>

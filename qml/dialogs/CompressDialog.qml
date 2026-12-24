@@ -15,9 +15,13 @@ Dialog {
     readonly property bool passwordsMatch: !takesPassword || passwordField.text === confirmField.text
     readonly property bool weakPassword: takesPassword && Operations.weakPassword(passwordField.text)
 
+    readonly property string zipLine: passwordField.text.length > 0
+                                      //% "With a password, some phones and computers need an app"
+                                      ? qsTrId("lautta-compress-zip-locked-line")
+                                      //% "Opens on every phone and computer"
+                                      : qsTrId("lautta-compress-zip-line")
     readonly property var formats: [
-        //% "Opens on every phone and computer"
-        { "id": "zip", "name": "Zip", "line": qsTrId("lautta-compress-zip-line") },
+        { "id": "zip", "name": "Zip" },
         //% "Smaller. Some phones and computers need an app"
         { "id": "7z", "name": "7z", "line": qsTrId("lautta-compress-7z-line") },
         //% "Smallest. Made for Linux and Mac"
@@ -104,7 +108,7 @@ Dialog {
                         }
                         Label {
                             width: parent.width
-                            text: modelData.line
+                            text: modelData.id === "zip" ? dialog.zipLine : modelData.line
                             wrapMode: Text.Wrap
                             font.pixelSize: Theme.fontSizeExtraSmall
                             color: row.picked || row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
