@@ -37,6 +37,17 @@ pub struct ZipLoc {
 const FLAG_ENCRYPTED: u16 = 0x0001;
 const FLAG_DESCRIPTOR: u16 = 0x0008;
 const FLAG_STRONG: u16 = 0x0040;
+const FLAG_UTF8: u16 = 0x0800;
+const HOST_UNIX: u16 = 3;
+const CP850: [char; 128] = [
+    'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å', 'É', 'æ', 'Æ', 'ô', 'ö',
+    'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü', 'ø', '£', 'Ø', '×', 'ƒ', 'á', 'í', 'ó', 'ú', 'ñ', 'Ñ', 'ª', 'º', '¿', '®',
+    '¬', '½', '¼', '¡', '«', '»', '░', '▒', '▓', '│', '┤', 'Á', 'Â', 'À', '©', '╣', '║', '╗', '╝', '¢', '¥',
+    '┐', '└', '┴', '┬', '├', '─', '┼', 'ã', 'Ã', '╚', '╔', '╩', '╦', '╠', '═', '╬', '¤', 'ð', 'Ð', 'Ê', 'Ë',
+    'È', 'ı', 'Í', 'Î', 'Ï', '┘', '┌', '█', '▄', '¦', 'Ì', '▀', 'Ó', 'ß', 'Ô', 'Ò', 'õ', 'Õ', 'µ', 'þ', 'Þ',
+    'Ú', 'Û', 'Ù', 'ý', 'Ý', '¯', '´', '\u{ad}', '±', '‗', '¾', '¶', '§', '÷', '¸', '°', '¨', '·', '¹', '³',
+    '²', '■', '\u{a0}',
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lock {
@@ -202,11 +213,13 @@ fn parse_central_entry(b: &[u8], at: usize) -> Result<(RawEntry, usize)> {
     }
     let mut mtime = Some(dos_to_time(dos_date, dos_time));
     let mut aes = None;
+    let mut unicode_name = None;
     for (id, data) in extra_fields(extra) {
         match id {
             0x0001 => apply_zip64(data, &mut size, &mut compressed, &mut header_offset),
             0x5455 => mtime = unix_mtime(data).or(mtime),
             zipaes::EXTRA_ID => aes = AesField::parse(data),
+            0x7075 => unicode_name = unicode_name.or_else(|| name_field(data, name)),
             _ => {}
         }
     }
@@ -221,7 +234,7 @@ fn parse_central_entry(b: &[u8], at: usize) -> Result<(RawEntry, usize)> {
         aes,
     };
     let entry = RawEntry {
-        name: name.to_vec(),
+        name: unicode_name.unwrap_or_else(|| entry_name(made_by, flags, name)),
         kind,
         size: if kind == Kind::File || kind == Kind::Symlink {
             size
@@ -234,6 +247,27 @@ fn parse_central_entry(b: &[u8], at: usize) -> Result<(RawEntry, usize)> {
         loc: Loc::Zip(loc),
     };
     Ok((entry, next))
+}
+
+fn name_field(data: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+    let text = data.get(5..)?;
+    let fits = data[0] == 1 && le32(data, 1) == Some(crc32fast::hash(name));
+    (fits && !text.is_empty() && std::str::from_utf8(text).is_ok()).then(|| text.to_vec())
+}
+
+fn entry_name(made_by: u16, flags: u16, name: &[u8]) -> Vec<u8> {
+    let raw = flags & FLAG_UTF8 != 0 || made_by >> 8 == HOST_UNIX || std::str::from_utf8(name).is_ok();
+    if raw {
+        return name.to_vec();
+    }
+    let text: String = name
+        .iter()
+        .map(|b| match b.checked_sub(0x80) {
+            Some(high) => CP850[usize::from(high)],
+            None => char::from(*b),
+        })
+        .collect();
+    text.into_bytes()
 }
 
 fn extra_fields(mut extra: &[u8]) -> Vec<(u16, &[u8])> {
@@ -272,7 +306,7 @@ fn unix_mtime(data: &[u8]) -> Option<SystemTime> {
 }
 
 fn classify(made_by: u16, attrs: u32, name: &[u8]) -> (Kind, Option<u32>) {
-    let host_unix = made_by >> 8 == 3;
+    let host_unix = made_by >> 8 == HOST_UNIX;
     let unix_mode = attrs >> 16;
     if host_unix && unix_mode != 0 {
         let kind = match unix_mode & 0o170_000 {
@@ -897,6 +931,85 @@ mod tests {
         let dos = Some(dos_to_time((1 << 5) | 1, 0));
         assert_eq!(mtime_with_unix_field(0), dos);
         assert_eq!(mtime_with_unix_field(2), dos);
+    }
+
+    fn listed_name(m: Member) -> Vec<u8> {
+        opened(&zip_of(&[m])).entries().unwrap()[0].name.clone()
+    }
+
+    fn named(raw: &[u8]) -> Member {
+        Member {
+            name: raw.to_vec(),
+            ..member("", b"")
+        }
+    }
+
+    fn with_unicode_name(raw: &[u8], version: u8, crc: u32, text: &[u8]) -> Member {
+        let mut extra = Vec::new();
+        put16(&mut extra, 0x7075);
+        put16(&mut extra, 5 + text.len() as u16);
+        extra.push(version);
+        put32(&mut extra, crc);
+        extra.extend_from_slice(text);
+        Member { extra, ..named(raw) }
+    }
+
+    #[test]
+    fn names_from_windows_are_read_in_its_western_code_page() {
+        assert_eq!(
+            listed_name(named(b"Stra\xe1e \x84\x94\x81.txt")),
+            "Straße äöü.txt".as_bytes()
+        );
+        assert_eq!(listed_name(named(b"\x90t\x82 \xff")), "Été \u{a0}".as_bytes());
+        assert_eq!(listed_name(named(b"\x80\x7f")), "Ç\u{7f}".as_bytes());
+    }
+
+    #[test]
+    fn names_that_say_their_encoding_or_read_as_utf8_stay() {
+        assert_eq!(listed_name(named("Straße".as_bytes())), "Straße".as_bytes());
+        let marked = Member {
+            flags: FLAG_UTF8,
+            ..named(b"a\x81")
+        };
+        assert_eq!(listed_name(marked), b"a\x81");
+        let unix = Member {
+            made_by: HOST_UNIX << 8 | 30,
+            ..named(b"a\x81")
+        };
+        assert_eq!(listed_name(unix), b"a\x81");
+        let windows = Member {
+            made_by: 10 << 8 | HOST_UNIX,
+            ..named(b"a\x81")
+        };
+        assert_eq!(listed_name(windows), "aü".as_bytes());
+    }
+
+    #[test]
+    fn a_stored_unicode_name_wins_only_when_it_belongs_to_the_name() {
+        let raw = b"\x81ber";
+        let crc = crc32fast::hash(raw);
+        let real = "über ☂".as_bytes();
+        assert_eq!(listed_name(with_unicode_name(raw, 1, crc, real)), real);
+        let old = "über".as_bytes();
+        assert_eq!(
+            listed_name(with_unicode_name(raw, 1, crc ^ 1, real)),
+            old,
+            "renamed since"
+        );
+        assert_eq!(
+            listed_name(with_unicode_name(raw, 2, crc, real)),
+            old,
+            "unknown version"
+        );
+        assert_eq!(listed_name(with_unicode_name(raw, 1, crc, b"")), old, "empty");
+        assert_eq!(
+            listed_name(with_unicode_name(raw, 1, crc, b"\xff")),
+            old,
+            "not UTF-8"
+        );
+        let mut short = named(raw);
+        short.extra = [0x75, 0x70, 3, 0, 1, 2, 3].to_vec();
+        assert_eq!(listed_name(short), old, "cut short");
     }
 
     #[test]
