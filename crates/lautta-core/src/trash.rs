@@ -9,7 +9,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
 use crate::provider::local::copy::Stop;
 use crate::provider::local::restoring_sibling;
-use crate::room::Room;
+use crate::room::{Claim, Fit, Need, Room, PHONE};
 use crate::sys;
 use crate::uri::Uri;
 use copying::{copy_tree, look, Look};
@@ -92,6 +92,10 @@ fn unique_name(prefix: &str) -> String {
     format!("{prefix}{ms:013x}-{:x}-{n:x}", std::process::id())
 }
 
+fn nearest_folder(path: &Path) -> &Path {
+    path.ancestors().skip(1).find(|dir| dir.is_dir()).unwrap_or(path)
+}
+
 fn is_real_dir(path: &Path) -> bool {
     sys::stat(path, false).is_ok_and(|st| st.is_dir())
 }
@@ -112,6 +116,10 @@ impl Trash {
             sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
             stat: |path| sys::stat(path, false),
         }
+    }
+
+    pub fn sharing(self, room: Room) -> Trash {
+        Trash { room, ..self }
     }
 
     pub fn dir(&self) -> &Path {
@@ -178,11 +186,32 @@ impl Trash {
         self.room.ensure(std::fs::File::open(&self.dir)?.as_fd(), bytes)
     }
 
-    pub fn has_room(&self, bytes: u64) -> Result<bool> {
-        match self.ensure_room(bytes) {
-            Err(e) if e.kind == ErrorKind::NoSpace => Ok(false),
-            checked => checked.map(|()| true),
-        }
+    pub fn fit(&self, bytes: u64) -> Result<Fit> {
+        self.make_dir()?;
+        self.fit_in(&self.dir, bytes)
+    }
+
+    pub fn fit_back(&self, dest: &Path, bytes: u64) -> Result<Fit> {
+        self.fit_in(nearest_folder(dest), bytes)
+    }
+
+    fn fit_in(&self, dir: &Path, bytes: u64) -> Result<Fit> {
+        self.room.fit(PHONE, std::fs::File::open(dir)?.as_fd(), bytes)
+    }
+
+    pub async fn claim(&self, bytes: u64) -> Result<Arc<Claim>> {
+        self.make_dir()?;
+        self.claim_in(&self.dir, bytes).await
+    }
+
+    pub async fn claim_back(&self, dest: &Path, bytes: u64) -> Result<Arc<Claim>> {
+        self.claim_in(nearest_folder(dest), bytes).await
+    }
+
+    async fn claim_in(&self, dir: &Path, bytes: u64) -> Result<Arc<Claim>> {
+        let space = || async { self.room.space(std::fs::File::open(dir)?.as_fd()) };
+        let need = Need::until_the_original_goes(bytes);
+        self.room.claim(PHONE, need, space).await
     }
 
     pub fn copy_in(&self, path: &Path, original_uri: &Uri, watch: &Watch) -> Result<CopiedIn> {
