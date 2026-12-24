@@ -298,6 +298,31 @@ mod tests {
     }
 
     #[test]
+    fn a_running_program_notices_that_its_file_is_gone() {
+        const IN_COPY: &str = "LAUTTA_TEST_IN_COPY";
+        let program = std::env::current_exe().unwrap();
+        if std::env::var_os(IN_COPY).is_some() {
+            std::fs::remove_file(program).unwrap();
+            assert!(program_replaced());
+            return;
+        }
+        let d = tempfile::tempdir_in(program.parent().unwrap()).unwrap();
+        let copy = d.path().join("copy");
+        std::fs::hard_link(&program, &copy).unwrap();
+        let run = std::process::Command::new(&copy)
+            .args([
+                "--exact",
+                "sys::tests::a_running_program_notices_that_its_file_is_gone",
+            ])
+            .env(IN_COPY, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        assert!(!copy.exists());
+    }
+
+    #[test]
     fn noreplace_refuses_existing_destination() {
         let d = tmp();
         let (a, b) = (d.path().join("a"), d.path().join("b"));
