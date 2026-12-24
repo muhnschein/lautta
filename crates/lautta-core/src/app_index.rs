@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app::Core;
+use crate::entry::cap;
 use crate::error::{ErrorKind, Result};
 use crate::fuzzy::Scratch;
 use crate::index::crawl::{Crawl, CrawlOutcome};
@@ -8,6 +9,7 @@ use crate::index::sched::{lower_this_thread, Conditions, Mode};
 use crate::index::store::{wide_after, IndexStore, IndexedEntry, RootInfo, RootState, QUERY_LIMIT};
 use crate::locations::{Location, LocationKind};
 use crate::ops::OperationKind;
+use crate::provider::Provider;
 use crate::search::{NameMatcher, Relevance, SearchHit};
 use crate::transfer::{TransferEvent, TransferId};
 use crate::uri::{LocationId, Uri};
@@ -64,6 +66,7 @@ pub struct NameIndex {
     servers: Mutex<Option<Arc<AtomicBool>>>,
     refreshed: Mutex<Refreshed>,
     failures: Mutex<HashMap<LocationId, Failure>>,
+    fat_seen: Mutex<HashMap<LocationId, Weak<dyn Provider>>>,
     changed: watch::Sender<u64>,
     marks: watch::Sender<u64>,
 }
@@ -88,6 +91,7 @@ impl NameIndex {
             servers: Mutex::default(),
             refreshed: Mutex::default(),
             failures: Mutex::default(),
+            fat_seen: Mutex::default(),
             changed: watch::channel(0).0,
             marks: watch::channel(0).0,
         }
@@ -128,6 +132,20 @@ impl NameIndex {
         if let Some(failure) = lock(&self.failures).get_mut(location) {
             failure.at_ms = None;
         }
+    }
+
+    fn read_fat_anew(&self, root: &RootInfo, provider: &Arc<dyn Provider>) -> Result<()> {
+        if !provider.capabilities().has(cap::CASE_INSENSITIVE) {
+            return Ok(());
+        }
+        let mount = Arc::downgrade(provider);
+        let mut seen = lock(&self.fat_seen);
+        if seen.get(&root.location).is_some_and(|m| m.ptr_eq(&mount)) {
+            return Ok(());
+        }
+        self.store.forget_versions(root.id)?;
+        seen.insert(root.location.clone(), mount);
+        Ok(())
     }
 
     fn local_due(&self, location: &str) -> bool {
@@ -387,6 +405,9 @@ impl Core {
             return Ok(CrawlOutcome::Done);
         };
         let provider = self.provider(&root.location)?;
+        if self.locations.get(&root.location).is_some_and(|l| l.is_local()) {
+            index.read_fat_anew(root, &provider)?;
+        }
         let round = index.round();
         let now = now_ms;
         let out = Crawl {

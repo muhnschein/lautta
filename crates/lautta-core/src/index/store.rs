@@ -627,6 +627,18 @@ impl IndexStore {
         tops_up_in(&self.lock(), root)
     }
 
+    pub fn forget_versions(&self, root: i64) -> Result<()> {
+        let mut conn = self.lock();
+        let conn = conn.transaction().map_err(sql)?;
+        for forget in [
+            "UPDATE root SET checked_pass = 0, dir_version = NULL WHERE id = ?1",
+            "UPDATE node SET checked_pass = 0, dir_version = NULL WHERE root = ?1 AND kind = 1",
+        ] {
+            conn.execute(forget, params![root]).map_err(sql)?;
+        }
+        conn.commit().map_err(sql)
+    }
+
     pub fn mark_changed(&self, location: &str, folders: &[VPath]) -> Result<bool> {
         let mut conn = self.lock();
         let conn = conn.transaction().map_err(sql)?;
