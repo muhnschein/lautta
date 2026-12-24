@@ -15,7 +15,8 @@ Item {
     readonly property real position: player.position
     readonly property real duration: player.duration
     readonly property string errorKind: player.errorKind
-    readonly property bool failed: ErrorText.stopsPlayback(errorKind)
+    readonly property bool canRetry: player.canRetry
+    readonly property bool failed: ErrorText.stopsPlayback(errorKind) && !canRetry
     readonly property bool loading: player.loading
     readonly property string statusText: {
         if (errorKind !== "")

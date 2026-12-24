@@ -4,7 +4,7 @@ use super::{parse_uri, qstr, run_then};
 use crate::runtime::{core, spawn_then};
 use cpp::cpp;
 use lautta_core::app_viewers::ReadAhead;
-use lautta_core::error::{Error, Result};
+use lautta_core::error::{Error, ErrorKind, Result};
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::boxes::nested_too_deeply;
 use lautta_core::provider::ReadHandle;
@@ -392,8 +392,8 @@ fn gives_up_after(polls: u32) -> bool {
     POLL.saturating_mul(polls) >= START_LIMIT
 }
 
-fn keeps_polling(busy: bool, state: &str, waits_to_play: bool, polls_left: u32) -> bool {
-    busy || state == "playing" || waits_to_play || polls_left > 0
+fn keeps_polling(loading: bool, state: &str, waits_to_play: bool, polls_left: u32) -> bool {
+    loading || state == "playing" || waits_to_play || polls_left > 0
 }
 
 struct PlayerReading {
@@ -419,6 +419,7 @@ pub struct MediaSource {
     local: qt_property!(bool; NOTIFY changed),
     errorKind: qt_property!(QString; NOTIFY changed),
     errorMessage: qt_property!(QString; NOTIFY changed),
+    canRetry: qt_property!(bool; READ getCanRetry NOTIFY changed),
     changed: qt_signal!(),
 
     play: qt_method!(fn(&mut self)),
@@ -499,9 +500,14 @@ impl MediaSource {
     }
 
     fn should_poll(&self) -> bool {
-        let busy = self.loading || self.seek_once_playing.is_some();
         let waits_to_play = self.want_play && !self.opened && self.errorKind.is_empty();
-        self.media != 0 && keeps_polling(busy, &self.state.to_string(), waits_to_play, self.polls_left)
+        self.media != 0
+            && keeps_polling(
+                self.loading,
+                &self.state.to_string(),
+                waits_to_play,
+                self.polls_left,
+            )
     }
 
     fn schedule_poll(&self) {
@@ -609,8 +615,20 @@ impl MediaSource {
         }
         self.errorKind = kind;
         self.errorMessage = qstr(&e.message);
+        self.seek_once_playing = Some(self.position as i64).filter(|ms| *ms > 0);
         self.stop();
         true
+    }
+
+    fn getCanRetry(&self) -> bool {
+        ErrorKind::from_name(&self.errorKind.to_string()).is_transient()
+    }
+
+    fn open_again(&mut self) {
+        self.opened = false;
+        self.errorKind = QString::default();
+        self.errorMessage = QString::default();
+        self.open();
     }
 
     fn playerErrorKind(&self, code: i32, status: i32) -> QString {
@@ -700,8 +718,13 @@ impl MediaSource {
     }
 
     fn play(&mut self) {
+        if let Some(e) = self.opened.then(|| self.read_failure()).flatten() {
+            self.read_failed(&e);
+        }
         self.want_play = true;
-        if self.media != 0 && self.opened {
+        if self.getCanRetry() {
+            self.open_again();
+        } else if self.media != 0 && self.opened {
             let m = self.player_ptr();
             cpp!(unsafe [m as "LauttaMedia*"] { m->player->play(); });
         }
@@ -732,7 +755,7 @@ impl MediaSource {
         }
         self.wake();
         let ms = ms.max(0.0) as i64;
-        if waits_for_playback(self.opened, &self.state.to_string()) {
+        if self.seek_once_playing.is_some() || waits_for_playback(self.opened, &self.state.to_string()) {
             self.seek_once_playing = Some(ms);
             self.position = ms as f64;
             self.changed();
@@ -840,10 +863,7 @@ mod tests {
         assert!(!keeps_polling(false, "paused", false, 0), "paused");
         assert!(!keeps_polling(false, "stopped", false, 0), "ended or stopped");
         assert!(keeps_polling(false, "playing", false, 0));
-        assert!(
-            keeps_polling(true, "stopped", false, 0),
-            "loading or a seek waits"
-        );
+        assert!(keeps_polling(true, "stopped", false, 0), "loading");
         assert!(
             keeps_polling(false, "stopped", true, 0),
             "asked to play, not open yet"
@@ -1634,7 +1654,10 @@ mod tests {
         let mut s = fresh();
         s.ensure_player();
         s.seek_once_playing = Some(10);
-        assert!(s.should_poll(), "a seek waits for playback");
+        assert!(
+            !s.should_poll(),
+            "a waiting seek is looked at once playback starts"
+        );
         let mut s = fresh();
         s.ensure_player();
         s.want_play = true;
@@ -1753,6 +1776,192 @@ mod tests {
         assert_eq!(read_at(device, 0, 100).0, 0);
         assert!(wait_ready(device, 1));
         assert!(source.read_failure().is_some(), "the stream has failed");
+    }
+
+    const FILM: &str = "lautta://nv-qt-media/film.mp4";
+
+    fn nas_with_a_film() -> (tempfile::TempDir, lautta_core::provider::memory::MemoryProvider) {
+        use lautta_core::locations::{Location, LocationKind};
+        app();
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let nas = lautta_core::provider::memory::MemoryProvider::default();
+        nas.add_file("film.mp4", &[0u8; 1000], 1);
+        let kind = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        core.locations.register(
+            Location::remote("nv-qt-media", kind, "NAS", None),
+            Arc::new(nas.clone()),
+        );
+        (home, nas)
+    }
+
+    fn eventually(what: &str, cond: impl Fn() -> bool) {
+        crate::wait::eventually_blocking(what, || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(); });
+            cond()
+        });
+    }
+
+    #[test]
+    fn play_after_the_server_was_gone_goes_on_where_it_stopped() {
+        own_process!();
+        let (_home, nas) = nas_with_a_film();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        source.get_or_create_cpp_object();
+        source.borrow_mut().uri = qstr(FILM);
+        failed_stream(&mut source.borrow_mut());
+        source.borrow_mut().apply_poll(&reading(1, 61_000, 90_000, 0, 0));
+        source.borrow_mut().apply_poll(&reading(0, 0, 90_000, 0, 0));
+        assert_eq!(source.borrow().errorKind.to_string(), "ConnectionLost");
+        assert!(source.borrow().getCanRetry());
+        assert_eq!(source.borrow().position, 61_000.0, "the place stays");
+
+        nas.fail_next(
+            "open_read",
+            "film.mp4",
+            Error::kind(ErrorKind::NetworkUnreachable),
+        );
+        source.borrow_mut().play();
+        assert_eq!(source.borrow().errorKind.to_string(), "", "the error goes away");
+        assert!(source.borrow().loading, "the file is opened again");
+        eventually("the server still gone", || !source.borrow().loading);
+        assert_eq!(source.borrow().errorKind.to_string(), "NetworkUnreachable");
+        assert_eq!(source.borrow().position, 61_000.0, "the place stays");
+
+        source.borrow_mut().play();
+        eventually("the file open", || source.borrow().opened);
+        assert!(source.borrow().read_failure().is_none(), "a new stream");
+        assert!(source.borrow().want_play);
+        source.borrow_mut().apply_poll(&reading(1, 0, 90_000, 0, 0));
+        assert_eq!(source.borrow().position, 61_000.0, "the place stays");
+        source.borrow_mut().apply_poll(&reading(1, 200, 90_000, 0, 0));
+        assert_eq!(source.borrow().seek_once_playing, None);
+        let m = source.borrow().player_ptr();
+        assert!(
+            cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" { return m->device->held(); }),
+            "the player was sent to the place"
+        );
+    }
+
+    fn player_page() -> *mut c_void {
+        crate::register_types();
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qml/components/viewers/MediaPlayback.qml"
+        );
+        let file = QString::from(file);
+        cpp!(unsafe [file as "QString"] -> *mut c_void as "QObject *" {
+            QQmlComponent component(new QQmlEngine, QUrl::fromLocalFile(file));
+            QObject *page = component.create();
+            if (!page)
+                qWarning("%s", qPrintable(component.errorString()));
+            return page;
+        })
+    }
+
+    fn set(page: *mut c_void, name: &str, value: impl Into<QVariant>) {
+        let (name, value): (QString, QVariant) = (name.into(), value.into());
+        cpp!(unsafe [page as "QObject *", name as "QString", value as "QVariant"] {
+            page->setProperty(name.toLatin1().constData(), value);
+        });
+    }
+
+    fn shows(page: *mut c_void, name: &str) -> String {
+        let name = QString::from(name);
+        cpp!(unsafe [page as "QObject *", name as "QString"] -> QString as "QString" {
+            return page->property(name.toLatin1().constData()).toString();
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_page_offers_play_again_only_when_the_server_was_out_of_reach() {
+        own_process!();
+        let (_home, nas) = nas_with_a_film();
+        nas.fail_next(
+            "open_read",
+            "film.mp4",
+            Error::kind(ErrorKind::NetworkUnreachable),
+        );
+        let page = player_page();
+        assert!(!page.is_null());
+        set(page, "uri", qstr(FILM));
+        eventually("the server out of reach", || !shows(page, "errorKind").is_empty());
+        assert_eq!(shows(page, "errorKind"), "NetworkUnreachable");
+        assert_eq!(
+            (shows(page, "canRetry"), shows(page, "failed")),
+            ("true".into(), "false".into())
+        );
+        cpp!(unsafe [page as "QObject *"] { QMetaObject::invokeMethod(page, "toggle"); });
+        assert_eq!(
+            (shows(page, "errorKind"), shows(page, "loading")),
+            ("".into(), "true".into())
+        );
+
+        set(page, "uri", qstr("lautta://nv-qt-media/none.mp4"));
+        eventually("the missing file", || shows(page, "errorKind") == "NotFound");
+        assert_eq!(
+            (shows(page, "canRetry"), shows(page, "failed")),
+            ("false".into(), "true".into())
+        );
+    }
+
+    #[test]
+    fn play_on_a_stream_that_broke_while_paused_opens_it_again_at_once() {
+        own_process!();
+        let (_home, _nas) = nas_with_a_film();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        source.borrow_mut().uri = qstr(FILM);
+        failed_stream(&mut source.borrow_mut());
+        source.borrow_mut().position = 5_000.0;
+        source.borrow_mut().play();
+        assert!(source.borrow().loading && source.borrow().want_play);
+        assert_eq!(source.borrow().errorKind.to_string(), "");
+        assert_eq!(source.borrow().seek_once_playing, Some(5_000));
+    }
+
+    #[test]
+    fn play_does_not_open_a_file_again_that_failed_for_another_reason() {
+        own_process!();
+        let (_home, _nas) = nas_with_a_film();
+        for kind in ["", "NotPlayable", "PartlyPlayable", "NotFound"] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.uri = qstr(FILM);
+            source.errorKind = qstr(kind);
+            source.play();
+            assert!(!source.loading, "{kind}");
+            assert_eq!(source.errorKind.to_string(), kind);
+        }
+    }
+
+    #[test]
+    fn a_stream_that_breaks_at_the_very_start_has_no_place_to_go_back_to() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        failed_stream(&mut source);
+        source.apply_poll(&reading(1, 0, 90_000, 0, 0));
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        assert_eq!(source.seek_once_playing, None);
+    }
+
+    #[test]
+    fn a_later_seek_takes_the_place_of_a_waiting_one() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.opened = true;
+        source.state = qstr("playing");
+        source.seek_once_playing = Some(61_000);
+        source.seek(3_000.0);
+        assert_eq!(source.seek_once_playing, Some(3_000));
+        assert_eq!(source.position, 3_000.0);
     }
 
     #[test]

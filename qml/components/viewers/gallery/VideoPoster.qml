@@ -141,7 +141,7 @@ Item {
         text: root.player && !root.error ? root.player.statusText : ""
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.lightPrimaryColor
-        opacity: text !== "" && root.overlayMode ? 1.0 : 0.0
+        opacity: text !== "" && (root.overlayMode || root.player.canRetry) ? 1.0 : 0.0
         visible: opacity > 0
         Behavior on opacity { FadeAnimator {} }
     }
