@@ -2,8 +2,7 @@
 
 use crate::home::Guard;
 use crate::json::to_json;
-use crate::runtime::queued_callback;
-use crate::runtime::{core, handle};
+use crate::runtime::{blocking_then, core, handle, queued_callback};
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use serde::Serialize;
@@ -29,8 +28,11 @@ pub struct IndexInfo {
     changed: qt_signal!(),
 
     refresh: qt_method!(fn(&mut self)),
+    serversJson: qt_method!(fn(&self) -> QString),
     setServerIndexed: qt_method!(fn(&mut self, location: QString, on: bool)),
     following: bool,
+    asking: bool,
+    ask_again: bool,
     guard: Guard,
 }
 
@@ -86,18 +88,69 @@ fn lines(core: &lautta_core::app::Core) -> Vec<Line> {
     out
 }
 
+#[derive(Serialize)]
+struct Server {
+    kind: &'static str,
+    location: String,
+    wanted: bool,
+}
+
+fn servers(core: &lautta_core::app::Core) -> Vec<Server> {
+    let fast = core.index_targets();
+    core.locations
+        .locations()
+        .into_iter()
+        .filter(|l| matches!(l.kind, lautta_core::locations::LocationKind::Server { .. }))
+        .map(|l| Server {
+            kind: "server",
+            wanted: fast.iter().any(|t| t.location == l.id),
+            location: l.id,
+        })
+        .collect()
+}
+
 impl IndexInfo {
+    fn serversJson(&self) -> QString {
+        core().map_or_else(QString::default, |core| {
+            QString::from(to_json(&servers(&core)).as_str())
+        })
+    }
+
     fn refresh(&mut self) {
         let Some(core) = core() else { return };
-        self.statusJson = QString::from(to_json(&lines(&core)).as_str());
-        self.running = core
-            .index
-            .as_ref()
-            .is_some_and(|i| i.running().is_some() || i.servers_running());
-        self.changed();
         if !self.following {
             self.following = true;
             self.follow();
+        }
+        if self.asking {
+            self.ask_again = true;
+            return;
+        }
+        self.asking = true;
+        let me = QPointer::from(&*self);
+        blocking_then(
+            move || {
+                let running = core
+                    .index
+                    .as_ref()
+                    .is_some_and(|i| i.running().is_some() || i.servers_running());
+                (to_json(&lines(&core)), running)
+            },
+            move |(status, running)| {
+                if let Some(info) = me.as_pinned() {
+                    info.borrow_mut().show(&status, running);
+                }
+            },
+        );
+    }
+
+    fn show(&mut self, status: &str, running: bool) {
+        self.statusJson = QString::from(status);
+        self.running = running;
+        self.changed();
+        self.asking = false;
+        if std::mem::take(&mut self.ask_again) {
+            self.refresh();
         }
     }
 
@@ -131,19 +184,64 @@ impl IndexInfo {
             .get(&id)
             .unwrap_or_else(|_| lautta_core::settings::LocationPrefs::new(&id));
         prefs.index_names = on;
-        if core.location_prefs.set(&prefs).is_ok() {
-            core.index_forget_unwanted();
-            core.index_restart();
+        if core.location_prefs.set(&prefs).is_err() {
+            return self.refresh();
         }
-        self.refresh();
+        let me = QPointer::from(&*self);
+        blocking_then(
+            move || {
+                core.index_forget_unwanted();
+                core.index_restart();
+            },
+            move |()| {
+                if let Some(info) = me.as_pinned() {
+                    info.borrow_mut().refresh();
+                }
+            },
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cpp::cpp;
     use lautta_core::app_index::IndexStatus;
     use lautta_core::index::store::RootState;
+
+    cpp! {{
+        #include <QtCore/QCoreApplication>
+        #include <QtCore/QEventLoop>
+    }}
+
+    fn qt_app() {
+        cpp!(unsafe [] {
+            static int count = 1;
+            static char arg0[] = "index-info";
+            static char *args[] = {arg0, nullptr};
+            if (QCoreApplication::instance() == nullptr) {
+                new QCoreApplication(count, args);
+            }
+        });
+    }
+
+    fn info() -> QObjectBox<IndexInfo> {
+        let info = QObjectBox::new(IndexInfo::default());
+        info.pinned().get_or_create_cpp_object();
+        info
+    }
+
+    fn eventually(what: &str, info: &QObjectBox<IndexInfo>, done: impl Fn(&IndexInfo) -> bool) {
+        crate::wait::eventually_blocking(what, || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(QEventLoop::AllEvents, 10); });
+            done(info.pinned().borrow())
+        });
+    }
+
+    fn refreshed(info: &QObjectBox<IndexInfo>) {
+        info.pinned().borrow_mut().refresh();
+        eventually("status shown", info, |i| !i.asking);
+    }
 
     fn shown(info: &QObjectBox<IndexInfo>) -> Vec<serde_json::Value> {
         serde_json::from_str(&info.pinned().borrow().statusJson.to_string()).unwrap()
@@ -156,6 +254,7 @@ mod tests {
     #[test]
     fn each_place_shows_once_with_its_kind() {
         own_process!();
+        qt_app();
         use lautta_core::locations::{Location, LocationKind};
         use lautta_core::provider::memory::MemoryProvider;
         use std::sync::Arc;
@@ -178,8 +277,8 @@ mod tests {
             ),
             Arc::new(MemoryProvider::default()),
         );
-        let info = QObjectBox::new(IndexInfo::default());
-        info.pinned().borrow_mut().refresh();
+        let info = info();
+        refreshed(&info);
         let lines = shown(&info);
         let nas = lines_of(&lines, "nv-qt-info");
         assert_eq!(nas.len(), 1, "{lines:?}");
@@ -204,6 +303,9 @@ mod tests {
         info.pinned()
             .borrow_mut()
             .setServerIndexed(QString::from("nv-qt-info"), true);
+        eventually("the server is searched fast", &info, |i| {
+            !i.asking && i.statusJson.to_string().matches(r#""wanted":false"#).count() == 0
+        });
         let lines = shown(&info);
         let nas = lines_of(&lines, "nv-qt-info");
         assert_eq!(nas.len(), 1, "{lines:?}");
@@ -214,15 +316,75 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_index_never_holds_up_the_screen() {
+        own_process!();
+        qt_app();
+        use lautta_core::entry::{Entry, Kind};
+        use lautta_core::locations::{Location, LocationKind};
+        use lautta_core::provider::memory::MemoryProvider;
+        use lautta_core::vpath::VPath;
+        use std::sync::{mpsc, Arc};
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let server = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        core.locations.register(
+            Location::remote("nv-qt-busy", server, "NAS", None),
+            Arc::new(MemoryProvider::default()),
+        );
+        let store = core.index.as_ref().unwrap().store.clone();
+        let root = store.root("nv-qt-other", &VPath::root()).unwrap().id;
+        store
+            .replace_folder(root, &VPath::root(), &[Entry::new(b"a.txt", Kind::File)])
+            .unwrap();
+        let (hold, held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let mut in_time = false;
+            store
+                .names_each(root, &VPath::root(), "", 0, |_, _, _| {
+                    hold.send(()).unwrap();
+                    in_time = released.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
+                    true
+                })
+                .unwrap();
+            in_time
+        });
+        held.recv().unwrap();
+        let info = info();
+        info.pinned().borrow_mut().refresh();
+        info.pinned().borrow_mut().refresh();
+        let servers = info.pinned().borrow().serversJson().to_string();
+        info.pinned()
+            .borrow_mut()
+            .setServerIndexed(QString::from("nv-qt-busy"), true);
+        let _ = release.send(());
+        assert!(holder.join().unwrap(), "the screen waited for the index");
+        assert_eq!(
+            servers,
+            r#"[{"kind":"server","location":"nv-qt-busy","wanted":false}]"#
+        );
+        eventually("the switched on server shows", &info, |i| {
+            !i.asking && i.statusJson.to_string().contains(r#""wanted":true"#)
+        });
+        assert_eq!(
+            info.pinned().borrow().serversJson().to_string(),
+            r#"[{"kind":"server","location":"nv-qt-busy","wanted":true}]"#
+        );
+    }
+
+    #[test]
     fn a_dropped_status_object_stops_following_the_index() {
         own_process!();
+        qt_app();
         let home = tempfile::tempdir().unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let index = core.index.as_ref().unwrap();
         let before = index.followers();
         let infos: Vec<_> = (0..20)
             .map(|_| {
-                let info = QObjectBox::new(IndexInfo::default());
+                let info = info();
                 info.pinned().borrow_mut().refresh();
                 info
             })
@@ -243,6 +405,7 @@ mod tests {
     #[test]
     fn a_full_index_shows_before_waiting_for_wifi_and_the_stored_state() {
         own_process!();
+        qt_app();
         let status = |state, waits_for_wifi, no_space| IndexStatus {
             location: "nv-nas".into(),
             name: "NAS".into(),
@@ -261,6 +424,7 @@ mod tests {
     #[test]
     fn a_crawl_of_the_phone_alone_shows_as_running() {
         own_process!();
+        qt_app();
         use lautta_core::locations::{Location, LocationKind};
         use lautta_core::provider::memory::MemoryProvider;
         use std::sync::Arc;
@@ -291,8 +455,8 @@ mod tests {
         let index = core.index.as_ref().unwrap();
         crate::wait::eventually_blocking("crawl running", || index.running().is_some());
         assert!(!index.servers_running());
-        let info = QObjectBox::new(IndexInfo::default());
-        info.pinned().borrow_mut().refresh();
+        let info = info();
+        refreshed(&info);
         assert!(info.pinned().borrow().running);
         let _ = release.send(());
     }
