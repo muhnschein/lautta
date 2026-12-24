@@ -2846,5 +2846,13 @@
         <source>Memory card or USB drive</source>
         <translation>存储卡或 U 盘</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>此项目未被复制，因此 Lautta 保留了它。如仍要删除，请重试。</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>正在等待这些文件复制完成</translation>
+    </message>
 </context>
 </TS>

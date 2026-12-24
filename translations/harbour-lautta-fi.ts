@@ -2908,5 +2908,13 @@
         <source>Memory card or USB drive</source>
         <translation>Muistikortti tai USB-asema</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Tätä ei kopioitu, joten Lautta säilytti sen. Poista se silti yrittämällä uudelleen.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Odotetaan, että nämä tiedostot on kopioitu</translation>
+    </message>
 </context>
 </TS>

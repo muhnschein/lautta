@@ -2,11 +2,11 @@
 
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::OperationKind;
-use crate::transfer::{TransferId, TransferOptions, TransferState, TransferSummary};
+use crate::transfer::{Reading, TransferId, TransferOptions, TransferState, TransferSummary};
 use crate::uri::Uri;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -24,6 +24,7 @@ pub struct Request {
     pub kind: OperationKind,
     pub sources: Vec<Uri>,
     pub dest: Uri,
+    pub trash: bool,
 }
 
 struct Entry {
@@ -53,7 +54,10 @@ impl Entry {
             items_failed: 0,
             items_skipped: 0,
             error: None,
-            options: TransferOptions::default(),
+            options: TransferOptions {
+                trash: self.request.trash,
+                ..TransferOptions::default()
+            },
         }
     }
 }
@@ -71,7 +75,7 @@ struct Shared {
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Table> {
-        self.table.lock().unwrap_or_else(|p| p.into_inner())
+        self.table.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -107,6 +111,7 @@ impl Preparations {
             id,
             cancel,
             show_at: Instant::now() + SHOWN_AFTER,
+            reading: None,
         })
     }
 
@@ -138,19 +143,30 @@ pub struct Preparing {
     id: TransferId,
     cancel: Arc<Notify>,
     show_at: Instant,
+    reading: Option<Arc<Reading>>,
 }
 
 impl Preparing {
+    pub(crate) fn reads(&mut self, reading: Reading) {
+        self.reading = Some(Arc::new(reading));
+    }
+
+    pub(crate) fn reading(&self) -> Option<Arc<Reading>> {
+        self.reading.clone()
+    }
+
     pub async fn watch<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
         let mut work = pin!(work);
         tokio::select! {
-            res = &mut work => return res,
+            biased;
             () = self.cancel.notified() => return Err(Error::kind(ErrorKind::Canceled)),
+            res = &mut work => return res,
             () = tokio::time::sleep_until(self.show_at) => self.show(),
         }
         tokio::select! {
-            res = work => res,
+            biased;
             () = self.cancel.notified() => Err(Error::kind(ErrorKind::Canceled)),
+            res = work => res,
         }
     }
 
@@ -188,6 +204,7 @@ mod tests {
             kind: OperationKind::Copy,
             sources: vec![Uri::parse(&format!("lautta://nv-nas/{name}")).unwrap()],
             dest: Uri::parse("lautta://user-downloads/").unwrap(),
+            trash: false,
         }
     }
 

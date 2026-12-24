@@ -713,6 +713,33 @@ async fn a_jump_stops_a_large_piece_that_is_still_arriving() {
 }
 
 #[tokio::test]
+async fn a_jump_far_ahead_inside_the_piece_that_is_arriving_does_not_wait_for_it() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    let data = put_pattern(&rig);
+    let handle = rig
+        .provider()
+        .open_read(&p("big.bin"), Lane::Stream)
+        .await
+        .unwrap();
+    let second = 1usize << 20;
+    let mut at = 0;
+    while at < second {
+        at += handle.read_at(at as u64, second - at).await.unwrap().len();
+    }
+    rig.fake.set_chunk_size(64);
+    let (got, ()) = tokio::join!(handle.read_at(second as u64, 64), stall_download(&rig, 2));
+    assert_eq!(got.unwrap(), data[second..second + 64]);
+    rig.fake.set_latency(Duration::ZERO);
+    let inside = 3 * second - 64;
+    let got = tokio::time::timeout(Duration::from_secs(20), handle.read_at(inside as u64, 64))
+        .await
+        .expect("the bytes come before the stalled piece is through");
+    assert_eq!(got.unwrap(), data[inside..inside + 64]);
+    assert_eq!(rig.fake.calls_of("Download").len(), 3);
+}
+
+#[tokio::test]
 async fn a_piece_nearly_done_is_not_stopped_by_a_jump() {
     let rig = Rig::ready().await;
     without_read_handles(&rig);

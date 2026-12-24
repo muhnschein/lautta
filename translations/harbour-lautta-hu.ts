@@ -2846,5 +2846,13 @@
         <source>Memory card or USB drive</source>
         <translation>Memóriakártya vagy USB-meghajtó</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Ez nem lett átmásolva, ezért a Lautta megtartotta. Ha mégis törölni szeretné, próbálja újra.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Várakozás ezeknek a fájloknak a másolására</translation>
+    </message>
 </context>
 </TS>

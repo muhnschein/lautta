@@ -2970,5 +2970,13 @@
         <source>Memory card or USB drive</source>
         <translation>Pamäťová karta alebo USB disk</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Táto položka sa neskopírovala, preto ju Lautta ponechala. Ak ju chcete aj tak odstrániť, skúste to znova.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Čaká sa, kým sa tieto súbory skopírujú</translation>
+    </message>
 </context>
 </TS>

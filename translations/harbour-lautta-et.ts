@@ -2908,5 +2908,13 @@
         <source>Memory card or USB drive</source>
         <translation>Mälukaart või USB-draiv</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Seda ei kopeeritud, seega jättis Lautta selle alles. Kustutamiseks proovi uuesti.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Ootan, kuni need failid on kopeeritud</translation>
+    </message>
 </context>
 </TS>

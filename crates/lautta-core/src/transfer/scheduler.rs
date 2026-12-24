@@ -22,10 +22,19 @@ pub struct ItemRef {
 struct Entry {
     id: TransferId,
     location: String,
+    reads: Vec<String>,
     runnable: bool,
     pending: VecDeque<(u32, bool)>,
     running: u32,
     barrier_running: bool,
+}
+
+impl Entry {
+    fn uses(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.location)
+            .chain(&self.reads)
+            .map(String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -94,11 +103,18 @@ impl Scheduler {
         self.entries.push(Entry {
             id,
             location: location.to_owned(),
+            reads: Vec::new(),
             runnable: true,
             pending: items.into_iter().collect(),
             running: 0,
             barrier_running: false,
         });
+    }
+
+    pub fn reads_from(&mut self, id: TransferId, servers: Vec<String>) {
+        if let Some(e) = self.entry_mut(id) {
+            e.reads = servers;
+        }
     }
 
     pub fn remove(&mut self, id: TransferId) {
@@ -147,7 +163,7 @@ impl Scheduler {
     pub fn running_in(&self, location: &str) -> usize {
         self.entries
             .iter()
-            .filter(|e| e.location == location)
+            .filter(|e| e.uses().any(|l| l == location))
             .map(|e| e.running as usize)
             .sum()
     }
@@ -243,7 +259,10 @@ impl Scheduler {
                 barrier_running: e.barrier_running,
             })
             .collect();
-        let mut load: HashMap<&str, usize> = locations.iter().map(|l| (*l, self.running_in(l))).collect();
+        let mut load: HashMap<&str, usize> = HashMap::new();
+        for location in self.entries.iter().flat_map(Entry::uses) {
+            load.entry(location).or_insert_with(|| self.running_in(location));
+        }
         let mut picked = Vec::new();
         let mut last = None;
         let mut total: usize = self.entries.iter().map(|e| e.running as usize).sum();
@@ -253,12 +272,10 @@ impl Scheduler {
             for k in 0..n {
                 let li = (start + k) % n;
                 let loc = locations[li];
-                let in_use = load.get(loc).copied().unwrap_or(0);
-                if in_use >= self.limit_for(loc) || self.global_limit.is_some_and(|g| total >= g) {
+                if self.global_limit.is_some_and(|g| total >= g) {
                     continue;
                 }
-                if let Some(item) = self.pick_from(loc, &mut sims) {
-                    load.insert(loc, in_use + 1);
+                if let Some(item) = self.pick_from(loc, &mut sims, &mut load) {
                     total += 1;
                     picked.push(item);
                     last = Some(li);
@@ -271,9 +288,25 @@ impl Scheduler {
         (picked, last.map_or(self.cursor, |l| (l + 1) % n))
     }
 
-    fn pick_from(&self, location: &str, sims: &mut [Sim]) -> Option<(ItemRef, bool)> {
+    fn pick_from<'a>(
+        &'a self,
+        location: &str,
+        sims: &mut [Sim],
+        load: &mut HashMap<&'a str, usize>,
+    ) -> Option<(ItemRef, bool)> {
+        let full = |l: &str, load: &HashMap<&str, usize>| {
+            load.get(l).is_some_and(|in_use| *in_use >= self.limit_for(l))
+        };
+        let mut kept_free: HashSet<&str> = HashSet::new();
         for (i, e) in self.entries.iter().enumerate() {
-            if e.location != location || !e.runnable {
+            let blocked = e.uses().any(|l| full(l, load));
+            if blocked && e.runnable && sims[i].running == 0 && !e.pending.is_empty() {
+                kept_free.extend(e.uses());
+            }
+            if sims[i].running > 0 && e.uses().any(|l| kept_free.contains(l)) {
+                continue;
+            }
+            if e.location != location || !e.runnable || blocked {
                 continue;
             }
             let sim = &mut sims[i];
@@ -286,6 +319,9 @@ impl Scheduler {
             sim.taken += 1;
             sim.running += 1;
             sim.barrier_running = barrier;
+            for l in e.uses() {
+                *load.entry(l).or_default() += 1;
+            }
             return Some((ItemRef { transfer: e.id, seq }, barrier));
         }
         None
@@ -387,6 +423,82 @@ mod tests {
         assert_eq!(s.start_runnable(), vec![r(1, 2)]);
         s.item_finished(r(2, 0));
         assert_eq!(s.start_runnable(), vec![r(2, 2)]);
+    }
+
+    #[test]
+    fn a_download_takes_a_slot_of_the_server_it_reads_from() {
+        let mut s = Scheduler::new();
+        s.add(1, "a", files(3));
+        s.reads_from(1, vec!["nv-b".into()]);
+        s.add(2, "nv-b", files(3));
+        assert_eq!(s.start_runnable(), vec![r(1, 0), r(2, 0)]);
+        assert_eq!((s.running_in("a"), s.running_in("nv-b")), (1, 2));
+        s.item_finished(r(1, 0));
+        assert_eq!(s.start_runnable(), vec![r(1, 1)], "each side gets its turn");
+        s.item_finished(r(2, 0));
+        s.add(3, "a", files(1));
+        assert_eq!(s.start_runnable(), vec![r(2, 1), r(3, 0)]);
+        assert_eq!((s.running_in("a"), s.running_in("nv-b")), (2, 2));
+    }
+
+    #[test]
+    fn a_download_gets_its_turn_between_a_local_copy_and_an_upload() {
+        let mut s = Scheduler::new();
+        s.add(1, "a", files(2));
+        s.reads_from(1, vec!["nv-b".into()]);
+        s.add(2, "a", files(9));
+        s.add(3, "nv-b", files(9));
+        s.set_runnable(1, false);
+        let mut running: VecDeque<ItemRef> = s.start_runnable().into();
+        assert_eq!(running.len(), 4);
+        s.set_runnable(1, true);
+        let mut downloads = 0;
+        for _ in 0..6 {
+            s.item_finished(running.pop_front().unwrap());
+            let started = s.start_runnable();
+            downloads += started.iter().filter(|i| i.transfer == 1).count();
+            running.extend(started);
+        }
+        assert_eq!(downloads, 2);
+    }
+
+    #[test]
+    fn a_slot_is_kept_free_only_for_a_download_that_waits_for_its_first() {
+        let left_for_the_copy = |pending: u32, runnable: bool| {
+            let mut s = Scheduler::new();
+            s.set_remote_limit("nv-b", 1);
+            s.add(9, "nv-b", files(1));
+            assert_eq!(s.start_runnable(), vec![r(9, 0)]);
+            s.add(1, "a", files(pending));
+            s.reads_from(1, vec!["nv-b".into()]);
+            s.set_runnable(1, runnable);
+            s.add(2, "a", files(5));
+            s.start_runnable().len()
+        };
+        assert_eq!(left_for_the_copy(1, true), 1);
+        assert_eq!(left_for_the_copy(1, false), 2, "paused");
+        assert_eq!(left_for_the_copy(0, true), 2, "nothing left to start");
+        let mut s = Scheduler::new();
+        s.set_limits(3, 1);
+        s.add(1, "a", files(2));
+        s.reads_from(1, vec!["nv-b".into()]);
+        s.add(2, "a", files(5));
+        assert_eq!(s.start_runnable(), vec![r(1, 0), r(2, 0), r(2, 1)]);
+    }
+
+    #[test]
+    fn a_full_server_holds_up_its_own_downloads_only() {
+        let mut s = Scheduler::new();
+        s.set_remote_limit("nv-b", 1);
+        for (id, server) in [(1, "nv-b"), (2, "nv-b"), (3, "nv-c")] {
+            s.add(id, "a", files(1));
+            s.reads_from(id, vec![server.into()]);
+        }
+        assert_eq!(s.start_runnable(), vec![r(1, 0), r(3, 0)]);
+        s.item_finished(r(3, 0));
+        assert!(s.start_runnable().is_empty());
+        s.item_finished(r(1, 0));
+        assert_eq!(s.start_runnable(), vec![r(2, 0)]);
     }
 
     #[test]

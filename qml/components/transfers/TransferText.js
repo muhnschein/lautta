@@ -240,6 +240,9 @@ function waitReason(reason) {
     case "bridge":
         //% "Waiting for the connection"
         return qsTrId("lautta-xfr-wait-bridge")
+    case "copying":
+        //% "Waiting until these files are copied"
+        return qsTrId("lautta-xfr-wait-copying")
     default:
         //% "Waiting for your answer"
         return qsTrId("lautta-xfr-wait-question")

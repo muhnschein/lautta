@@ -2846,5 +2846,13 @@
         <source>Memory card or USB drive</source>
         <translation>Thẻ nhớ hoặc ổ USB</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Mục này chưa được sao chép nên Lautta đã giữ lại. Hãy thử lại để vẫn xóa nó.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Đang chờ sao chép các tập tin này</translation>
+    </message>
 </context>
 </TS>

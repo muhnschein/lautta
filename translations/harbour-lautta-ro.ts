@@ -2970,5 +2970,13 @@
         <source>Memory card or USB drive</source>
         <translation>Card de memorie sau unitate USB</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Acest element nu a fost copiat, așa că Lautta l-a păstrat. Încercați din nou pentru a-l șterge totuși.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Se așteaptă copierea acestor fișiere</translation>
+    </message>
 </context>
 </TS>

@@ -2908,5 +2908,13 @@
         <source>Memory card or USB drive</source>
         <translation>మెమరీ కార్డ్ లేదా USB డ్రైవ్</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>ఇది కాపీ కాలేదు, అందుకే Lautta దీన్ని ఉంచింది. అయినా తొలగించడానికి మళ్లీ ప్రయత్నించండి.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>ఈ ఫైల్‌లు కాపీ అయ్యే వరకు వేచి ఉంది</translation>
+    </message>
 </context>
 </TS>

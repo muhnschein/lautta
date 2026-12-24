@@ -43,8 +43,7 @@ ApplicationWindow {
     }
 
     function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
+        return expect(Wait.until(tools.pump, done), "timed out waiting for " + what)
     }
 
     function findAll(item, pred, out, seen) {
