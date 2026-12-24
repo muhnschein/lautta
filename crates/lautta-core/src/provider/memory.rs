@@ -48,6 +48,7 @@ struct State {
     root_at: Vec<u8>,
     deep_etags: bool,
     hides_links: bool,
+    empties_unsized: bool,
     mounts: Vec<VPath>,
 }
 
@@ -110,6 +111,11 @@ impl MemoryProvider {
     pub fn hiding_links(mut self) -> MemoryProvider {
         self.lock().hides_links = true;
         self.caps.raw.remove(cap::SYMLINKS);
+        self
+    }
+
+    pub fn emptying_uploads_of_unknown_size(self) -> MemoryProvider {
+        self.lock().empties_unsized = true;
         self
     }
 
@@ -763,6 +769,7 @@ impl Provider for MemoryProvider {
                 old.extend_from_slice(&data);
                 old
             }
+            _ if st.empties_unsized && opts.size.is_none() => Vec::new(),
             _ => data,
         };
         let total = content.len() as u64;

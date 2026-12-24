@@ -813,9 +813,9 @@ async fn a_spooled_sevenz_that_runs_out_of_room_midway_says_no_space() {
 #[tokio::test]
 async fn a_pipe_is_no_seekable_file() {
     let (_read, write) = rustix::pipe::pipe().unwrap();
-    assert!(std::fs::File::from(write).into_file().is_err());
+    assert!(std::fs::File::from(write).into_spool().is_err());
     let tmp = tempfile::tempfile().unwrap();
-    assert!(tmp.into_file().is_ok());
+    assert!(tmp.into_spool().is_ok());
 }
 
 #[test]

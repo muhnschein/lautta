@@ -8,7 +8,7 @@ use crate::ops::plan::{children, hides_links, listing_print, repeats, Print};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
-use crate::room::Room;
+use crate::room::{Guarded, Room};
 use crate::uri::{LocationId, Uri};
 use crate::vpath::{validate_name, VPath};
 use serde::{Deserialize, Serialize};
@@ -42,8 +42,12 @@ impl ArchiveKind {
     }
 }
 
+pub trait Spool: Read + Write + Seek + Send {}
+
+impl<T: Read + Write + Seek + Send> Spool for T {}
+
 pub trait Sink: Write + Send + 'static {
-    fn into_file(self) -> std::result::Result<std::fs::File, Self>
+    fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self>
     where
         Self: Sized,
     {
@@ -52,11 +56,17 @@ pub trait Sink: Write + Send + 'static {
 }
 
 impl Sink for std::fs::File {
-    fn into_file(mut self) -> std::result::Result<std::fs::File, Self> {
+    fn into_spool(mut self) -> std::result::Result<Box<dyn Spool>, Self> {
         match io::Seek::stream_position(&mut self) {
-            Ok(_) => Ok(self),
+            Ok(_) => Ok(Box::new(self)),
             Err(_) => Err(self),
         }
+    }
+}
+
+impl Sink for Guarded<std::fs::File> {
+    fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self> {
+        Ok(Box::new(self))
     }
 }
 
@@ -223,10 +233,6 @@ fn sevenz_err(e: sevenz_rust2::Error) -> io::Error {
     io::Error::new(kind, format!("7z: {e}"))
 }
 
-trait Spool: Read + Write + Seek + Send {}
-
-impl<T: Read + Write + Seek + Send> Spool for T {}
-
 struct SevenZ<W: Sink> {
     archive: sevenz_rust2::ArchiveWriter<Box<dyn Spool>>,
     level: u32,
@@ -236,8 +242,8 @@ struct SevenZ<W: Sink> {
 
 impl<W: Sink> SevenZ<W> {
     fn new(sink: W, level: u32, opts: &CompressOptions) -> io::Result<Self> {
-        let (file, forward): (Box<dyn Spool>, _) = match sink.into_file() {
-            Ok(file) => (Box::new(file), None),
+        let (file, forward): (Box<dyn Spool>, _) = match sink.into_spool() {
+            Ok(file) => (file, None),
             Err(sink) => {
                 let dir = opts.spool_dir.clone().unwrap_or_else(std::env::temp_dir);
                 std::fs::create_dir_all(&dir)?;

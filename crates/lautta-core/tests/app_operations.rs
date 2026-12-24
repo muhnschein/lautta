@@ -2099,6 +2099,22 @@ async fn remote_compress_removes_what_a_refused_upload_left() {
 }
 
 #[tokio::test]
+async fn a_server_that_runs_full_while_an_archive_streams_to_it_is_named_as_full() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), &vec![7u8; 1 << 20]);
+    let mem = nas_on(
+        &h,
+        MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::RESUME_UPLOAD])),
+    );
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
+    });
+    assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "NoSpace");
+    assert_eq!(mem.paths(), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn remote_compress_starts_over_by_itself_after_the_link_drops() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
