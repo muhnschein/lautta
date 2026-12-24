@@ -16,6 +16,7 @@ pub const PHONE: &str = "phone";
 pub const KEEP_FREE: u64 = 256 << 20;
 pub const RECHECK_EVERY: u64 = 4 << 20;
 const KEEP_FREE_SHARE: u64 = 10;
+const NEVER_BORROWED_SHARE: u64 = 4;
 
 pub type SpaceProbe = Arc<dyn Fn(BorrowedFd<'_>) -> io::Result<VfsInfo> + Send + Sync>;
 
@@ -305,7 +306,8 @@ impl Room {
         let beside_all = beside_borrowed.saturating_add(held.lasting);
         let may_use_the_reserve = need.borrowed && held.careful == 0;
         let fits = if may_use_the_reserve {
-            self.fits((free, total), beside_borrowed) && free >= beside_all
+            let never_borrowed = self.reserve(total) / NEVER_BORROWED_SHARE;
+            self.fits((free, total), beside_borrowed) && free >= beside_all.saturating_add(never_borrowed)
         } else {
             self.fits((free, total), beside_all)
         };
@@ -320,8 +322,12 @@ impl Room {
         self.check(free, total, need).is_ok()
     }
 
+    fn reserve(&self, total: u64) -> u64 {
+        self.keep_free.min(total / KEEP_FREE_SHARE)
+    }
+
     pub fn check(&self, free: u64, total: u64, need: u64) -> Result<()> {
-        let keep = self.keep_free.min(total / KEEP_FREE_SHARE);
+        let keep = self.reserve(total);
         if free >= need.saturating_add(keep) {
             return Ok(());
         }
@@ -679,13 +685,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_borrowed_claim_may_use_the_reserve_beside_a_lasting_one_but_never_more_than_is_free() {
+    async fn a_borrowed_claim_may_use_the_reserve_beside_a_lasting_one_but_never_its_last_quarter() {
         let room = fixed(0, 10_000);
         let fit = |free, bytes| room.fit(room.claims.on(PHONE), (free, 10_000), borrowed(bytes));
         assert_eq!([fit(200, 100), fit(200, 101)], [Fit::Now, Fit::Never]);
         let _download = room.claim(PHONE, Need::lasting(150), || space(250)).await;
         assert_eq!(
-            [fit(250, 100), fit(250, 101), fit(250, 300), fit(250, 301)],
+            [fit(275, 100), fit(275, 101), fit(275, 325), fit(275, 326)],
             [Fit::Now, Fit::Later, Fit::Later, Fit::Never]
         );
         let lasting = room.fit(room.claims.on(PHONE), (300, 10_000), Need::lasting(51));
@@ -770,7 +776,7 @@ mod tests {
         let unpacking = room.running(0, true);
         assert_eq!([fit(349), fit(350)], [Fit::Later, Fit::Now]);
         drop(unpacking);
-        assert_eq!([fit(249), fit(250)], [Fit::Later, Fit::Now]);
+        assert_eq!([fit(274), fit(275)], [Fit::Later, Fit::Now]);
     }
 
     #[tokio::test]
@@ -784,7 +790,7 @@ mod tests {
         );
         let _download = room.claim(PHONE, Need::lasting(150), || space(250)).await;
         room.fits_beside_the_trash(file.as_fd(), 50).await.unwrap();
-        let trashing = room.claim(PHONE, borrowed(100), || space(250)).await.unwrap();
+        let trashing = room.claim(PHONE, borrowed(100), || space(275)).await.unwrap();
         free.store(400, Ordering::SeqCst);
         room.fits_beside_the_trash(file.as_fd(), 50).await.unwrap();
         let mut packing = pin!(room.fits_beside_the_trash(file.as_fd(), 51));

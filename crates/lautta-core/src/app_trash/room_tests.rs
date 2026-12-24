@@ -20,7 +20,7 @@ use crate::vpath::VPath;
 use crate::wait::{eventually, eventually_blocking};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const KIB: u64 = 1 << 10;
 const FILM: u64 = 350 * KIB;
@@ -286,6 +286,57 @@ async fn a_film_that_fits_beside_a_download_goes_at_once_even_into_the_reserve()
     assert_eq!(r.documents(), FILM);
     release.send(()).unwrap();
     assert_eq!(r.ended(download).await, TransferState::Completed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_that_ends_before_the_original_goes_leaves_a_quarter_of_the_reserve() {
+    let least = 2 * FILM + KEEP / 4;
+    for (free, at_once) in [(least, true), (least - 1, false)] {
+        let r = Running::with_free(free).await;
+        let film = r.phone.film("a");
+        let (download, release) = r.download().await;
+        let trasher = LocalTrasher {
+            locations: r.core.locations.clone(),
+            trash: r.core.trash.clone(),
+        };
+        let (reached, copied) = tokio::sync::oneshot::channel();
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let (reached, held) = (Mutex::new(Some(reached)), Mutex::new(held));
+        let waited = Arc::new(AtomicBool::new(false));
+        let (waits, commits) = (waited.clone(), AtomicU64::new(0));
+        let trashing = tokio::spawn(async move {
+            let how = TrashWatch {
+                progress: no_progress(),
+                commit: &|_| {
+                    if commits.fetch_add(1, Ordering::SeqCst) == 2 {
+                        reached.lock().unwrap().take().unwrap().send(()).unwrap();
+                        held.lock().unwrap().recv().unwrap();
+                    }
+                    true
+                },
+                waiting: &|on| waits.store(on, Ordering::SeqCst),
+            };
+            trasher.trash(&film, &how).await
+        });
+        if at_once {
+            let guard = std::time::Duration::from_secs(10);
+            tokio::time::timeout(guard, copied).await.unwrap().unwrap();
+            assert!(!waited.load(Ordering::SeqCst));
+            release.send(()).unwrap();
+            assert_eq!(r.ended(download).await, TransferState::Completed);
+            assert_eq!(r.phone.disk.free(), KEEP / 4);
+            go.send(()).unwrap();
+            assert!(trashing.await.unwrap().unwrap());
+            assert_eq!(r.documents(), 0);
+        } else {
+            eventually("the film to wait", || waited.load(Ordering::SeqCst)).await;
+            release.send(()).unwrap();
+            assert_eq!(r.ended(download).await, TransferState::Completed);
+            let failed = trashing.await.unwrap().unwrap_err();
+            assert_eq!(failed.kind, ErrorKind::NoSpace);
+            assert_eq!(r.documents(), FILM);
+        }
+    }
 }
 
 #[tokio::test]
