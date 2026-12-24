@@ -370,6 +370,11 @@ async fn remove_file_and_dir_errors() {
         ErrorKind::NotFound
     );
     p.remove_file(&vp("f")).await.unwrap();
+    assert_eq!(
+        p.remove_tree(&vp("dir")).await.unwrap_err().kind,
+        ErrorKind::Unsupported
+    );
+    assert!(p.capabilities().has(cap::WRITE) && !p.capabilities().has(cap::RECURSIVE_DELETE));
     p.remove_dir(&vp("dir/sub")).await.unwrap();
     p.remove_dir(&vp("dir")).await.unwrap();
     assert!(!d.path().join("dir").exists() && !d.path().join("f").exists());

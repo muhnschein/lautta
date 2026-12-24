@@ -2,7 +2,7 @@
 
 use super::clock::{Clock, SystemClock};
 use super::exec::{self, ItemEnv, ItemJob, Outcome, ServerCopies};
-use super::model::{ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
+use super::model::{Check, ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
 use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
@@ -187,6 +187,7 @@ struct State {
     bridge_up: bool,
     network_up: bool,
     volumes_gone: HashSet<String>,
+    reading: HashMap<u64, Vec<Uri>>,
     throttle: ProgressThrottle,
     busy: bool,
     halted: bool,
@@ -243,25 +244,95 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
     }
 }
 
-fn paths_on<'a>(t: &'a Transfer, server: &'a str) -> impl Iterator<Item = &'a VPath> {
+#[derive(Default)]
+struct Files<'a> {
+    named: HashSet<(&'a str, &'a VPath)>,
+    above: HashSet<(&'a str, VPath)>,
+}
+
+impl<'a> Files<'a> {
+    fn of(uris: impl IntoIterator<Item = &'a Uri>) -> Files<'a> {
+        let mut files = Files::default();
+        for uri in uris {
+            if files.named.insert((&uri.location, &uri.path)) {
+                let above = uri.path.ancestors();
+                files
+                    .above
+                    .extend(above.into_iter().map(|p| (uri.location.as_str(), p)));
+            }
+        }
+        files
+    }
+
+    fn touch(&self, uri: &Uri) -> bool {
+        let at = uri.location.as_str();
+        self.named.contains(&(at, &uri.path))
+            || self.above.contains(&(at, uri.path.clone()))
+            || uri.path.ancestors().iter().any(|p| self.named.contains(&(at, p)))
+    }
+}
+
+fn uris_on<'a>(t: &'a Transfer, server: &'a str) -> impl Iterator<Item = &'a Uri> {
     t.items
         .iter()
         .flat_map(|i| [&i.plan.src, &i.plan.dst])
         .filter(move |uri| uri.location == server)
-        .map(|uri| &uri.path)
-}
-
-fn some_inside<'a>(
-    mut paths: impl Iterator<Item = &'a VPath>,
-    others: impl Iterator<Item = &'a VPath>,
-) -> bool {
-    let others: HashSet<&VPath> = others.collect();
-    paths.any(|p| others.contains(p) || p.ancestors().iter().any(|a| others.contains(a)))
 }
 
 fn shares_files(a: &Transfer, b: &Transfer, server: &str) -> bool {
-    some_inside(paths_on(a, server), paths_on(b, server))
-        || some_inside(paths_on(b, server), paths_on(a, server))
+    let files = Files::of(uris_on(b, server));
+    let shares = uris_on(a, server).any(|uri| files.touch(uri));
+    shares
+}
+
+fn not_copied(t: &Transfer) -> Vec<&Uri> {
+    if t.kind == OperationKind::Delete {
+        return Vec::new();
+    }
+    let mut left: Vec<&Uri> = t
+        .items
+        .iter()
+        .filter(|i| i.state != ItemState::Done)
+        .map(|i| &i.plan.src)
+        .collect();
+    if !left.is_empty() {
+        left.extend(t.options.packing.iter().flat_map(|p| &p.sources));
+        left.extend(&t.options.archives);
+    }
+    left
+}
+
+fn deletes_for_good(t: &Transfer) -> bool {
+    t.kind == OperationKind::Delete && !t.options.trash
+}
+
+fn waits_for_a_copy(st: &State, live: &Live) -> bool {
+    if !deletes_for_good(&live.t) || live.t.state.is_finished() {
+        return false;
+    }
+    let copying = st.live.values().filter(|l| !l.t.state.is_finished());
+    let reading = copying
+        .flat_map(|l| not_copied(&l.t))
+        .chain(st.reading.values().flatten())
+        .filter(|uri| live.locations.contains(&uri.location));
+    let files = Files::of(reading);
+    live.t
+        .items
+        .iter()
+        .any(|i| !i.state.is_settled() && files.touch(&i.plan.src))
+}
+
+fn servers_read(live: &Live, queue: &str) -> Vec<String> {
+    let dest = &live.t.dest.location;
+    if queue != dest {
+        return Vec::new();
+    }
+    let archives = live.t.options.archives.iter().map(|a| &a.location);
+    let read: HashSet<&String> = live.locations.iter().chain(archives).collect();
+    read.into_iter()
+        .filter(|l| *l != dest && is_bridge_location(l))
+        .cloned()
+        .collect()
 }
 
 fn queue_among(st: &State, t: &Transfer) -> String {
@@ -404,10 +475,14 @@ impl Engine {
         let mut st = self.inner.lock();
         let mut resumable = Vec::new();
         let mut to_cancel = Vec::new();
+        let mut waited = Vec::new();
         for t in all {
             let id = t.id;
             if st.live.contains_key(&id) {
                 continue;
+            }
+            if t.state == TransferState::Waiting(WaitReason::Copying) {
+                waited.push(id);
             }
             if !t.state.is_finished() {
                 let unlockable = t.options.packing.as_ref().is_some_and(|p| p.lost_its_password());
@@ -419,6 +494,7 @@ impl Engine {
             }
             self.inner.adopt(&mut st, t);
         }
+        self.inner.keep_what_lost_its_copy(&mut st, waited);
         for id in to_cancel {
             if let Err(e) = self.inner.cancel_locked(&mut st, id) {
                 log::warn!("cancel at start failed: {e}");
@@ -437,6 +513,9 @@ impl Engine {
 
     pub async fn add(&self, plan: Plan, title: &str, options: TransferOptions) -> Result<TransferId> {
         let mut t = Transfer::from_plan(0, plan, title, options, self.inner.deps.clock.now_ms());
+        let packed = t.options.packing.iter().flat_map(|p| &p.sources);
+        let sources = t.items.iter().map(|i| &i.plan.src).chain(packed);
+        t.options.archives = self.inner.archives_of(sources);
         let store = self.inner.store.clone();
         let t = blocking(move || {
             store.insert(&mut t)?;
@@ -452,6 +531,18 @@ impl Engine {
         self.inner.pump(&mut st);
         self.inner.maybe_finish(&mut st, id);
         Ok(id)
+    }
+
+    pub fn reading(&self, sources: &[Uri]) -> Reading {
+        let key = self.inner.next_rev();
+        let archives = self.inner.archives_of(sources);
+        let mut st = self.inner.lock();
+        st.reading.insert(key, [sources, &archives].concat());
+        self.inner.gate_deletes(&mut st);
+        Reading {
+            inner: self.inner.clone(),
+            key,
+        }
     }
 
     pub fn list(&self) -> Vec<TransferSummary> {
@@ -543,6 +634,13 @@ impl Engine {
             let kind = i.error.as_deref()?.split(':').next()?;
             (kind == refused).then(|| i.plan.clone())
         })
+    }
+
+    pub fn weakest_check(&self, id: TransferId) -> Option<Check> {
+        let st = self.inner.lock();
+        let items = &st.live.get(&id)?.t.items;
+        let done = items.iter().filter(|i| i.state == ItemState::Done);
+        done.filter_map(|i| i.check).min()
     }
 
     pub fn questions(&self, id: TransferId) -> Result<Vec<(u32, Conflict)>> {
@@ -805,7 +903,86 @@ impl Engine {
     }
 }
 
+pub struct Reading {
+    inner: Arc<Inner>,
+    key: u64,
+}
+
+impl Reading {
+    pub fn hand_over(&self) {
+        let mut st = self.inner.lock();
+        st.reading.remove(&self.key);
+        self.inner.gate_deletes(&mut st);
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut st = self.inner.lock();
+        if let Some(sources) = st.reading.remove(&self.key) {
+            self.inner.keep(&mut st, &Files::of(&sources));
+        }
+    }
+}
+
 impl Inner {
+    fn archives_of<'a>(&self, sources: impl IntoIterator<Item = &'a Uri>) -> Vec<Uri> {
+        let locations: HashSet<&str> = sources.into_iter().map(|uri| uri.location.as_str()).collect();
+        let mut archives = Vec::new();
+        for location in locations {
+            let mut archive = self.deps.resolver.archive(location);
+            while let Some(uri) = archive {
+                archive = self.deps.resolver.archive(&uri.location);
+                archives.push(uri);
+            }
+        }
+        archives
+    }
+
+    fn keep(self: &Arc<Self>, st: &mut State, files: &Files<'_>) {
+        for live in st.live.values_mut() {
+            if !deletes_for_good(&live.t) || live.t.state.is_finished() {
+                continue;
+            }
+            let kept: HashSet<u32> = live
+                .t
+                .items
+                .iter()
+                .filter(|i| i.state == ItemState::Pending && files.touch(&i.plan.src))
+                .map(|i| i.seq)
+                .collect();
+            for seq in &kept {
+                live.t.set_item_state(*seq, ItemState::Failed);
+                live.t.items[*seq as usize].error = Some(Error::kind(ErrorKind::NotCopied).to_string());
+                self.write_item(live, *seq);
+            }
+            if !kept.is_empty() {
+                st.sched.drop_pending(live.t.id, |seq| !kept.contains(&seq));
+                self.emit(TransferEvent::Changed(live.t.id));
+            }
+        }
+        self.gate_deletes(st);
+    }
+
+    fn keep_what_lost_its_copy(self: &Arc<Self>, st: &mut State, waited: Vec<TransferId>) {
+        for id in waited {
+            let lost = st.live.get(&id).filter(|l| !waits_for_a_copy(st, l));
+            let left: Vec<Uri> = lost
+                .iter()
+                .flat_map(|l| l.t.items.iter().map(|i| i.plan.src.clone()))
+                .collect();
+            self.keep(st, &Files::of(&left));
+        }
+    }
+
+    fn let_deletes_go(self: &Arc<Self>, st: &mut State, id: TransferId) {
+        let Some(live) = st.live.get(&id) else {
+            return;
+        };
+        let left: Vec<Uri> = not_copied(&live.t).into_iter().cloned().collect();
+        self.keep(st, &Files::of(&left));
+    }
+
     async fn flush(&self) {
         let (tx, rx) = oneshot::channel();
         if self.writer.send(Cmd::Flush(tx)).is_ok() {
@@ -869,6 +1046,7 @@ impl Inner {
         let op = live.t.kind;
         let queue = queue_among(st, &live.t);
         st.sched.add(live.t.id, &queue, live.pending_items(op));
+        st.sched.reads_from(live.t.id, servers_read(&live, &queue));
         st.live.insert(live.t.id, live);
     }
 
@@ -1020,7 +1198,7 @@ impl Inner {
         let op = live.t.kind;
         self.set_state(st, id, TransferState::Canceled)?;
         self.emit(TransferEvent::Finished(id));
-        self.pump(st);
+        self.let_deletes_go(st, id);
         let inner = self.clone();
         self.rt
             .spawn(async move { inner.remove_leftovers(op, stopped, leftovers).await });
@@ -1094,13 +1272,18 @@ impl Inner {
         live.t.error = None;
         live.t.finished_ms = None;
         let pending = live.pending_items(live.t.kind);
-        let queue = st
+        let (queue, reads) = st
             .live
             .get(&id)
-            .map(|l| queue_among(st, &l.t))
+            .map(|l| {
+                let queue = queue_among(st, &l.t);
+                let reads = servers_read(l, &queue);
+                (queue, reads)
+            })
             .unwrap_or_default();
         self.set_state(st, id, TransferState::Queued)?;
         st.sched.add(id, &queue, pending);
+        st.sched.reads_from(id, reads);
         self.apply_gates(st);
         self.pump(st);
         self.maybe_finish(st, id);
@@ -1115,19 +1298,31 @@ impl Inner {
         if remote && !st.network_up {
             return Some(WaitReason::Network);
         }
-        live.locations
-            .iter()
-            .any(|l| st.volumes_gone.contains(l))
-            .then_some(WaitReason::Volume)
+        if live.locations.iter().any(|l| st.volumes_gone.contains(l)) {
+            return Some(WaitReason::Volume);
+        }
+        waits_for_a_copy(st, live).then_some(WaitReason::Copying)
     }
 
     fn apply_gates(self: &Arc<Self>, st: &mut State) {
+        self.gate(st, |_| true);
+    }
+
+    fn gate_deletes(self: &Arc<Self>, st: &mut State) {
+        self.gate(st, deletes_for_good);
+    }
+
+    fn gate(self: &Arc<Self>, st: &mut State, which: impl Fn(&Transfer) -> bool) {
         let decisions: Vec<(TransferId, TransferState, Option<WaitReason>)> = st
             .live
             .values()
+            .filter(|l| which(&l.t))
             .map(|l| (l.t.id, l.t.state, Self::blocked_reason(st, l)))
             .collect();
         for (id, state, blocked) in decisions {
+            if st.live.get(&id).map(|l| l.t.state) != Some(state) {
+                continue;
+            }
             let outcome = match (state, blocked) {
                 (s, Some(r)) if s.is_runnable() => self.suspend(st, id, TransferState::Waiting(r)),
                 (TransferState::Waiting(cur), Some(r)) if cur != r && cur != WaitReason::Question => {
@@ -1250,7 +1445,7 @@ impl Inner {
         }
     }
 
-    fn complete(&self, st: &mut State, id: TransferId) {
+    fn complete(self: &Arc<Self>, st: &mut State, id: TransferId) {
         let Some(live) = st.live.get_mut(&id) else {
             return;
         };
@@ -1279,6 +1474,7 @@ impl Inner {
             return;
         }
         self.emit(TransferEvent::Finished(id));
+        self.let_deletes_go(st, id);
     }
 
     fn on_progress(&self, id: TransferId, seq: u32, done: u64) {
@@ -1713,6 +1909,14 @@ impl Inner {
         self.write_item(live, pick.seq);
     }
 
+    fn mark_checked(&self, pick: ItemRef, check: Option<Check>) {
+        let mut st = self.lock();
+        let live = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq));
+        if let Some(item) = live.and_then(|l| l.t.items.get_mut(pick.seq as usize)) {
+            item.check = check;
+        }
+    }
+
     fn note_unreadable(&self, pick: ItemRef, e: &Error) {
         let mut st = self.lock();
         let Some(live) = st.live.get_mut(&pick.transfer) else {
@@ -1850,6 +2054,8 @@ impl Inner {
         let commit = Arc::new(move |on| inner.commit(pick, on));
         let inner = self.clone();
         let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
+        let inner = self.clone();
+        let checked = Arc::new(move |check| inner.mark_checked(pick, check));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
@@ -1863,6 +2069,7 @@ impl Inner {
             progress,
             commit,
             placed: mark_placed,
+            checked,
             server_copies: self.server_copies.clone(),
         };
         Some(Prepared { env, job })

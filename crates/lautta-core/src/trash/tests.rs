@@ -28,16 +28,16 @@ fn both() -> [Env; 2] {
 
 impl Trash {
     fn trash(&self, path: &Path, original: &Uri) -> Result<TrashItem> {
-        match self.move_in(path, original)? {
+        match self.move_in(path, original, weigh(path, &Stop::default())?.bytes)? {
             Moved::Done(item) => Ok(item),
-            Moved::NeedsCopy(_) => self.copy_in(path, original, &Watch::default())?.finish(),
+            Moved::NeedsCopy => self.copy_in(path, original, &Watch::default())?.finish(),
         }
     }
 
     fn restore(&self, id: i64, resolve: &dyn Fn(&Uri) -> Option<PathBuf>) -> Result<PathBuf> {
         match self.move_back(id, resolve)? {
             Moved::Done(at) => Ok(at),
-            Moved::NeedsCopy(_) => self.copy_back(id, resolve, &Watch::default())?.finish(),
+            Moved::NeedsCopy => self.copy_back(id, resolve, &Watch::default())?.finish(),
         }
     }
 
@@ -592,7 +592,8 @@ fn an_item_on_its_way_to_the_trash_does_not_go_twice() {
     let f = e.put("film.mp4", "data");
     let to = uri("film.mp4");
     let copied = trash.copy_in(&f, &to, &Watch::default()).unwrap();
-    assert_eq!(trash.move_in(&f, &to).unwrap_err().kind, ErrorKind::Locked);
+    assert_eq!(trash.move_in(&f, &to, 4).unwrap_err().kind, ErrorKind::Locked);
+    assert_eq!(trash.needs_copy(&f).unwrap_err().kind, ErrorKind::Locked);
     let again = trash.copy_in(&f, &to, &Watch::default()).err().unwrap();
     assert_eq!(again.kind, ErrorKind::Locked);
     drop(copied);
@@ -602,7 +603,14 @@ fn an_item_on_its_way_to_the_trash_does_not_go_twice() {
 
 #[test]
 fn something_new_in_place_of_an_item_being_trashed_is_not_lost() {
-    let changes: [fn(&Path); 3] = [
+    let changes: [fn(&Path); 5] = [
+        |d| std::fs::write(d.join("sub/old.jpg"), "new").unwrap(),
+        |d| {
+            let other = d.join("other");
+            std::fs::write(&other, "new").unwrap();
+            sys::set_mtime(&other, UNIX_EPOCH).unwrap();
+            std::fs::rename(other, d.join("sub/old.jpg")).unwrap();
+        },
         |d| std::fs::write(d.join("sub/new.jpg"), "new").unwrap(),
         |d| std::fs::write(d.join("empty"), "").unwrap(),
         |d| {
@@ -613,7 +621,8 @@ fn something_new_in_place_of_an_item_being_trashed_is_not_lost() {
     for change in changes {
         let e = env();
         let trash = e.sandboxed();
-        e.put("Album/sub/old.jpg", "old");
+        let old = e.put("Album/sub/old.jpg", "old");
+        sys::set_mtime(&old, UNIX_EPOCH).unwrap();
         let d = e.loc.join("Album");
         let copied = trash.copy_in(&d, &uri("Album"), &Watch::default()).unwrap();
         change(&d);
@@ -1214,6 +1223,33 @@ fn the_progress_of_a_folder_adds_up_its_files() {
 }
 
 #[test]
+fn the_progress_of_a_folder_counts_the_links_passed_on_the_way() {
+    let e = env();
+    let d = e.loc.join("Mixed");
+    for i in 0..12 {
+        e.put(&format!("Mixed/file {i}"), "one");
+        std::os::unix::fs::symlink("nowhere", d.join(format!("link {i}"))).unwrap();
+    }
+    let sizes: Vec<(bool, u64)> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().symlink_metadata().unwrap())
+        .map(|meta| (meta.is_file(), meta.len()))
+        .collect();
+    let last_file = sizes.iter().rposition(|(file, _)| *file).unwrap();
+    let passed = &sizes[..=last_file];
+    assert!(passed.iter().any(|(file, _)| !file));
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let sink = told.clone();
+    let watch = Watch {
+        progress: Arc::new(move |done, _| sink.lock().unwrap().push(done)),
+        ..Watch::default()
+    };
+    e.sandboxed().copy_in(&d, &uri("Mixed"), &watch).unwrap();
+    let expected: u64 = passed.iter().map(|(_, size)| size).sum();
+    assert_eq!(told.lock().unwrap().last(), Some(&expected));
+}
+
+#[test]
 fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
     let e = env();
     let f = e.put("a.txt", "x");
@@ -1221,7 +1257,7 @@ fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
         rename: |_, _| Err(Error::kind(ErrorKind::PermissionDenied)),
         ..e.trash.clone()
     };
-    let moved = denied.move_in(&f, &uri("a.txt")).unwrap_err();
+    let moved = denied.move_in(&f, &uri("a.txt"), 1).unwrap_err();
     assert_eq!(moved.kind, ErrorKind::PermissionDenied);
     assert!(f.exists());
     assert!(!e.trash.clone().with_free(0, &Arc::default()).has_room(1).unwrap());
@@ -1324,29 +1360,47 @@ fn a_stopped_restore_leaves_the_item_in_the_trash_and_free_to_be_deleted() {
 }
 
 #[test]
-fn an_item_on_another_mount_is_weighed_before_it_is_copied() {
+fn an_item_on_another_mount_needs_a_copy_both_ways() {
+    let e = env();
+    let f = e.put("four", "1234");
+    assert!(!e.trash.needs_copy(&f).unwrap());
+    let trash = e.sandboxed();
+    assert!(trash.needs_copy(&f).unwrap());
+    assert_eq!(trash.move_in(&f, &uri("four"), 4).unwrap(), Moved::NeedsCopy);
+    assert!(trash.list().unwrap().is_empty());
+    let item = trash.trash(&f, &uri("four")).unwrap();
+    assert_eq!(trash.move_back(item.id, &e.resolve()).unwrap(), Moved::NeedsCopy);
+    assert_eq!(trash.list().unwrap(), [item]);
+    let missing = trash.needs_copy(&e.loc.join("gone")).unwrap_err();
+    assert_eq!(missing.kind, ErrorKind::NotFound);
+}
+
+#[test]
+fn asking_whether_an_item_needs_a_copy_leaves_it_where_it_is() {
+    let e = env();
+    let d = e.loc.join("Project");
+    std::fs::create_dir(&d).unwrap();
+    assert!(!e.trash.needs_copy(&d).unwrap());
+    assert!(d.exists() && e.trash.dir().exists());
+    assert_eq!(count(e.trash.dir()), 0);
+}
+
+#[test]
+fn weighing_counts_every_item_and_ends_when_stopped() {
     let e = env();
     let d = e.loc.join("Project");
     project(&d);
+    let stop = Stop::default();
     let weight = Weight {
         bytes: PROJECT_BYTES,
         items: 5,
     };
-    let trash = e.sandboxed();
-    assert_eq!(
-        trash.move_in(&d, &uri("Project")).unwrap(),
-        Moved::NeedsCopy(weight)
-    );
-    assert!(trash.list().unwrap().is_empty());
-    let item = trash.trash(&d, &uri("Project")).unwrap();
-    assert_eq!(
-        trash.move_back(item.id, &e.resolve()).unwrap(),
-        Moved::NeedsCopy(weight)
-    );
-    assert_eq!(trash.list().unwrap(), [item]);
-    let f = e.put("four", "1234");
-    let one = Weight { bytes: 4, items: 1 };
-    assert_eq!(trash.move_in(&f, &uri("four")).unwrap(), Moved::NeedsCopy(one));
+    assert_eq!(weigh(&d, &stop).unwrap(), weight);
+    assert!(look(&e.loc.join("gone"), &stop).is_err());
+    assert_eq!(weigh(&e.loc.join("gone"), &stop).unwrap(), Weight::default());
+    let stop = Arc::new(stop);
+    drop(StopOnDrop(stop.clone()));
+    assert_eq!(weigh(&d, &stop).unwrap_err().kind, ErrorKind::Canceled);
 }
 
 #[test]

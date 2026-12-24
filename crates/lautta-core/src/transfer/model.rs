@@ -17,14 +17,16 @@ pub enum WaitReason {
     Network,
     Question,
     Volume,
+    Copying,
 }
 
 impl WaitReason {
-    pub const ALL: [WaitReason; 4] = [
+    pub const ALL: [WaitReason; 5] = [
         WaitReason::Bridge,
         WaitReason::Network,
         WaitReason::Question,
         WaitReason::Volume,
+        WaitReason::Copying,
     ];
 
     pub fn name(self) -> &'static str {
@@ -33,6 +35,7 @@ impl WaitReason {
             WaitReason::Network => "network",
             WaitReason::Question => "question",
             WaitReason::Volume => "volume",
+            WaitReason::Copying => "copying",
         }
     }
 
@@ -53,7 +56,7 @@ pub enum TransferState {
 }
 
 impl TransferState {
-    pub const ALL: [TransferState; 10] = [
+    pub const ALL: [TransferState; 11] = [
         TransferState::Queued,
         TransferState::Running,
         TransferState::Paused,
@@ -61,6 +64,7 @@ impl TransferState {
         TransferState::Waiting(WaitReason::Network),
         TransferState::Waiting(WaitReason::Question),
         TransferState::Waiting(WaitReason::Volume),
+        TransferState::Waiting(WaitReason::Copying),
         TransferState::Failed,
         TransferState::Completed,
         TransferState::Canceled,
@@ -208,6 +212,8 @@ pub struct TransferOptions {
     pub restore: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub packing: Option<Box<Packing>>,
+    #[serde(with = "crate::ops::uris_serde", skip_serializing_if = "Vec::is_empty")]
+    pub archives: Vec<Uri>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive: Option<Box<ArchiveSource>>,
 }
@@ -231,6 +237,7 @@ impl Default for TransferOptions {
             restore: None,
             packing: None,
             archive: None,
+            archives: Vec::new(),
         }
     }
 }
@@ -241,6 +248,22 @@ impl TransferOptions {
             Some(ConflictChoice::Merge)
         } else {
             self.resolve_all
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Check {
+    Size,
+    Checksum,
+}
+
+impl Check {
+    pub fn name(self) -> &'static str {
+        match self {
+            Check::Size => "size",
+            Check::Checksum => "checksum",
         }
     }
 }
@@ -261,6 +284,8 @@ pub struct ItemExtra {
     pub placed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,6 +299,7 @@ pub struct TransferItem {
     pub error: Option<String>,
     pub placed: bool,
     pub unreadable: Option<Uri>,
+    pub check: Option<Check>,
 }
 
 impl TransferItem {
@@ -292,6 +318,7 @@ impl TransferItem {
             attempts: 0,
             placed: false,
             unreadable: None,
+            check: None,
         }
     }
 
@@ -311,6 +338,7 @@ impl TransferItem {
             failure: self.plan.failure.clone(),
             placed: self.placed,
             unreadable: self.unreadable.as_ref().map(Uri::to_string),
+            check: self.check,
         }
     }
 }

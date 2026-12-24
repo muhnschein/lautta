@@ -2969,5 +2969,13 @@
         <source>Memory card or USB drive</source>
         <translation>Карта памяти или USB-накопитель</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Этот объект не был скопирован, поэтому Lautta его сохранила. Повторите попытку, чтобы всё равно удалить его.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Ожидание копирования этих файлов</translation>
+    </message>
 </context>
 </TS>

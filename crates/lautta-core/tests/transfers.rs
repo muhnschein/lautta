@@ -17,9 +17,9 @@ use lautta_core::provider::{
 };
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
-    ArchiveOpener, ArchiveSource, Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock,
-    MoveListener, Store, TransferEvent, TransferId, TransferOptions, TransferState, TransferSummary,
-    TrashWatch, Trasher, WaitReason,
+    ArchiveOpener, ArchiveSource, Check, Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper,
+    ManualClock, MoveListener, Store, TransferEvent, TransferId, TransferOptions, TransferState,
+    TransferSummary, TrashWatch, Trasher, WaitReason,
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
@@ -247,6 +247,49 @@ async fn move_across_locations_verifies_then_removes_sources_and_folders() {
         .filter(|c| c.starts_with("checksum"))
         .count();
     assert_eq!(sums, 2, "every moved file was verified first");
+}
+
+#[tokio::test]
+async fn a_transfer_tells_the_weakest_check_its_files_got() {
+    let r = rig();
+    for name in ["a", "b", "c"] {
+        r.local.add_file(name, b"data", 1);
+    }
+    let one = |name: &str| item(LOCAL, name, REMOTE, name, Kind::File, 4);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![one("a")])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(r.engine.weakest_check(id).map(Check::name), Some("checksum"));
+
+    let unsupported = Error::kind(ErrorKind::Unsupported);
+    r.local.fail_next("checksum", "c", unsupported);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![one("b"), one("c")])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(
+        r.engine.weakest_check(id).map(Check::name),
+        Some("size"),
+        "one was not read again"
+    );
+
+    let renamed = item(REMOTE, "a", REMOTE, "d", Kind::File, 4);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![renamed])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(
+        r.engine.weakest_check(id).map(Check::name),
+        None,
+        "nothing was copied"
+    );
+
+    let moved = item(REMOTE, "b", REMOTE, "e", Kind::File, 4);
+    let crossing = Error::kind(ErrorKind::CrossesDevice);
+    r.remote.fail_next("rename", "b", crossing);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![moved])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(r.remote.read_file("e").unwrap(), b"data");
+    assert_eq!(
+        r.engine.weakest_check(id).map(Check::name),
+        Some("checksum"),
+        "to another disk"
+    );
 }
 
 #[derive(Default)]
@@ -509,6 +552,22 @@ async fn a_folder_move_whose_rename_crosses_devices_moves_its_children_planned_o
         assert_eq!(r.local.read_file("target/d/f1").unwrap(), b"11111");
         assert!(!r.local.exists("d"));
     }
+}
+
+#[tokio::test]
+async fn a_folder_move_that_is_refused_fails_and_copies_nothing() {
+    let r = rig();
+    r.local.add_file("d/f1", b"11111", 1);
+    r.local.add_dir("target");
+    r.local
+        .fail_next("rename", "d", Error::kind(ErrorKind::PermissionDenied));
+    let folder = item(LOCAL, "d", LOCAL, "target/d", Kind::Dir, 0);
+    let id = begin(&r, plan(OperationKind::Move, LOCAL, vec![folder])).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert_eq!(errors(&r, id).len(), 1);
+    assert!(errors(&r, id)[0].starts_with("PermissionDenied"));
+    assert_eq!(r.local.read_file("d/f1").unwrap(), b"11111");
+    assert!(!r.local.exists("target/d"));
 }
 
 fn two_folders_for_another_disk(server: &MemoryProvider) -> Plan {
@@ -1713,7 +1772,10 @@ async fn deleting_and_moving_on_a_server_do_not_wait_for_the_files_on_their_way_
 async fn deleting_or_moving_files_that_are_still_being_copied_waits_for_the_copy() {
     let moved = item(REMOTE, "a", REMOTE, "c", Kind::Dir, 0);
     let deleted = item(REMOTE, "a/y", REMOTE, "a/y", Kind::File, 1);
-    for (kind, item_after) in [(OperationKind::Delete, deleted), (OperationKind::Move, moved)] {
+    for (kind, item_after, waits) in [
+        (OperationKind::Delete, deleted, COPYING),
+        (OperationKind::Move, moved, TransferState::Queued),
+    ] {
         let r = rig();
         r.engine.set_remote_limit(REMOTE, 1);
         r.remote.add_file("a/x", b"x", 1);
@@ -1727,11 +1789,7 @@ async fn deleting_or_moving_files_that_are_still_being_copied_waits_for_the_copy
         let copy = begin(&r, plan(OperationKind::Copy, REMOTE, copies.to_vec())).await;
         reached(hold.reached).await;
         let after = begin(&r, plan(kind, REMOTE, vec![item_after])).await;
-        assert_eq!(
-            r.engine.get(after).unwrap().state,
-            TransferState::Queued,
-            "{kind:?}"
-        );
+        assert_eq!(state(&r, after), waits, "{kind:?}");
         hold.release.send(()).unwrap();
         for id in [copy, after] {
             assert_eq!(
@@ -1742,6 +1800,419 @@ async fn deleting_or_moving_files_that_are_still_being_copied_waits_for_the_copy
         }
         assert!(r.remote.exists("b/x") && r.remote.exists("b/y"));
         assert!(!r.remote.exists("a/y"));
+    }
+}
+
+const COPYING: TransferState = TransferState::Waiting(WaitReason::Copying);
+
+fn deleting(server: &str, names: &[&str]) -> Plan {
+    let items = names.iter().map(|n| item(server, n, server, n, Kind::File, 1));
+    plan(OperationKind::Delete, server, items.collect())
+}
+
+fn photos(from: &str, to: &str, names: &[&str]) -> Plan {
+    let items = names
+        .iter()
+        .map(|n| item(from, &format!("p/{n}"), to, &format!("q/{n}"), Kind::File, 1));
+    plan(OperationKind::Copy, to, items.collect())
+}
+
+fn rig_with_photos() -> Rig {
+    let r = rig();
+    for side in [&r.local, &r.remote] {
+        side.add_dir("q");
+        for name in ["1", "2", "3"] {
+            side.add_file(&format!("p/{name}"), name.as_bytes(), 1);
+        }
+    }
+    r
+}
+
+fn state(r: &Rig, id: TransferId) -> TransferState {
+    r.engine.get(id).unwrap().state
+}
+
+fn errors(r: &Rig, id: TransferId) -> Vec<String> {
+    let items = r.engine.items(id).unwrap();
+    items.into_iter().filter_map(|i| i.error).collect()
+}
+
+#[tokio::test]
+async fn deleting_files_waits_until_every_one_of_them_is_copied() {
+    for (from, to) in [(REMOTE, LOCAL), (REMOTE, REMOTE), (LOCAL, REMOTE), (LOCAL, LOCAL)] {
+        let r = rig_with_photos();
+        let (source, target) = match (from, to) {
+            (LOCAL, LOCAL) => (&r.local, &r.local),
+            (LOCAL, _) => (&r.local, &r.remote),
+            (_, LOCAL) => (&r.remote, &r.local),
+            _ => (&r.remote, &r.remote),
+        };
+        let hold = source.hold_next("stat", "p/1");
+        let copy = begin(&r, photos(from, to, &["1", "2", "3"])).await;
+        reached(hold.reached).await;
+        let delete = begin(&r, deleting(from, &["p/1", "p/2", "p/3"])).await;
+        assert_eq!(state(&r, delete), COPYING, "{from} to {to}");
+        hold.release.send(()).unwrap();
+        for id in [copy, delete] {
+            let s = settled(&r.engine, id).await;
+            assert_eq!(s.state, TransferState::Completed, "{from} to {to}: {s:?}");
+        }
+        for name in ["1", "2", "3"] {
+            assert_eq!(
+                target.read_file(&format!("q/{name}")).unwrap(),
+                name.as_bytes(),
+                "{from} to {to}"
+            );
+            assert!(!source.exists(&format!("p/{name}")), "{from} to {to}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn deleting_other_files_does_not_wait_for_a_copy() {
+    let r = rig_with_photos();
+    let hold = r.remote.hold_next("stat", "p/1");
+    begin(&r, photos(REMOTE, LOCAL, &["1", "2"])).await;
+    reached(hold.reached).await;
+    let other = begin(&r, deleting(REMOTE, &["p/3"])).await;
+    assert_eq!(settled(&r.engine, other).await.state, TransferState::Completed);
+    let same_name_here = begin(&r, deleting(LOCAL, &["p/1"])).await;
+    assert_eq!(
+        settled(&r.engine, same_name_here).await.state,
+        TransferState::Completed
+    );
+    assert!(r.remote.exists("p/1"));
+}
+
+#[tokio::test]
+async fn deleting_a_folder_waits_for_a_copy_of_something_inside_and_the_other_way_round() {
+    let r = rig_with_photos();
+    let hold = r.remote.hold_next("stat", "p/1");
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    reached(hold.reached).await;
+    let folder = item(REMOTE, "p", REMOTE, "p", Kind::Dir, 0);
+    let above = begin(&r, plan(OperationKind::Delete, REMOTE, vec![folder.clone()])).await;
+    assert_eq!(state(&r, above), COPYING);
+    r.engine.cancel(above).unwrap();
+    r.engine.cancel(copy).unwrap();
+    hold.release.send(()).unwrap();
+
+    let hold = r.local.hold_next("make_dir", "p2");
+    let mut whole = folder;
+    whole.dst = Uri::new(LOCAL, vp("p2"));
+    begin(&r, plan(OperationKind::Copy, LOCAL, vec![whole])).await;
+    reached(hold.reached).await;
+    let inside = begin(&r, deleting(REMOTE, &["p/2"])).await;
+    assert_eq!(state(&r, inside), COPYING);
+}
+
+#[tokio::test]
+async fn a_delete_waits_for_a_copy_that_asks_a_question_or_is_paused() {
+    let r = rig_with_photos();
+    r.local.add_file("q/1", b"old", 1);
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    in_state(&r.engine, copy, TransferState::Waiting(WaitReason::Question)).await;
+    let delete = begin(&r, deleting(REMOTE, &["p/1"])).await;
+    assert_eq!(state(&r, delete), COPYING);
+    r.engine.pause(copy).unwrap();
+    r.engine.bridge_available(false);
+    assert_eq!(state(&r, delete), TransferState::Waiting(WaitReason::Bridge));
+    r.engine.bridge_available(true);
+    assert_eq!(state(&r, delete), COPYING);
+    r.engine.resume(copy).unwrap();
+    in_state(&r.engine, copy, TransferState::Waiting(WaitReason::Question)).await;
+    r.engine.answer(copy, 0, ConflictChoice::Replace, false).unwrap();
+    for id in [copy, delete] {
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    }
+    assert_eq!(r.local.read_file("q/1").unwrap(), b"1");
+    assert!(!r.remote.exists("p/1"));
+}
+
+#[tokio::test]
+async fn a_delete_keeps_what_was_not_copied_until_it_is_asked_again() {
+    let r = rig_with_photos();
+    r.remote
+        .fail_next("download_into", "p/2", Error::kind(ErrorKind::PermissionDenied));
+    let hold = r.remote.hold_next("stat", "p/1");
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1", "2", "3"])).await;
+    reached(hold.reached).await;
+    let names = ["p", "p/1", "p/2", "p/3"];
+    let mut whole = deleting(REMOTE, &names);
+    whole.items[0].kind = Kind::Dir;
+    let delete = begin(&r, whole).await;
+    hold.release.send(()).unwrap();
+    assert_eq!(settled(&r.engine, copy).await.state, TransferState::Failed);
+    let s = settled(&r.engine, delete).await;
+    assert_eq!(
+        (s.state, s.items_done, s.items_failed),
+        (TransferState::Failed, 2, 2)
+    );
+    assert_eq!(errors(&r, delete).len(), 2);
+    assert!(errors(&r, delete).iter().all(|e| e.starts_with("NotCopied")));
+    let left = names.map(|n| r.remote.exists(n));
+    assert_eq!(left, [true, false, true, false], "only what was copied is gone");
+
+    let hold = r.remote.hold_next("stat", "p/2");
+    r.engine.retry_failed(copy).unwrap();
+    reached(hold.reached).await;
+    r.engine.retry_failed(delete).unwrap();
+    assert_eq!(state(&r, delete), COPYING, "the copy goes first here too");
+    hold.release.send(()).unwrap();
+    for id in [copy, delete] {
+        let s = settled(&r.engine, id).await;
+        assert_eq!(s.state, TransferState::Completed, "{s:?}");
+    }
+    assert_eq!(r.local.read_file("q/2").unwrap(), b"2");
+    assert!(!r.remote.exists("p"));
+}
+
+#[tokio::test]
+async fn a_retried_delete_removes_what_was_never_copied() {
+    let r = rig_with_photos();
+    let hold = r.remote.hold_next("stat", "p/1");
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    reached(hold.reached).await;
+    let delete = begin(&r, deleting(REMOTE, &["p/1", "p/2"])).await;
+    r.engine.cancel(copy).unwrap();
+    let s = settled(&r.engine, delete).await;
+    assert_eq!(
+        (s.state, s.items_done, s.items_failed),
+        (TransferState::Failed, 1, 1)
+    );
+    assert!(r.remote.exists("p/1") && !r.remote.exists("p/2"));
+    r.engine.retry_failed(delete).unwrap();
+    assert_eq!(settled(&r.engine, delete).await.state, TransferState::Completed);
+    assert!(!r.remote.exists("p/1"));
+}
+
+#[tokio::test]
+async fn a_delete_keeps_a_file_the_copy_skipped() {
+    let r = rig_with_photos();
+    r.local.add_file("q/1", b"old", 1);
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    in_state(&r.engine, copy, TransferState::Waiting(WaitReason::Question)).await;
+    let delete = begin(&r, deleting(REMOTE, &["p/1"])).await;
+    r.engine.answer(copy, 0, ConflictChoice::Skip, false).unwrap();
+    assert_eq!(settled(&r.engine, copy).await.state, TransferState::Completed);
+    assert_eq!(settled(&r.engine, delete).await.state, TransferState::Failed);
+    assert!(r.remote.exists("p/1"));
+}
+
+#[tokio::test]
+async fn a_delete_goes_on_waiting_for_the_copy_after_a_restart() {
+    let db = Db::open_in_memory().unwrap();
+    let r = rig_on(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+    r.remote.add_file("p/1", b"1", 1);
+    r.local.add_file("q/1", b"old", 1);
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    in_state(&r.engine, copy, TransferState::Waiting(WaitReason::Question)).await;
+    let delete = begin(&r, deleting(REMOTE, &["p/1"])).await;
+    r.engine.flush().await;
+    r.engine.halt();
+    let r2 = rig_on(db, r.local.clone(), r.remote.clone());
+    assert_eq!(r2.engine.load(true).await.unwrap(), 2);
+    assert_eq!(state(&r2, delete), COPYING);
+    in_state(&r2.engine, copy, TransferState::Waiting(WaitReason::Question)).await;
+    r2.engine.answer(copy, 0, ConflictChoice::Replace, false).unwrap();
+    assert_eq!(settled(&r2.engine, delete).await.state, TransferState::Completed);
+    assert_eq!(r2.local.read_file("q/1").unwrap(), b"1");
+}
+
+#[tokio::test]
+async fn a_delete_whose_copy_was_never_started_keeps_its_files_after_a_restart() {
+    for auto_resume in [false, true] {
+        let db = Db::open_in_memory().unwrap();
+        let r = rig_on(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+        r.remote.add_file("p/1", b"1", 1);
+        let _reading = r.engine.reading(&[Uri::new(REMOTE, vp("p"))]);
+        let delete = begin(&r, deleting(REMOTE, &["p/1"])).await;
+        assert_eq!(state(&r, delete), COPYING);
+        r.engine.flush().await;
+        r.engine.halt();
+        let r2 = rig_on(db, r.local.clone(), r.remote.clone());
+        r2.engine.load(auto_resume).await.unwrap();
+        if !auto_resume {
+            r2.engine.resume(delete).unwrap();
+        }
+        assert_eq!(settled(&r2.engine, delete).await.state, TransferState::Failed);
+        assert!(r2.remote.exists("p/1"));
+    }
+}
+
+#[tokio::test]
+async fn a_copy_started_while_a_delete_runs_gets_the_files_that_are_left() {
+    let r = rig_with_photos();
+    let hold = r.remote.hold_next("remove_file", "p/1");
+    let delete = begin(&r, deleting(REMOTE, &["p/1", "p/2"])).await;
+    reached(hold.reached).await;
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["2"])).await;
+    assert_eq!(state(&r, delete), COPYING);
+    for id in [copy, delete] {
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    }
+    assert_eq!(r.local.read_file("q/2").unwrap(), b"2");
+    assert!(!r.remote.exists("p/1") && !r.remote.exists("p/2"));
+}
+
+#[tokio::test]
+async fn a_cancelled_copy_leaves_another_copy_of_the_same_files_alone() {
+    let r = rig_with_photos();
+    let hold = r.remote.hold_next("stat", "p/1");
+    let first = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    reached(hold.reached).await;
+    r.engine.set_remote_limit(REMOTE, 1);
+    let second = begin(&r, photos(REMOTE, REMOTE, &["1"])).await;
+    assert_eq!(state(&r, second), TransferState::Queued);
+    r.engine.cancel(first).unwrap();
+    assert_eq!(settled(&r.engine, second).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("q/1").unwrap(), b"1");
+}
+
+#[tokio::test]
+async fn uploads_take_slots_of_their_server_only() {
+    let r = rig_with_photos();
+    let holds = ["p/1", "p/2"].map(|p| r.local.hold_next("stat", p));
+    let uploads = begin(&r, photos(LOCAL, REMOTE, &["1", "2"])).await;
+    let items = r.engine.items(uploads).unwrap();
+    assert!(items.iter().all(|i| i.state == ItemState::Running));
+    let here = begin(&r, photos(LOCAL, LOCAL, &["3"])).await;
+    assert_eq!(settled(&r.engine, here).await.state, TransferState::Completed);
+    for hold in holds {
+        reached(hold.reached).await;
+        hold.release.send(()).unwrap();
+    }
+    assert_eq!(settled(&r.engine, uploads).await.state, TransferState::Completed);
+}
+
+struct Archives(StaticResolver);
+
+impl ProviderResolver for Archives {
+    fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
+        self.0.provider(location)
+    }
+
+    fn archive(&self, location: &str) -> Option<Uri> {
+        match location {
+            "arc-inner" => Some(Uri::new("arc-outer", vp("inner.zip"))),
+            "arc-outer" => Some(Uri::new(REMOTE, vp("p/outer.zip"))),
+            _ => None,
+        }
+    }
+}
+
+#[tokio::test]
+async fn unpacking_an_archive_inside_another_reads_the_outer_one_from_its_server() {
+    let remote = MemoryProvider::default();
+    remote.add_file("p/outer.zip", b"zip", 1);
+    remote.add_file("p/1", b"1", 1);
+    let (local, inner) = (MemoryProvider::default(), MemoryProvider::default());
+    inner.add_file("f", b"f", 1);
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(local.clone()))
+        .with(REMOTE, Arc::new(remote.clone()))
+        .with("arc-inner", Arc::new(inner));
+    let db = Db::open_in_memory().unwrap();
+    let deps = EngineDeps::new(db, Arc::new(Archives(resolver)));
+    let engine = Engine::new(deps, config());
+    engine.set_remote_limit(REMOTE, 1);
+    let options = TransferOptions::default;
+    let hold = remote.hold_next("stat", "p/1");
+    engine
+        .add(photos(REMOTE, LOCAL, &["1"]), "", options())
+        .await
+        .unwrap();
+    reached(hold.reached).await;
+    let f = item("arc-inner", "f", LOCAL, "f", Kind::File, 1);
+    let unpack = engine
+        .add(plan(OperationKind::Extract, LOCAL, vec![f]), "", options())
+        .await
+        .unwrap();
+    assert_eq!(engine.get(unpack).unwrap().state, TransferState::Queued);
+    let delete = engine
+        .add(deleting(REMOTE, &["p/outer.zip"]), "", options())
+        .await
+        .unwrap();
+    assert_eq!(engine.get(delete).unwrap().state, COPYING);
+    hold.release.send(()).unwrap();
+    for id in [unpack, delete] {
+        assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+    }
+    assert!(local.exists("f") && !remote.exists("p/outer.zip"));
+}
+
+#[tokio::test]
+async fn a_delete_waits_for_a_copy_that_is_still_being_prepared() {
+    let r = rig_with_photos();
+    let sources = [Uri::new(REMOTE, vp("p"))];
+    let reading = r.engine.reading(&sources);
+    let delete = begin(&r, deleting(REMOTE, &["p/1"])).await;
+    assert_eq!(state(&r, delete), COPYING);
+    reading.hand_over();
+    drop(reading);
+    assert_eq!(settled(&r.engine, delete).await.state, TransferState::Completed);
+
+    let reading = r.engine.reading(&sources);
+    let delete = begin(&r, deleting(REMOTE, &["p/2"])).await;
+    assert_eq!(state(&r, delete), COPYING);
+    drop(reading);
+    assert_eq!(settled(&r.engine, delete).await.state, TransferState::Failed);
+    assert!(r.remote.exists("p/2"), "the copy never came");
+}
+
+#[tokio::test]
+async fn deleting_into_recently_deleted_never_waits_for_a_copy() {
+    let r = rig_with_photos();
+    let hold = r.local.hold_next("stat", "p/1");
+    begin(&r, photos(LOCAL, REMOTE, &["1"])).await;
+    reached(hold.reached).await;
+    let trash = TransferOptions {
+        trash: true,
+        ..TransferOptions::default()
+    };
+    let delete = r.engine.add(deleting(LOCAL, &["p/1"]), "", trash).await.unwrap();
+    assert_eq!(settled(&r.engine, delete).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn moving_a_file_away_while_it_is_copied_fails_the_copy_and_keeps_the_file() {
+    for op in ["stat", "server_copy"] {
+        let r = rig_with_photos();
+        let hold = r.remote.hold_next(op, "p/1");
+        let copy = begin(&r, photos(REMOTE, REMOTE, &["1", "2"])).await;
+        reached(hold.reached).await;
+        let away = item(REMOTE, "p/1", REMOTE, "q/away", Kind::File, 1);
+        let moves = begin(&r, plan(OperationKind::Move, REMOTE, vec![away])).await;
+        assert_eq!(
+            settled(&r.engine, moves).await.state,
+            TransferState::Completed,
+            "{op}"
+        );
+        hold.release.send(()).unwrap();
+        let s = settled(&r.engine, copy).await;
+        assert_eq!((s.items_done, s.items_failed), (1, 1), "{op}: {s:?}");
+        assert!(errors(&r, copy)[0].starts_with("NotFound"), "{op}");
+        assert_eq!(r.remote.read_file("q/away").unwrap(), b"1", "{op}");
+        assert_eq!(r.remote.read_file("q/2").unwrap(), b"2", "{op}");
+    }
+}
+
+#[tokio::test]
+async fn one_connection_per_server_serves_one_download_at_a_time() {
+    let r = rig_with_photos();
+    r.engine.set_remote_limit(REMOTE, 1);
+    let hold = r.remote.hold_next("stat", "p/1");
+    let first = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    reached(hold.reached).await;
+    let second = begin(&r, photos(REMOTE, LOCAL, &["2"])).await;
+    let upload = begin(&r, photos(LOCAL, REMOTE, &["3"])).await;
+    let here = begin(&r, photos(LOCAL, LOCAL, &["3"])).await;
+    assert_eq!(settled(&r.engine, here).await.state, TransferState::Completed);
+    assert_eq!(state(&r, second), TransferState::Queued);
+    assert_eq!(state(&r, upload), TransferState::Queued);
+    hold.release.send(()).unwrap();
+    for id in [first, second, upload] {
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     }
 }
 

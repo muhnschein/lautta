@@ -2969,5 +2969,13 @@
         <source>Memory card or USB drive</source>
         <translation>Atminties kortelė arba USB atmintukas</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Tai nebuvo nukopijuota, todėl Lautta tai paliko. Bandykite dar kartą, jei vis tiek norite ištrinti.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Laukiama, kol šie failai bus nukopijuoti</translation>
+    </message>
 </context>
 </TS>

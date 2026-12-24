@@ -9,7 +9,7 @@ ApplicationWindow {
     id: test
     property bool reachedEnd
     property int transferId: 0
-    property int failures: 0
+    property var failedIds: []
 
     ViewerTools { id: tools }
 
@@ -27,8 +27,8 @@ ApplicationWindow {
         target: Transfers
         onQueued: test.transferId = id
         onFinished: {
-            if (id === test.transferId && !ok)
-                ++test.failures
+            if (!ok)
+                test.failedIds = test.failedIds.concat(id)
         }
     }
 
@@ -41,6 +41,10 @@ ApplicationWindow {
     function waitFor(done, what) {
         Wait.until(tools.pump, done)
         return expect(done(), "timed out waiting for " + (typeof what === "function" ? what() : what))
+    }
+
+    function failures() {
+        return failedIds.filter(function (id) { return id === test.transferId }).length
     }
 
     function tap(page, transferId) {
@@ -104,11 +108,11 @@ ApplicationWindow {
         if (!expect(tools.installLink("nowhere", link), "a link to nothing"))
             return
         Transfers.queueCopy(JSON.stringify([link]), "lautta://user-downloads/")
-        if (!waitFor(function () { return test.failures === 1 }, "the copy of a link to nothing to fail"))
+        if (!waitFor(function () { return failures() === 1 }, "the copy of a link to nothing to fail"))
             return
         if (!tap("retry", test.transferId))
             return
-        waitFor(function () { return test.failures === 2 }, "the retry to run and to tell its end")
+        waitFor(function () { return failures() === 2 }, "the retry to run and to tell its end")
         waitFor(function () {
             return !pageStack.busy && pageStack.currentPage.objectName === "transfersPage"
         }, "Activity to open for a retry")

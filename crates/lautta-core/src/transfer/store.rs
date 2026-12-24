@@ -353,6 +353,7 @@ fn read_item(r: &Row<'_>) -> Result<TransferItem> {
         error: r.get(11)?,
         placed: extra.placed,
         unreadable: extra.unreadable.and_then(|u| Uri::parse(&u).ok()),
+        check: extra.check,
     })
 }
 
@@ -362,6 +363,7 @@ mod tests {
     use crate::entry::Kind;
     use crate::ops::{ConflictChoice, OperationKind};
     use crate::transfer::testutil::{plan, plan_item};
+    use crate::transfer::Check;
 
     fn sample(db: &Db, title: &str) -> Transfer {
         let items = vec![
@@ -427,6 +429,7 @@ mod tests {
         t.items[0].attempts = 3;
         t.items[0].placed = true;
         t.items[0].unreadable = Some(Uri::parse("lautta://a/x/in%20it.txt").unwrap());
+        t.items[0].check = Some(Check::Checksum);
         t.items[0].error = Some("boom".into());
         t.items[1].state = ItemState::Skipped;
         t.state = TransferState::Waiting(crate::transfer::WaitReason::Volume);

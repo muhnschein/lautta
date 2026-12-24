@@ -2847,5 +2847,13 @@
         <source>Memory card or USB drive</source>
         <translation>Hafıza kartı ya da USB sürücü</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Bu kopyalanmadı, bu yüzden Lautta onu sakladı. Yine de silmek için yeniden deneyin.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Bu dosyaların kopyalanması bekleniyor</translation>
+    </message>
 </context>
 </TS>

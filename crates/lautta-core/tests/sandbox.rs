@@ -431,6 +431,24 @@ async fn an_item_too_big_for_the_trash_stays_until_it_is_deleted_for_good() {
 }
 
 #[tokio::test]
+async fn an_item_too_big_for_the_trash_is_named_in_a_large_selection_too() {
+    let s = sandbox().await;
+    tasks_from(&s.core, 3);
+    let huge = s.home.join("Documents/film.mp4");
+    std::fs::File::create(&huge).unwrap().set_len(1 << 44).unwrap();
+    for name in ["a", "b"] {
+        write(&s.home.join("Documents").join(name), b"n");
+    }
+    let items = ["a", "film.mp4", "b"].map(|n| uri(&format!("lautta://user-documents/{n}")));
+    let deleted = s.core.delete(&items).await.unwrap();
+    assert_eq!(deleted.too_big, items[1..2]);
+    assert_eq!(deleted.gone, [items[0].clone(), items[2].clone()]);
+    let task = completed(&s.core, deleted.transfer.expect("a task in Activity")).await;
+    assert_eq!((task.items_total, task.bytes_total), (2, 2));
+    assert_eq!(names_in(&s.home.join("Documents")), ["film.mp4"]);
+}
+
+#[tokio::test]
 async fn deleting_goes_on_past_items_that_are_already_gone() {
     let s = sandbox().await;
     let card = s.home.join("media/CARD");
