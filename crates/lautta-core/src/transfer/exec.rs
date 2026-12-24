@@ -13,7 +13,7 @@ use crate::provider::{
     list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ProviderResolver,
     ReadOptions, RenameMode, WriteOptions,
 };
-use crate::room::{Claim, Room};
+use crate::room::{Claim, Need, Room, PHONE};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::hash_map::RandomState;
@@ -28,7 +28,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use tokio::sync::watch;
 
 const MAX_TEMP_STEM: usize = 200;
-const PHONE: &str = "phone";
 
 #[derive(Clone)]
 pub struct ItemEnv {
@@ -645,7 +644,7 @@ async fn claim_room_beside(
         let space = env.dst.space(&dir).await.map_err(|e| e.about(&plan.dst))?;
         Ok((space.free, space.total))
     };
-    env.room.claim(PHONE, need, space).await.map(Some)
+    env.room.claim(PHONE, Need::lasting(need), space).await.map(Some)
 }
 
 async fn claim_room(env: &ItemEnv, disk: &str, file: &File, need: u64) -> Result<Arc<Claim>> {
@@ -655,7 +654,7 @@ async fn claim_room(env: &ItemEnv, disk: &str, file: &File, need: u64) -> Result
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
     };
-    env.room.claim(disk, need, space).await
+    env.room.claim(disk, Need::lasting(need), space).await
 }
 
 async fn download_direct(

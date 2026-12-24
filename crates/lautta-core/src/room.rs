@@ -12,6 +12,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::Notify;
 
+pub const PHONE: &str = "phone";
 pub const KEEP_FREE: u64 = 256 << 20;
 pub const RECHECK_EVERY: u64 = 4 << 20;
 const KEEP_FREE_SHARE: u64 = 10;
@@ -28,29 +29,60 @@ pub struct Room {
 #[derive(Default)]
 struct Claims {
     turn: tokio::sync::Mutex<()>,
-    bytes: Mutex<HashMap<String, u64>>,
+    disks: Mutex<HashMap<String, Held>>,
     ended: Notify,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Held {
+    unwritten: u64,
+    given_back: u64,
+}
+
 impl Claims {
-    fn on(&self, disk: &str) -> u64 {
-        self.lock().get(disk).copied().unwrap_or(0)
+    fn on(&self, disk: &str) -> Held {
+        self.lock().get(disk).copied().unwrap_or_default()
     }
 
-    fn change(&self, disk: &str, from: u64, to: u64) {
-        let mut bytes = self.lock();
-        let all = bytes.entry(disk.to_owned()).or_default();
-        *all = (*all).saturating_sub(from).saturating_add(to);
+    fn change(&self, disk: &str, change: impl FnOnce(&mut Held)) {
+        change(self.lock().entry(disk.to_owned()).or_default());
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, u64>> {
-        self.bytes.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Held>> {
+        self.disks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    Now,
+    Later,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Need {
+    bytes: u64,
+    given_back: u64,
+}
+
+impl Need {
+    pub fn lasting(bytes: u64) -> Need {
+        Need { bytes, given_back: 0 }
+    }
+
+    pub fn until_the_original_goes(bytes: u64) -> Need {
+        Need {
+            bytes,
+            given_back: bytes,
+        }
     }
 }
 
 pub struct Claim {
     claims: Arc<Claims>,
     disk: String,
+    need: Need,
     left: Mutex<u64>,
 }
 
@@ -58,7 +90,8 @@ impl Claim {
     fn shrink_to(&self, bytes: u64) {
         let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         if bytes < *left {
-            self.claims.change(&self.disk, *left, bytes);
+            let written = *left - bytes;
+            self.claims.change(&self.disk, |held| held.unwritten -= written);
             *left = bytes;
         }
     }
@@ -77,6 +110,8 @@ impl Claim {
 impl Drop for Claim {
     fn drop(&mut self) {
         self.shrink_to(0);
+        self.claims
+            .change(&self.disk, |held| held.given_back -= self.need.given_back);
         self.claims.ended.notify_waiters();
     }
 }
@@ -114,7 +149,7 @@ impl Room {
         Ok((v.free, v.total))
     }
 
-    pub async fn claim<S>(&self, disk: &str, need: u64, space: impl Fn() -> S) -> Result<Arc<Claim>>
+    pub async fn claim<S>(&self, disk: &str, need: Need, space: impl Fn() -> S) -> Result<Arc<Claim>>
     where
         S: Future<Output = Result<(u64, u64)>>,
     {
@@ -128,23 +163,42 @@ impl Room {
         }
     }
 
-    async fn try_claim<S>(&self, disk: &str, need: u64, space: &impl Fn() -> S) -> Result<Option<Claim>>
+    async fn try_claim<S>(&self, disk: &str, need: Need, space: &impl Fn() -> S) -> Result<Option<Claim>>
     where
         S: Future<Output = Result<(u64, u64)>>,
     {
         let _turn = self.claims.turn.lock().await;
-        let others = self.claims.on(disk);
+        let held = self.claims.on(disk);
         let (free, total) = space().await?;
-        self.check(free, total, need)?;
-        if self.check(free, total, need.saturating_add(others)).is_err() {
+        self.check(free.saturating_add(held.given_back), total, need.bytes)?;
+        let beside = need.bytes.saturating_add(held.unwritten);
+        if self.check(free, total, beside).is_err() {
             return Ok(None);
         }
-        self.claims.change(disk, 0, need);
+        self.claims.change(disk, |held| {
+            held.unwritten += need.bytes;
+            held.given_back += need.given_back;
+        });
         Ok(Some(Claim {
             claims: self.claims.clone(),
             disk: disk.to_owned(),
-            left: Mutex::new(need),
+            need,
+            left: Mutex::new(need.bytes),
         }))
+    }
+
+    pub fn fit(&self, disk: &str, fd: BorrowedFd<'_>, need: u64) -> Result<Fit> {
+        let held = self.claims.on(disk);
+        let (free, total) = self.space(fd)?;
+        let need = need.saturating_add(held.unwritten);
+        let fits = |free| self.check(free, total, need).is_ok();
+        Ok(if fits(free) {
+            Fit::Now
+        } else if fits(free.saturating_add(held.given_back)) {
+            Fit::Later
+        } else {
+            Fit::Never
+        })
     }
 
     pub fn check(&self, free: u64, total: u64, need: u64) -> Result<()> {
@@ -247,6 +301,13 @@ mod tests {
 
     fn fixed(free: u64, total: u64) -> Room {
         Room::new(100, Arc::new(move |_| Ok(info(free, total))))
+    }
+
+    fn fixed_like(room: &Room, free: u64) -> Room {
+        Room {
+            claims: room.claims.clone(),
+            ..fixed(free, 10_000)
+        }
     }
 
     fn scratch() -> File {
@@ -429,15 +490,19 @@ mod tests {
     #[tokio::test]
     async fn a_claim_waits_for_the_ones_it_does_not_fit_beside() {
         let room = fixed(0, 10_000);
-        let first = room.clone().claim("a", 50, || space(200)).await.unwrap();
-        let beside = room.claim("a", 50, || space(200)).await.unwrap();
+        let first = room
+            .clone()
+            .claim("a", Need::lasting(50), || space(200))
+            .await
+            .unwrap();
+        let beside = room.claim("a", Need::lasting(50), || space(200)).await.unwrap();
         let asked = AtomicU64::new(0);
-        let mut third = pin!(room.claim("a", 50, || {
+        let mut third = pin!(room.claim("a", Need::lasting(50), || {
             asked.fetch_add(1, Ordering::SeqCst);
             space(200)
         }));
         assert!(waits(third.as_mut()).await, "both others may still write 100");
-        room.claim("b", 100, || space(200)).await.unwrap();
+        room.claim("b", Need::lasting(100), || space(200)).await.unwrap();
         drop(first);
         third.await.unwrap();
         assert_eq!(asked.load(Ordering::SeqCst), 2, "looks again once one ended");
@@ -449,26 +514,54 @@ mod tests {
         let room = fixed(0, 10_000);
         let seen = Arc::new(AtomicU64::new(0));
         let told = seen.clone();
-        let first = room.claim("a", 60, || space(200)).await.unwrap();
+        let first = room.claim("a", Need::lasting(60), || space(200)).await.unwrap();
         let progress = first.follow(80, Arc::new(move |done, _| told.store(done, Ordering::SeqCst)));
         progress(20, None);
-        assert!(waits(pin!(room.claim("a", 41, || space(200)))).await);
+        assert!(waits(pin!(room.claim("a", Need::lasting(41), || space(200)))).await);
         progress(21, None);
         assert_eq!(seen.load(Ordering::SeqCst), 21);
-        let mut second = pin!(room.claim("a", 41, || space(200)));
+        let mut second = pin!(room.claim("a", Need::lasting(41), || space(200)));
         assert!(!waits(second.as_mut()).await, "59 are left of the first");
         progress(0, None);
-        assert_eq!(room.claims.on("a"), 59, "never grows back");
+        assert_eq!(room.claims.on("a").unwritten, 59, "never grows back");
         drop(first);
         progress(80, None);
-        assert_eq!(room.claims.on("a"), 0);
+        assert_eq!(room.claims.on("a").unwritten, 0);
     }
 
     #[tokio::test]
     async fn a_claim_that_never_fits_fails_at_once() {
         let room = fixed(0, 10_000);
-        let _first = room.claim("a", 50, || space(200)).await.unwrap();
-        let second = room.claim("a", 101, || space(200)).await;
+        let _first = room.claim("a", Need::lasting(50), || space(200)).await.unwrap();
+        let second = room.claim("a", Need::lasting(101), || space(200)).await;
         assert_eq!(second.err().map(|e| e.kind), Some(ErrorKind::NoSpace));
+    }
+
+    #[tokio::test]
+    async fn room_that_comes_back_is_waited_for_and_never_counted_as_free() {
+        let room = fixed(0, 10_000);
+        let need = Need::until_the_original_goes(100);
+        let first = room.claim("a", need, || space(200)).await.unwrap();
+        first.follow(100, crate::provider::no_progress())(100, None);
+        let free = AtomicU64::new(100);
+        let left = || space(free.load(Ordering::SeqCst));
+        let mut second = pin!(room.claim("a", Need::lasting(100), left));
+        assert!(waits(second.as_mut()).await, "the first has written all of it");
+        let too_big = room.claim("a", Need::lasting(101), left).await;
+        assert_eq!(too_big.err().map(|e| e.kind), Some(ErrorKind::NoSpace));
+        let f = scratch();
+        let fit = |need| fixed_like(&room, 100).fit("a", f.as_fd(), need).unwrap();
+        assert_eq!(
+            [fit(0), fit(1), fit(100), fit(101)],
+            [Fit::Now, Fit::Later, Fit::Later, Fit::Never]
+        );
+        free.store(200, Ordering::SeqCst);
+        drop(first);
+        let _second = second.await.unwrap();
+        let held = Held {
+            unwritten: 100,
+            given_back: 0,
+        };
+        assert_eq!(room.claims.on("a"), held);
     }
 }

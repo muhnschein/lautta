@@ -8,8 +8,9 @@ use crate::ops::{OperationKind, Plan, PlanItem, PlanTotals};
 use crate::preparing::{Preparing, Request};
 use crate::provider::local::copy::{Stop, StopOnDrop};
 use crate::provider::{Lane, ProviderResolver};
+use crate::room::{Claim, Fit};
 use crate::transfer::{TransferId, TransferOptions, TrashWatch, Trasher};
-use crate::trash::{weigh, Moved, Trash, TrashItem, Watch, Weight};
+use crate::trash::{weigh, CopiedBack, CopiedIn, Moved, Trash, TrashItem, Watch, Weight};
 use crate::uri::Uri;
 use async_trait::async_trait;
 use std::collections::{HashMap, HashSet};
@@ -52,11 +53,11 @@ impl TrashWatch<'_> {
         }
     }
 
-    fn copying(&self) -> Copying {
+    fn copying(&self, claim: &Arc<Claim>, size: u64) -> Copying {
         let stop = Arc::new(Stop::default());
         Copying {
             watch: Watch {
-                progress: self.progress.clone(),
+                progress: claim.follow(size, self.progress.clone()),
                 stop: stop.clone(),
             },
             _stop: StopOnDrop(stop),
@@ -77,20 +78,31 @@ impl Trasher for LocalTrasher {
             return Ok(true);
         }
         how.commit(false)?;
-        let Copying { watch, _stop } = how.copying();
+        let claim = self.trash.claim(size).await?;
+        let Copying { watch, _stop } = how.copying(&claim, size);
         let (trash, uri) = (self.trash.clone(), uri.clone());
-        let copied = blocking(move || trash.copy_in(&path, &uri, &watch)).await?;
+        let copied = blocking(move || Ok((trash.copy_in(&path, &uri, &watch)?, claim))).await?;
         how.commit(true)?;
-        blocking(move || copied.finish()).await.map(|_| true)
+        finish(copied, CopiedIn::finish).await.map(|_| true)
     }
 
     async fn restore(&self, id: i64, how: &TrashWatch<'_>) -> Result<()> {
-        let Copying { watch, _stop } = how.copying();
+        let item = self.trash.get(id)?;
+        let size = weighed(&item.stored_path()).await?.bytes;
+        let dest = self.locations.to_local_path(&item.original_uri);
+        let claim = self
+            .trash
+            .claim_back(&dest.unwrap_or_else(|| item.stored_path()), size)
+            .await?;
+        let Copying { watch, _stop } = how.copying(&claim, size);
         let (trash, locations) = (self.trash.clone(), self.locations.clone());
-        let copied =
-            blocking(move || trash.copy_back(id, &|uri| locations.to_local_path(uri), &watch)).await?;
+        let copied = blocking(move || {
+            let copied = trash.copy_back(id, &|uri| locations.to_local_path(uri), &watch)?;
+            Ok((copied, claim))
+        })
+        .await?;
         how.commit(true)?;
-        blocking(move || copied.finish()).await.map(|_| ())
+        finish(copied, CopiedBack::finish).await.map(|_| ())
     }
 }
 
@@ -98,6 +110,18 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + '
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+}
+
+async fn finish<C: Send + 'static, T: Send + 'static>(
+    (copied, claim): (C, Arc<Claim>),
+    finish: fn(C) -> Result<T>,
+) -> Result<T> {
+    blocking(move || {
+        let finished = finish(copied);
+        drop(claim);
+        finished
+    })
+    .await
 }
 
 fn path_of(locations: &LocationRegistry, uri: &Uri) -> Result<PathBuf> {
@@ -140,7 +164,7 @@ async fn way_in(trash: &Trash, preparing: &Preparing, path: &Path, uri: &Uri, ma
     });
     match preparing.watch(looking).await? {
         (_, None) => Ok(Way::Later(None)),
-        (true, Some(weight)) if !trash.has_room(weight.bytes)? => Ok(Way::TooBig),
+        (true, Some(weight)) if trash.fit(weight.bytes)? == Fit::Never => Ok(Way::TooBig),
         (true, weight) => Ok(Way::Later(weight)),
         (false, Some(weight)) => match move_in(trash, path, uri, weight.bytes).await? {
             Moved::Done(_) => Ok(Way::Gone),
@@ -149,9 +173,21 @@ async fn way_in(trash: &Trash, preparing: &Preparing, path: &Path, uri: &Uri, ma
     }
 }
 
-async fn copy_now(trash: &Trash, path: PathBuf, uri: Uri, out: &mut Outcome) {
+async fn copy_now(trash: &Trash, path: PathBuf, uri: Uri, size: u64, out: &mut Outcome) {
     let (copying, from, original) = (trash.clone(), path.clone(), uri.clone());
-    let copied = blocking(move || copying.copy_in(&from, &original, &Watch::default())?.finish()).await;
+    let copied = match trash.claim(size).await {
+        Ok(claim) => {
+            blocking(move || {
+                let moved = copying
+                    .copy_in(&from, &original, &Watch::default())
+                    .and_then(CopiedIn::finish);
+                drop(claim);
+                moved
+            })
+            .await
+        }
+        Err(e) => Err(e),
+    };
     match copied {
         Ok(_) => out.trashed(&uri),
         Err(e) if e.kind == ErrorKind::NoSpace => out.too_big.push(uri),
@@ -314,7 +350,9 @@ impl Core {
                 Err(e) => out.failed(uri, e),
             }
         }
-        if many || self.worth_a_task(later.iter().filter_map(|(.., weight)| *weight)) {
+        let weights = || later.iter().filter_map(|(.., weight)| *weight);
+        let waits = |w: Weight| matches!(self.trash.fit(w.bytes), Ok(Fit::Later));
+        if many || self.worth_a_task(weights()) || weights().any(waits) {
             let sizes = later
                 .iter()
                 .filter_map(|(uri, _, weight)| Some((uri.clone(), weight.as_ref()?.bytes)))
@@ -323,8 +361,9 @@ impl Core {
             return self.trash_in_background(&preparing, uris, &sizes, out).await;
         }
         drop(preparing);
-        for (uri, path, _) in later {
-            copy_now(&self.trash, path, uri, out).await;
+        for (uri, path, weight) in later {
+            let size = weight.map_or(0, |w| w.bytes);
+            copy_now(&self.trash, path, uri, size, out).await;
         }
     }
 
@@ -456,15 +495,23 @@ impl Core {
             Moved::Done(put) => put,
             Moved::NeedsCopy => {
                 let weight = weighed(&stored).await?;
-                if self.worth_a_task(std::iter::once(weight)) {
+                let dest = self.locations.to_local_path(&uri).unwrap_or(stored);
+                let fit = self.trash.fit_back(&dest, weight.bytes)?;
+                if fit == Fit::Never {
+                    return Err(Error::kind(ErrorKind::NoSpace));
+                }
+                if fit == Fit::Later || self.worth_a_task(std::iter::once(weight)) {
                     let kind = if item.is_dir { Kind::Dir } else { Kind::File };
                     return self.restore_in_background(id, uri, kind, weight).await;
                 }
                 let (trash, locations) = (self.trash.clone(), self.locations.clone());
+                let claim = self.trash.claim_back(&dest, weight.bytes).await?;
                 blocking(move || {
-                    trash
-                        .copy_back(id, &|uri| locations.to_local_path(uri), &Watch::default())?
-                        .finish()
+                    let restored = trash
+                        .copy_back(id, &|uri| locations.to_local_path(uri), &Watch::default())
+                        .and_then(CopiedBack::finish);
+                    drop(claim);
+                    restored
                 })
                 .await?
             }
@@ -533,6 +580,9 @@ impl Core {
         })
     }
 }
+
+#[cfg(test)]
+mod room_tests;
 
 #[cfg(test)]
 mod tests {
@@ -623,17 +673,18 @@ mod tests {
             &trash.clone().with_free(0, &Arc::default()),
             path("a.txt"),
             uri("a.txt"),
+            4,
             &mut out,
         )
         .await;
         assert_eq!((&out.too_big[..], out.done), (&[uri("a.txt")][..], 0));
         let own = trash.dir().to_path_buf();
         std::fs::create_dir_all(&own).unwrap();
-        copy_now(trash, path("gone"), uri("gone"), &mut out).await;
+        copy_now(trash, path("gone"), uri("gone"), 4, &mut out).await;
         assert!(out.vanished.is_some() && out.left.is_empty());
-        copy_now(trash, own, uri("own"), &mut out).await;
+        copy_now(trash, own, uri("own"), 4, &mut out).await;
         assert_eq!(out.left, [uri("own")]);
-        copy_now(trash, path("a.txt"), uri("a.txt"), &mut out).await;
+        copy_now(trash, path("a.txt"), uri("a.txt"), 4, &mut out).await;
         assert_eq!((out.done, out.too_big.len()), (1, 1));
         assert!(!path("a.txt").exists());
     }
@@ -653,7 +704,7 @@ mod tests {
         let trash = &e.trasher.trash;
         let _leaving = trash.copy_in(&path, &doc(), &Watch::default()).unwrap();
         let mut out = Outcome::default();
-        copy_now(trash, path, doc(), &mut out).await;
+        copy_now(trash, path, doc(), 4, &mut out).await;
         assert_eq!(out.left, [doc()]);
         assert_eq!(out.error.map(|e| e.kind), Some(ErrorKind::Locked));
     }

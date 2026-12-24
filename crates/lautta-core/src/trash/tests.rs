@@ -1260,9 +1260,10 @@ fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
     let moved = denied.move_in(&f, &uri("a.txt"), 1).unwrap_err();
     assert_eq!(moved.kind, ErrorKind::PermissionDenied);
     assert!(f.exists());
-    assert!(!e.trash.clone().with_free(0, &Arc::default()).has_room(1).unwrap());
+    let full = e.trash.clone().with_free(0, &Arc::default());
+    assert_eq!(full.fit(1).unwrap(), Fit::Never);
     let nowhere = Trash::new(f.join("trash"), Db::open_in_memory().unwrap());
-    assert!(nowhere.has_room(1).is_err(), "no folder is not a full disk");
+    assert!(nowhere.fit(1).is_err(), "no folder is not a full disk");
 }
 
 #[test]
@@ -1408,8 +1409,8 @@ fn the_trash_says_whether_a_copy_fits() {
     let e = env();
     let asked = Arc::default();
     let trash = e.trash.clone().with_free(100, &asked);
-    assert!(trash.has_room(100).unwrap());
-    assert!(!trash.has_room(101).unwrap());
+    assert_eq!(trash.fit(100).unwrap(), Fit::Now);
+    assert_eq!(trash.fit(101).unwrap(), Fit::Never);
 }
 
 #[test]
