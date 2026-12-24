@@ -435,7 +435,7 @@ async fn stream_to(
         offset,
         size: total,
         modified: wanted_mtime(env, plan, src_entry),
-        mode: wanted_mode(env, src_entry),
+        mode: writable_mode(env, src_entry, mode),
         lane: Lane::Bulk,
     };
     if let Some(fd) = env.dst.open_local_write(write_path, &opts).await? {
@@ -465,7 +465,7 @@ async fn stream_to(
         offset,
         size: Some(len),
         modified: wanted_mtime(env, plan, src_entry),
-        mode: wanted_mode(env, src_entry),
+        mode: writable_mode(env, src_entry, mode),
         lane: Lane::Bulk,
     };
     env.dst
@@ -518,7 +518,7 @@ async fn upload_direct(
         offset,
         size: Some(len),
         modified: wanted_mtime(env, &job.plan, src_entry),
-        mode: wanted_mode(env, src_entry),
+        mode: writable_mode(env, src_entry, mode),
         lane: Lane::Bulk,
     };
     env.dst
@@ -552,9 +552,16 @@ fn wanted_mtime(env: &ItemEnv, plan: &PlanItem, src: &Entry) -> Option<std::time
     src.modified.or_else(|| plan.mtime_ms.map(ms_to_system_time))
 }
 
-fn wanted_mode(env: &ItemEnv, src: &Entry) -> Option<u32> {
-    let both = env.src.capabilities().has(cap::PERMISSIONS) && env.dst.capabilities().has(cap::PERMISSIONS);
-    (env.options.preserve_mode && both).then_some(src.mode).flatten()
+fn wanted_mode(env: &ItemEnv, src: &Entry, mode: WriteMode) -> Option<u32> {
+    if !env.dst.capabilities().has(cap::PERMISSIONS) {
+        return None;
+    }
+    let from_src = env.options.preserve_mode && env.src.capabilities().has(cap::PERMISSIONS);
+    src.mode.filter(|_| from_src).or(mode.permissions)
+}
+
+fn writable_mode(env: &ItemEnv, src: &Entry, mode: WriteMode) -> Option<u32> {
+    wanted_mode(env, src, mode).map(|m| m | 0o200)
 }
 
 fn digests_match(a: &[u8], b: &[u8]) -> Result<()> {
@@ -583,9 +590,10 @@ async fn apply_attributes(
     got: &Entry,
     plan: &PlanItem,
     src: &Entry,
+    mode: WriteMode,
 ) -> Result<()> {
     let modified = wanted_mtime(env, plan, src).filter(|t| got.modified != Some(*t));
-    let mode = wanted_mode(env, src).filter(|m| got.mode != Some(*m));
+    let mode = wanted_mode(env, src, mode).filter(|m| got.mode != Some(*m));
     if modified.is_none() && mode.is_none() {
         return Ok(());
     }
@@ -620,7 +628,7 @@ async fn finish_placement(
         }
         return Err(e);
     }
-    apply_attributes(env, write_path, &got, plan, src_entry).await?;
+    apply_attributes(env, write_path, &got, plan, src_entry, mode).await?;
     if temp_used {
         commit(env, true)?;
         env.dst
@@ -1141,11 +1149,11 @@ mod tests {
         for (a, b) in [(&with, &without), (&without, &with)] {
             let mut e = env(a, b, false, OperationKind::Copy);
             e.options.preserve_mode = true;
-            assert_eq!(wanted_mode(&e, &src), None);
+            assert_eq!(wanted_mode(&e, &src, WriteMode::default()), None);
         }
         let mut e = env(&with, &with, false, OperationKind::Copy);
         e.options.preserve_mode = true;
-        assert_eq!(wanted_mode(&e, &src), Some(0o600));
+        assert_eq!(wanted_mode(&e, &src, WriteMode::default()), Some(0o600));
     }
 
     #[tokio::test]
@@ -1173,9 +1181,16 @@ mod tests {
         dst.add_file("f", b"x", 1000);
         let e = env(&src, &dst, false, OperationKind::Copy);
         let plan = item("f", "f", Kind::File, 1);
-        apply_attributes(&e, &vp("f"), &dated(1000), &plan, &dated(7000))
-            .await
-            .unwrap();
+        apply_attributes(
+            &e,
+            &vp("f"),
+            &dated(1000),
+            &plan,
+            &dated(7000),
+            WriteMode::default(),
+        )
+        .await
+        .unwrap();
         let now = dst.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
         assert_eq!(now.modified_ms(), Some(7000));
     }
@@ -1186,9 +1201,16 @@ mod tests {
         dst.add_file("f", b"x", 7000);
         let e = env(&src, &dst, false, OperationKind::Copy);
         let plan = item("f", "f", Kind::File, 1);
-        apply_attributes(&e, &vp("f"), &dated(7000), &plan, &dated(7000))
-            .await
-            .unwrap();
+        apply_attributes(
+            &e,
+            &vp("f"),
+            &dated(7000),
+            &plan,
+            &dated(7000),
+            WriteMode::default(),
+        )
+        .await
+        .unwrap();
         assert!(!dst.calls().iter().any(|c| c.starts_with("set_attributes")));
     }
 
@@ -1203,12 +1225,16 @@ mod tests {
         got.mode = Some(0o644);
         let mut from = dated(7000);
         from.mode = Some(0o600);
-        apply_attributes(&e, &vp("f"), &got, &plan, &from).await.unwrap();
+        apply_attributes(&e, &vp("f"), &got, &plan, &from, WriteMode::default())
+            .await
+            .unwrap();
         let now = dst.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
         assert_eq!(now.mode, Some(0o600));
         dst.clear_calls();
         from.mode = Some(0o644);
-        apply_attributes(&e, &vp("f"), &got, &plan, &from).await.unwrap();
+        apply_attributes(&e, &vp("f"), &got, &plan, &from, WriteMode::default())
+            .await
+            .unwrap();
         assert!(!dst.calls().iter().any(|c| c.starts_with("set_attributes")));
     }
 
@@ -1224,7 +1250,15 @@ mod tests {
             (ErrorKind::Io, true),
         ] {
             dst.fail_next("set_attributes", "f", Error::kind(kind));
-            let r = apply_attributes(&e, &vp("f"), &dated(1000), &plan, &dated(7000)).await;
+            let r = apply_attributes(
+                &e,
+                &vp("f"),
+                &dated(1000),
+                &plan,
+                &dated(7000),
+                WriteMode::default(),
+            )
+            .await;
             assert_eq!(r.map_err(|e| e.kind).err(), fails.then_some(kind), "{kind:?}");
         }
     }
@@ -2232,6 +2266,68 @@ mod tests {
             .unwrap();
         let m = dst.stat(&vp("kept"), false, Lane::Bulk).await.unwrap();
         assert_eq!(m.mode, Some(0o600));
+    }
+
+    #[tokio::test]
+    async fn an_unfinished_copy_over_a_read_only_file_stays_writable() {
+        for (replaced, fails) in [
+            (0o400, &["set_attributes"][..]),
+            (0o600, &["set_attributes", "rename"]),
+        ] {
+            let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+            src.add_file("f", b"new", 1);
+            dst.add_file("f", b"old", 1);
+            let changes = AttributeChanges {
+                mode: Some(replaced),
+                modified: None,
+            };
+            dst.set_attributes(&vp("f"), changes).await.unwrap();
+            let mut it = item("f", "f", Kind::File, 3);
+            it.resolution = Some(ConflictChoice::Replace);
+            let j = job(it);
+            let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+            for op in fails {
+                dst.fail_next(op, &temp, Error::kind(ErrorKind::ConnectionLost));
+            }
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            assert!(run_item(&e, &j).await.is_err());
+            let left = dst.stat(&vp(&temp), false, Lane::Bulk).await.unwrap();
+            assert_eq!(left.mode, Some(0o600));
+            assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+            let now = dst.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
+            assert_eq!(now.mode, Some(replaced));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_replaced_file_keeps_its_permissions() {
+        let with_mode = |p: &MemoryProvider, name: &str, mode: u32| {
+            p.add_file(name, b"old", 1);
+            let changes = AttributeChanges {
+                mode: Some(mode),
+                modified: None,
+            };
+            let (p, at) = (p.clone(), vp(name));
+            async move { p.set_attributes(&at, changes).await.unwrap() }
+        };
+        let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
+        with_mode(&src, "f", 0o640).await;
+        for (server, preserve, mode) in [(false, false, 0o755), (true, false, 0o600), (false, true, 0o640)] {
+            with_mode(&dst, "f", if server { 0o600 } else { 0o4755 }).await;
+            dst.add_file("other", b"new", 1);
+            let from = if server { &dst } else { &src };
+            let mut e = env(from, &dst, server, OperationKind::Copy);
+            e.options.preserve_mode = preserve;
+            let mut it = item(if server { "other" } else { "f" }, "f", Kind::File, 3);
+            it.resolution = Some(ConflictChoice::Replace);
+            assert_eq!(run_item(&e, &job(it)).await.unwrap(), Outcome::Done);
+            let now = dst.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
+            assert_eq!(
+                now.mode,
+                Some(mode),
+                "server {server}, keep permissions {preserve}"
+            );
+        }
     }
 
     #[tokio::test]

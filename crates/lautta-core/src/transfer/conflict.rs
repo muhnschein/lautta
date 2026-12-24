@@ -9,6 +9,7 @@ pub struct WriteMode {
     pub replace: bool,
     pub resume: bool,
     pub merge: bool,
+    pub permissions: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +99,7 @@ pub fn decide(
     let both_files = !conflict.src_is_dir && !conflict.dst_is_dir;
     let replace = Decision::Proceed(WriteMode {
         replace: true,
+        permissions: dst.mode.filter(|_| dst.kind == Kind::File).map(|m| m & 0o777),
         ..WriteMode::default()
     });
     match choice {
@@ -152,6 +154,7 @@ mod tests {
             replace,
             resume,
             merge,
+            permissions: None,
         })
     }
 
@@ -495,5 +498,21 @@ mod tests {
             decide(&p, Some(&d), false, Some(ConflictChoice::Skip), false, false),
             Decision::KeepBoth
         );
+    }
+
+    #[test]
+    fn only_a_replaced_file_hands_on_its_permissions() {
+        let plan = resolved(file(1), ConflictChoice::Replace);
+        for (kind, permissions) in [(Kind::File, Some(0o755)), (Kind::Symlink, None)] {
+            let mut dst = dst_entry(kind, 1, 1);
+            dst.mode = Some(0o4755);
+            let want = WriteMode {
+                replace: true,
+                permissions,
+                ..WriteMode::default()
+            };
+            let got = decide(&plan, Some(&dst), false, None, false, false);
+            assert_eq!(got, Decision::Proceed(want));
+        }
     }
 }
