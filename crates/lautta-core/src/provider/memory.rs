@@ -41,13 +41,16 @@ struct State {
     nodes: BTreeMap<VPath, Node>,
     failures: HashMap<(String, VPath), Vec<Error>>,
     calls: Vec<String>,
+    lanes: Vec<Lane>,
     checksums: HashMap<VPath, Vec<u8>>,
     holds: HashMap<(String, VPath), (oneshot::Sender<()>, oneshot::Receiver<()>)>,
+    reports: HashMap<(String, VPath), u64>,
     callbacks: HashMap<(String, VPath), Callback>,
     any_path_callbacks: HashMap<String, PathCallback>,
     root_at: Vec<u8>,
     deep_etags: bool,
     hides_links: bool,
+    untold_links: bool,
     empties_unsized: bool,
     mounts: Vec<VPath>,
     free: Option<u64>,
@@ -111,6 +114,12 @@ impl MemoryProvider {
 
     pub fn hiding_links(mut self) -> MemoryProvider {
         self.lock().hides_links = true;
+        self.caps.raw.remove(cap::SYMLINKS);
+        self
+    }
+
+    pub fn with_untold_links(mut self) -> MemoryProvider {
+        self.lock().untold_links = true;
         self.caps.raw.remove(cap::SYMLINKS);
         self
     }
@@ -252,6 +261,17 @@ impl MemoryProvider {
         Hold { reached, release }
     }
 
+    pub fn report_next(&self, op: &str, path: &str, done: u64) {
+        self.lock().reports.insert((op.to_owned(), Self::vp(path)), done);
+    }
+
+    fn report(&self, op: &str, path: &VPath, progress: &ProgressSink) {
+        let done = self.lock().reports.remove(&(op.to_owned(), path.clone()));
+        if let Some(done) = done {
+            progress(done, None);
+        }
+    }
+
     async fn held(&self, op: &str, path: &VPath) {
         let hold = self.lock().holds.remove(&(op.to_owned(), path.clone()));
         let Some((reached, mut release)) = hold else {
@@ -276,6 +296,10 @@ impl MemoryProvider {
 
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
+    }
+
+    pub fn lanes(&self) -> Vec<Lane> {
+        self.lock().lanes.clone()
     }
 
     fn enter(&self, op: &str, path: &VPath) -> Result<()> {
@@ -498,7 +522,8 @@ impl Provider for MemoryProvider {
             .collect())
     }
 
-    async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
+    async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
+        self.lock().lanes.push(lane);
         self.enter("list", dir)?;
         self.held("list", dir).await;
         let entries = {
@@ -515,7 +540,8 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
-    async fn stat(&self, path: &VPath, follow: bool, _lane: Lane) -> Result<Entry> {
+    async fn stat(&self, path: &VPath, follow: bool, lane: Lane) -> Result<Entry> {
+        self.lock().lanes.push(lane);
         self.enter("stat", path)?;
         self.held("stat", path).await;
         let st = self.lock();
@@ -533,6 +559,7 @@ impl Provider for MemoryProvider {
         self.enter("read_link", path)?;
         let st = self.lock();
         match st.nodes.get(&canonical(&st, path, false)) {
+            Some(Node::Link { .. }) if st.untold_links => Err(Error::kind(ErrorKind::Unsupported)),
             Some(Node::Link { target }) => Ok(target.clone()),
             Some(_) => Err(Error::kind(ErrorKind::InvalidArgument)),
             None => Err(Error::kind(ErrorKind::NotFound)),
@@ -608,6 +635,15 @@ impl Provider for MemoryProvider {
             return Err(Error::kind(ErrorKind::DirectoryNotEmpty));
         }
         st.nodes.remove(path);
+        Ok(())
+    }
+
+    async fn remove_tree(&self, path: &VPath) -> Result<()> {
+        self.enter("remove_tree", path)?;
+        self.require_write()?;
+        let mut st = self.lock();
+        Self::get_dir(&st, path)?;
+        st.nodes.retain(|p, _| !p.starts_with(path));
         Ok(())
     }
 
@@ -742,6 +778,7 @@ impl Provider for MemoryProvider {
     ) -> Result<()> {
         self.enter("upload_from", dst)?;
         self.require_write()?;
+        self.report("upload_from", dst, &progress);
         self.held("upload_from", dst).await;
         let offset = opts.offset;
         let data = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
@@ -835,6 +872,7 @@ impl Provider for MemoryProvider {
         if !self.caps.has(cap::SERVER_COPY) {
             return Err(Error::kind(ErrorKind::Unsupported));
         }
+        self.held("server_copy", from).await;
         let mut st = self.lock();
         let node = st
             .nodes

@@ -83,15 +83,24 @@ Item {
             showTransfers()
     }
 
+    function retry(transferId) {
+        var summary = Transfers.summaryJson(transferId)
+        if (summary !== "" && JSON.parse(summary).state === "failed")
+            Transfers.retryFailed(transferId)
+    }
+
     function openPage(page, transferId) {
         openFromNotification(page, parseInt(transferId, 10) || 0)
     }
 
     function openFromNotification(page, transferId) {
-        if (page === "conflict")
+        if (page === "conflict") {
             askFirstOpen(transferId)
-        else
+        } else {
+            if (page === "retry")
+                retry(transferId)
             showTransfers()
+        }
         __silica_applicationwindow_instance.activate()
     }
 

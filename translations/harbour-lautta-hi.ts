@@ -356,12 +356,14 @@
         <translation>सर्वर वह पहचान नहीं दिखा रहा है जो उसके लिए सहेजी गई थी। अगर आपने इसे दोबारा इंस्टॉल नहीं किया या बदला नहीं है, तो हो सकता है कोई कनेक्शन को बीच में पकड़ रहा हो।</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 अभी तक सत्यापित नहीं हुआ है।</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>यह पुष्टि नहीं हो सकती कि यह सचमुच %1 है। हो सकता है कि इसका प्रमाणपत्र समाप्त हो गया हो, या सार्वजनिक Wi-Fi पहले साइन इन माँग रहा हो।</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>सर्वर अभी तक सत्यापित नहीं हुआ है।</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>यह पुष्टि नहीं हो सकती कि यह सचमुच आपका सर्वर है। हो सकता है कि इसका प्रमाणपत्र समाप्त हो गया हो, या सार्वजनिक Wi-Fi पहले साइन इन माँग रहा हो।</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2858,6 +2860,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>आपकी रिपोर्ट के लिए संस्करण कॉपी किए जाते हैं।</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>4 GB से बड़ी फ़ाइलें %1 पर नहीं समातीं।</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 GB से बड़ी फ़ाइलें इस ड्राइव पर नहीं समातीं।</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>सर्वर सेटिंग्स</translation>
     </message>
     <message id="lautta-delete-trash-full" numerus="yes">
         <source>There isn&apos;t enough space to move %n items to Trash.</source>

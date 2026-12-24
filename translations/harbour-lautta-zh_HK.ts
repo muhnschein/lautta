@@ -348,12 +348,14 @@
         <translation>伺服器出示的身份與已儲存的不同。如果你沒有重新安裝或更改它，可能有人正在攔截連線。</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 尚未驗證。</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>無法確認這確實是 %1。其證書可能已過期，或者公共 Wi-Fi 要求您先登入。</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>伺服器尚未驗證。</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>無法確認這確實是您的伺服器。其證書可能已過期，或者公共 Wi-Fi 要求您先登入。</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2798,6 +2800,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>版本資料會被複製，供你報告時使用。</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>%1 放不下超過 4 GB 的檔案。</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>此裝置放不下超過 4 GB 的檔案。</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>伺服器設定</translation>
     </message>
     <message id="lautta-delete-trash-full" numerus="yes">
         <source>There isn&apos;t enough space to move %n items to Trash.</source>

@@ -356,12 +356,14 @@
         <translation>സെർവർ അതിനായി സൂക്ഷിച്ച ഐഡന്റിറ്റി കാണിക്കുന്നില്ല. നിങ്ങൾ അത് വീണ്ടും ഇൻസ്റ്റാൾ ചെയ്യുകയോ മാറ്റുകയോ ചെയ്തിട്ടില്ലെങ്കിൽ, ആരെങ്കിലും കണക്ഷൻ ചോർത്തുന്നുണ്ടാകാം.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 ഇതുവരെ പരിശോധിച്ച് ഉറപ്പാക്കിയിട്ടില്ല.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>ഇത് ശരിക്കും %1 ആണെന്ന് സ്ഥിരീകരിക്കാനാകുന്നില്ല. അതിന്റെ സർട്ടിഫിക്കറ്റ് കാലഹരണപ്പെട്ടിരിക്കാം, അല്ലെങ്കിൽ പൊതു Wi-Fi ആദ്യം സൈൻ ഇൻ ചെയ്യാൻ ആവശ്യപ്പെടുന്നുണ്ടാകാം.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>സെർവർ ഇതുവരെ പരിശോധിച്ച് ഉറപ്പാക്കിയിട്ടില്ല.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>ഇത് ശരിക്കും നിങ്ങളുടെ സെർവർ ആണെന്ന് സ്ഥിരീകരിക്കാനാകുന്നില്ല. അതിന്റെ സർട്ടിഫിക്കറ്റ് കാലഹരണപ്പെട്ടിരിക്കാം, അല്ലെങ്കിൽ പൊതു Wi-Fi ആദ്യം സൈൻ ഇൻ ചെയ്യാൻ ആവശ്യപ്പെടുന്നുണ്ടാകാം.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2858,6 +2860,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>നിങ്ങളുടെ റിപ്പോർട്ടിനായി പതിപ്പുകൾ പകർത്തുന്നു.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>4 GB-യിൽ കൂടുതലുള്ള ഫയലുകൾ %1-ൽ കൊള്ളില്ല.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 GB-യിൽ കൂടുതലുള്ള ഫയലുകൾ ഈ ഡ്രൈവിൽ കൊള്ളില്ല.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>സെർവർ ക്രമീകരണങ്ങൾ</translation>
     </message>
     <message id="lautta-delete-trash-full" numerus="yes">
         <source>There isn&apos;t enough space to move %n items to Trash.</source>

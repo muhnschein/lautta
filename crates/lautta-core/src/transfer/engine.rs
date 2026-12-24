@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::clock::{Clock, SystemClock};
-use super::exec::{self, ItemEnv, ItemJob, Outcome};
+use super::exec::{self, ItemEnv, ItemJob, Outcome, ServerCopies};
 use super::model::{ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
 use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
@@ -13,12 +13,13 @@ use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
-use crate::provider::{ProgressSink, Provider, ProviderResolver};
+use crate::provider::{ProgressSink, ProviderResolver};
 use crate::room::Room;
 use crate::uri::Uri;
+use crate::vpath::VPath;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -103,6 +104,7 @@ struct Live {
     locations: HashSet<String>,
     waits: u32,
     opening: Arc<tokio::sync::Mutex<()>>,
+    round: u32,
 }
 
 impl Live {
@@ -129,7 +131,19 @@ impl Live {
             locations,
             waits: 0,
             opening: Arc::default(),
+            round: 0,
         }
+    }
+
+    fn shown(&self, item: &TransferItem) -> TransferItem {
+        TransferItem {
+            committed: self.item_bytes.get(&item.seq).copied().unwrap_or(item.committed),
+            ..item.clone()
+        }
+    }
+
+    fn shown_items(&self) -> Vec<TransferItem> {
+        self.t.items.iter().map(|i| self.shown(i)).collect()
     }
 
     fn is_current(&self, seq: u32) -> bool {
@@ -192,6 +206,8 @@ struct Inner {
     writer: mpsc::UnboundedSender<Cmd>,
     rt: tokio::runtime::Handle,
     rev: AtomicU64,
+    retention_days: AtomicU32,
+    server_copies: ServerCopies,
 }
 
 #[derive(Clone)]
@@ -224,6 +240,56 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
         ErrorKind::ConnectionLost | ErrorKind::BridgeUnavailable => Some(WaitReason::Bridge),
         ErrorKind::NetworkUnreachable => Some(WaitReason::Network),
         _ => None,
+    }
+}
+
+fn paths_on<'a>(t: &'a Transfer, server: &'a str) -> impl Iterator<Item = &'a VPath> {
+    t.items
+        .iter()
+        .flat_map(|i| [&i.plan.src, &i.plan.dst])
+        .filter(move |uri| uri.location == server)
+        .map(|uri| &uri.path)
+}
+
+fn some_inside<'a>(
+    mut paths: impl Iterator<Item = &'a VPath>,
+    others: impl Iterator<Item = &'a VPath>,
+) -> bool {
+    let others: HashSet<&VPath> = others.collect();
+    paths.any(|p| others.contains(p) || p.ancestors().iter().any(|a| others.contains(a)))
+}
+
+fn shares_files(a: &Transfer, b: &Transfer, server: &str) -> bool {
+    some_inside(paths_on(a, server), paths_on(b, server))
+        || some_inside(paths_on(b, server), paths_on(a, server))
+}
+
+fn queue_among(st: &State, t: &Transfer) -> String {
+    let server = &t.dest.location;
+    let queue = queue_of(t);
+    let waits = queue != *server
+        && st
+            .live
+            .values()
+            .any(|l| l.t.id != t.id && !l.t.state.is_finished() && shares_files(&l.t, t, server));
+    if waits {
+        server.clone()
+    } else {
+        queue
+    }
+}
+
+fn queue_of(t: &Transfer) -> String {
+    let server = &t.dest.location;
+    let sends_no_bytes = match t.kind {
+        OperationKind::Delete => true,
+        OperationKind::Move => t.items.iter().all(|i| i.plan.src.location == *server),
+        _ => false,
+    };
+    if sends_no_bytes && is_bridge_location(server) {
+        format!("{server} in passing")
+    } else {
+        server.clone()
     }
 }
 
@@ -312,11 +378,13 @@ impl Engine {
                 writer: spawn_writer(store.clone()),
                 rt: tokio::runtime::Handle::current(),
                 deps,
+                retention_days: AtomicU32::new(cfg.retention_days),
                 cfg,
                 store,
                 state: Mutex::new(state),
                 events,
                 rev: AtomicU64::new(0),
+                server_copies: ServerCopies::default(),
             }),
         }
     }
@@ -327,7 +395,7 @@ impl Engine {
 
     pub async fn load(&self, auto_resume: bool) -> Result<usize> {
         let store = self.inner.store.clone();
-        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
+        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         let (all, cancel_pending) = blocking(move || {
             store.purge_history(now, days)?;
             Ok((store.load_all()?, store.pending_cancels()?))
@@ -401,7 +469,7 @@ impl Engine {
         let st = self.inner.lock();
         st.live
             .get(&id)
-            .map(|l| l.t.items.clone())
+            .map(Live::shown_items)
             .ok_or_else(|| not_found(id))
     }
 
@@ -413,7 +481,7 @@ impl Engine {
             return Ok(ItemChanges {
                 rev,
                 all: true,
-                items: live.t.items.clone(),
+                items: live.shown_items(),
             });
         }
         let items = live
@@ -421,8 +489,8 @@ impl Engine {
             .items
             .iter()
             .zip(&live.revs)
-            .filter(|(_, r)| **r > since)
-            .map(|(i, _)| i.clone())
+            .filter(|(i, r)| **r > since || live.item_bytes.contains_key(&i.seq))
+            .map(|(i, _)| live.shown(i))
             .collect();
         Ok(ItemChanges {
             rev,
@@ -621,7 +689,32 @@ impl Engine {
     pub fn network_available(&self, up: bool) {
         let mut st = self.inner.lock();
         st.network_up = up;
+        for live in st.live.values_mut() {
+            live.waits = 0;
+        }
         self.inner.apply_gates(&mut st);
+        self.inner.pump(&mut st);
+    }
+
+    pub fn server_connected(&self, location: &str) {
+        let mut st = self.inner.lock();
+        let waiting: Vec<TransferId> = st
+            .live
+            .values()
+            .filter(|l| {
+                matches!(
+                    l.t.state,
+                    TransferState::Waiting(WaitReason::Bridge | WaitReason::Network)
+                )
+            })
+            .filter(|l| l.locations.contains(location) && Inner::blocked_reason(&st, l).is_none())
+            .map(|l| l.t.id)
+            .collect();
+        for id in waiting {
+            if let Err(e) = self.inner.leave_wait(&mut st, id) {
+                log::debug!("go on with {id}: {e}");
+            }
+        }
         self.inner.pump(&mut st);
     }
 
@@ -634,6 +727,20 @@ impl Engine {
         }
         self.inner.apply_gates(&mut st);
         self.inner.pump(&mut st);
+    }
+
+    pub fn set_limits(&self, local: usize, remote: usize) {
+        let mut st = self.inner.lock();
+        st.sched.set_limits(local, remote);
+        self.inner.pump(&mut st);
+    }
+
+    pub fn limit_for(&self, location: &str) -> usize {
+        self.inner.lock().sched.limit_for(location)
+    }
+
+    pub fn keep_history_for(&self, days: u32) {
+        self.inner.retention_days.store(days, Ordering::Relaxed);
     }
 
     pub fn set_remote_limit(&self, location: &str, limit: usize) {
@@ -673,7 +780,7 @@ impl Engine {
 
     pub async fn purge_history(&self) -> Result<usize> {
         let store = self.inner.store.clone();
-        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
+        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         self.flush().await;
         let n = blocking(move || store.purge_history(now, days)).await?;
         let cutoff = now - i64::from(days) * 86_400_000;
@@ -725,6 +832,10 @@ impl Inner {
         self.send(Write::Summary(Box::new(live.summary())));
     }
 
+    fn retention_days(&self) -> u32 {
+        self.retention_days.load(Ordering::Relaxed)
+    }
+
     fn next_rev(&self) -> u64 {
         self.rev.fetch_add(1, Ordering::AcqRel) + 1
     }
@@ -756,8 +867,8 @@ impl Inner {
     fn register(&self, st: &mut State, t: Transfer) {
         let live = Live::new(t, self.next_rev());
         let op = live.t.kind;
-        st.sched
-            .add(live.t.id, &live.t.dest.location, live.pending_items(op));
+        let queue = queue_among(st, &live.t);
+        st.sched.add(live.t.id, &queue, live.pending_items(op));
         st.live.insert(live.t.id, live);
     }
 
@@ -929,30 +1040,34 @@ impl Inner {
             return;
         }
         for item in items {
-            let Some(temp_name) = item.temp_name.clone() else {
-                continue;
-            };
-            if let Ok(dst) = self.deps.resolver.provider(&item.plan.dst.location) {
-                let job = ItemJob {
-                    plan: item.plan,
-                    temp_name,
-                    fresh: false,
-                    children_planned: false,
-                    placed: false,
-                };
-                self.clean_up(op, &*dst, &job).await;
+            let part = item
+                .temp_name
+                .and_then(|name| exec::part_of(&item.plan.dst, &name));
+            if let Some(part) = part {
+                self.clean_up(part).await;
             }
         }
     }
 
-    async fn clean_up(&self, op: OperationKind, dst: &dyn Provider, job: &ItemJob) {
-        let removed = exec::cleanup_temp(dst, job).await;
-        if removed || op != OperationKind::Compress {
-            return;
-        }
-        let part = job.plan.dst.parent().and_then(|d| d.join(&job.temp_name).ok());
-        if let (Some(leftovers), Some(part)) = (&self.deps.leftovers, part) {
+    async fn clean_up(&self, part: Uri) {
+        self.server_copies.ended(&part).await;
+        let removed = match self.deps.resolver.provider(&part.location) {
+            Ok(dst) => exec::remove_part(&*dst, &part).await,
+            Err(_) => false,
+        };
+        if let (false, Some(leftovers)) = (removed, &self.deps.leftovers) {
             leftovers.keep(part).await;
+        }
+    }
+
+    fn renew_temp_name(&self, pick: ItemRef) {
+        let mut st = self.lock();
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize).filter(|i| !i.placed) {
+            let name = item.plan.dst.name().unwrap_or(b"item");
+            item.temp_name = Some(exec::own_temp_name(name));
         }
     }
 
@@ -978,10 +1093,14 @@ impl Inner {
         }
         live.t.error = None;
         live.t.finished_ms = None;
-        let (op, loc) = (live.t.kind, live.t.dest.location.clone());
-        let pending = live.pending_items(op);
+        let pending = live.pending_items(live.t.kind);
+        let queue = st
+            .live
+            .get(&id)
+            .map(|l| queue_among(st, &l.t))
+            .unwrap_or_default();
         self.set_state(st, id, TransferState::Queued)?;
-        st.sched.add(id, &loc, pending);
+        st.sched.add(id, &queue, pending);
         self.apply_gates(st);
         self.pump(st);
         self.maybe_finish(st, id);
@@ -1321,6 +1440,28 @@ impl Inner {
         self.after_settle(&mut st, pick.transfer);
     }
 
+    fn unpacked(self: &Arc<Self>, pick: ItemRef, contents: Vec<PlanItem>) {
+        let mut st = self.lock();
+        if !self.release(&mut st, pick) {
+            return;
+        }
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        live.waits = 0;
+        live.t.set_item_state(pick.seq, ItemState::Done);
+        let added = live.t.append(contents).to_vec();
+        live.revs.resize(live.t.items.len(), 0);
+        for seq in added.iter().map(|i| i.seq).chain([pick.seq]) {
+            live.revs[seq as usize] = self.next_rev();
+        }
+        let pending = live.pending_items(live.t.kind);
+        let folder = Box::new(live.t.items[pick.seq as usize].clone());
+        self.send(Write::Unpacked(pick.transfer, folder, added));
+        st.sched.requeue(pick.transfer, pending);
+        self.after_settle(&mut st, pick.transfer);
+    }
+
     fn ask(self: &Arc<Self>, pick: ItemRef, conflict: Conflict) {
         let mut st = self.lock();
         if !self.release(&mut st, pick) {
@@ -1384,6 +1525,7 @@ impl Inner {
             Ok(Outcome::Done) => self.settle(pick, ItemState::Done, None),
             Ok(Outcome::Skipped) => self.settle(pick, ItemState::Skipped, None),
             Ok(Outcome::Subtree) => self.subtree_done(pick),
+            Ok(Outcome::Unpacked(contents)) => self.unpacked(pick, contents),
             Ok(Outcome::Ask(c)) => self.ask(pick, c),
             Ok(Outcome::KeepBoth(uri)) => {
                 if self.rebase(pick, job, uri) {
@@ -1433,7 +1575,8 @@ impl Inner {
         };
         let delay = self.cfg.wait_delay(live.waits);
         live.waits = live.waits.saturating_add(1);
-        let round = live.waits;
+        live.round = live.round.wrapping_add(1);
+        let round = live.round;
         let me = Arc::downgrade(self);
         self.rt.spawn(async move {
             tokio::time::sleep(delay).await;
@@ -1446,7 +1589,7 @@ impl Inner {
     fn wait_over(self: &Arc<Self>, id: TransferId, reason: WaitReason, round: u32) {
         let mut st = self.lock();
         let due = st.live.get(&id).is_some_and(|live| {
-            live.waits == round
+            live.round == round
                 && live.t.state == TransferState::Waiting(reason)
                 && Self::blocked_reason(&st, live).is_none()
         });
@@ -1457,6 +1600,11 @@ impl Inner {
             log::debug!("try again {id}: {e}");
         }
         self.pump(&mut st);
+    }
+
+    fn asks_whether_the_server_answers(&self, pick: ItemRef, e: &Error, attempt: u32) -> bool {
+        let waited = || self.lock().live.get(&pick.transfer).is_some_and(|l| l.waits > 0);
+        e.kind == ErrorKind::TimedOut && (attempt >= self.cfg.max_retries || waited())
     }
 
     fn note_attempt(&self, pick: ItemRef, attempts: u32) {
@@ -1612,7 +1760,40 @@ impl Inner {
         Some((job, op, live.t.options.clone()))
     }
 
-    async fn open_source(self: &Arc<Self>, pick: ItemRef, job: &ItemJob, options: &TransferOptions) -> bool {
+    async fn wait_if_silent(
+        &self,
+        pick: ItemRef,
+        job: &ItemJob,
+        options: &TransferOptions,
+        e: &mut Error,
+        attempt: &mut u32,
+    ) {
+        if self.asks_whether_the_server_answers(pick, e, *attempt)
+            && exec::a_server_is_silent(&*self.deps.resolver, options, job).await
+        {
+            e.kind = ErrorKind::NetworkUnreachable;
+            *attempt = self.cfg.max_retries;
+        }
+    }
+
+    async fn fail(self: &Arc<Self>, pick: ItemRef, op: OperationKind, job: &ItemJob, e: Error) {
+        if e.kind != ErrorKind::AlreadyExists && op != OperationKind::Delete {
+            if let Some(part) = exec::part_of(&job.plan.dst, &job.temp_name) {
+                self.clean_up(part).await;
+            }
+            self.renew_temp_name(pick);
+        }
+        self.note_unreadable(pick, &e);
+        self.settle(pick, ItemState::Failed, Some(e.to_string()));
+    }
+
+    async fn open_source(
+        self: &Arc<Self>,
+        pick: ItemRef,
+        op: OperationKind,
+        job: &ItemJob,
+        options: &TransferOptions,
+    ) -> bool {
         let (Some(archive), Some(opener)) = (&options.archive, &self.deps.archives) else {
             return true;
         };
@@ -1627,17 +1808,15 @@ impl Inner {
         let engine = Engine { inner: self.clone() };
         let mut attempt = 0;
         while self.deps.resolver.provider(location).is_err() {
-            let Err(e) = opener.reopen(&engine, &archive.file).await else {
+            let Err(mut e) = opener.reopen(&engine, &archive.file).await else {
                 return true;
             };
+            self.wait_if_silent(pick, job, options, &mut e, &mut attempt)
+                .await;
             match self.on_error(pick, e, attempt) {
                 Next::Retry(delay) => tokio::time::sleep(delay).await,
                 Next::Fail(e) => {
-                    if let Ok(dst) = self.deps.resolver.provider(&job.plan.dst.location) {
-                        exec::cleanup_temp(&*dst, job).await;
-                    }
-                    self.note_unreadable(pick, &e);
-                    self.settle(pick, ItemState::Failed, Some(e.to_string()));
+                    self.fail(pick, op, job, e).await;
                     return false;
                 }
                 Next::Rerun | Next::Stop => return false,
@@ -1649,7 +1828,7 @@ impl Inner {
 
     async fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
         let (job, op, options) = self.job_of(pick)?;
-        if !self.open_source(pick, &job, &options).await {
+        if !self.open_source(pick, op, &job, &options).await {
             return None;
         }
         let plan = &job.plan;
@@ -1684,6 +1863,7 @@ impl Inner {
             progress,
             commit,
             placed: mark_placed,
+            server_copies: self.server_copies.clone(),
         };
         Some(Prepared { env, job })
     }
@@ -1700,7 +1880,12 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         if exec::saves_start_first(&job, env.op) {
             inner.flush().await;
         }
-        let res = exec::run_item(&env, &job).await;
+        let mut res = exec::run_item(&env, &job).await;
+        if let Err(e) = &mut res {
+            inner
+                .wait_if_silent(pick, &job, &env.options, e, &mut attempt)
+                .await;
+        }
         job.fresh = false;
         inner.note_placed(pick, &mut job);
         match inner.on_result(pick, &mut job, res, attempt) {
@@ -1711,11 +1896,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
                 attempt += 1;
             }
             Next::Fail(e) => {
-                if e.kind != ErrorKind::AlreadyExists {
-                    inner.clean_up(env.op, &*env.dst, &job).await;
-                }
-                inner.note_unreadable(pick, &e);
-                inner.settle(pick, ItemState::Failed, Some(e.to_string()));
+                inner.fail(pick, env.op, &job, e).await;
                 return;
             }
         }

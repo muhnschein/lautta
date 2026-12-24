@@ -14,7 +14,7 @@ use lautta_core::provider::{
     RenameMode,
 };
 use lautta_core::vpath::VPath;
-use netvfs_bridge_proto::fake::Failure;
+use netvfs_bridge_proto::fake::{Failure, JobFailure};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -632,6 +632,127 @@ async fn a_location_without_read_handles_is_read_through_ranged_downloads() {
         rig.fake.calls_of("OpenRead").is_empty(),
         "no read handle is asked for"
     );
+}
+
+const PATTERN_BYTES: u32 = 5 << 20;
+
+fn put_pattern(rig: &Rig) -> Vec<u8> {
+    let data: Vec<u8> = (0..PATTERN_BYTES).map(|i| (i % 251) as u8).collect();
+    rig.fake.put_file("account:1", b"big.bin", &data);
+    data
+}
+
+async fn stall_download(rig: &Rig, number: usize) {
+    eventually("the download is asked for", || {
+        rig.fake.calls_of("Download").len() == number
+    })
+    .await;
+    rig.fake.set_latency(Duration::from_secs(3600));
+}
+
+#[tokio::test]
+async fn a_piece_is_read_while_the_rest_of_it_is_still_arriving() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    let data = put_pattern(&rig);
+    let handle = rig
+        .provider()
+        .open_read(&p("big.bin"), Lane::Stream)
+        .await
+        .unwrap();
+    rig.fake.set_chunk_size(64);
+    let (first, ()) = tokio::join!(handle.read_at(0, 64), stall_download(&rig, 1));
+    assert_eq!(first.unwrap(), data[..64]);
+    assert_eq!(rig.fake.running_jobs(), 1, "most of the piece is still to come");
+}
+
+#[tokio::test]
+async fn a_read_a_little_ahead_waits_for_the_piece_that_is_arriving() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    let data = put_pattern(&rig);
+    let handle = rig
+        .provider()
+        .open_read(&p("big.bin"), Lane::Stream)
+        .await
+        .unwrap();
+    assert_eq!(handle.read_at(0, 64).await.unwrap(), data[..64]);
+    let near = 900 << 10;
+    assert_eq!(
+        handle.read_at(near as u64, 64).await.unwrap(),
+        data[near..near + 64]
+    );
+    assert_eq!(rig.fake.calls_of("Download").len(), 1);
+}
+
+#[tokio::test]
+async fn a_jump_stops_a_large_piece_that_is_still_arriving() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    let data = put_pattern(&rig);
+    let handle = rig
+        .provider()
+        .open_read(&p("big.bin"), Lane::Stream)
+        .await
+        .unwrap();
+    let second = 1usize << 20;
+    let mut at = 0;
+    while at < second {
+        at += handle.read_at(at as u64, second - at).await.unwrap().len();
+    }
+    rig.fake.set_chunk_size(64);
+    let (got, ()) = tokio::join!(handle.read_at(second as u64, 64), stall_download(&rig, 2));
+    assert_eq!(got.unwrap(), data[second..second + 64]);
+    rig.fake.set_latency(Duration::ZERO);
+    let far = 4usize << 20;
+    assert_eq!(handle.read_at(far as u64, 64).await.unwrap(), data[far..far + 64]);
+    eventually("the piece left behind is stopped", || {
+        rig.fake.jobs_canceled() == 1
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_piece_nearly_done_is_not_stopped_by_a_jump() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    let data = put_pattern(&rig);
+    let handle = rig
+        .provider()
+        .open_read(&p("big.bin"), Lane::Stream)
+        .await
+        .unwrap();
+    assert_eq!(handle.read_at(0, 64).await.unwrap(), data[..64]);
+    let far = 4usize << 20;
+    assert_eq!(handle.read_at(far as u64, 64).await.unwrap(), data[far..far + 64]);
+    drop(handle);
+    eventually("both pieces arrive", || rig.fake.running_jobs() == 0).await;
+    assert_eq!(rig.fake.jobs_canceled(), 0, "its connection stays signed in");
+}
+
+#[tokio::test]
+async fn a_piece_that_breaks_off_gives_what_arrived_and_is_asked_for_again() {
+    let rig = Rig::ready().await;
+    without_read_handles(&rig);
+    let data = put_pattern(&rig);
+    let handle = rig
+        .provider()
+        .open_read(&p("big.bin"), Lane::Stream)
+        .await
+        .unwrap();
+    let half = 512usize << 10;
+    rig.fake
+        .fail_job(JobFailure::new("Download", half as u64, "ConnectionLost", "gone"));
+    assert_eq!(handle.read_at(0, 64).await.unwrap(), data[..64]);
+    assert_eq!(
+        handle.read_at(half as u64, 64).await.unwrap_err().kind,
+        ErrorKind::ConnectionLost
+    );
+    assert_eq!(
+        handle.read_at(half as u64, 64).await.unwrap(),
+        data[half..half + 64]
+    );
+    assert_eq!(rig.fake.calls_of("Download").len(), 2);
 }
 
 #[tokio::test]

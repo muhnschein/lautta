@@ -995,7 +995,7 @@ static PREVIEWS: OnceLock<PreviewsByDir> = OnceLock::new();
 impl Core {
     pub async fn open_reader(&self, uri: &Uri) -> Result<Arc<dyn ReadHandle>> {
         let provider = self.provider(&uri.location)?;
-        let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
+        let handle = provider.open_read(&uri.path, Lane::Stream).await?;
         Ok(Arc::from(handle))
     }
 

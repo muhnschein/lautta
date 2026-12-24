@@ -124,7 +124,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
 }
 
 pub(crate) async fn children(provider: &dyn Provider, dir: &VPath) -> Result<Vec<Entry>> {
-    let mut entries = list_all(provider, dir, Lane::Bulk).await?;
+    let mut entries = list_all(provider, dir, Lane::Interactive).await?;
     if !provider.lists_in_reading_order() {
         entries.sort_by(|a, b| a.name.cmp(&b.name));
     }
@@ -144,8 +144,12 @@ fn fails_one_entry(e: &Error) -> bool {
     )
 }
 
+pub(crate) fn leads_somewhere_untold(link: &Entry, e: &Error) -> bool {
+    e.kind == ErrorKind::Unsupported && matches!(link.target_kind, Kind::Dir | Kind::File)
+}
+
 async fn link_gone(provider: &dyn Provider, path: &VPath) -> bool {
-    matches!(provider.stat(path, false, Lane::Bulk).await, Err(e) if e.kind == ErrorKind::NotFound)
+    matches!(provider.stat(path, false, Lane::Interactive).await, Err(e) if e.kind == ErrorKind::NotFound)
 }
 
 pub(crate) type Print = Option<u64>;
@@ -173,17 +177,36 @@ pub(crate) async fn hides_links(provider: &dyn Provider) -> bool {
     !provider.known_capabilities().await.has(cap::SYMLINKS)
 }
 
-async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
-    let mut out = Vec::new();
-    if !hidden_links {
-        return out;
-    }
-    for dir in path.ancestors() {
-        if let Ok(listing) = children(provider, &dir).await {
-            out.push(listing_print(&listing, true));
+#[derive(Default)]
+pub(crate) struct FoldersAbove(HashMap<Uri, Print>);
+
+impl FoldersAbove {
+    pub(crate) async fn prints(
+        &mut self,
+        provider: &dyn Provider,
+        item: &Uri,
+        kind: Kind,
+        print: impl Fn(&[Entry]) -> Print,
+    ) -> Vec<Print> {
+        let mut out = Vec::new();
+        if kind != Kind::Dir || !hides_links(provider).await {
+            return out;
         }
+        for dir in item.path.ancestors() {
+            let dir = Uri::new(item.location.clone(), dir);
+            let known = match self.0.get(&dir) {
+                Some(known) => *known,
+                None => {
+                    let listing = children(provider, &dir.path).await.unwrap_or_default();
+                    let found = print(&listing);
+                    self.0.insert(dir, found);
+                    found
+                }
+            };
+            out.push(known);
+        }
+        out
     }
-    out
 }
 
 fn item_from(src: Uri, dst: Uri, kind: Kind, entry: &Entry) -> PlanItem {
@@ -220,14 +243,21 @@ async fn plan_delete(
         progress,
         items: Vec::new(),
     };
+    let mut folders_above = FoldersAbove::default();
     for src in sources {
         let provider = resolver.provider(&src.location).map_err(|e| e.about(src))?;
         let entry = provider
-            .stat(&src.path, false, Lane::Bulk)
+            .stat(&src.path, false, Lane::Interactive)
             .await
             .map_err(|e| e.about(src))?;
+        if provider.known_capabilities().await.has(cap::RECURSIVE_DELETE) {
+            scan.emit(src.clone(), &entry, None);
+            continue;
+        }
         let hidden_links = hides_links(&*provider).await;
-        let above = prints_above(&*provider, &src.path, hidden_links).await;
+        let above = folders_above
+            .prints(&*provider, src, entry.kind, |l| listing_print(l, true))
+            .await;
         scan.walk(src.clone(), entry, hidden_links, above).await?;
     }
     Ok(scan.items)
@@ -312,7 +342,7 @@ async fn plan_transfer(
         return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
     }
     let dest_entry = dst
-        .stat(&destination.path, true, Lane::Bulk)
+        .stat(&destination.path, true, Lane::Interactive)
         .await
         .map_err(|e| e.about(destination))?;
     if !dest_entry.is_dir() {
@@ -335,11 +365,48 @@ async fn plan_transfer(
         root: VPath::root(),
         hidden_links: false,
         above: Vec::new(),
+        folders_above: FoldersAbove::default(),
     };
     for src in sources {
         scan.add_source(src, destination).await?;
     }
     Ok(scan.items)
+}
+
+pub(crate) async fn plan_contents(
+    kind: OperationKind,
+    folder: &PlanItem,
+    resolver: &dyn ProviderResolver,
+) -> Result<Vec<PlanItem>> {
+    let dst = resolver.provider(&folder.dst.location)?;
+    let dst_caps = dst.known_capabilities().await;
+    let cannot_be_named = || Error::new(ErrorKind::InvalidArgument, "destination has no parent");
+    let parent = folder.dst.parent().ok_or_else(cannot_be_named)?;
+    let name = folder.dst.name().ok_or_else(cannot_be_named)?;
+    let mut scan = Scan {
+        resolver,
+        opts: &PlanOptions::default(),
+        cancel: &AtomicBool::new(false),
+        progress: &|_| {},
+        kind,
+        dst,
+        rules: NameRules::from_capabilities(&dst_caps),
+        dst_caps,
+        as_links: false,
+        rename_move: false,
+        items: Vec::new(),
+        planned: HashMap::new(),
+        linked: 0,
+        root: VPath::root(),
+        hidden_links: false,
+        above: Vec::new(),
+        folders_above: FoldersAbove::default(),
+    };
+    scan.start_at(&folder.src, Kind::Dir, &parent).await?;
+    let entry = Entry::new(name, Kind::Dir);
+    scan.add_node(Node::at(&folder.src, entry), parent, Frame::TOP)
+        .await?;
+    Ok(scan.items.split_off(1))
 }
 
 struct Node {
@@ -362,6 +429,27 @@ struct Frame {
     link_depth: usize,
     through_link: bool,
     keep_source: bool,
+}
+
+impl Node {
+    fn at(src: &Uri, entry: Entry) -> Node {
+        Node {
+            src: src.clone(),
+            real: src.path.clone(),
+            entry,
+            seen: Seen::Path(src.path.clone()),
+            link: None,
+        }
+    }
+}
+
+impl Frame {
+    const TOP: Frame = Frame {
+        check_dst: true,
+        link_depth: 0,
+        through_link: false,
+        keep_source: false,
+    };
 }
 
 struct Added {
@@ -401,6 +489,7 @@ struct Scan<'a> {
     root: VPath,
     hidden_links: bool,
     above: Vec<Print>,
+    folders_above: FoldersAbove,
 }
 
 impl Scan<'_> {
@@ -412,7 +501,7 @@ impl Scan<'_> {
             .to_vec();
         let provider = self.resolver.provider(&src.location).map_err(|e| e.about(src))?;
         let entry = provider
-            .stat(&src.path, false, Lane::Bulk)
+            .stat(&src.path, false, Lane::Interactive)
             .await
             .map_err(|e| e.about(src))?;
         let same_location = src.location == destination.location;
@@ -433,24 +522,21 @@ impl Scan<'_> {
             && !self
                 .crosses_device(&*provider, &src.path, &destination.path)
                 .await;
+        self.start_at(src, entry.kind, destination).await?;
+        let node = Node::at(src, Entry { name, ..entry });
+        self.add_node(node, destination.clone(), Frame::TOP).await
+    }
+
+    async fn start_at(&mut self, src: &Uri, kind: Kind, destination: &Uri) -> Result<()> {
+        let provider = self.resolver.provider(&src.location)?;
         self.as_links = self.links_as_links(src, destination);
         self.root = src.path.clone();
         self.hidden_links = hides_links(&*provider).await;
-        self.above = prints_above(&*provider, &src.path, self.hidden_links).await;
-        let node = Node {
-            src: src.clone(),
-            real: src.path.clone(),
-            entry: Entry { name, ..entry },
-            seen: Seen::Path(src.path.clone()),
-            link: None,
-        };
-        let frame = Frame {
-            check_dst: true,
-            link_depth: 0,
-            through_link: false,
-            keep_source: false,
-        };
-        self.add_node(node, destination.clone(), frame).await
+        self.above = self
+            .folders_above
+            .prints(&*provider, src, kind, |l| listing_print(l, true))
+            .await;
+        Ok(())
     }
 
     async fn crosses_device(&self, provider: &dyn Provider, src: &VPath, destination: &VPath) -> bool {
@@ -603,15 +689,16 @@ impl Scan<'_> {
     async fn add_link(&mut self, node: Node, parent: &Uri, frame: Frame) -> Result<Option<(Node, Frame)>> {
         let provider = self.resolver.provider(&node.src.location)?;
         let link = match provider.read_link(&node.src.path).await {
-            Ok(link) => link,
+            Ok(link) => Some(link),
+            Err(e) if leads_somewhere_untold(&node.entry, &e) => None,
             Err(e) if fails_one_entry(&e) => {
                 self.add_failed(&node.src, &node.entry, parent, e)?;
                 return Ok(None);
             }
             Err(e) => return Err(e.about(&node.src)),
         };
-        if self.as_links {
-            self.add_item(&node.src, &node.entry, Kind::Symlink, parent, frame, Some(link))
+        if self.as_links && link.is_some() {
+            self.add_item(&node.src, &node.entry, Kind::Symlink, parent, frame, link)
                 .await?;
             return Ok(None);
         }
@@ -620,18 +707,17 @@ impl Scan<'_> {
             self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::LinkLoop))?;
             return Ok(None);
         }
-        let resolved = if frame.through_link {
-            None
-        } else {
-            resolve_link(&node.real, &link)
-        };
+        let resolved = link
+            .as_ref()
+            .filter(|_| !frame.through_link)
+            .and_then(|link| resolve_link(&node.real, link));
         let chosen = node.src.path == self.root;
         let inside = resolved.as_ref().is_some_and(|r| r.starts_with(&self.root));
         if chosen {
             if let Some(real) = &resolved {
                 self.root = real.clone();
             }
-        } else if !inside && !self.opts.follow_links_outside {
+        } else if link.is_some() && !inside && !self.opts.follow_links_outside {
             self.add_failed(
                 &node.src,
                 &node.entry,
@@ -640,7 +726,7 @@ impl Scan<'_> {
             )?;
             return Ok(None);
         }
-        let target = match provider.stat(&node.src.path, true, Lane::Bulk).await {
+        let target = match provider.stat(&node.src.path, true, Lane::Interactive).await {
             Ok(e) => e,
             Err(e) if e.kind == ErrorKind::NotFound && link_gone(&*provider, &node.src.path).await => {
                 return Ok(None)
@@ -655,11 +741,12 @@ impl Scan<'_> {
             self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::NotFound))?;
             return Ok(None);
         }
-        let followed_link = link.clone();
+        let followed_link = link.clone().unwrap_or_default();
         let through_link = resolved.is_none();
-        let (real, seen) = match resolved {
-            Some(real) => (real.clone(), Seen::Path(real)),
-            None => (node.real.clone(), Seen::Target(link)),
+        let (real, seen) = match (resolved, link) {
+            (Some(real), _) => (real.clone(), Seen::Path(real)),
+            (None, Some(link)) => (node.real.clone(), Seen::Target(link)),
+            (None, None) => (node.real.clone(), Seen::Path(node.real)),
         };
         let followed = Node {
             src: node.src,
@@ -771,7 +858,7 @@ impl Scan<'_> {
     }
 
     async fn stat_dst(&self, dst: &Uri) -> Result<Option<Entry>> {
-        match self.dst.stat(&dst.path, false, Lane::Bulk).await {
+        match self.dst.stat(&dst.path, false, Lane::Interactive).await {
             Ok(e) => Ok(Some(e)),
             Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
             Err(e) if e.kind == ErrorKind::PermissionDenied && !self.dst_caps.readable() => Ok(None),
@@ -1165,6 +1252,33 @@ mod tests {
         assert_eq!(p.totals.files, 3);
         assert_eq!(p.totals.dirs, 2);
         assert_eq!(p.totals.bytes, 6);
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_server_deletes_in_one_go_is_one_item() {
+        for (flags, items) in [
+            (&[cap::WRITE][..], vec!["a/f", "a/sub/g", "a/sub", "a", "x"]),
+            (&[cap::WRITE, cap::RECURSIVE_DELETE], vec!["a", "x"]),
+        ] {
+            let mem = MemoryProvider::new(Capabilities::with(flags));
+            for f in ["a/f", "a/sub/g", "x"] {
+                mem.add_file(f, b"1", 1);
+            }
+            let r = StaticResolver::default().with("m", Arc::new(mem));
+            let p = plan(OperationKind::Delete, &["a", "x"], "", &r).await.unwrap();
+            assert_eq!(srcs(&p), items);
+        }
+    }
+
+    #[tokio::test]
+    async fn deleting_a_link_that_does_not_tell_where_it_leads_removes_only_the_link() {
+        let src = MemoryProvider::default().with_untold_links();
+        src.add_file("shared/x", b"22", 1);
+        src.add_symlink("s/linked", "../shared");
+        let r = StaticResolver::default().with("m", Arc::new(src));
+        let p = plan(OperationKind::Delete, &["s"], "", &r).await.unwrap();
+        assert_eq!(srcs(&p), ["s/linked", "s"]);
+        assert_eq!(p.items[0].kind, Kind::Symlink);
     }
 
     #[tokio::test]
@@ -2056,6 +2170,50 @@ mod entry_failure_tests {
     }
 
     #[tokio::test]
+    async fn links_that_do_not_tell_where_they_lead_are_copied_as_what_they_show() {
+        let src = MemoryProvider::default().with_untold_links();
+        src.add_file("s/own", b"1", 1);
+        src.add_file("shared/x", b"22", 1);
+        src.add_symlink("s/linked", "../shared");
+        src.add_symlink("s/linked too", "../shared");
+        src.add_symlink("s/note", "own");
+        let (_, r) = two(src);
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("d/s"),
+                ok("d/s/linked"),
+                ok("d/s/linked/x"),
+                ok("d/s/linked too"),
+                ok("d/s/linked too/x"),
+                ok("d/s/note"),
+                ok("d/s/own")
+            ]
+        );
+        assert_eq!((p.items[1].kind, p.items[5].kind), (Kind::Dir, Kind::File));
+        assert!(p.items[2].keep_source, "a move leaves what the link leads to");
+    }
+
+    #[tokio::test]
+    async fn a_link_back_up_that_does_not_tell_where_it_leads_is_a_loop() {
+        let src = MemoryProvider::default().with_untold_links();
+        src.add_file("s/a/x", b"1", 1);
+        src.add_symlink("s/a/up", "..");
+        src.add_symlink("s/a/top", "../..");
+        src.add_file("s/b", b"22", 2);
+        src.add_file("other", b"3", 3);
+        for chosen in ["s", "s/a"] {
+            let (_, r) = two(src.clone());
+            let p = copy(&[chosen], &r, &PlanOptions::default()).await.unwrap();
+            let is_loop = Some(Error::kind(ErrorKind::LinkLoop).to_string());
+            let loops = p.items.iter().filter(|i| i.failure == is_loop).count();
+            assert_eq!(loops, 2, "{chosen}: {:?}", rows(&p));
+            assert!(p.items.len() <= 6, "{chosen}: {:?}", rows(&p));
+        }
+    }
+
+    #[tokio::test]
     async fn the_same_listing_in_a_sibling_is_no_loop() {
         let src = MemoryProvider::default().hiding_links();
         for dir in ["s/one", "s/two", "s/one/again"] {
@@ -2328,6 +2486,39 @@ mod loop_above_tests {
         )
         .await
         .unwrap()
+    }
+
+    fn times_listed(server: &MemoryProvider, dir: &str) -> usize {
+        let listed = format!("list {dir}");
+        server.calls().iter().filter(|c| **c == listed).count()
+    }
+
+    #[tokio::test]
+    async fn picked_files_need_no_look_at_the_folders_above_them_and_picked_folders_need_one() {
+        for kind in [OperationKind::Delete, OperationKind::Copy, OperationKind::Move] {
+            let (src, r) = server();
+            for n in 0..5 {
+                src.add_file(&format!("s/file{n}"), b"1", 1);
+                src.add_file(&format!("s/dir{n}/x"), b"1", 1);
+            }
+            for (what, looks) in [("file", 0), ("dir", 1)] {
+                src.clear_calls();
+                let picked = (0..5).map(|n| uri(&format!("s/{what}{n}"))).collect();
+                let cancel = AtomicBool::new(false);
+                let dest = Uri::new("d", VPath::parse(b"d").unwrap());
+                Planner::plan(kind, picked, dest, &r, &PlanOptions::default(), &cancel, &|_| {})
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    times_listed(&src, "s"),
+                    looks,
+                    "{kind:?} {what} {:?}",
+                    src.calls()
+                );
+                assert_eq!(times_listed(&src, ""), looks);
+            }
+            assert!(src.lanes().iter().all(|l| *l == Lane::Interactive), "{kind:?}");
+        }
     }
 
     fn reaches_sibling(p: &Plan) -> bool {

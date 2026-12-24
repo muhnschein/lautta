@@ -356,12 +356,14 @@
         <translation>சேவையகம் அதற்காகச் சேமிக்கப்பட்ட அடையாளத்தைக் காட்டவில்லை. நீங்கள் அதை மீண்டும் நிறுவவோ மாற்றவோ இல்லையென்றால், யாரோ இணைப்பை இடைமறிக்கக்கூடும்.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 இன்னும் சரிபார்க்கப்படவில்லை.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>இது உண்மையில் %1 தானா என்று உறுதிப்படுத்த முடியவில்லை. அதன் சான்றிதழ் காலாவதியாகியிருக்கலாம், அல்லது பொது Wi-Fi முதலில் உள்நுழையக் கேட்கலாம்.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>சேவையகம் இன்னும் சரிபார்க்கப்படவில்லை.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>இது உண்மையில் உங்கள் சேவையகம் தானா என்று உறுதிப்படுத்த முடியவில்லை. அதன் சான்றிதழ் காலாவதியாகியிருக்கலாம், அல்லது பொது Wi-Fi முதலில் உள்நுழையக் கேட்கலாம்.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2858,6 +2860,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>உங்கள் புகாருக்காகப் பதிப்புகள் நகலெடுக்கப்படுகின்றன.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>4 GB-க்கு மேற்பட்ட கோப்புகள் %1 இல் பொருந்தாது.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 GB-க்கு மேற்பட்ட கோப்புகள் இந்த டிரைவில் பொருந்தாது.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>சேவையக அமைப்புகள்</translation>
     </message>
     <message id="lautta-delete-trash-full" numerus="yes">
         <source>There isn&apos;t enough space to move %n items to Trash.</source>

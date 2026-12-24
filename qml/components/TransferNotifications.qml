@@ -177,7 +177,7 @@ Item {
 
             appName: "Lautta"
             category: "x-lautta.transfer.failed"
-            remoteActions: root.remoteAction("transfers", transferId)
+            remoteActions: root.remoteAction("retry", transferId)
             onClosed: destroy()
         }
     }

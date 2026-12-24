@@ -82,6 +82,7 @@ pub fn capabilities_from_wire(w: &WireCapabilities) -> Capabilities {
         raw,
         checksum_algorithms: w.checksum_algorithms.clone(),
         max_name_bytes: u64::try_from(w.max_name_bytes).ok().filter(|n| *n > 0),
+        max_file_bytes: None,
     }
 }
 

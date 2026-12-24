@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::model::TransferId;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub const LOCAL_LIMIT: usize = 2;
 pub const DEFAULT_REMOTE_LIMIT: usize = 2;
 pub const MIN_REMOTE_LIMIT: usize = 1;
-pub const MAX_REMOTE_LIMIT: usize = 6;
+pub const MAX_REMOTE_LIMIT: usize = 2;
 
 pub fn is_bridge_location(location: &str) -> bool {
     location.starts_with("nv-")
@@ -35,17 +35,37 @@ struct Sim {
     barrier_running: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Scheduler {
     entries: Vec<Entry>,
+    local_limit: usize,
+    remote_limit: usize,
     remote_limits: HashMap<String, usize>,
     global_limit: Option<usize>,
     cursor: usize,
 }
 
+impl Default for Scheduler {
+    fn default() -> Self {
+        Scheduler {
+            entries: Vec::new(),
+            local_limit: LOCAL_LIMIT,
+            remote_limit: DEFAULT_REMOTE_LIMIT,
+            remote_limits: HashMap::new(),
+            global_limit: None,
+            cursor: 0,
+        }
+    }
+}
+
 impl Scheduler {
     pub fn new() -> Scheduler {
         Scheduler::default()
+    }
+
+    pub fn set_limits(&mut self, local: usize, remote: usize) {
+        self.local_limit = local.max(1);
+        self.remote_limit = remote.clamp(MIN_REMOTE_LIMIT, MAX_REMOTE_LIMIT);
     }
 
     pub fn set_remote_limit(&mut self, location: &str, limit: usize) {
@@ -61,12 +81,12 @@ impl Scheduler {
 
     pub fn limit_for(&self, location: &str) -> usize {
         if !is_bridge_location(location) {
-            return LOCAL_LIMIT;
+            return self.local_limit;
         }
         self.remote_limits
             .get(location)
             .copied()
-            .unwrap_or(DEFAULT_REMOTE_LIMIT)
+            .unwrap_or(self.remote_limit)
     }
 
     pub fn add(&mut self, id: TransferId, location: &str, items: impl IntoIterator<Item = (u32, bool)>) {
@@ -97,13 +117,10 @@ impl Scheduler {
 
     pub fn requeue(&mut self, id: TransferId, items: impl IntoIterator<Item = (u32, bool)>) {
         if let Some(e) = self.entry_mut(id) {
-            for item in items {
-                if e.pending.iter().any(|p| p.0 == item.0) {
-                    continue;
-                }
-                let at = e.pending.iter().take_while(|p| p.0 < item.0).count();
-                e.pending.insert(at, item);
-            }
+            let mut known: HashSet<u32> = e.pending.iter().map(|p| p.0).collect();
+            e.pending
+                .extend(items.into_iter().filter(|item| known.insert(item.0)));
+            e.pending.make_contiguous().sort_by_key(|p| p.0);
         }
     }
 
@@ -306,15 +323,28 @@ mod tests {
         s.add(1, "nv-a", files(10));
         assert_eq!(s.limit_for("nv-a"), 2);
         assert_eq!(s.next_runnable().len(), 2);
-        s.set_remote_limit("nv-a", 4);
-        assert_eq!(s.next_runnable().len(), 4);
+        s.set_remote_limit("nv-a", 1);
+        assert_eq!(s.next_runnable().len(), 1);
         s.set_remote_limit("nv-a", 99);
-        assert_eq!(s.limit_for("nv-a"), 6);
+        assert_eq!(s.limit_for("nv-a"), 2);
         s.set_remote_limit("nv-a", 0);
         assert_eq!(s.limit_for("nv-a"), 1);
         assert_eq!(s.limit_for("vol-1"), 2);
         s.set_remote_limit("vol-1", 6);
         assert_eq!(s.limit_for("vol-1"), 2);
+    }
+
+    #[test]
+    fn both_limits_can_be_chosen_and_one_server_may_have_its_own() {
+        let mut s = Scheduler::new();
+        s.set_limits(4, 1);
+        s.set_remote_limit("nv-b", 2);
+        let limits = |s: &Scheduler| ["vol-1", "nv-a", "nv-b"].map(|l| s.limit_for(l));
+        assert_eq!(limits(&s), [4, 1, 2]);
+        s.set_limits(0, 0);
+        assert_eq!(limits(&s), [1, 1, 2]);
+        s.set_limits(3, 9);
+        assert_eq!(limits(&s), [3, 2, 2]);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 pub const REMORSE_RANGE: (u32, u32) = (3, 10);
 pub const LOCAL_CONCURRENCY_RANGE: (u32, u32) = (1, 4);
-pub const REMOTE_LANES_RANGE: (u32, u32) = (1, 6);
+pub const REMOTE_LANES_RANGE: (u32, u32) = (1, 2);
 const RETENTION_DAYS_MAX: u32 = 365;
 const MB: u64 = 1_000_000;
 const GB: u64 = 1_000_000_000;
@@ -395,7 +395,7 @@ mod tests {
         s.remorse_seconds = 99;
         s.remote_lanes = 99;
         s.sanitise();
-        assert_eq!((s.remorse_seconds, s.remote_lanes), (10, 6));
+        assert_eq!((s.remorse_seconds, s.remote_lanes), (10, 2));
     }
 
     #[test]
@@ -404,13 +404,13 @@ mod tests {
             sort_key: "size".into(),
             sort_descending: true,
             show_hidden: true,
-            remote_lanes: 5,
+            remote_lanes: 1,
             ..Settings::default()
         }
         .sanitised();
         assert_eq!(Settings::from_json(&s.to_json()), s);
         let map = s.to_map();
-        assert_eq!(map["remote_lanes"], json!(5));
+        assert_eq!(map["remote_lanes"], json!(1));
         assert_eq!(Settings::from_map(&map), s);
     }
 
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(s.remorse_seconds, 8);
         assert_eq!(s.local_concurrency, 2);
         assert!(s.show_hidden);
-        assert_eq!(s.remote_lanes, 6, "out-of-range values are clamped");
+        assert_eq!(s.remote_lanes, 2, "out-of-range values are clamped");
         assert_eq!(Settings::from_json("not json"), Settings::default());
         assert_eq!(Settings::from_json("[1]"), Settings::default());
         assert_eq!(Settings::from_json("{}"), Settings::default());
@@ -535,7 +535,7 @@ mod tests {
             "lautta://nv-1/Photos"
         );
         assert!(got.no_listing_cache && got.no_thumb_cache);
-        assert_eq!(got.bulk_lanes, Some(6));
+        assert_eq!(got.bulk_lanes, Some(2));
         p.display_name = Some("Renamed".into());
         p.bulk_lanes = None;
         p.no_thumb_cache = false;

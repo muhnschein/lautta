@@ -88,6 +88,11 @@ async fn an_absolute_start_folder_is_reached_from_the_server_root() {
     assert_eq!(names, [&b"a.jpg"[..]]);
     let reader = core.open_reader(&start.join(b"a.jpg").unwrap()).await.unwrap();
     assert_eq!(reader.read_at(0, 64).await.unwrap(), b"jpeg bytes");
+    assert_eq!(
+        fake.calls_of("OpenRead")[0].lane,
+        "stream",
+        "music and video leave the browsing connection free"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -470,6 +475,36 @@ async fn the_search_index_hears_which_network_the_phone_is_on() {
     eventually("wifi", || network() == Network::Wifi).await;
     fake.set_network("mobile").await;
     eventually("mobile data", || network() == Network::Mobile).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transfer_waiting_for_the_network_goes_on_once_the_phone_has_one_again() {
+    use lautta_core::bridge::Network;
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let network = || core.index.as_ref().unwrap().conditions().network;
+    eventually("wifi", || network() == Network::Wifi).await;
+    core.engine.network_available(false);
+    let started = core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![Uri::parse("lautta://nv-account:1/photos/a.jpg").unwrap()],
+            Uri::parse("lautta://user-documents/").unwrap(),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copy starts at once")
+    };
+    let state = || core.engine.get(id).unwrap().state;
+    assert_eq!(state(), TransferState::Waiting(WaitReason::Network));
+    fake.set_network("none").await;
+    eventually("no network", || network() == Network::Offline).await;
+    assert_eq!(state(), TransferState::Waiting(WaitReason::Network));
+    fake.set_network("wifi").await;
+    let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    assert_eq!(done.state, TransferState::Completed);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
