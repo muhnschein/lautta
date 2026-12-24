@@ -157,7 +157,7 @@ Page {
                         visible: model.state === "failed"
                         height: visible ? implicitHeight : 0
                         text: ErrorText.message(errorKind, { "item": unreadable || name, "open": unreadable.length > 0,
-                                                              "location": page.s ? page.s.destName : "" })
+                                                              "location": errorPlace })
                         color: Theme.highlightColor
                         font.pixelSize: Theme.fontSizeSmall
                         wrapMode: Text.WordWrap

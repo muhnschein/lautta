@@ -16,7 +16,7 @@ use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use std::collections::HashMap;
 
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 14] = [
     "seq",
     "name",
     "src",
@@ -27,6 +27,7 @@ const ROLES: [&str; 13] = [
     "state",
     "errorKind",
     "errorMessage",
+    "errorPlace",
     "unreadable",
     "progress",
     "retryable",
@@ -45,6 +46,7 @@ struct ItemData {
     state: &'static str,
     error_kind: String,
     error_message: String,
+    error_place: String,
     unreadable: String,
     retryable: bool,
 }
@@ -68,6 +70,7 @@ impl ItemData {
             state: i.state.name(),
             error_kind,
             error_message,
+            error_place: String::new(),
             unreadable: name_of(i.unreadable.as_ref()),
             retryable: i.state == ItemState::Failed && i.plan.failure.is_none(),
         }
@@ -94,6 +97,7 @@ impl ItemData {
             "state" => s(self.state),
             "errorKind" => s(&self.error_kind),
             "errorMessage" => s(&self.error_message),
+            "errorPlace" => s(&self.error_place),
             "unreadable" => s(&self.unreadable),
             "progress" => QVariant::from(self.progress()),
             "retryable" => QVariant::from(self.retryable),
@@ -189,17 +193,18 @@ impl TransferItemsModel {
     fn refresh(&mut self) {
         let Some(core) = core() else { return };
         let id = i64::from(self.transferId);
-        let delete = core
-            .engine
-            .get(id)
-            .is_some_and(|s| s.kind == OperationKind::Delete);
+        let task = core.engine.get(id);
+        let row = |i: &TransferItem| {
+            let delete = task.as_ref().is_some_and(|s| s.kind == OperationKind::Delete);
+            let mut row = ItemData::of(i, delete);
+            if let Some(s) = task.as_ref().filter(|_| i.error.is_some()) {
+                row.error_place = core.error_place(i, &s.dest);
+            }
+            row
+        };
         let changes = core.engine.items_since(id, self.rev);
         let (rev, all, new) = match changes {
-            Ok(c) => (
-                c.rev,
-                c.all,
-                c.items.iter().map(|i| ItemData::of(i, delete)).collect(),
-            ),
+            Ok(c) => (c.rev, c.all, c.items.iter().map(row).collect()),
             Err(_) => (0, true, Vec::new()),
         };
         self.rev = rev;
@@ -210,7 +215,7 @@ impl TransferItemsModel {
                 self.rev = 0;
                 if let Ok(c) = core.engine.items_since(id, 0) {
                     self.rev = c.rev;
-                    self.reset(c.items.iter().map(|i| ItemData::of(i, delete)).collect());
+                    self.reset(c.items.iter().map(row).collect());
                 }
             }
         }

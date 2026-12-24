@@ -445,7 +445,7 @@ impl Core {
         uri.parent().map(|p| self.display_title(&p)).unwrap_or_default()
     }
 
-    fn archive_file(&self, uri: &Uri) -> Option<Uri> {
+    pub(crate) fn archive_file(&self, uri: &Uri) -> Option<Uri> {
         let location = self.location(&uri.location)?;
         if location.kind != LocationKind::Archive {
             return None;

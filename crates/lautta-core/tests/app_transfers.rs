@@ -377,6 +377,56 @@ async fn the_details_say_how_copies_were_checked() {
 }
 
 #[tokio::test]
+async fn an_error_names_the_place_it_came_from() {
+    let h = home().await;
+    for (id, name) in [("nv-nas", "NAS"), ("nv-cloud", "Cloud")] {
+        let server = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        h.core.locations.register(
+            Location::remote(id, server, name, None),
+            Arc::new(MemoryProvider::default()),
+        );
+    }
+    let id = conflicting_copy(&h).await;
+    let mut item = h.core.engine.items(id).unwrap().remove(0);
+    let mut place = |src: &str, dst: &str, error: &str| {
+        item.plan.src = uri(src);
+        item.plan.dst = uri(dst);
+        item.error = Some(error.to_owned());
+        h.core.error_place(&item, &item.plan.dst.parent().unwrap())
+    };
+    let (phone, nas, cloud) = (
+        "lautta://user-downloads/a",
+        "lautta://nv-nas/pics/a",
+        "lautta://nv-cloud/pics/a",
+    );
+    for kind in ["AuthFailed", "TooManyConnections", "TimedOut", "LocationGone"] {
+        let error = format!("{kind}: x");
+        assert_eq!(place(nas, phone, &error), "NAS", "{kind} while downloading");
+        assert_eq!(place(phone, nas, &error), "NAS", "{kind} while uploading");
+        assert_eq!(place(nas, nas, &error), "NAS", "{kind} within a server");
+        assert_eq!(place(nas, cloud, &error), "", "{kind}: either one");
+    }
+    assert_eq!(place(nas, phone, "NoSpace: x"), "Downloads");
+    assert_eq!(place(phone, nas, "NoSpace: x"), "pics");
+    assert_eq!(
+        place(nas, cloud, "NoSpace: x"),
+        "",
+        "the phone in between or the server"
+    );
+    assert_eq!(place(nas, phone, "PermissionDenied: x"), "Downloads");
+    let card = "lautta://vol-1234-ABCD/a";
+    assert_eq!(place(phone, card, "LocationGone: x"), "Memory card");
+    assert_eq!(place(card, phone, "LocationGone: x"), "Memory card");
+    item.unreadable = Some(uri(cloud));
+    item.plan.src = uri(cloud);
+    item.plan.dst = uri(nas);
+    item.error = Some("AuthFailed: x".into());
+    assert_eq!(h.core.error_place(&item, &uri("lautta://nv-nas/pics")), "Cloud");
+}
+
+#[tokio::test]
 async fn unfinished_transfers_come_back_paused_or_resumed() {
     let h = home().await;
     assert_eq!(h.core.pending_at_close(), 0, "nothing to finish yet");

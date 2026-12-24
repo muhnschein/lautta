@@ -41,7 +41,7 @@ function message(kind, context) {
                      //% "The server doesn't meet the account's security settings."
                      qsTrId("lautta-err-security-policy-unnamed"))
     case "NoSpace":
-        return _noSpace(loc, c)
+        return _noSpace(c.open || c.fetched ? "" : loc, c)
     case "PermissionDenied":
         if (c.open)
             return _pick(item || loc,

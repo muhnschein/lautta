@@ -85,7 +85,7 @@ FullscreenContentPage {
     }
 
     function say(kind, item) {
-        notice.text = ErrorText.message(kind, { "item": item, "location": App.locationName(page.currentUri) })
+        notice.text = ErrorText.message(kind, { "item": item, "location": App.locationName(page.currentUri), "fetched": true })
         notice.show()
     }
 

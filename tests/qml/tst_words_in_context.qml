@@ -39,6 +39,15 @@ ApplicationWindow {
              qsTrId("lautta-err-connection-lost-unnamed"), "unnamed place asks to try again")
     }
 
+    function checkNoSpace() {
+        same(ErrorText.message("NoSpace", { "location": "NAS" }), qsTrId("lautta-err-no-space").arg("NAS"),
+             "a full place is named")
+        same(ErrorText.message("NoSpace", { "item": "a.7z", "location": "NAS", "open": true }),
+             qsTrId("lautta-err-no-space-unnamed"), "opening needs space on the phone, not on the server")
+        same(ErrorText.message("NoSpace", { "item": "a.pdf", "location": "NAS", "fetched": true }),
+             qsTrId("lautta-err-no-space-unnamed"), "sharing fetches the file to the phone first")
+    }
+
     function checkPasswords() {
         same(ErrorText.message("PasswordRequired", { "item": "a.zip" }),
              qsTrId("lautta-err-password-required").arg("a.zip"), "locked names the file")
@@ -241,6 +250,7 @@ ApplicationWindow {
             Component.onCompleted: {
                 test.checkPermission()
                 test.checkConnectionLost()
+                test.checkNoSpace()
                 test.checkPasswords()
                 test.checkNoSound()
                 test.checkItemStates()

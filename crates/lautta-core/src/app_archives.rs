@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app::Core;
-use crate::error::Result;
+use crate::error::{Error, ErrorKind, Result};
 use crate::locations::{Location, LocationKind, LocationRegistry};
 use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
@@ -124,6 +124,14 @@ fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry
     }
 }
 
+fn about_archive(e: Error, uri: &Uri) -> Error {
+    if e.kind == ErrorKind::NoSpace {
+        e
+    } else {
+        e.about(uri)
+    }
+}
+
 impl Core {
     pub async fn open_archive(&self, uri: &Uri, password: Option<Password>) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
@@ -143,7 +151,7 @@ impl Core {
         tokio::fs::create_dir_all(&cache).await?;
         let provider = ArchiveProvider::open(source, uri.path.clone(), cache, Room::default(), password)
             .await
-            .map_err(|e| e.about(uri))?;
+            .map_err(|e| about_archive(e, uri))?;
         let name = uri
             .path
             .name()
@@ -183,5 +191,18 @@ impl Core {
             locations: self.locations.clone(),
             runtime: Handle::current(),
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_archive_is_not_blamed_for_a_full_phone() {
+        let archive = Uri::parse("lautta://vol-CARD/a.7z").unwrap();
+        let of = |kind| about_archive(Error::kind(kind), &archive).subject;
+        assert_eq!(of(ErrorKind::NoSpace), None);
+        assert_eq!(of(ErrorKind::ProtocolError), Some(archive.clone()));
     }
 }

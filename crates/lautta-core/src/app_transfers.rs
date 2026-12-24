@@ -9,7 +9,8 @@ use crate::locations::LocationRegistry;
 use crate::ops::{Conflict, ConflictChoice, OperationKind};
 use crate::transfer::exec::{common_algorithm, keep_both_guess};
 use crate::transfer::model::operation_name;
-use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
+use crate::transfer::scheduler::is_bridge_location;
+use crate::transfer::{TransferId, TransferItem, TransferState, TransferSummary, WaitReason};
 use crate::uri::Uri;
 use std::collections::{HashMap, HashSet};
 
@@ -415,6 +416,37 @@ impl Core {
                 conflict_json(id, *seq, &about, c)
             })
             .collect())
+    }
+
+    pub fn error_place(&self, item: &TransferItem, dest: &Uri) -> String {
+        let kind = item.error.as_deref().map(|e| split_error(e).0);
+        let kind = ErrorKind::ALL
+            .into_iter()
+            .find(|k| Some(k.name()) == kind.as_deref());
+        let named = |u: &Uri| self.locations.name(&u.location).unwrap_or_default();
+        let src = self
+            .archive_file(&item.plan.src)
+            .unwrap_or_else(|| item.plan.src.clone());
+        let on_server = |u: &Uri| is_bridge_location(&u.location);
+        let ends = (on_server(&src), on_server(&item.plan.dst));
+        match kind {
+            Some(ErrorKind::LocationGone) if ends == (false, false) => [&src, &item.plan.dst]
+                .into_iter()
+                .find(|u| self.location(&u.location).is_none())
+                .map(|u| {
+                    let name = self.locations.name(&u.location);
+                    name.unwrap_or_else(|| self.locations.volume_words().card)
+                })
+                .unwrap_or_default(),
+            Some(k) if k.is_about_a_server() => match (&item.unreadable, ends) {
+                (Some(blamed), _) => named(blamed),
+                (None, (true, false)) => named(&src),
+                (None, (true, true)) if src.location != item.plan.dst.location => String::new(),
+                _ => named(&item.plan.dst),
+            },
+            Some(ErrorKind::NoSpace) if ends == (true, true) => String::new(),
+            _ => self.display_title(dest),
+        }
     }
 
     pub fn checked_by(&self, s: &TransferSummary, from: &Uri) -> &'static str {
