@@ -80,9 +80,11 @@ pub struct LocationsModel {
     deviceSpaceChanged: qt_signal!(),
     refresh: qt_method!(fn(&mut self)),
     sectionCount: qt_method!(fn(&self, section: QString) -> i32),
+    serverCleared: qt_method!(fn(&self, item_id: QString) -> bool),
 
     rows: Vec<Vec<Cell>>,
     sections: Vec<String>,
+    cleared: Vec<String>,
     watching: bool,
     generation: u64,
     guard: Guard,
@@ -126,7 +128,16 @@ impl LocationsModel {
         self.sections.iter().filter(|s| **s == section).count() as i32
     }
 
+    fn serverCleared(&self, item_id: QString) -> bool {
+        self.cleared.contains(&item_id.to_string())
+    }
+
     fn apply(&mut self, rows: Vec<Row>) {
+        self.cleared = rows
+            .iter()
+            .filter(|r| r.kind == "account" && r.attention.is_empty())
+            .map(|r| r.item_id.clone())
+            .collect();
         self.sections = rows.iter().map(|r| r.section.to_owned()).collect();
         self.nearbyCount = rows.iter().filter(|r| r.kind == "nearby").count() as i32;
         update_rows(self, rows.iter().map(cells).collect());
@@ -170,6 +181,31 @@ mod tests {
     fn cells_match_the_columns() {
         let cells = cells(&Row::default());
         assert_eq!(cells.len(), COLUMNS.len());
+    }
+
+    #[test]
+    fn a_server_is_cleared_once_its_mark_is_gone() {
+        own_process!();
+        let model = QObjectBox::new(LocationsModel::default());
+        model.pinned().get_or_create_cpp_object();
+        let row = |kind, id: &str, attention: &str| Row {
+            kind,
+            item_id: id.into(),
+            attention: attention.into(),
+            ..Row::default()
+        };
+        let cleared = |id: &str| model.pinned().borrow().serverCleared(id.into());
+        model.pinned().borrow_mut().apply(vec![
+            row("account", "nas", "auth-failed"),
+            row("account", "pi", ""),
+            row("volume", "stick", ""),
+        ]);
+        assert_eq!(
+            [cleared("nas"), cleared("pi"), cleared("stick"), cleared("gone")],
+            [false, true, false, false]
+        );
+        model.pinned().borrow_mut().apply(vec![row("account", "nas", "")]);
+        assert_eq!([cleared("nas"), cleared("pi")], [true, false]);
     }
 
     #[test]

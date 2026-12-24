@@ -76,7 +76,9 @@ Page {
                 pageStack.push(Qt.resolvedUrl("../components/home/ServerAttentionPage.qml"), {
                                    "locationId": row.itemId,
                                    "serverName": row.name,
-                                   "attention": row.attention
+                                   "attention": row.attention,
+                                   "folderUri": row.uri,
+                                   "locations": locations
                                })
             else
                 openDirectory(row.uri)
