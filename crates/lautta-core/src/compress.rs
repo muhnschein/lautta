@@ -10,7 +10,7 @@ use crate::ops::plan::{
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
-use crate::room::{Guarded, Room};
+use crate::room::{Guarded, Room, Share};
 use crate::uri::{LocationId, Uri};
 use crate::vpath::{validate_name, VPath};
 use serde::{Deserialize, Serialize};
@@ -82,6 +82,7 @@ pub struct CompressOptions {
     pub progress: ProgressSink,
     pub password: Option<Password>,
     pub writing: Vec<Vec<u8>>,
+    pub uses_room: Option<Arc<Share>>,
 }
 
 impl CompressOptions {
@@ -94,6 +95,7 @@ impl CompressOptions {
             room: Room::default(),
             password: None,
             writing: Vec::new(),
+            uses_room: None,
             progress: no_progress(),
         }
     }
@@ -671,13 +673,18 @@ pub async fn compress<W: Sink>(
     }
     let names = top_level_names(sources)?;
     let (tx, rx) = mpsc::channel(QUEUE);
-    let writer = {
+    let (writer, uses_room) = {
         let opts = opts.clone();
-        tokio::task::spawn_blocking(move || new_writer(&opts, sink))
+        tokio::task::spawn_blocking(move || (new_writer(&opts, sink), opts.uses_room))
             .await
-            .map_err(|e| Error::new(ErrorKind::Internal, format!("archive writer failed: {e}")))??
+            .map_err(|e| Error::new(ErrorKind::Internal, format!("archive writer failed: {e}")))?
     };
-    let thread = tokio::task::spawn_blocking(move || write_archive(rx, writer));
+    let writer = writer?;
+    let thread = tokio::task::spawn_blocking(move || {
+        let written = write_archive(rx, writer);
+        drop(uses_room);
+        written
+    });
     let walked = walk(resolver, sources, names, opts, tx).await;
     let written = thread
         .await

@@ -5,8 +5,8 @@ use super::*;
 use crate::provider::archive::ArchiveFormat;
 use crate::provider::memory::MemoryProvider;
 use crate::provider::{list_all, read_all, ReadHandle, StaticResolver};
-use crate::room::Room;
-use std::sync::atomic::Ordering;
+use crate::room::{Need, Room, PHONE};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 fn vp(s: &str) -> VPath {
@@ -1334,4 +1334,88 @@ async fn tar_takes_a_file_of_unknown_size_up_to_64_mib() {
 async fn tar_refuses_a_file_of_unknown_size_over_64_mib() {
     let err = tar_of_unsized((64 << 20) + 1).await.err().map(|e| e.kind);
     assert_eq!(err, Some(ErrorKind::Unsupported));
+}
+
+struct Slow {
+    file: std::fs::File,
+    open: Arc<AtomicBool>,
+    park: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+}
+
+impl Write for Slow {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if let Some((reached, release)) = self.park.take() {
+            let _ = reached.send(());
+            let _ = release.recv();
+        }
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Read for Slow {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl Seek for Slow {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+impl Sink for Slow {
+    fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self> {
+        Ok(Box::new(self))
+    }
+}
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        self.open.store(false, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn what_waits_for_space_waits_until_a_canceled_archive_has_closed_its_file() {
+    for kind in [ArchiveKind::Zip, ArchiveKind::TarGz, ArchiveKind::SevenZ] {
+        let open = Arc::new(AtomicBool::new(true));
+        let (reached, parked) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let sink = Slow {
+            file: tempfile::tempfile().unwrap(),
+            open: open.clone(),
+            park: Some((reached, released)),
+        };
+        let room = Room::default();
+        let mut opts = CompressOptions::new(kind);
+        opts.uses_room = Some(Arc::new(room.running(0, true)));
+        let packing = tokio::spawn(async move {
+            let mem = MemoryProvider::default();
+            mem.add_file("f", &noise(1 << 20, 3), 0);
+            let resolver = StaticResolver::default().with("m", Arc::new(mem));
+            compress(&resolver, &[uri("m", "f")], sink, &opts).await
+        });
+        let parked = tokio::task::spawn_blocking(move || parked.recv());
+        parked.await.unwrap().unwrap();
+        packing.abort();
+        assert!(packing.await.unwrap_err().is_cancelled());
+        let looks = std::sync::atomic::AtomicUsize::new(0);
+        let space = || {
+            looks.fetch_add(1, Ordering::SeqCst);
+            let free = if open.load(Ordering::SeqCst) { 0 } else { 1 << 30 };
+            async move { Ok((free, 1 << 30)) }
+        };
+        let film = room.claim(PHONE, Need::until_the_original_goes(1), space);
+        let closing = async {
+            crate::wait::eventually("it to look", || looks.load(Ordering::SeqCst) > 0).await;
+            release.send(()).unwrap();
+        };
+        let (film, ()) = tokio::join!(film, closing);
+        assert!(film.is_ok(), "{kind:?}: {:?}", film.err());
+    }
 }

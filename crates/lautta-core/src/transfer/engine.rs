@@ -319,14 +319,9 @@ fn runs_in(room: &Room, t: &Transfer, plan: &PlanItem) -> Option<Share> {
     if to_the_trash || t.options.restore.is_some() {
         return None;
     }
-    let packs = t.kind == OperationKind::Compress;
     let leaves = matches!(t.kind, OperationKind::Move | OperationKind::Delete) && is_on_the_phone(&plan.src);
-    let careful = packs || is_archive_location(&plan.src.location);
-    let may_return = if packs || leaves {
-        plan.size.unwrap_or(0)
-    } else {
-        0
-    };
+    let careful = is_archive_location(&plan.src.location);
+    let may_return = if leaves { plan.size.unwrap_or(0) } else { 0 };
     (careful || leaves || is_on_the_phone(&plan.dst)).then(|| room.running(may_return, careful))
 }
 
@@ -2293,7 +2288,7 @@ mod tests {
         assert!(!counts(Delete, "docs", "docs", true));
         assert!(!counts(Delete, "nv-a", "nv-a", false));
         assert!(counts(Extract, "arc-1", "nv-a", true));
-        assert!(counts(Compress, "nv-a", "nv-a", true));
+        assert!(!counts(Compress, "nv-a", "nv-a", true), "packing counts itself");
     }
 
     #[tokio::test]

@@ -1,18 +1,26 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::*;
+use super::{Deleted, LocalTrasher};
+use crate::app::Core;
 use crate::compress::ArchiveKind;
 use crate::db::Db;
-use crate::locations::{Location, LocationKind};
+use crate::error::ErrorKind;
+use crate::locations::{Location, LocationKind, LocationRegistry};
+use crate::ops::OperationKind;
 use crate::paths::AppPaths;
+use crate::provider::local::copy::Stop;
 use crate::provider::memory::MemoryProvider;
 use crate::provider::{no_progress, Provider};
 use crate::room::Room;
 use crate::transfer::exec::temp_name_for;
-use crate::transfer::TransferState;
+use crate::transfer::{TransferId, TransferState, TrashWatch, Trasher};
+use crate::trash::{weigh, Trash};
+use crate::uri::Uri;
 use crate::vpath::VPath;
 use crate::wait::{eventually, eventually_blocking};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 const KIB: u64 = 1 << 10;
 const FILM: u64 = 350 * KIB;
