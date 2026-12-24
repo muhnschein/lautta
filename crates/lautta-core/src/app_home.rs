@@ -853,7 +853,7 @@ fn unmounted_row(d: &Drive, words: &VolumeWords) -> Row {
     row.name = if d.label.is_empty() {
         words.of(d.kind).to_owned()
     } else {
-        d.mount_name()
+        d.label.clone()
     };
     row.icon = drive_icon(d.kind).to_owned();
     row.total = d.size;

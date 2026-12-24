@@ -218,6 +218,7 @@ impl Core {
         crate::app_index::follow_changes(&core);
         if let Some(client) = client {
             spawn_network_sync(&core, &client);
+            spawn_drive_label_sync(&core, &client);
             spawn_bridge_sync(&core, client);
             crate::powersave::spawn(&core, zbus::Connection::system());
             crate::powersave::spawn_charger(&core, zbus::Connection::system());
@@ -449,6 +450,26 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
             drop(core);
             if network.changed().await.is_err() {
                 return;
+            }
+        }
+    });
+}
+
+fn spawn_drive_label_sync(core: &Arc<Core>, client: &BridgeClient) {
+    let weak = Arc::downgrade(core);
+    let mut drives = client.watch_drives();
+    tokio::spawn(async move {
+        while drives.changed().await.is_ok() {
+            let Some(core) = weak.upgrade() else { return };
+            let known = drives.borrow_and_update().clone();
+            if !known.is_empty() {
+                core.locations.set_drive_labels(
+                    known
+                        .iter()
+                        .filter(|d| !d.label.is_empty())
+                        .filter_map(|d| Some((d.mount_point.clone()?, d.label.clone())))
+                        .collect(),
+                );
             }
         }
     });
