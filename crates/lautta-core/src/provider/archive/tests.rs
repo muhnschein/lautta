@@ -220,7 +220,22 @@ async fn plain_tar_is_indexed_through_ranges() {
     assert!(p.source_reads() < 12, "headers only: {} reads", p.source_reads());
     assert_eq!(read_entry(&p, "a/small.txt").await, b"small");
     assert_eq!(read_entry(&p, "z/last.txt").await, b"last");
-    assert_eq!(read_entry(&p, "big.bin").await.len(), 3_000_000);
+    let before = p.source_reads();
+    assert!(read_entry(&p, "big.bin").await == big);
+    let reads = p.source_reads() - before;
+    assert!((1..=4).contains(&reads), "3 MB cost {reads} reads");
+}
+
+#[tokio::test]
+async fn a_large_zip_entry_is_read_in_large_pieces() {
+    let tmp = tempfile::tempdir().unwrap();
+    let big = noise(3_000_000, 5);
+    let data = zip_bytes(&[("big.jpg", &big)], zip::CompressionMethod::Deflated);
+    let p = open_named("x.zip", &data, tmp.path()).await.unwrap();
+    let before = p.source_reads();
+    assert!(read_entry(&p, "big.jpg").await == big);
+    let reads = p.source_reads() - before;
+    assert!((1..=4).contains(&reads), "3 MB cost {reads} reads");
 }
 
 #[tokio::test]

@@ -519,6 +519,7 @@ impl Inner {
             Loc::TarAt(offset) => {
                 let mut r = self.block_source()?.reader();
                 r.seek(SeekFrom::Start(*offset)).map_err(from_io)?;
+                r.take_out(node.size);
                 let copied = io::copy(&mut r.take(node.size), out).map_err(from_io)?;
                 if copied == node.size {
                     Ok(())

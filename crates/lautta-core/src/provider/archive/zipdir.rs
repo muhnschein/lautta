@@ -446,7 +446,8 @@ pub fn open_entry(
     loc: &ZipLoc,
     password: Option<&Password>,
 ) -> Result<Box<dyn Read + Send>> {
-    let (raw, local_time) = stored_data(src, loc)?;
+    let (mut raw, local_time) = stored_data(src, loc)?;
+    raw.get_mut().take_out(loc.compressed);
     let (method, data, finish): (u16, Box<dyn Read + Send>, Option<Finish>) = match loc.lock() {
         Lock::Aes(aes) => {
             let dec = Decryptor::new(raw, loc.compressed, needs_password(password)?, aes.strength)?;
