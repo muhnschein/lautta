@@ -74,7 +74,6 @@ impl Drop for ServerWait {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::own_process;
     use crate::wait::eventually_blocking;
     use lautta_core::paths::AppPaths;
 
