@@ -15,9 +15,10 @@ use crate::sort::sort_permutation;
 use crate::thumbs::{
     is_svg, remote_thumb, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
     RemoteThumb, ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES,
-    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES, THUMB_SIZES,
+    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES,
 };
 use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
+use crate::thumbs_kept::KeptTiles;
 use crate::thumbs_pdf::PdfThumbs;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
 use crate::uri::Uri;
@@ -730,20 +731,18 @@ impl Previews {
         if pdf && self.pdf.is_refused(&version) {
             return Err(Error::new(ErrorKind::Unsupported, "PDF cannot be drawn"));
         }
-        let key_of = |s: u32| thumb_key(&file.key_uri, s, entry.modified_ms(), entry.etag.as_deref());
-        let key = key_of(size);
-        if let Some(hit) = self.cache.get(&key) {
+        let kept = KeptTiles::of(&file.key_uri, entry, file.local);
+        if let Some(hit) = kept.get(&self.cache, size, size) {
             return Ok(Arc::new(hit));
         }
-        let larger = THUMB_SIZES.iter().filter(|s| **s > size);
-        let bytes = if let Some(hit) = larger.filter_map(|s| self.cache.get(&key_of(*s))).next() {
+        let key = kept.key(size);
+        let bytes = if let Some(hit) = kept.larger(&self.cache, size) {
             tokio::task::spawn_blocking(move || render_thumbnail(&hit, size, 1))
                 .await
                 .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))??
         } else if cached {
-            let mut smaller = THUMB_SIZES.iter().rev().filter(|s| **s < size);
-            return smaller
-                .find_map(|s| self.cache.get(&key_of(*s)))
+            return kept
+                .smaller(&self.cache, size)
                 .map(Arc::new)
                 .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"));
         } else if pdf && core.power_save() {
@@ -863,13 +862,8 @@ impl Previews {
         };
         let picture = audio::folder_cover(&entries)?.clone();
         let uri = folder.join(&picture.name).ok()?;
-        let key = thumb_key(
-            &uri.to_string(),
-            size,
-            picture.modified_ms(),
-            picture.etag.as_deref(),
-        );
-        if let Some(hit) = self.cache.get(&key) {
+        let kept = KeptTiles::of(&uri.to_string(), &picture, file.local);
+        if let Some(hit) = kept.get(&self.cache, size, size) {
             return Some(hit);
         }
         if picture.size.is_some_and(|s| s > MAX_FOLDER_COVER_BYTES) {
@@ -883,7 +877,7 @@ impl Previews {
         let rendered = spawn_render(move || render_thumbnail(&bytes, size, exif::orientation(&bytes)))
             .await
             .ok()?;
-        self.put(&key, &rendered);
+        self.put(&kept.key(size), &rendered);
         Some(rendered)
     }
 

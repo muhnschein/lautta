@@ -1464,6 +1464,58 @@ async fn a_small_preview_shown_while_battery_saving_is_not_kept() {
     assert_eq!(width_of(&small_tile), 128);
 }
 
+fn kept_by_1_1_2(previews: &lautta_core::app_viewers::Previews, u: &str, size: u32, tile: &[u8]) {
+    let key = lautta_core::thumbs::thumb_key(u, size, Some(9_000), None);
+    previews.cache().put(&key, tile).unwrap();
+}
+
+#[tokio::test]
+async fn a_blurry_photo_tile_kept_by_1_1_2_is_made_again_from_the_photo() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(2000, 1500), 9_000);
+    h.nas.add_file("b.jpg", &jpeg(2000, 1500), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let (a, b) = ("lautta://nv-nas/a.jpg", "lautta://nv-nas/b.jpg");
+    kept_by_1_1_2(&previews, a, 512, &jpeg(160, 120));
+    kept_by_1_1_2(&previews, b, 1024, &jpeg(160, 120));
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 512).await.unwrap()), 512);
+    assert_eq!(
+        width_of(&thumbnail(&h, &previews, b, 512).await.unwrap()),
+        512,
+        "nor is a larger tile scaled up from it"
+    );
+    let reads = open_reads(&h.nas);
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 512).await.unwrap()), 512);
+    assert_eq!(open_reads(&h.nas), reads, "the sharp one is kept");
+}
+
+#[tokio::test]
+async fn a_sharp_photo_tile_kept_by_1_1_2_is_not_loaded_again() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(2000, 1500), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let a = "lautta://nv-nas/a.jpg";
+    kept_by_1_1_2(&previews, a, 512, &jpeg(512, 384));
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 512).await.unwrap()), 512);
+    assert_eq!(
+        width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()),
+        256,
+        "smaller ones are scaled from it"
+    );
+    assert_eq!(open_reads(&h.nas), 0);
+}
+
+#[tokio::test]
+async fn a_small_server_picture_is_loaded_once() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(40, 30), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let a = "lautta://nv-nas/a.jpg";
+    thumbnail(&h, &previews, a, 512).await.unwrap();
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 512).await.unwrap()), 40);
+    assert_eq!(open_reads(&h.nas), 1);
+}
+
 #[tokio::test]
 async fn a_shown_image_is_not_read_again_until_it_changes_or_the_viewer_closes() {
     let h = home().await;
@@ -1928,4 +1980,15 @@ async fn a_folder_picture_grown_past_the_limit_since_listing_is_no_cover() {
         .await
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::NotFound);
+}
+
+#[tokio::test]
+async fn a_blurry_folder_cover_kept_by_1_1_2_is_made_again() {
+    let h = home().await;
+    h.nas.add_file("m/a.mp3", &tagged(None), 0);
+    h.nas.add_file("m/cover.jpg", &jpeg(900, 900), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    kept_by_1_1_2(&previews, "lautta://nv-nas/m/cover.jpg", 512, &jpeg(160, 160));
+    let u = "lautta://nv-nas/m/a.mp3";
+    assert_eq!(width_of(&thumbnail(&h, &previews, u, 512).await.unwrap()), 512);
 }

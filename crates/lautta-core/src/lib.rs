@@ -54,6 +54,7 @@ pub mod preview;
 pub mod scan;
 pub mod thumbs;
 pub mod thumbs_embedded;
+mod thumbs_kept;
 pub mod thumbs_pdf;
 pub mod thumbs_text;
 pub(crate) mod zipaes;
