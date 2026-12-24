@@ -1959,3 +1959,142 @@ async fn a_blurry_folder_cover_kept_by_1_1_2_is_made_again() {
     let u = "lautta://nv-nas/m/a.mp3";
     assert_eq!(width_of(&thumbnail(&h, &previews, u, 512).await.unwrap()), 512);
 }
+
+fn away() -> lautta_core::Error {
+    lautta_core::Error::new(ErrorKind::NetworkUnreachable, "no route")
+}
+
+fn tile_id(id: &str) -> lautta_core::app_viewers::ThumbId {
+    lautta_core::app_viewers::parse_thumb_id(id).unwrap()
+}
+
+fn stats_of(nas: &MemoryProvider, path: &str) -> usize {
+    let call = format!("stat {path}");
+    nas.calls().iter().filter(|c| **c == call).count()
+}
+
+#[tokio::test]
+async fn a_known_tile_shows_without_asking_the_server() {
+    let h = home().await;
+    h.nas.add_file("p/a.jpg", &jpeg(1200, 600), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    thumbnail(&h, &previews, "lautta://nv-nas/p/a.jpg", 256)
+        .await
+        .unwrap();
+    let calls = h.nas.calls().len();
+    let gate = block_queue(previews.jobs());
+    let size = h.nas.read_file("p/a.jpg").unwrap().len();
+    for (asked, width) in [(200, 256), (100, 128)] {
+        let id = tile_id(&format!("lautta://nv-nas/p/a.jpg#9000.{size}.?size={asked}"));
+        let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
+        assert_eq!(width_of(&tile), width);
+    }
+    assert_eq!(previews.cache().len(), 2, "the scaled one is kept too");
+    assert_eq!(h.nas.calls().len(), calls);
+    gate.add_permits(2);
+    let newer = tile_id("lautta://nv-nas/p/a.jpg#9001.5.?size=200");
+    h.nas.add_file("p/a.jpg", &jpeg(600, 1200), 9_001);
+    let tile = previews.show(&h.core, &newer, PreviewKind::Thumb).await.unwrap();
+    assert_eq!(width_of(&tile), 128, "another version: made from the photo");
+}
+
+#[tokio::test]
+async fn while_the_server_is_away_the_last_listing_finds_a_known_tile() {
+    use lautta_core::provider::{Lane, Provider};
+    let h = home().await;
+    h.nas.add_file("p/a.jpg", &jpeg(1200, 600), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let u = "lautta://nv-nas/p/a.jpg";
+    thumbnail(&h, &previews, u, 256).await.unwrap();
+    let entry = h.nas.stat(&uri(u).path, true, Lane::Interactive).await.unwrap();
+    h.core.dircache.put(&uri("lautta://nv-nas/p"), &[entry]).unwrap();
+    h.nas.fail_next("stat", "p/a.jpg", away());
+    let id = tile_id("lautta://nv-nas/p/a.jpg#@7?size=256");
+    let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
+    assert_eq!(width_of(&tile), 256);
+}
+
+#[tokio::test]
+async fn a_tile_that_failed_loads_once_the_folder_lists_again() {
+    let h = home().await;
+    h.nas.add_file("p/a.jpg", &jpeg(1200, 600), 9_000);
+    h.nas.fail_next("stat", "p/a.jpg", away());
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let id = tile_id("lautta://nv-nas/p/a.jpg?size=256");
+    let shown = previews.show(&h.core, &id, PreviewKind::Thumb);
+    let listed = async {
+        eventually("the tile asked for", || stats_of(&h.nas, "p/a.jpg") == 1).await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        h.core.list_stream(&uri("lautta://nv-nas/p"), false, tx).await;
+    };
+    let (tile, ()) = tokio::join!(shown, listed);
+    assert_eq!(width_of(&tile.unwrap()), 256);
+    assert_eq!(stats_of(&h.nas, "p/a.jpg"), 2);
+}
+
+#[tokio::test]
+async fn a_tile_that_is_no_picture_is_not_asked_again() {
+    let h = home().await;
+    h.nas.add_file("p/a.jpg", b"not a picture", 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let id = tile_id("lautta://nv-nas/p/a.jpg?size=256");
+    let failed = previews.show(&h.core, &id, PreviewKind::Thumb).await;
+    assert_eq!(failed.unwrap_err().kind, ErrorKind::Unsupported);
+}
+
+#[tokio::test]
+async fn a_tile_no_longer_wanted_leaves_the_queue() {
+    let h = home().await;
+    h.nas.add_file("p/a.jpg", &jpeg(1200, 600), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let _gate = block_queue(previews.jobs());
+    let task = tokio::spawn({
+        let (previews, core) = (previews.clone(), h.core.clone());
+        async move {
+            let id = tile_id("lautta://nv-nas/p/a.jpg?size=256");
+            previews.show(&core, &id, PreviewKind::Thumb).await
+        }
+    });
+    eventually("queued", || previews.jobs().queued("nv-nas") == 1).await;
+    task.abort();
+    eventually("gone from the queue", || previews.jobs().queued("nv-nas") == 0).await;
+}
+
+#[tokio::test]
+async fn covers_and_tiles_only_wanted_from_the_cache_do_not_wait_for_the_server() {
+    let h = home().await;
+    h.nas.add_file("p/a.jpg", &jpeg(1200, 600), 9_000);
+    h.nas.add_file("p/a.mp3", &tagged(None), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    for (id, path, kind) in [
+        (
+            "lautta://nv-nas/p/a.jpg?size=256&cached=1",
+            "p/a.jpg",
+            PreviewKind::Thumb,
+        ),
+        ("lautta://nv-nas/p/a.mp3?size=256", "p/a.mp3", PreviewKind::Cover),
+    ] {
+        h.nas.fail_next("stat", path, away());
+        let failed = previews.show(&h.core, &tile_id(id), kind).await;
+        assert_eq!(failed.unwrap_err().kind, ErrorKind::NetworkUnreachable, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_photo_says_why_it_does_not_show_and_loads_once_the_server_is_back() {
+    let h = home().await;
+    let photo = jpeg(40, 40);
+    h.nas.add_file("a.jpg", &photo, 0);
+    h.nas.fail_next("open_read", "a.jpg", away());
+    let u = uri("lautta://nv-nas/a.jpg");
+    let back = async {
+        eventually("why it does not show", || {
+            h.core.out_of_reach(&u) == Some(ErrorKind::NetworkUnreachable)
+        })
+        .await;
+        h.core.server_returned("nv-nas");
+    };
+    let (shown, ()) = tokio::join!(h.core.shown_image(&u), back);
+    assert_eq!(*shown.unwrap().bytes, photo);
+    assert_eq!(h.core.out_of_reach(&u), None);
+}

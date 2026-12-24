@@ -5,6 +5,8 @@ import Lautta 1.0
 import "ViewerImage.js" as ViewerImage
 
 Image {
+    id: prefetch
+
     objectName: "viewerPrefetch"
     visible: false
     autoTransform: true
@@ -12,7 +14,12 @@ Image {
     sourceSize.width: Screen.width
     sourceSize.height: Screen.height
 
+    property ServerWait serverWait: ServerWait {
+        onErrorKindChanged: if (errorKind !== "") prefetch.stop()
+    }
+
     function start(uri, mimeType) {
+        serverWait.uri = uri
         source = App.viewerFor(uri, mimeType || "") === "image" ? ViewerImage.source(uri) : ""
     }
 

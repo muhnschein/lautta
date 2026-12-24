@@ -657,3 +657,40 @@ async fn on_mobile_data_a_photo_tile_is_its_small_preview_and_gets_sharp_on_wifi
     on_network(&fake, &core, "mobile", Network::Mobile).await;
     assert_eq!(tile("camera.jpg").await.unwrap(), 512, "a sharp one stays sharp");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_photo_out_of_reach_loads_once_its_server_connects_or_the_network_is_back() {
+    use netvfs_bridge_proto::fake::Failure;
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    on_network(&fake, &core, "wifi", Network::Wifi).await;
+    let photo = Uri::parse("lautta://nv-account:1/photos/a.jpg").unwrap();
+    for by_network in [false, true] {
+        fake.set_state("account:1", "disconnected", None).await;
+        eventually("disconnected", || {
+            core.location(SERVER)
+                .is_some_and(|l| l.connection == ConnectionState::Disconnected)
+        })
+        .await;
+        fake.fail(Failure::new("*", "NetworkUnreachable", "no route"));
+        let shown = tokio::spawn({
+            let (core, photo) = (core.clone(), photo.clone());
+            async move { core.shown_image(&photo).await }
+        });
+        eventually("the photo waits", || core.out_of_reach(&photo).is_some()).await;
+        fake.clear_failures();
+        if by_network {
+            fake.set_network("mobile").await;
+        } else {
+            fake.set_state("account:1", "connected", None).await;
+        }
+        let image = tokio::time::timeout(std::time::Duration::from_secs(30), shown)
+            .await
+            .expect("the photo loads")
+            .unwrap()
+            .unwrap();
+        assert_eq!(*image.bytes, b"jpeg bytes");
+        core.forget_shown_images();
+    }
+}

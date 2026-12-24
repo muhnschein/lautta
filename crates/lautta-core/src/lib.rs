@@ -8,6 +8,7 @@ pub mod app_home;
 pub mod app_index;
 pub mod app_operations;
 pub mod app_pdf;
+pub mod app_reach;
 pub mod app_scan;
 pub mod app_search;
 pub mod app_transfers;

@@ -555,7 +555,74 @@ impl ThumbCancel {
     }
 }
 
+struct CancelOnDrop(ThumbCancel);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 impl Previews {
+    pub async fn show(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
+        if kind != PreviewKind::Thumb || asked.cached {
+            return self.ask(core, asked, kind).await;
+        }
+        let name = asked.uri.name().unwrap_or_default();
+        if let Some(entry) = asked.stamp.as_ref().map(|s| s.entry(name)) {
+            if let Some(kept) = self.kept_of(&asked.uri, &entry, asked.size).await {
+                return Ok(kept);
+            }
+        }
+        core.once_reached(&asked.uri, false, || self.ask_or_kept(core, asked))
+            .await
+    }
+
+    async fn ask_or_kept(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId) -> ThumbResult {
+        let error = match self.ask(core, asked, PreviewKind::Thumb).await {
+            Err(e) if e.kind.is_connectivity() => e,
+            done => return done,
+        };
+        let kept = match listed_file(core, &asked.uri) {
+            Some(entry) => self.kept_of(&asked.uri, &entry, asked.size).await,
+            None => None,
+        };
+        kept.ok_or(error)
+    }
+
+    async fn ask(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
+        let ticket = self.request_as(
+            Arc::clone(core),
+            asked.uri.clone(),
+            asked.size,
+            asked.cached,
+            kind,
+        );
+        let _cancel = CancelOnDrop(ticket.cancel);
+        ticket
+            .rx
+            .await
+            .unwrap_or_else(|_| Err(Error::kind(ErrorKind::Canceled)))
+    }
+
+    async fn kept_of(&self, uri: &Uri, entry: &Entry, size: u32) -> Option<Arc<Vec<u8>>> {
+        let kept = KeptTiles::of(&uri.to_string(), entry, false);
+        let bytes = self.kept_tile(&kept, thumb_bucket(size)).await.ok()??;
+        Some(Arc::new(bytes))
+    }
+
+    async fn kept_tile(&self, kept: &KeptTiles, size: u32) -> Result<Option<Vec<u8>>> {
+        if let Some(hit) = kept.get(&self.cache, size, size) {
+            return Ok(Some(hit));
+        }
+        let Some(larger) = kept.larger(&self.cache, size) else {
+            return Ok(None);
+        };
+        let bytes = spawn_render(move || render_thumbnail(&larger, size, 1)).await?;
+        self.put(&kept.key(size), &bytes);
+        Ok(Some(bytes))
+    }
+
     pub fn cache(&self) -> &ThumbnailCache {
         &self.cache
     }
@@ -736,15 +803,11 @@ impl Previews {
             return Err(Error::new(ErrorKind::Unsupported, "PDF cannot be drawn"));
         }
         let kept = KeptTiles::of(&file.key_uri, entry, file.local);
-        if let Some(hit) = kept.get(&self.cache, size, size) {
+        if let Some(hit) = self.kept_tile(&kept, size).await? {
             return Ok(Arc::new(hit));
         }
         let key = kept.key(size);
-        let bytes = if let Some(hit) = kept.larger(&self.cache, size) {
-            tokio::task::spawn_blocking(move || render_thumbnail(&hit, size, 1))
-                .await
-                .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))??
-        } else if cached {
+        let bytes = if cached {
             return kept
                 .smaller(&self.cache, size)
                 .map(Arc::new)
@@ -1154,6 +1217,10 @@ impl Core {
         tokio::task::spawn_blocking(move || render_thumbnail(&thumb, size, orientation))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
+    }
+
+    pub async fn shown_image(&self, uri: &Uri) -> Result<FullImage> {
+        self.once_reached(uri, true, || self.full_image(uri)).await
     }
 
     pub async fn full_image(&self, uri: &Uri) -> Result<FullImage> {

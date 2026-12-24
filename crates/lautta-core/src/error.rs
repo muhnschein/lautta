@@ -139,6 +139,16 @@ impl ErrorKind {
             .unwrap_or(ErrorKind::ProtocolError)
     }
 
+    pub fn is_connectivity(self) -> bool {
+        matches!(
+            self,
+            ErrorKind::NetworkUnreachable
+                | ErrorKind::TimedOut
+                | ErrorKind::ConnectionLost
+                | ErrorKind::BridgeUnavailable
+        )
+    }
+
     pub fn is_transient(self) -> bool {
         matches!(
             self,
@@ -393,6 +403,23 @@ mod tests {
             let err = std::io::Error::new(io, "x");
             assert_eq!(Error::from_io(&err).kind, want, "{io:?}");
         }
+    }
+
+    #[test]
+    fn a_server_out_of_reach_is_a_matter_of_the_connection() {
+        let kinds: Vec<ErrorKind> = ErrorKind::ALL
+            .into_iter()
+            .filter(|kind| kind.is_connectivity())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ErrorKind::TimedOut,
+                ErrorKind::NetworkUnreachable,
+                ErrorKind::ConnectionLost,
+                ErrorKind::BridgeUnavailable
+            ]
+        );
     }
 
     #[test]

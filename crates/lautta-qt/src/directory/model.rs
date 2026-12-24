@@ -7,7 +7,7 @@ use crate::runtime::{self, core, spawn_then};
 use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::app_directory::{file_url, forward_coalesced, ListEvent};
-use lautta_core::bridge::{Level, Network};
+use lautta_core::bridge::Level;
 use lautta_core::entry::{system_time_to_ms, Capabilities, Entry, EntryFlags};
 use lautta_core::error::ErrorKind;
 use lautta_core::filter::FilterOptions;
@@ -69,25 +69,11 @@ const ROLES: [&str; 26] = [
     "typeIcon",
 ];
 
-fn is_connectivity(kind: ErrorKind) -> bool {
-    matches!(
-        kind,
-        ErrorKind::NetworkUnreachable
-            | ErrorKind::TimedOut
-            | ErrorKind::ConnectionLost
-            | ErrorKind::BridgeUnavailable
-    )
-}
-
 #[derive(Clone, Copy)]
 enum BridgeChange {
     Ready,
     Locations,
     Online,
-}
-
-fn online(network: Network) -> bool {
-    !matches!(network, Network::Offline | Network::Unknown)
 }
 
 fn lost_bridge(kind: ErrorKind) -> bool {
@@ -413,7 +399,7 @@ impl DirectoryModel {
                     }
                     r = network.changed() => {
                         if r.is_err() { return }
-                        if online(*network.borrow_and_update()) {
+                        if network.borrow_and_update().is_online() {
                             cb(BridgeChange::Online);
                         }
                     }
@@ -630,13 +616,13 @@ impl DirectoryModel {
         self.pending = None;
         self.loading = false;
         self.state.finish();
-        if is_connectivity(e.kind) && self.state.total_len() > 0 && self.cachedAt >= 0.0 {
+        if e.kind.is_connectivity() && self.state.total_len() > 0 && self.cachedAt >= 0.0 {
             self.offline = true;
             self.state.set_stale(true);
         }
         self.errorKind = qs(e.kind.name());
         self.errorMessage = qs(&e.message);
-        self.unreachable = is_connectivity(e.kind);
+        self.unreachable = e.kind.is_connectivity();
         self.publish();
     }
 
@@ -1385,14 +1371,6 @@ mod tests {
         m.on_event(m.generation, again, ListEvent::Done(Ok(())));
         m.on_bridge_ready();
         assert!(!m.loading);
-    }
-
-    #[test]
-    fn only_a_known_network_counts_as_online() {
-        own_process!();
-        assert!(online(Network::Wifi) && online(Network::Mobile) && online(Network::Ethernet));
-        assert!(online(Network::Other));
-        assert!(!online(Network::Offline) && !online(Network::Unknown));
     }
 
     fn timed_out() -> ListEvent {

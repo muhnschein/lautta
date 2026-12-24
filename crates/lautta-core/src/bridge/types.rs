@@ -69,6 +69,10 @@ impl Network {
         }
     }
 
+    pub fn is_online(self) -> bool {
+        !matches!(self, Network::Offline | Network::Unknown)
+    }
+
     pub fn unmetered(self) -> bool {
         matches!(self, Network::Wifi | Network::Ethernet)
     }
@@ -301,6 +305,13 @@ impl BridgeConfig {
 mod tests {
     use super::*;
     use netvfs_bridge_proto::{OptsBuilder, WireLocation};
+
+    #[test]
+    fn only_a_known_network_counts_as_online() {
+        assert!(Network::Wifi.is_online() && Network::Mobile.is_online() && Network::Ethernet.is_online());
+        assert!(Network::Other.is_online());
+        assert!(!Network::Offline.is_online() && !Network::Unknown.is_online());
+    }
 
     fn wire(info: OptsBuilder) -> WireLocation {
         WireLocation {

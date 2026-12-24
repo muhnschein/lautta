@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::app_reach::{Reach, ServerStates};
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, Network, RemoteLocation};
 use crate::db::Db;
 use crate::dircache::DirCache;
@@ -81,6 +82,7 @@ pub struct Core {
     _volume_watch: Option<VolumeWatcher>,
     dir_watcher: Mutex<Option<DirWatcher>>,
     power_save: AtomicBool,
+    pub(crate) reach: Reach,
     app_active: AtomicBool,
     heap_trims: AtomicU64,
     pub(crate) shown_images: crate::app_viewers::ShownImages,
@@ -219,6 +221,7 @@ impl Core {
             _volume_watch: volume_watch,
             dir_watcher: Mutex::default(),
             power_save: AtomicBool::new(false),
+            reach: Reach::default(),
             app_active: AtomicBool::new(true),
             heap_trims: AtomicU64::new(0),
             shown_images: Default::default(),
@@ -319,9 +322,14 @@ impl Core {
         }
         let provider = self.provider(&dir.location)?;
         let fresh = list_all(provider.as_ref(), &dir.path, Lane::Interactive).await?;
-        let _ = self.dircache.put(dir, &fresh);
-        self.archive_parts.listed(dir);
+        self.listed(dir, &fresh);
         Ok(fresh)
+    }
+
+    pub(crate) fn listed(&self, dir: &Uri, entries: &[Entry]) {
+        let _ = self.dircache.put(dir, entries);
+        self.archive_parts.listed(dir);
+        self.server_returned(&dir.location);
     }
 
     pub async fn stat(&self, uri: &Uri) -> Result<Entry> {
@@ -570,6 +578,9 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
             let Some(core) = weak.upgrade() else { return };
             let now = *network.borrow_and_update();
             core.index_set_conditions(|c| c.network = now);
+            if now.is_online() {
+                core.network_returned();
+            }
             drop(core);
             if network.changed().await.is_err() {
                 return;
@@ -582,6 +593,7 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
     let weak = Arc::downgrade(core);
     let mut locations = client.watch_locations();
     let mut status = client.watch_status();
+    let mut states = ServerStates::default();
     tokio::spawn(async move {
         loop {
             let Some(core) = weak.upgrade() else { return };
@@ -589,8 +601,12 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
             let ready = current == BridgeStatus::Ready;
             core.engine.bridge_available(ready);
             let remote = locations.borrow_and_update().clone();
-            core.locations
-                .set_remote(remote_entries(&client, &remote, current));
+            let entries = remote_entries(&client, &remote, current);
+            let returned = states.returned(entries.iter().map(|(location, _)| location));
+            core.locations.set_remote(entries);
+            for location in returned {
+                core.server_returned(&location);
+            }
             drop(core);
             tokio::select! {
                 changed = locations.changed() => if changed.is_err() { return },

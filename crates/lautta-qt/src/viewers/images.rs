@@ -433,41 +433,30 @@ fn thumb_request(
         reply.fail("bad thumbnail id");
         return;
     };
-    let rt = handle();
     if thumb.embedded {
         spawn_cancellable(req, async move {
             let res = core.viewer_preview(&thumb.uri, thumb.size).await;
-            cancellers().get_or_insert_with(HashMap::new).remove(&req);
-            match res {
-                Ok(bytes) => reply.done(&bytes, shown, 1, false, false),
-                Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
-            }
+            finished(req);
+            answer(reply, res.as_deref(), shown);
         });
         return;
     }
-    let previews = match core.previews(&rt) {
+    let previews = match core.previews(&handle()) {
         Ok(p) => p,
         Err(e) => return finish_error(reply, req, &e),
     };
-    let ticket = match preview {
-        PreviewKind::Thumb if thumb.cached => previews.request_cached(core, thumb.uri, thumb.size),
-        PreviewKind::Thumb => previews.request(core, thumb.uri, thumb.size),
-        cover => previews.request_cover(core, thumb.uri, thumb.size, cover),
-    };
-    let rx = ticket.rx;
-    let cancel = ticket.cancel;
-    cancellers()
-        .get_or_insert_with(HashMap::new)
-        .insert(req, Box::new(move || cancel.cancel()));
-    rt.spawn(async move {
-        let res = rx.await;
-        cancellers().get_or_insert_with(HashMap::new).remove(&req);
-        match res {
-            Ok(Ok(bytes)) => reply.done(&bytes, shown, 1, false, false),
-            Ok(Err(e)) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
-            Err(_) => reply.fail("canceled"),
-        }
+    spawn_cancellable(req, async move {
+        let res = previews.show(&core, &thumb, preview).await;
+        finished(req);
+        answer(reply, res.as_deref().map(Vec::as_slice), shown);
     });
+}
+
+fn answer(reply: Reply, made: Result<&[u8], &lautta_core::Error>, shown: (i32, i32)) {
+    match made {
+        Ok(bytes) => reply.done(bytes, shown, 1, false, false),
+        Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
+    }
 }
 
 fn preview_kind(id: &str, kind: i32) -> (&str, PreviewKind) {
@@ -492,7 +481,7 @@ fn file_request(
         return;
     };
     spawn_cancellable(req, async move {
-        let res = core.full_image(&uri).await;
+        let res = core.shown_image(&uri).await;
         cancellers().get_or_insert_with(HashMap::new).remove(&req);
         match res {
             Ok(img) => {
@@ -526,6 +515,7 @@ fn cancel(id: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lautta_core::error::{Error, ErrorKind};
     use lautta_core::locations::{Location, LocationKind};
     use lautta_core::provider::memory::MemoryProvider;
     use std::sync::Arc;
@@ -729,6 +719,30 @@ mod tests {
                 canceled_finishes(provider, "lautta://nv-qt-cancel/p/photo.jpg?size=64"),
                 "{provider}: no finished() after cancel, Qt never deletes the response"
             );
+        }
+    }
+
+    #[test]
+    fn a_tile_and_a_photo_load_by_themselves_once_their_server_is_back() {
+        own_process!();
+        let core = test_core();
+        let nas = MemoryProvider::default();
+        nas.add_file("p/a.jpg", &test_jpeg(200, 100), 1);
+        let kind = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        let loc = Location::remote("nv-qt-back", kind, "NAS", None);
+        core.locations.register(loc, Arc::new(nas.clone()));
+        let uri = "lautta://nv-qt-back/p/a.jpg";
+        for (provider, call, id) in [
+            ("lautta-thumb", "stat", format!("{uri}?size=128")),
+            ("lautta-file", "open_read", uri.to_owned()),
+        ] {
+            nas.fail_next(call, "p/a.jpg", Error::kind(ErrorKind::ConnectionLost));
+            let back = core.clone();
+            nas.call_on_next(call, "p/a.jpg", move || back.server_returned("nv-qt-back"));
+            let (e, w, _) = probe(provider, &id, (0, 0));
+            assert_eq!((e.as_str(), w > 0), ("", true), "{provider}");
         }
     }
 

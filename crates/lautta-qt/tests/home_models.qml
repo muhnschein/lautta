@@ -22,6 +22,8 @@ Item {
     RecentsModel { id: recents }
     DirectoryModel { id: remoteDir }
     DirectoryModel { id: localDir }
+    Image { id: remotePhoto }
+    ServerWait { id: remoteWait }
 
     Repeater {
         id: rows
@@ -628,6 +630,20 @@ Item {
                  FakeWorld.setNetwork("mobile")
              },
              function() { return !remoteDir.loading && remoteDir.errorKind === "" && remoteDir.count === 5 })
+        step("a photo on a server out of reach says why instead of failing",
+             function() {
+                 FakeWorld.putPhoto("account:1", "photos/away.jpg")
+                 FakeWorld.serverDown("NetworkUnreachable")
+                 remoteWait.uri = "lautta://nv-account:1/photos/away.jpg"
+                 remotePhoto.source = "image://lautta-file/" + remoteWait.uri
+             },
+             function() { return remotePhoto.status === Image.Loading && remoteWait.errorKind === "NetworkUnreachable" })
+        step("and shows once the phone changes network",
+             function() {
+                 FakeWorld.serverUp()
+                 FakeWorld.setNetwork("wifi")
+             },
+             function() { return remotePhoto.status === Image.Ready && remoteWait.errorKind === "" })
         step("a copy to a server waits on a question",
              function() {
                  FakeWorld.putFile("account:1", "a.txt")
