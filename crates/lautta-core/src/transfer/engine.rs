@@ -1263,6 +1263,8 @@ impl Inner {
         if let Some(h) = live.finalizer.take() {
             h.abort();
         }
+        let on_the_phone = !is_bridge_location(&live.t.dest.location);
+        let clearing = on_the_phone.then(|| self.cfg.room.clearing());
         let running: Vec<(u32, Running)> = live.running.drain().collect();
         let mut stopped = Vec::with_capacity(running.len());
         for (seq, r) in running {
@@ -1285,8 +1287,10 @@ impl Inner {
         self.emit(TransferEvent::Finished(id));
         self.let_deletes_go(st, id);
         let inner = self.clone();
-        self.rt
-            .spawn(async move { inner.remove_leftovers(op, stopped, leftovers).await });
+        self.rt.spawn(async move {
+            inner.remove_leftovers(op, stopped, leftovers).await;
+            drop(clearing);
+        });
         Ok(())
     }
 
@@ -1614,6 +1618,15 @@ impl Inner {
             r.committed = on;
         }
         true
+    }
+
+    fn step_aside(self: &Arc<Self>, pick: ItemRef, on: bool) {
+        let mut st = self.lock();
+        let live = st.live.get(&pick.transfer);
+        if live.is_some_and(|l| l.is_current(pick.seq)) {
+            st.sched.step_aside(pick, on);
+            self.pump(&mut st);
+        }
     }
 
     fn settle(self: &Arc<Self>, pick: ItemRef, state: ItemState, error: Option<String>) {
@@ -2068,6 +2081,8 @@ impl Inner {
         let inner = self.clone();
         let commit = Arc::new(move |on| inner.commit(pick, on));
         let inner = self.clone();
+        let waiting = Arc::new(move |on| inner.step_aside(pick, on));
+        let inner = self.clone();
         let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
         let inner = self.clone();
         let checked = Arc::new(move |check| inner.mark_checked(pick, check));
@@ -2083,6 +2098,7 @@ impl Inner {
             trasher: self.deps.trasher.clone(),
             progress,
             commit,
+            waiting,
             placed: mark_placed,
             checked,
             server_copies: self.server_copies.clone(),

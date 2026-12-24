@@ -1261,9 +1261,9 @@ fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
     assert_eq!(moved.kind, ErrorKind::PermissionDenied);
     assert!(f.exists());
     let full = e.trash.clone().with_free(0, &Arc::default());
-    assert_eq!(full.fit(1).unwrap(), Fit::Never);
+    assert!(!full.space().unwrap().may_fit(1).unwrap());
     let nowhere = Trash::new(f.join("trash"), Db::open_in_memory().unwrap());
-    assert!(nowhere.fit(1).is_err(), "no folder is not a full disk");
+    assert!(nowhere.space().is_err(), "no folder is not a full disk");
 }
 
 #[test]
@@ -1409,8 +1409,8 @@ fn the_trash_says_whether_a_copy_fits() {
     let e = env();
     let asked = Arc::default();
     let trash = e.trash.clone().with_free(100, &asked);
-    assert_eq!(trash.fit(100).unwrap(), Fit::Now);
-    assert_eq!(trash.fit(101).unwrap(), Fit::Never);
+    let may_fit = |bytes| trash.space().unwrap().may_fit(bytes).unwrap();
+    assert_eq!([may_fit(100), may_fit(101)], [true, false]);
 }
 
 #[test]
