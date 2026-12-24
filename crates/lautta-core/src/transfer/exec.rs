@@ -291,15 +291,18 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
         }
     }
     let caps = env.dst.capabilities();
-    let temp_used = !(caps.has(cap::ATOMIC_PUT) || mode.resume);
+    let server_copies = env.same_location && caps.has(cap::SERVER_COPY) && !mode.resume;
+    let replaced_in_place = mode.replace && caps.has(cap::ATOMIC_PUT) && !server_copies;
+    let temp_used = !(replaced_in_place || mode.resume);
     let write_path = if temp_used {
         temp_path(&plan.dst, &job.temp_name)?
     } else {
         plan.dst.path.clone()
     };
     let total = src_entry.size;
-    if env.same_location && caps.has(cap::SERVER_COPY) && !mode.resume {
-        server_copy_to(env, plan, &write_path, temp_used, mode).await?;
+    if server_copies {
+        remove_if_exists(&*env.dst, &write_path).await?;
+        server_copy_to(env, plan, &write_path).await?;
     } else {
         let partial_is_ours =
             !job.fresh && plan.size == src_entry.size && plan.mtime_ms == src_entry.modified_ms();
@@ -314,22 +317,13 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     Ok(())
 }
 
-async fn server_copy_to(
-    env: &ItemEnv,
-    plan: &PlanItem,
-    write_path: &VPath,
-    temp_used: bool,
-    mode: WriteMode,
-) -> Result<()> {
-    if temp_used {
-        remove_if_exists(&*env.dst, write_path).await?;
-    }
+async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, write_path: &VPath) -> Result<()> {
     env.dst
         .server_copy(
             &plan.src.path,
             write_path,
             CopyOptions {
-                replace: !temp_used && mode.replace,
+                replace: false,
                 preserve_mtime: env.options.preserve_mtime,
             },
             env.progress.clone(),
@@ -714,14 +708,11 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         }),
         Resumed::Decide => {
             let same = existing.is_some() && same_file(env, plan).await;
-            decide(
-                plan,
-                existing.as_ref(),
-                same,
-                env.options.resolve_all,
-                can_resume,
-                add_only,
-            )
+            let answered = existing.as_ref().and_then(|found| {
+                env.options
+                    .answer_for(&build_conflict(plan, found, same, can_resume, add_only))
+            });
+            decide(plan, existing.as_ref(), same, answered, can_resume, add_only)
         }
     };
     let mode = match decision {
@@ -1326,19 +1317,62 @@ mod tests {
         assert_eq!(m.modified_ms(), Some(5000));
     }
 
+    fn replacing(mut plan: PlanItem) -> PlanItem {
+        plan.resolution = Some(ConflictChoice::Replace);
+        plan
+    }
+
+    fn changes(p: &MemoryProvider) -> Vec<String> {
+        let names = ["upload_from", "rename", "server_copy", "remove_file"];
+        let made = |c: &String| names.iter().any(|n| c.starts_with(n));
+        p.calls().into_iter().filter(made).collect()
+    }
+
     #[tokio::test]
-    async fn atomic_put_writes_directly() {
+    async fn a_file_is_replaced_in_place_where_an_upload_is_atomic() {
+        let src = MemoryProvider::default();
+        let dst = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::ATOMIC_PUT]));
+        src.add_file("f", b"abc", 1);
+        dst.add_file("f", b"old one", 1);
+        let e = env(&src, &dst, false, OperationKind::Copy);
+        let j = job(replacing(item("f", "f", Kind::File, 3)));
+        assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+        assert_eq!(dst.read_file("f").unwrap(), b"abc");
+        assert_eq!(changes(&dst), ["upload_from f"]);
+    }
+
+    #[tokio::test]
+    async fn a_new_file_goes_through_a_temp_name_even_where_an_upload_is_atomic() {
         let src = MemoryProvider::default();
         let dst = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::ATOMIC_PUT]));
         src.add_file("f", b"abc", 1);
         let e = env(&src, &dst, false, OperationKind::Copy);
-        run_item(&e, &job(item("f", "f", Kind::File, 3))).await.unwrap();
+        let j = job(item("f", "f", Kind::File, 3));
+        run_item(&e, &j).await.unwrap();
         assert_eq!(dst.read_file("f").unwrap(), b"abc");
-        assert!(
-            !dst.calls().iter().any(|c| c.starts_with("rename")),
-            "{:?}",
-            dst.calls()
-        );
+        let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+        let made = changes(&dst).join("|");
+        assert!(made.contains(&format!("upload_from {temp}")), "{made}");
+        assert!(made.contains(&format!("rename {temp}")), "{made}");
+    }
+
+    #[tokio::test]
+    async fn a_server_side_copy_over_a_file_goes_through_a_temp_name() {
+        let p = MemoryProvider::new(Capabilities::with(&[
+            cap::WRITE,
+            cap::ATOMIC_PUT,
+            cap::SERVER_COPY,
+        ]));
+        p.add_file("a", b"new", 1);
+        p.add_file("b", b"old", 1);
+        let e = env(&p, &p, true, OperationKind::Copy);
+        let j = job(replacing(item("a", "b", Kind::File, 3)));
+        run_item(&e, &j).await.unwrap();
+        assert_eq!(p.read_file("b").unwrap(), b"new");
+        let temp = String::from_utf8(j.temp_name.clone()).unwrap();
+        let made = changes(&p).join("|");
+        assert!(made.contains(&format!("rename {temp}")), "{made}");
+        assert!(!p.exists(&temp));
     }
 
     #[tokio::test]

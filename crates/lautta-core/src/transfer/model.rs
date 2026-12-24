@@ -2,6 +2,7 @@
 
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
+use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::uri::Uri;
 use serde::{Deserialize, Serialize};
@@ -170,6 +171,7 @@ pub struct TransferOptions {
     pub preserve_mtime: bool,
     pub preserve_mode: bool,
     pub resolve_all: Option<ConflictChoice>,
+    pub merge_folders: bool,
     pub trash: bool,
 }
 
@@ -180,7 +182,18 @@ impl Default for TransferOptions {
             preserve_mtime: true,
             preserve_mode: false,
             resolve_all: None,
+            merge_folders: false,
             trash: false,
+        }
+    }
+}
+
+impl TransferOptions {
+    pub fn answer_for(&self, conflict: &Conflict) -> Option<ConflictChoice> {
+        if self.merge_folders && ConflictType::of(conflict) == ConflictType::FolderOnFolder {
+            Some(ConflictChoice::Merge)
+        } else {
+            self.resolve_all
         }
     }
 }
