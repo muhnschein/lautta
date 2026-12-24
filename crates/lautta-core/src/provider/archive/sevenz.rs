@@ -10,7 +10,7 @@ use crate::room::Room;
 use sevenz_rust2::{Archive, ArchiveReader, BlockDecoder, EncoderMethod};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -30,15 +30,15 @@ const MAX_LINK: u64 = 4096;
 const THREADS: u32 = 1;
 const HEADER_MEMORY_KIB: usize = (DECODER_MEMORY / 1024) as usize;
 
-fn open(file: File, password: Option<&Password>) -> Result<ArchiveReader<File>> {
+fn open<R: Read + Seek>(file: R, password: Option<&Password>) -> Result<ArchiveReader<R>> {
     open_within(file, password, HEADER_MEMORY_KIB)
 }
 
-fn open_within(
-    mut file: File,
+fn open_within<R: Read + Seek>(
+    mut file: R,
     password: Option<&Password>,
     header_kib: usize,
-) -> Result<ArchiveReader<File>> {
+) -> Result<ArchiveReader<R>> {
     Archive::read_with_memory_limit(&mut file, &key(password), header_kib).map_err(map_err)?;
     let mut reader = ArchiveReader::new(file, key(password)).map_err(map_err)?;
     reader.set_thread_count(THREADS);
@@ -60,7 +60,7 @@ fn map_err(err: sevenz_rust2::Error) -> Error {
     }
 }
 
-fn locked(reader: &ArchiveReader<File>) -> bool {
+fn locked<R: Read + Seek>(reader: &ArchiveReader<R>) -> bool {
     let aes = EncoderMethod::AES256_SHA256.id();
     reader
         .archive()
@@ -121,7 +121,7 @@ fn check_memory(blocks: &[sevenz_rust2::Block]) -> Result<()> {
     Ok(())
 }
 
-fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
+fn check_password<R: Read + Seek>(reader: &mut ArchiveReader<R>) -> Result<()> {
     let mut failed = false;
     let res = reader.for_each_entries(|entry, data| {
         if !entry.has_stream() {
@@ -145,13 +145,11 @@ fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
     Ok(())
 }
 
-pub fn index(
-    file: File,
+pub fn unlock<R: Read + Seek>(
+    file: R,
     password: Option<&Password>,
     limit: usize,
-    stop: &AtomicBool,
-) -> Result<(Vec<RawEntry>, bool)> {
-    let mut source = file.try_clone()?;
+) -> Result<(ArchiveReader<R>, bool)> {
     let mut reader = open(file, password)?;
     if reader.archive().files.len() > limit {
         return Err(super::tarfmt::too_many_entries());
@@ -164,6 +162,16 @@ pub fn index(
         }
         check_password(&mut reader)?;
     }
+    Ok((reader, locked))
+}
+
+pub fn index<R: Read + Seek>(
+    file: R,
+    password: Option<&Password>,
+    limit: usize,
+    stop: &AtomicBool,
+) -> Result<(Vec<RawEntry>, bool)> {
+    let (reader, locked) = unlock(file, password, limit)?;
     let mut out = Vec::new();
     let mut links = Vec::new();
     for (at, e) in reader.archive().files.iter().enumerate() {
@@ -189,15 +197,25 @@ pub fn index(
         });
     }
     let password = password.filter(|_| locked);
-    read_links(&mut source, reader.archive(), password, &mut out, &links, stop);
+    if !links.is_empty() {
+        let archive = reader.archive().clone();
+        read_links(
+            &mut reader.into_inner(),
+            &archive,
+            password,
+            &mut out,
+            &links,
+            stop,
+        );
+    }
     if stop.load(Ordering::Relaxed) {
         return Err(Error::kind(ErrorKind::Canceled));
     }
     Ok((out, locked))
 }
 
-fn read_links(
-    source: &mut File,
+fn read_links<R: Read + Seek>(
+    source: &mut R,
     archive: &Archive,
     password: Option<&Password>,
     out: &mut [RawEntry],
@@ -246,8 +264,8 @@ fn position(archive: &Archive, name: &str) -> Result<usize> {
         .ok_or_else(|| Error::new(ErrorKind::NotFound, "entry vanished from archive"))
 }
 
-fn copy_member(
-    mut file: File,
+fn copy_member<R: Read + Seek>(
+    mut file: R,
     archive: &Archive,
     index: usize,
     out: &mut dyn Write,
@@ -308,7 +326,7 @@ pub struct Solid {
 }
 
 impl Solid {
-    pub fn open(mut file: File, password: Option<&Password>) -> Result<Solid> {
+    pub fn open(mut file: impl Read + Seek, password: Option<&Password>) -> Result<Solid> {
         let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
         Ok(Solid {
             archive: Arc::new(archive),
@@ -318,11 +336,11 @@ impl Solid {
         })
     }
 
-    pub fn copy(
+    pub fn copy<R: Read + Seek + Send + 'static>(
         &mut self,
         name: &str,
         out: &mut dyn Write,
-        archive_file: impl Fn() -> Result<File>,
+        archive_file: impl Fn() -> Result<R>,
         how: &Unpacking<'_>,
     ) -> Result<()> {
         let (password, stop) = (how.password, how.stop);
@@ -360,12 +378,12 @@ impl Solid {
             .count()
     }
 
-    fn copy_streamed(
+    fn copy_streamed<R: Read + Seek + Send + 'static>(
         &mut self,
         block: usize,
         index: usize,
         out: &mut dyn Write,
-        archive_file: impl Fn() -> Result<File>,
+        archive_file: impl Fn() -> Result<R>,
         how: &Unpacking<'_>,
     ) -> Result<()> {
         let first = self.archive.stream_map.block_first_file_index[block];
@@ -395,7 +413,12 @@ impl Solid {
         }
     }
 
-    fn spill(&self, block: usize, mut archive_file: File, how: &Unpacking<'_>) -> Result<SpilledBlock> {
+    fn spill(
+        &self,
+        block: usize,
+        mut archive_file: impl Read + Seek,
+        how: &Unpacking<'_>,
+    ) -> Result<SpilledBlock> {
         let (password, stop) = (how.password, how.stop);
         let file = spill_file(how.dir)?;
         let mut meter = how.room.meter();
@@ -478,7 +501,7 @@ struct BlockStream {
 
 impl BlockStream {
     fn start(
-        file: File,
+        file: impl Read + Seek + Send + 'static,
         archive: Arc<Archive>,
         block: usize,
         password: Option<Password>,
@@ -514,7 +537,7 @@ impl Read for BlockStream {
 }
 
 fn unpack_block(
-    mut file: File,
+    mut file: impl Read + Seek,
     archive: &Archive,
     block: usize,
     password: Option<&Password>,
@@ -736,7 +759,6 @@ mod tests {
 
     #[test]
     fn only_the_units_a_read_needs_are_taken_from_a_large_7z() {
-        use std::io::Seek;
         let dir = tempfile::tempdir().unwrap();
         let (file, len, first) = in_units_of_one_mib(dir.path(), None);
         let mut out = Vec::new();
@@ -751,7 +773,6 @@ mod tests {
 
     #[test]
     fn checking_a_password_reads_only_the_start_of_a_large_7z() {
-        use std::io::Seek;
         let dir = tempfile::tempdir().unwrap();
         let (file, len, _) = in_units_of_one_mib(dir.path(), Some("pw"));
         let pw = Password::new("pw");

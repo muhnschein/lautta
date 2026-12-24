@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app::Core;
-use crate::error::Result;
+use crate::error::{Error, ErrorKind, Result};
 use crate::locations::{Location, LocationKind, LocationRegistry};
 use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
@@ -124,6 +124,13 @@ fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry
     }
 }
 
+fn about(e: Error, archive: &Uri) -> Error {
+    if e.kind == ErrorKind::NoSpace {
+        return e;
+    }
+    e.about(archive)
+}
+
 impl Core {
     pub async fn open_archive(&self, uri: &Uri, password: Option<Password>) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
@@ -143,7 +150,7 @@ impl Core {
         tokio::fs::create_dir_all(&cache).await?;
         let provider = ArchiveProvider::open(source, uri.path.clone(), cache, Room::default(), password)
             .await
-            .map_err(|e| e.about(uri))?;
+            .map_err(|e| about(e, uri))?;
         let name = uri
             .path
             .name()
@@ -183,5 +190,18 @@ impl Core {
             locations: self.locations.clone(),
             runtime: Handle::current(),
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_phone_is_not_blamed_on_the_place_of_the_archive() {
+        let archive = Uri::parse("lautta://nv-nas/a.7z").unwrap();
+        let subject = |kind| about(Error::kind(kind), &archive).subject;
+        assert_eq!(subject(ErrorKind::NoSpace), None);
+        assert_eq!(subject(ErrorKind::ConnectionLost), Some(archive.clone()));
     }
 }

@@ -369,6 +369,45 @@ impl Drop for CacheFile {
     }
 }
 
+struct Whole {
+    file: Arc<File>,
+    _copy: Option<CacheFile>,
+}
+
+impl Whole {
+    fn reader(&self) -> FileReader {
+        FileReader {
+            file: Arc::clone(&self.file),
+            at: 0,
+        }
+    }
+}
+
+struct FileReader {
+    file: Arc<File>,
+    at: u64,
+}
+
+impl Read for FileReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read_at(buf, self.at)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for FileReader {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let next = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.file.metadata()?.len().checked_add_signed(by),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+        };
+        self.at = next.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        Ok(self.at)
+    }
+}
+
 const CACHE_PREFIX: &[u8] = b"archive-";
 
 static CACHE_TURN: Mutex<()> = Mutex::new(());
@@ -426,7 +465,7 @@ struct Inner {
     password: Option<Password>,
     index: Index,
     blocks: Option<Arc<BlockSource>>,
-    cache: Option<CacheFile>,
+    whole: Option<Whole>,
     cache_dir: PathBuf,
     room: Room,
     spill: Mutex<Option<tarfmt::Spill>>,
@@ -455,11 +494,11 @@ fn unique_name(prefix: &str) -> String {
 }
 
 impl Inner {
-    fn cache_file(&self) -> Result<File> {
-        match &self.cache {
-            Some(c) => File::open(&c.path).map_err(Error::from),
-            None => Err(Error::new(ErrorKind::Internal, "archive has no cache file")),
-        }
+    fn whole_file(&self) -> Result<FileReader> {
+        self.whole
+            .as_ref()
+            .map(Whole::reader)
+            .ok_or_else(|| Error::new(ErrorKind::Internal, "archive has no file"))
     }
 
     fn block_source(&self) -> Result<&Arc<BlockSource>> {
@@ -501,7 +540,7 @@ impl Inner {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let solid = match solid.as_mut() {
                     Some(open) => open,
-                    None => solid.insert(sevenz::Solid::open(self.cache_file()?, self.password.as_ref())?),
+                    None => solid.insert(sevenz::Solid::open(self.whole_file()?, self.password.as_ref())?),
                 };
                 let how = sevenz::Unpacking {
                     dir: &self.cache_dir,
@@ -509,7 +548,7 @@ impl Inner {
                     password: self.password.as_ref(),
                     stop,
                 };
-                solid.copy(name, out, || self.cache_file(), &how)
+                solid.copy(name, out, || self.whole_file(), &how)
             }
         }
     }
@@ -520,7 +559,7 @@ impl Inner {
                 ArchiveFormat::Tar(c) | ArchiveFormat::Single(c) => c,
                 _ => Compression::None,
             };
-            tarfmt::decoder(comp, io::BufReader::new(self.cache_file()?)).map_err(from_io)
+            tarfmt::decoder(comp, io::BufReader::new(self.whole_file()?)).map_err(from_io)
         };
         let (file, at) = {
             let mut spill = self
@@ -652,9 +691,24 @@ impl ArchiveProvider {
                 index_ranged(format, src, cache_dir, room, password).await?
             }
             _ => {
-                let cache = download_to_cache(source.as_ref(), &path, &cache_dir, &room).await?;
+                let whole = match source.open_local(&path).await? {
+                    Some(fd) => Whole {
+                        file: Arc::new(File::from(fd)),
+                        _copy: None,
+                    },
+                    None => {
+                        if format == ArchiveFormat::SevenZ {
+                            unlock_remote(handle, head, password.clone()).await?;
+                        }
+                        let copy = download_to_cache(source.as_ref(), &path, &cache_dir, &room).await?;
+                        Whole {
+                            file: Arc::clone(&copy.file),
+                            _copy: Some(copy),
+                        }
+                    }
+                };
                 let name = path.name().unwrap_or_default().to_vec();
-                index_cached(format, cache, cache_dir, room, password, name).await?
+                index_whole(format, whole, cache_dir, room, password, name).await?
             }
         };
         Ok(ArchiveProvider {
@@ -733,6 +787,18 @@ async fn read_block(handle: &dyn ReadHandle, offset: u64, want: usize) -> Result
     Ok(data)
 }
 
+async fn unlock_remote(handle: Arc<dyn ReadHandle>, head: Vec<u8>, password: Option<Password>) -> Result<()> {
+    let Some(size) = handle.size() else {
+        return Ok(());
+    };
+    let src = BlockSource::new(handle, tokio::runtime::Handle::current(), size, Some(head));
+    tokio::task::spawn_blocking(move || {
+        sevenz::unlock(src.reader(), password.as_ref(), tarfmt::MAX_ENTRIES).map(drop)
+    })
+    .await
+    .map_err(join_err)?
+}
+
 async fn index_ranged(
     format: ArchiveFormat,
     src: Arc<BlockSource>,
@@ -761,7 +827,7 @@ async fn index_ranged(
         password,
         index: Index::build(raw),
         blocks: Some(src),
-        cache: None,
+        whole: None,
         cache_dir,
         room,
         spill: Mutex::new(None),
@@ -771,7 +837,7 @@ async fn index_ranged(
 
 fn index_file(
     format: ArchiveFormat,
-    file: File,
+    file: impl Read + Seek + Send,
     name: &[u8],
     password: Option<Password>,
     stop: Arc<AtomicBool>,
@@ -804,29 +870,27 @@ impl Drop for StopOnDrop {
     }
 }
 
-async fn index_cached(
+async fn index_whole(
     format: ArchiveFormat,
-    cache: CacheFile,
+    whole: Whole,
     cache_dir: PathBuf,
     room: Room,
     password: Option<Password>,
     name: Vec<u8>,
 ) -> Result<Inner> {
-    let path = cache.path.clone();
+    let file = whole.reader();
     let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
     let flag = Arc::clone(&stop.0);
-    let (raw, password) = tokio::task::spawn_blocking(move || -> Result<_> {
-        let file = File::open(&path)?;
-        index_file(format, file, &name, password, flag)
-    })
-    .await
-    .map_err(join_err)??;
+    let (raw, password) =
+        tokio::task::spawn_blocking(move || -> Result<_> { index_file(format, file, &name, password, flag) })
+            .await
+            .map_err(join_err)??;
     Ok(Inner {
         format,
         password,
         index: Index::build(raw),
         blocks: None,
-        cache: Some(cache),
+        whole: Some(whole),
         cache_dir,
         room,
         spill: Mutex::new(None),

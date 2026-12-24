@@ -1181,6 +1181,74 @@ async fn reading_every_entry_of_a_packed_tar_unpacks_it_about_once() {
     );
 }
 
+fn full_disk() -> Room {
+    Room::new(
+        0,
+        Arc::new(|_| {
+            Ok(crate::sys::VfsInfo {
+                free: 0,
+                total: 1 << 40,
+                used: 0,
+                read_only: false,
+                name_max: 255,
+            })
+        }),
+    )
+}
+
+#[tokio::test]
+async fn an_archive_on_the_phone_opens_in_place_without_a_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cache = tmp.path().join("cache");
+    let gz = compressed(Compression::Gzip, &tar_bytes(&[("a.txt", b"alpha")]));
+    for (name, data) in [("a.tar.gz", gz), ("a.7z", sevenz_bytes(&[("a.txt", b"alpha")]))] {
+        std::fs::write(tmp.path().join(name), data).unwrap();
+        let phone = Arc::new(crate::provider::local::LocalProvider::new(
+            tmp.path().to_path_buf(),
+        ));
+        let p = ArchiveProvider::open(phone, vp(name), cache.clone(), full_disk(), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            names(&list_all(&p, &VPath::root(), Lane::Bulk).await.unwrap()),
+            ["a.txt"]
+        );
+        assert!(!cache.exists(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_locked_7z_on_a_server_asks_for_its_password_before_it_is_fetched() {
+    let tmp = tempfile::tempdir().unwrap();
+    for hidden_names in [false, true] {
+        let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+        w.set_content_methods(vec![
+            sevenz_rust2::encoder_options::AesEncoderOptions::new("pw".into()).into(),
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into(),
+        ]);
+        w.set_encrypt_header(hidden_names);
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("a.txt"), Some(&b"alpha"[..]))
+            .unwrap();
+        let server = MemoryProvider::default();
+        server.add_file("locked.7z", &w.finish().unwrap().into_inner(), 0);
+        let server: Arc<dyn Provider> = Arc::new(server);
+        let open = |password: Option<&str>| {
+            let password = password.and_then(Password::new);
+            let cache = tmp.path().to_path_buf();
+            let opening =
+                ArchiveProvider::open(server.clone(), vp("locked.7z"), cache, full_disk(), password);
+            async move { opening.await.err().map(|e| e.kind) }
+        };
+        assert_eq!(open(None).await, Some(ErrorKind::PasswordRequired));
+        assert_eq!(open(Some("no")).await, Some(ErrorKind::WrongPassword));
+        assert_eq!(
+            open(Some("pw")).await,
+            Some(ErrorKind::NoSpace),
+            "fetched only once unlocked"
+        );
+    }
+}
+
 #[tokio::test]
 async fn folders_list_in_the_order_the_archive_stores_their_data() {
     let tmp = tempfile::tempdir().unwrap();

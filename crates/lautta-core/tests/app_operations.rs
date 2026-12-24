@@ -1480,10 +1480,10 @@ fn archive_copies(h: &Home) -> usize {
 #[tokio::test]
 async fn an_idle_compressed_archive_releases_its_cache_copy() {
     let h = home().await;
-    write(&h.root.join("Documents/notes.txt.gz"), &gz(b"some notes"));
+    nas(&h).add_file("notes.txt.gz", &gz(b"some notes"), 0);
     let (id, hold) = h
         .core
-        .open_archive(&uri("lautta://user-documents/notes.txt.gz"), None)
+        .open_archive(&uri("lautta://nas/notes.txt.gz"), None)
         .await
         .unwrap();
     assert_eq!(archive_copies(&h), 1, "opened through a cache copy");
@@ -1495,12 +1495,12 @@ async fn an_idle_compressed_archive_releases_its_cache_copy() {
 #[tokio::test]
 async fn clear_cache_keeps_the_copy_of_an_archive_still_open() {
     let h = home().await;
-    write(&h.root.join("Documents/notes.txt.gz"), &gz(b"notes"));
+    nas(&h).add_file("notes.txt.gz", &gz(b"notes"), 0);
     let stale = h.core.paths.cache_dir().join("archives/archive-1-1");
     write(&stale, &[0u8; 7]);
     let (id, hold) = h
         .core
-        .open_archive(&uri("lautta://user-documents/notes.txt.gz"), None)
+        .open_archive(&uri("lautta://nas/notes.txt.gz"), None)
         .await
         .unwrap();
     assert_eq!(archive_copies(&h), 1, "the stale copy is swept on open");
@@ -1655,22 +1655,23 @@ async fn a_failed_transfer_that_cannot_be_retried_leaves_its_archive_closed() {
 #[tokio::test]
 async fn reopening_a_held_archive_that_changed_shows_its_new_contents() {
     let h = home().await;
-    let path = h.root.join("Documents/notes.txt.gz");
-    let archive = uri("lautta://user-documents/notes.txt.gz");
-    write(&path, &gz(b"old"));
+    let server = nas(&h);
+    let archive = uri("lautta://nas/notes.txt.gz");
+    server.add_file("notes.txt.gz", &gz(b"old"), 0);
     let (id, first) = h.core.open_archive(&archive, None).await.unwrap();
     let opened = Arc::as_ptr(&h.core.provider(&id).unwrap()).cast::<()>();
     let (_, unchanged) = h.core.open_archive(&archive, None).await.unwrap();
     let reused = Arc::as_ptr(&h.core.provider(&id).unwrap()).cast::<()>();
     assert_eq!(reused, opened, "an unchanged archive is not opened twice");
     assert_eq!(archive_copies(&h), 1);
-    write(&path, &gz(b"the new text"));
+    server.add_file("notes.txt.gz", &gz(b"the new text"), 1000);
     let (again, second) = h.core.open_archive(&archive, None).await.unwrap();
     assert_eq!(again, id);
     let inner = Uri::root(id.clone()).join(b"notes.txt").unwrap();
     assert_eq!(h.core.stat(&inner).await.unwrap().size, Some(12));
     assert_eq!(archive_copies(&h), 1, "the old copy goes with the old contents");
-    std::fs::remove_file(&path).unwrap();
+    use lautta_core::provider::Provider;
+    server.remove_file(&archive.path).await.unwrap();
     let gone = h.core.open_archive(&archive, None).await.err().map(|e| e.kind);
     assert_eq!(gone, Some(ErrorKind::NotFound));
     drop((first, unchanged, second));
