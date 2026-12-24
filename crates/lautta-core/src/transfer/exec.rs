@@ -411,7 +411,10 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
             .rename(&plan.src.path, &plan.dst.path, rename_mode(mode))
             .await
         {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                keep_replaced_mode(env, plan, &src_entry, mode).await;
+                return Ok(());
+            }
             Err(e) if rename_unavailable(env, plan, rename_mode(mode), &e).await => commit(env, false)?,
             Err(e) => return Err(e),
         }
@@ -444,6 +447,19 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
         remove_moved_source(env, job).await?;
     }
     Ok(())
+}
+
+async fn keep_replaced_mode(env: &ItemEnv, plan: &PlanItem, src: &Entry, mode: WriteMode) {
+    let Some(wanted) = wanted_mode(env, src, mode).filter(|m| src.mode != Some(*m)) else {
+        return;
+    };
+    let changes = AttributeChanges {
+        mode: Some(wanted),
+        modified: None,
+    };
+    if let Err(e) = env.dst.set_attributes(&plan.dst.path, changes).await {
+        log::warn!("could not keep the permissions of the replaced file: {e}");
+    }
 }
 
 fn fits_the_drive(caps: &Capabilities, size: Option<u64>) -> Result<()> {
@@ -2816,6 +2832,33 @@ mod tests {
                 Some(mode),
                 "server {server}, keep permissions {preserve}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_replaced_by_a_move_in_its_place_keeps_its_permissions() {
+        for (preserve, fails, mode) in [(false, false, 0o600), (true, false, 0o644), (false, true, 0o644)] {
+            let files = MemoryProvider::default();
+            for (name, data, mode) in [("new", b"new", 0o644), ("f", b"old", 0o600)] {
+                files.add_file(name, data, 1);
+                let changes = AttributeChanges {
+                    mode: Some(mode),
+                    modified: None,
+                };
+                files.set_attributes(&vp(name), changes).await.unwrap();
+            }
+            if fails {
+                files.fail_next("set_attributes", "f", Error::kind(ErrorKind::ConnectionLost));
+            }
+            let mut e = env(&files, &files, true, OperationKind::Move);
+            e.options.preserve_mode = preserve;
+            let mut it = item("new", "f", Kind::File, 3);
+            it.resolution = Some(ConflictChoice::Replace);
+            assert_eq!(run_item(&e, &job(it)).await.unwrap(), Outcome::Done);
+            assert_eq!(files.read_file("f").unwrap(), b"new");
+            assert!(!files.exists("new"));
+            let now = files.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
+            assert_eq!(now.mode, Some(mode), "keep permissions {preserve}, fails {fails}");
         }
     }
 
