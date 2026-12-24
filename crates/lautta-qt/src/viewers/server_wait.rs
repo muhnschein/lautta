@@ -70,3 +70,24 @@ impl Drop for ServerWait {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::own_process;
+    use crate::wait::eventually_blocking;
+    use lautta_core::paths::AppPaths;
+
+    #[test]
+    fn a_photo_that_is_gone_no_longer_watches_its_server() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        crate::runtime::init(AppPaths::new(home.path())).unwrap();
+        let mut wait = ServerWait::default();
+        wait.set_uri("lautta://nv-a/a.jpg".into());
+        let watch = wait.watch.clone().unwrap();
+        assert!(!watch.is_finished());
+        drop(wait);
+        eventually_blocking("the watch ends", || watch.is_finished());
+    }
+}
