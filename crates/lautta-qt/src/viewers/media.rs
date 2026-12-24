@@ -14,7 +14,7 @@ use qmetaobject::{qml_register_type, QPointer};
 use std::mem::ManuallyDrop;
 use std::os::raw::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub fn register() {
@@ -232,9 +232,34 @@ async fn playable(file: Arc<dyn ReadHandle>) -> Result<Option<Arc<ReadAhead>>> {
     Ok(Some(Arc::new(ReadAhead::new(file)?)))
 }
 
+struct Answer {
+    offset: u64,
+    want: usize,
+    data: Vec<u8>,
+}
+
 struct MediaRead {
     reader: Arc<ReadAhead>,
     asked: AtomicU64,
+    answer: Mutex<Option<Answer>>,
+}
+
+impl MediaRead {
+    fn keep(&self, answer: Option<Answer>) -> Option<Answer> {
+        let mut kept = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut kept, answer)
+    }
+
+    fn data(&self, offset: u64, want: usize) -> Option<Vec<u8>> {
+        self.keep(None)
+            .filter(|a| a.offset == offset && a.want >= want)
+            .map(|a| a.data)
+            .or_else(|| self.reader.cached(offset, want))
+    }
+
+    fn waits_for(&self) -> Option<u64> {
+        Some(self.asked.load(Ordering::Relaxed)).filter(|off| *off != NOT_ASKED)
+    }
 }
 
 const NOT_ASKED: u64 = u64::MAX;
@@ -243,6 +268,7 @@ fn reader_ptr(r: Arc<ReadAhead>) -> *mut c_void {
     Arc::into_raw(Arc::new(MediaRead {
         reader: r,
         asked: AtomicU64::new(NOT_ASKED),
+        answer: Mutex::default(),
     })) as *mut c_void
 }
 
@@ -250,8 +276,8 @@ fn release_reader(ctx: *mut c_void) {
     drop(unsafe { Arc::from_raw(ctx as *const MediaRead) });
 }
 
-fn reader_of<'a>(ctx: *mut c_void) -> &'a ReadAhead {
-    &unsafe { &*(ctx as *const MediaRead) }.reader
+fn read_of<'a>(ctx: *mut c_void) -> &'a MediaRead {
+    unsafe { &*(ctx as *const MediaRead) }
 }
 
 fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want: i64) -> i64 {
@@ -263,7 +289,7 @@ fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want
         log::debug!("media read failed: {e}");
         return -1;
     }
-    if let Some(data) = read.reader.cached(off, want) {
+    if let Some(data) = read.data(off, want) {
         let n = data.len().min(want);
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), buf, n) };
         return i64::try_from(n).unwrap_or(-1);
@@ -274,22 +300,24 @@ fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want
     let reader = Arc::clone(&read.reader);
     let read = Arc::downgrade(&read);
     let device = device as usize;
-    spawn_then(
-        async move { !reader.read(off, want).await.is_ok_and(|data| data.is_empty()) },
-        move |answered| {
-            let Some(read) = read.upgrade() else {
-                return;
-            };
-            let _ = read
-                .asked
-                .compare_exchange(off, NOT_ASKED, Ordering::Relaxed, Ordering::Relaxed);
-            if !answered {
-                return;
-            }
-            let device = device as *mut c_void;
-            cpp!(unsafe [device as "LauttaMediaDevice*"] { emit device->readyRead(); });
-        },
-    );
+    spawn_then(async move { reader.read(off, want).await.ok() }, move |data| {
+        let Some(read) = read.upgrade() else {
+            return;
+        };
+        let _ = read
+            .asked
+            .compare_exchange(off, NOT_ASKED, Ordering::Relaxed, Ordering::Relaxed);
+        if data.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
+        read.keep(data.map(|data| Answer {
+            offset: off,
+            want,
+            data,
+        }));
+        let device = device as *mut c_void;
+        cpp!(unsafe [device as "LauttaMediaDevice*"] { emit device->readyRead(); });
+    });
     0
 }
 
@@ -338,6 +366,14 @@ const BUFFERING: i32 = 5;
 
 fn stuck_at_start(state: &str, position: i64, duration: i64, status: i32) -> bool {
     state == "playing" && position <= 0 && duration <= 0 && !matches!(status, STALLED | BUFFERING)
+}
+
+fn stuck_polls(before: u32, stuck: bool, same_read: bool) -> u32 {
+    match (stuck, same_read) {
+        (false, _) => 0,
+        (true, true) => before,
+        (true, false) => before + 1,
+    }
 }
 
 fn gives_up_after(polls: u32) -> bool {
@@ -400,6 +436,7 @@ pub struct MediaSource {
     seek_once_playing: Option<i64>,
     player_position: i64,
     stuck_polls: u32,
+    waited_for: Option<u64>,
     polling: bool,
     polls_left: u32,
     generation: u64,
@@ -511,7 +548,10 @@ impl MediaSource {
         self.state = qstr(state);
         self.playing = state == "playing";
         let stuck = self.opened && stuck_at_start(state, self.player_position, duration as i64, status);
-        self.stuck_polls = if stuck { self.stuck_polls + 1 } else { 0 };
+        let waits_for = self.current_read().and_then(MediaRead::waits_for);
+        let same_read = waits_for.is_some() && waits_for == self.waited_for;
+        self.waited_for = waits_for;
+        self.stuck_polls = stuck_polls(self.stuck_polls, stuck, same_read);
         if let Some(e) = self.opened.then(|| self.read_failure()).flatten() {
             changed |= self.read_failed(&e);
         } else if code != 0 && self.opened {
@@ -563,7 +603,7 @@ impl MediaSource {
         true
     }
 
-    fn read_failure(&self) -> Option<Error> {
+    fn current_read(&self) -> Option<&MediaRead> {
         let m = self.player_ptr();
         if m.is_null() {
             return None;
@@ -574,7 +614,11 @@ impl MediaSource {
         if ctx.is_null() {
             return None;
         }
-        reader_of(ctx).failure()
+        Some(read_of(ctx))
+    }
+
+    fn read_failure(&self) -> Option<Error> {
+        self.current_read()?.reader.failure()
     }
 
     fn read_failed(&mut self, e: &Error) -> bool {
@@ -1222,6 +1266,109 @@ mod tests {
         let (got, data) = read_at(device, 0, 100);
         assert_eq!((got, data[99]), (100, 99));
         free_device(device);
+    }
+
+    fn pattern(from: u64, len: usize) -> Vec<u8> {
+        (from..).take(len).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[test]
+    fn a_read_longer_than_the_cache_holds_is_answered_whole_the_second_time() {
+        own_process!();
+        let size = 16u64 << 20;
+        let file = Paced::new(size, size);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let device = new_device(ctx, size as i64);
+        let index = 9usize << 20;
+        assert_eq!(read_at(device, 40, index).0, 0);
+        assert!(wait_ready(device, 1));
+        let after = 40 + index as u64;
+        assert!(
+            file.wait_asked(|a| a.contains(&(after + (512 << 10)))),
+            "the fetch goes on behind it"
+        );
+        let (got, data) = read_at(device, 40, index);
+        assert_eq!(got, index as i64);
+        assert!(data == pattern(40, index), "the bytes asked for");
+        assert_eq!(
+            file.asked.lock().unwrap().iter().filter(|at| **at == 40).count(),
+            1,
+            "read once"
+        );
+        free_device(device);
+    }
+
+    #[test]
+    fn an_answer_is_kept_for_its_own_read_only_and_given_once() {
+        own_process!();
+        let file = Paced::new(1000, 1000);
+        let read = MediaRead {
+            reader: Arc::new(ReadAhead::new(file).unwrap()),
+            asked: AtomicU64::new(NOT_ASKED),
+            answer: Mutex::default(),
+        };
+        let keep = || {
+            read.keep(Some(Answer {
+                offset: 10,
+                want: 100,
+                data: vec![7; 100],
+            }));
+        };
+        keep();
+        assert_eq!(read.data(10, 100).map(|d| d.len()), Some(100));
+        assert_eq!(read.data(10, 100), None, "given once");
+        keep();
+        assert_eq!(read.data(10, 101), None, "more than was asked for");
+        keep();
+        assert_eq!(read.data(11, 100), None, "another place");
+        assert_eq!(read.data(10, 100), None, "dropped once the player went elsewhere");
+    }
+
+    #[test]
+    fn a_read_over_an_early_end_gives_what_there_is() {
+        own_process!();
+        let file = Paced::new(1000, 500);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(file).unwrap()));
+        let device = new_device(ctx, 1000);
+        assert_eq!(read_at(device, 400, 300).0, 0);
+        assert!(wait_ready(device, 1));
+        assert_eq!(read_at(device, 400, 300), (100, pattern(400, 100)));
+        free_device(device);
+    }
+
+    #[test]
+    fn a_player_waiting_for_one_long_read_is_given_up_only_once_the_answer_is_in() {
+        own_process!();
+        app();
+        let file = Paced::gated(1000, 1000, 0);
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.attach(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let m = source.player_ptr();
+        let device = cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "LauttaMediaDevice*" {
+            return m->device;
+        });
+        count_ready(device);
+        assert_eq!(read_at(device, 0, 100).0, 0);
+        for _ in 0..200 {
+            source.apply_poll(&reading(1, 0, 0, 0, 0));
+        }
+        assert_eq!(source.errorKind.to_string(), "", "the file is still coming");
+        file.gate.add_permits(tokio::sync::Semaphore::MAX_PERMITS);
+        assert!(wait_ready(device, 1));
+        for _ in 0..40 {
+            source.apply_poll(&reading(1, 0, 0, 0, 0));
+        }
+        assert_eq!(source.errorKind.to_string(), "NotPlayable");
+    }
+
+    #[test]
+    fn a_player_that_keeps_asking_for_other_parts_is_still_given_up() {
+        own_process!();
+        assert_eq!(stuck_polls(3, true, false), 4, "another read, or none");
+        assert_eq!(stuck_polls(3, true, true), 3, "the same read as before");
+        assert_eq!(stuck_polls(3, false, true), 0);
+        assert_eq!(stuck_polls(3, false, false), 0);
     }
 
     #[test]

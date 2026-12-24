@@ -23,7 +23,10 @@ FullscreenContentPage {
     readonly property var slideshow: viewLoader.item
     readonly property string currentUri: slideshow && slideshow.currentItem ? slideshow.currentItem.itemUri : uri
     readonly property int total: inFolder ? images.count : 1
-    property int keepIndex: -1
+    property string placeUri
+    property int placeIndex
+    property string renamedTo
+    property real deletion: -1
 
     function sourceFor(imageUri) {
         return slideshow.sourceOf(imageUri)
@@ -32,7 +35,6 @@ FullscreenContentPage {
     function remove() {
         var target = page.currentUri
         var deleteIt = function () {
-            keepIndex = slideshow.currentIndex
             Operations.remove(JSON.stringify([target]))
         }
         if (Operations.deletesPermanently(JSON.stringify([target]))) {
@@ -43,11 +45,7 @@ FullscreenContentPage {
                 props.acceptDestinationAction = PageStackAction.Pop
             }
             var dialog = pageStack.push(Qt.resolvedUrl("../dialogs/DeleteDialog.qml"), props)
-            dialog.accepted.connect(function () {
-                deleteIt()
-                if (page.total > 1)
-                    reloadTimer.restart()
-            })
+            dialog.accepted.connect(deleteIt)
             return
         }
         //% "Moving to trash"
@@ -55,8 +53,6 @@ FullscreenContentPage {
             deleteIt()
             if (page.total <= 1)
                 pageStack.pop()
-            else
-                reloadTimer.restart()
         }, App.setting("remorse_seconds") * 1000)
     }
 
@@ -93,9 +89,18 @@ FullscreenContentPage {
         notice.show()
     }
 
+    function rememberPlace() {
+        placeUri = renamedTo || currentUri
+        placeIndex = slideshow.currentIndex
+        renamedTo = ""
+    }
+
     function place() {
-        if (page.inFolder && page.keepIndex < 0)
-            slideshow.currentIndex = images.indexOf(page.uri)
+        if (!inFolder || placeUri === "")
+            return
+        var at = images.indexOf(placeUri)
+        slideshow.currentIndex = at >= 0 ? at : Math.min(placeIndex, images.count - 1)
+        placeUri = ""
     }
 
     allowedOrientations: Orientation.All
@@ -108,6 +113,7 @@ FullscreenContentPage {
 
         onRenamed: {
             page.uri = newUri
+            page.renamedTo = newUri
             images.reload()
         }
         onRenameFailed: page.say(kind, pendingName)
@@ -121,15 +127,17 @@ FullscreenContentPage {
         onFailed: page.say(kind, App.nameOf(uri))
     }
 
-    Timer {
-        id: reloadTimer
-        interval: 800
-        onTriggered: images.reload()
+    Connections {
+        target: Operations
+        onRemoved: {
+            page.deletion = transferId
+            images.reload()
+        }
     }
 
     Connections {
-        target: Operations
-        onRemoved: images.reload()
+        target: Transfers
+        onFinished: if (id === page.deletion) images.reload()
     }
 
     onCurrentUriChanged: tools.noteViewed(currentUri)
@@ -166,17 +174,14 @@ FullscreenContentPage {
     GalleryListModel {
         id: images
         folderUri: page.folderUri
+        held: page.slideshow !== null && page.slideshow.moving
+        onModelAboutToBeReset: page.rememberPlace()
         onLoadingChanged: {
             if (loading)
                 return
             if (indexOf(page.uri) >= 0)
                 page.listed = true
-            if (page.keepIndex >= 0) {
-                slideshow.currentIndex = Math.min(page.keepIndex, Math.max(0, count - 1))
-                page.keepIndex = -1
-            } else {
-                page.place()
-            }
+            page.place()
         }
     }
 
