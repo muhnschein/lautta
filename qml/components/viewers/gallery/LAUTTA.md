@@ -45,6 +45,8 @@ They are copied, not imported: `Sailfish.Gallery`, `com.jolla.gallery` and
 - While a server is out of reach the photo says so in the connection's own
   words (`ServerWait`, `../../ErrorText.js`), over the dimmed placeholder,
   and loads by itself once the server is back.
+- SVGs are drawn at the screen's size, and at the zoomed photo's when zoomed
+  in, on light grey: black shapes show on the black page.
 - Neighbours load only once the current image has, so it gets the cores
   first.
 - The overlay's buttons are lautta's actions, signalled to the page
