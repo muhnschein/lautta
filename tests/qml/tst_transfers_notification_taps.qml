@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components"
 import "../../qml/components/DeleteText.js" as DeleteText
+import "../../qml/components/ErrorText.js" as ErrorText
 import "wait.js" as Wait
 
 ApplicationWindow {
@@ -150,7 +151,7 @@ ApplicationWindow {
         return !pageStack.busy && pageStack.currentPage.objectName === name
     }
 
-    function keptDelete(name) {
+    function askingCopy(name) {
         var source = "lautta://user-documents/" + name
         if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), source)
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/line.md"), "lautta://user-downloads/" + name),
@@ -163,18 +164,62 @@ ApplicationWindow {
             return !pageStack.busy && test.transferId > 0 && pageStack.currentPage.transferId === test.transferId
         }, "the copy to ask about " + name))
             return 0
-        var copy = test.transferId
         pageStack.currentPage.reject()
         waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
-        Operations.removeForGood(JSON.stringify([source]))
-        if (!waitFor(function () { return test.transferId !== copy && stateOf(test.transferId) === "waiting" },
-                     "the delete to wait for the copy"))
-            return 0
-        Transfers.cancel(copy)
-        waitFor(function () { return stateOf(test.transferId) === "failed" }, "the delete to keep " + name)
-        expect(Transfers.keptFiles(test.transferId) === JSON.stringify([source]),
-               "the file is kept: " + Transfers.keptFiles(test.transferId))
         return test.transferId
+    }
+
+    function waitingDelete(names) {
+        test.transferId = 0
+        Operations.removeForGood(JSON.stringify(names.map(function (n) { return "lautta://user-documents/" + n })))
+        waitFor(function () { return test.transferId > 0 && stateOf(test.transferId) === "waiting" },
+                "the delete to wait for the copy")
+        return test.transferId
+    }
+
+    function keptDelete(name) {
+        var copy = askingCopy(name)
+        if (copy === 0)
+            return 0
+        var id = waitingDelete([name])
+        Transfers.cancel(copy)
+        waitFor(function () { return stateOf(id) === "failed" }, "the delete to keep " + name)
+        expect(Transfers.keptFiles(id) === JSON.stringify(["lautta://user-documents/" + name]),
+               "the file is kept: " + Transfers.keptFiles(id))
+        return id
+    }
+
+    function retryLabel(details) {
+        return find(details, function (x) { return x.text === qsTrId("lautta-xfr-item-retry") && x.visible && x.height > 0 })
+    }
+
+    function retryInPulley(details) {
+        var menu = find(details, function (x) { return x._isPullDownMenu === true })
+        menu.active = true
+        var shown = menuItem(details, "lautta-xfr-menu-retry").visible
+        menu.active = false
+        return shown
+    }
+
+    function checkACancelledDeleteOffersNoRetry() {
+        var depth = pageStack.depth
+        var first = askingCopy("tap-first.md")
+        var second = askingCopy("tap-second.md")
+        var id = waitingDelete(["tap-first.md", "tap-second.md"])
+        Transfers.cancel(first)
+        waitFor(function () { return JSON.parse(Transfers.summaryJson(id)).itemsFailed === 1 }, "one file to be kept")
+        Transfers.cancel(id)
+        waitFor(function () { return stateOf(id) === "canceled" }, "the delete to be cancelled")
+        Transfers.cancel(second)
+        tap("details", id)
+        waitFor(function () { return onTop("transferDetailsPage") }, "the details of the cancelled delete")
+        var details = pageStack.currentPage
+        waitFor(function () {
+            return find(details, function (x) { return x.text === ErrorText.message("NotCopied", {}) && x.visible }) !== null
+        }, "the kept file in the details")
+        expect(retryLabel(details) === null, "no Retry below a file of a cancelled delete")
+        expect(!retryInPulley(details), "no Retry in the pulley of a cancelled delete")
+        backToStart(depth)
     }
 
     function checkAsksBeforeDeleting(id, retry, what) {
@@ -217,9 +262,10 @@ ApplicationWindow {
         var details = pageStack.currentPage
         var label
         waitFor(function () {
-            label = find(details, function (x) { return x.text === qsTrId("lautta-xfr-item-retry") && x.visible && x.height > 0 })
+            label = retryLabel(details)
             return label !== null
         }, "Retry below the kept file")
+        expect(retryInPulley(details), "Retry in the pulley of a failed delete")
         checkAsksBeforeDeleting(id, function () { label.children[0].clicked(null) }, "Retry below the file")
         checkAsksBeforeDeleting(id, function () { menuItem(details, "lautta-xfr-menu-retry").clicked() }, "Retry in the pulley")
         backToStart(depth)
@@ -270,6 +316,7 @@ ApplicationWindow {
         checkConflictTap()
         checkRetryTap()
         checkTapsOnADeleteThatKeptAFile()
+        checkACancelledDeleteOffersNoRetry()
         checkTapOnAForgottenTask()
         reachedEnd = true
     }

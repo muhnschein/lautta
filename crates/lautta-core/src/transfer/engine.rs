@@ -309,7 +309,7 @@ fn deletes_for_good(t: &Transfer) -> bool {
 }
 
 fn lets_copies_go_first(t: &Transfer) -> bool {
-    deletes_for_good(t) || t.kind == OperationKind::Move
+    deletes_for_good(t) || (t.kind == OperationKind::Move && t.options.restore.is_none())
 }
 
 fn waits_for_a_copy(st: &State, live: &Live) -> bool {
@@ -335,31 +335,21 @@ fn waits_for_a_copy(st: &State, live: &Live) -> bool {
         .any(|i| !i.state.is_settled() && files.touch(&i.plan.src))
 }
 
-struct Copied<'a> {
-    whole: HashSet<&'a Uri>,
-    packed: Files<'a>,
-    left_out: Files<'a>,
-}
-
-impl<'a> Copied<'a> {
-    fn by(t: &'a Transfer) -> Copied<'a> {
-        let on_its_way = !t.state.is_finished();
-        let (whole, left_out): (Vec<&TransferItem>, Vec<&TransferItem>) = t
-            .items
-            .iter()
-            .partition(|i| i.state == ItemState::Done || (on_its_way && !i.state.is_settled()));
-        let all = left_out.is_empty() && !whole.is_empty();
-        let sources = t.options.packing.iter().flat_map(|p| &p.sources);
-        Copied {
-            whole: whole.into_iter().map(|i| &i.plan.src).collect(),
-            packed: Files::of(sources.filter(|_| all)),
-            left_out: Files::of(left_out.into_iter().map(|i| &i.plan.src)),
-        }
-    }
-
-    fn holds(&self, uri: &Uri) -> bool {
-        (self.whole.contains(uri) || self.packed.hold(uri)) && !self.left_out.touch(uri)
-    }
+fn on_their_way(st: &State) -> Files<'_> {
+    let copies = st
+        .live
+        .values()
+        .map(|l| &l.t)
+        .filter(|t| matches!(t.kind, OperationKind::Copy | OperationKind::Compress))
+        .filter(|t| !t.state.is_finished());
+    Files::of(copies.flat_map(|t| {
+        let files = t.items.iter().filter(|i| i.plan.kind != Kind::Dir);
+        let packed = t.options.packing.iter().flat_map(|p| &p.sources);
+        files
+            .filter(|i| !i.state.is_settled())
+            .map(|i| &i.plan.src)
+            .chain(packed)
+    }))
 }
 
 fn was_not_copied(item: &TransferItem) -> bool {
@@ -373,17 +363,11 @@ fn kept(st: &State, live: &Live, agreed: &[Uri]) -> HashSet<u32> {
         return HashSet::new();
     }
     let agreed: HashSet<&Uri> = agreed.iter().collect();
-    let copies: Vec<Copied<'_>> = st
-        .live
-        .values()
-        .filter(|l| !matches!(l.t.kind, OperationKind::Delete | OperationKind::Move))
-        .filter(|l| !l.t.state.is_finished() || l.t.finished_ms >= live.t.finished_ms)
-        .map(|l| Copied::by(&l.t))
-        .collect();
+    let on_their_way = on_their_way(st);
     let only_here = Files::of(
         asked_for
             .map(|i| &i.plan.src)
-            .filter(|src| !agreed.contains(src) && !copies.iter().any(|c| c.holds(src))),
+            .filter(|src| !agreed.contains(src) && !on_their_way.hold(src)),
     );
     let failed = live.t.items.iter().filter(|i| i.state == ItemState::Failed);
     failed

@@ -2025,7 +2025,7 @@ async fn a_retried_delete_removes_what_was_never_copied_only_when_told_so() {
 }
 
 #[tokio::test]
-async fn a_retried_delete_asks_nothing_about_files_copied_since_or_on_their_way() {
+async fn a_retried_delete_asks_nothing_about_files_a_copy_still_brings() {
     let r = rig_with_photos();
     let names = ["p/1", "p/2", "p/3"];
     let (_, delete) = a_delete_that_kept(
@@ -2034,90 +2034,102 @@ async fn a_retried_delete_asks_nothing_about_files_copied_since_or_on_their_way(
         deleting(REMOTE, &names),
     )
     .await;
-    r.local.add_file("q/3", b"old", 1);
-    let since = begin(&r, photos(REMOTE, LOCAL, &["1", "3"])).await;
-    in_state(&r.engine, since, TransferState::Waiting(WaitReason::Question)).await;
-    r.engine.answer(since, 1, ConflictChoice::Skip, false).unwrap();
-    settled(&r.engine, since).await;
-    assert_eq!(
-        r.engine.kept_files(delete),
-        on_nas(&["p/2", "p/3"]),
-        "the third was skipped"
-    );
+    let hold = r.remote.hold_next("stat", "p/2");
+    let on_its_way = begin(&r, photos(REMOTE, REMOTE, &["2"])).await;
+    reached(hold.reached).await;
+    assert_eq!(r.engine.kept_files(delete), on_nas(&["p/1", "p/3"]));
+    r.engine.retry_failed(delete).unwrap();
+    assert_eq!(state(&r, delete), COPYING);
+    r.engine.cancel(on_its_way).unwrap();
+    assert_eq!(settled(&r.engine, delete).await.items_failed, 3);
+    assert_eq!(r.engine.kept_files(delete), on_nas(&names));
 
     let hold = r.remote.hold_next("stat", "p/2");
     let on_its_way = begin(&r, photos(REMOTE, REMOTE, &["2"])).await;
     reached(hold.reached).await;
-    assert_eq!(r.engine.kept_files(delete), on_nas(&["p/3"]));
     r.engine.retry_failed(delete).unwrap();
-    assert_eq!(state(&r, delete), COPYING);
-    r.engine.cancel(on_its_way).unwrap();
-    let s = settled(&r.engine, delete).await;
-    assert_eq!((s.items_done, s.items_failed), (1, 2), "{s:?}");
-    assert_eq!(names.map(|n| r.remote.exists(n)), [false, true, true]);
-    assert_eq!(r.engine.kept_files(delete), on_nas(&["p/2", "p/3"]));
+    hold.release.send(()).unwrap();
+    assert_eq!(
+        settled(&r.engine, on_its_way).await.state,
+        TransferState::Completed
+    );
+    assert_eq!(settled(&r.engine, delete).await.items_failed, 2);
+    assert_eq!(names.map(|n| r.remote.exists(n)), [true, false, true]);
 }
 
 #[tokio::test]
-async fn a_copy_from_before_the_delete_does_not_count_as_copied_since() {
-    let r = rig_with_photos();
-    let before = begin(&r, photos(REMOTE, REMOTE, &["1"])).await;
-    settled(&r.engine, before).await;
-    r.clock.advance(5);
-    let (_, delete) = a_delete_that_kept(&r, photos(REMOTE, LOCAL, &["1"]), deleting(REMOTE, &["p/1"])).await;
-    assert_eq!(r.engine.kept_files(delete), on_nas(&["p/1"]));
-}
-
-#[tokio::test]
-async fn a_file_moved_away_and_back_does_not_count_as_copied() {
+async fn a_finished_copy_never_answers_for_a_kept_file() {
     let r = rig_with_photos();
     let one = photos(REMOTE, LOCAL, &["1"]);
-    let (_, delete) = a_delete_that_kept(&r, one, deleting(REMOTE, &["p/1"])).await;
-    let away = item(REMOTE, "p/1", REMOTE, "q/away", Kind::File, 1);
-    let back = item(REMOTE, "q/away", REMOTE, "p/1", Kind::File, 1);
-    for step in [away, back] {
-        let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![step])).await;
-        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
-    }
+    let (_, delete) = a_delete_that_kept(&r, one.clone(), deleting(REMOTE, &["p/1"])).await;
+    let copy = begin(&r, one).await;
+    assert_eq!(settled(&r.engine, copy).await.state, TransferState::Completed);
+    let gone_again = begin(&r, deleting(LOCAL, &["q/1"])).await;
+    settled(&r.engine, gone_again).await;
     assert_eq!(r.engine.kept_files(delete), on_nas(&["p/1"]));
+    let s = retried(&r, delete, &[]).await;
+    assert_eq!((s.state, s.items_failed), (TransferState::Failed, 1));
+    assert!(r.remote.exists("p/1"), "the last one stays");
 }
 
 #[tokio::test]
-async fn a_folder_is_kept_until_everything_in_it_is_copied() {
+async fn a_folder_on_its_way_is_asked_about_and_so_is_what_a_move_brings() {
     let r = rig_with_photos();
-    let whole = |names: &[&str]| {
-        let mut p = photos(REMOTE, LOCAL, names);
-        p.items.insert(0, item(REMOTE, "p", LOCAL, "q", Kind::Dir, 0));
-        p
-    };
     let mut deleted = deleting(REMOTE, &["p", "p/1"]);
     deleted.items[0].kind = Kind::Dir;
-    let (copy, delete) = a_delete_that_kept(&r, photos(REMOTE, LOCAL, &["1"]), deleted).await;
-    assert_eq!(r.engine.get(copy).unwrap().state, TransferState::Canceled);
+    let (_, delete) = a_delete_that_kept(&r, photos(REMOTE, LOCAL, &["1"]), deleted).await;
+    let hold = r.remote.hold_next("stat", "p/1");
+    let away = begin(&r, moving(LOCAL, &["1"])).await;
+    reached(hold.reached).await;
+    assert_eq!(r.engine.kept_files(delete), on_nas(&["p/1", "p"]));
+    r.engine.cancel(away).unwrap();
 
-    let one = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
-    settled(&r.engine, one).await;
-    assert_eq!(
-        r.engine.kept_files(delete),
-        on_nas(&["p"]),
-        "one file is not the folder"
+    r.engine.bridge_available(false);
+    let mut whole = photos(REMOTE, LOCAL, &["1"]);
+    whole.items.insert(0, item(REMOTE, "p", LOCAL, "q", Kind::Dir, 0));
+    begin(&r, whole).await;
+    assert_eq!(r.engine.kept_files(delete), on_nas(&["p"]));
+}
+
+struct PutsBack(MemoryProvider);
+
+#[async_trait::async_trait]
+impl Trasher for PutsBack {
+    async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+        Ok(false)
+    }
+
+    async fn restore(&self, _id: i64, _how: &TrashWatch<'_>) -> lautta_core::Result<()> {
+        self.0.add_file("p/2", b"2", 1);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_restore_does_not_wait_for_a_copy_that_needs_the_file_back() {
+    let local = MemoryProvider::default();
+    let r = rig_with(
+        Db::open_in_memory().unwrap(),
+        local.clone(),
+        MemoryProvider::default(),
+        config(),
+        Some(Arc::new(PutsBack(local))),
     );
-
-    r.remote
-        .fail_next("download_into", "p/2", Error::kind(ErrorKind::PermissionDenied));
-    let most = begin(&r, whole(&["2", "3"])).await;
-    in_state(&r.engine, most, TransferState::Waiting(WaitReason::Question)).await;
-    r.engine.answer(most, 0, ConflictChoice::Merge, false).unwrap();
-    assert_eq!(settled(&r.engine, most).await.state, TransferState::Failed);
-    assert_eq!(
-        r.engine.kept_files(delete),
-        on_nas(&["p"]),
-        "the second is missing"
-    );
-
-    r.engine.retry_failed(most).unwrap();
-    assert_eq!(settled(&r.engine, most).await.state, TransferState::Completed);
-    assert!(r.engine.kept_files(delete).is_empty());
+    r.remote.add_dir("q");
+    let hold = r.local.hold_next("stat", "p/2");
+    let copy = begin(&r, photos(LOCAL, REMOTE, &["2"])).await;
+    reached(hold.reached).await;
+    let mut back = item(LOCAL, "p/2", LOCAL, "p/2", Kind::File, 1);
+    back.keep_source = true;
+    let options = TransferOptions {
+        restore: Some(7),
+        ..TransferOptions::default()
+    };
+    let back = plan(OperationKind::Move, LOCAL, vec![back]);
+    let restore = r.engine.add(back, "", options).await.unwrap();
+    assert_eq!(settled(&r.engine, restore).await.state, TransferState::Completed);
+    hold.release.send(()).unwrap();
+    assert_eq!(settled(&r.engine, copy).await.state, TransferState::Completed);
 }
 
 #[tokio::test]
