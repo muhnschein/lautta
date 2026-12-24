@@ -65,13 +65,15 @@ Item {
     function remove(uris, listItem) {
         var action = function () {
             Operations.remove(JSON.stringify(uris))
-            results.forget(JSON.stringify(uris))
-            if (actions.selecting)
-                actions.endSelection()
         }
+        var chosen = selecting && !listItem
         if (Operations.deletesPermanently(JSON.stringify(uris))) {
             var dialog = pageStack.push(Qt.resolvedUrl("../../dialogs/DeleteDialog.qml"), { "uris": uris })
-            dialog.accepted.connect(action)
+            dialog.accepted.connect(function () {
+                action()
+                if (chosen)
+                    actions.endSelection()
+            })
             return
         }
         var timeout = App.setting("remorse_seconds") * 1000
@@ -80,6 +82,8 @@ Item {
         } else {
             settleRemorse()
             remorsePopup.execute(qsTrId("lautta-dir-trashing-many", uris.length), action, timeout)
+            if (chosen)
+                endSelection()
         }
     }
 
@@ -183,6 +187,11 @@ Item {
     Connections {
         target: actions.results
         onSelectionChanged: actions.selectionChanged()
+    }
+
+    Connections {
+        target: Operations
+        onRemoved: actions.results.forget(urisJson)
     }
 
     DirectoryModel {

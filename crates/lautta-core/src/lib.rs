@@ -11,6 +11,7 @@ pub mod app_pdf;
 pub mod app_scan;
 pub mod app_search;
 pub mod app_transfers;
+pub mod app_trash;
 pub mod app_viewers;
 pub mod db;
 pub mod entry;

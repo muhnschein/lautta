@@ -17,6 +17,7 @@ use lautta_core::locations::{LocationRegistry, LocationStatus};
 use lautta_core::ops::{Conflict, ConflictChoice, OperationKind, Plan};
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::{list_all, Lane};
+use lautta_core::app_trash::Deleted;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::{ItemState, TransferId, TransferItem, TransferState, WaitReason};
 use lautta_core::trash::now_secs;
@@ -692,7 +693,7 @@ impl World {
             self.may_lose(&src).await;
         }
         match guard("a delete", self.core.delete(std::slice::from_ref(&src))).await {
-            Ok(Some(id)) => self.jobs.push(Job {
+            Ok(Deleted { transfer: Some(id), .. }) => self.jobs.push(Job {
                 id,
                 kind: OperationKind::Delete,
                 reads: Vec::new(),
@@ -701,8 +702,8 @@ impl World {
                 open: true,
                 settled: HashSet::new(),
             }),
-            Ok(None) => assert!(
-                !self.present(&src),
+            Ok(deleted) => assert!(
+                !self.present(&src) || !deleted.too_big.is_empty(),
                 "DISHONEST: {src} was deleted and is still there"
             ),
             Err(_) => {}
@@ -724,8 +725,9 @@ impl World {
         }
         if let Ok(back) = guard("a restore", self.core.restore(entry.id)).await {
             assert!(
-                self.present(&back),
-                "DISHONEST: {original} was restored as {back} and is not there"
+                self.present(&back.uri),
+                "DISHONEST: {original} was restored as {} and is not there",
+                back.uri
             );
         }
     }

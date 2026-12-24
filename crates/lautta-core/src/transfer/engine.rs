@@ -713,7 +713,7 @@ impl Inner {
     }
 
     fn write_summary(&self, live: &Live) {
-        self.send(Write::Summary(live.summary()));
+        self.send(Write::Summary(Box::new(live.summary())));
     }
 
     fn next_rev(&self) -> u64 {
@@ -1175,7 +1175,7 @@ impl Inner {
             });
         }
         if due {
-            self.send(Write::Summary(summary));
+            self.send(Write::Summary(Box::new(summary)));
         }
     }
 
@@ -1254,7 +1254,7 @@ impl Inner {
             self.emit(TransferEvent::Changed(id));
             let summary = live.summary();
             if st.throttle.due(id, self.deps.clock.monotonic_ms()) {
-                self.send(Write::Summary(summary));
+                self.send(Write::Summary(Box::new(summary)));
             }
         }
         self.maybe_finish(st, id);

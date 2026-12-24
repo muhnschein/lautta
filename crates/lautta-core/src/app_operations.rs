@@ -395,8 +395,9 @@ fn left_out_items(root: &Uri, dest: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
 }
 
 impl Core {
-    pub fn delete_summary(&self, items: &[Uri]) -> DeleteSummary {
-        let (trashed, lost): (Vec<&Uri>, Vec<&Uri>) = items.iter().partition(|u| self.deletes_to_trash(u));
+    pub fn delete_summary(&self, items: &[Uri], for_good: bool) -> DeleteSummary {
+        let (trashed, lost): (Vec<&Uri>, Vec<&Uri>) =
+            items.iter().partition(|u| !for_good && self.deletes_to_trash(u));
         let place = match lost.split_first() {
             Some((first, rest)) if rest.iter().all(|u| u.location == first.location) => {
                 self.locations.name(&first.location).unwrap_or_default()

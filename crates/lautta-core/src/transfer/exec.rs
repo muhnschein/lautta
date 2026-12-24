@@ -2,7 +2,7 @@
 
 use super::conflict::{build_conflict, decide, Decision, WriteMode};
 use super::model::TransferOptions;
-use super::Trasher;
+use super::{TrashWatch, Trasher};
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
@@ -101,6 +101,9 @@ pub fn common_algorithm(a: &Capabilities, b: &Capabilities) -> Option<String> {
 }
 
 pub async fn run_item(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
+    if let Some(id) = env.options.restore {
+        return run_restore(env, id).await;
+    }
     match env.op {
         OperationKind::Delete => return run_delete(env, job).await,
         OperationKind::Compress => return super::pack::run(env, job).await,
@@ -840,12 +843,27 @@ async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     Ok(Outcome::Done)
 }
 
+fn trash_watch(env: &ItemEnv) -> TrashWatch<'_> {
+    TrashWatch {
+        progress: env.progress.clone(),
+        commit: &*env.commit,
+    }
+}
+
+async fn run_restore(env: &ItemEnv, id: i64) -> Result<Outcome> {
+    let trasher = env
+        .trasher
+        .as_ref()
+        .ok_or_else(|| Error::kind(ErrorKind::Unsupported))?;
+    trasher.restore(id, &trash_watch(env)).await?;
+    Ok(Outcome::Done)
+}
+
 async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     if env.options.trash {
-        commit(env, true)?;
         let trashed = match &env.trasher {
-            Some(t) => match t.trash(&plan.src).await {
+            Some(t) => match t.trash(&plan.src, &trash_watch(env)).await {
                 Err(e) if e.kind == ErrorKind::NotFound => {
                     return match stat_opt(&*env.src, &plan.src.path).await? {
                         None => Ok(Outcome::Subtree),
@@ -857,7 +875,6 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
             None => false,
         };
         if !trashed {
-            commit(env, false)?;
             remove_tree(&*env.src, &plan.src.path, plan.kind == Kind::Dir).await?;
         }
         return Ok(Outcome::Subtree);
@@ -1284,7 +1301,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Trasher for RefusingTrash {
-        async fn trash(&self, _uri: &Uri) -> Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             Err(Error::kind(ErrorKind::PermissionDenied))
         }
     }
@@ -2165,10 +2182,28 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Trasher for FakeTrash {
-        async fn trash(&self, uri: &Uri) -> Result<bool> {
+        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             self.0.lock().unwrap().push(uri.path.display());
             Ok(self.1)
         }
+    }
+
+    #[tokio::test]
+    async fn a_restore_needs_a_trash_that_can_give_back() {
+        let p = MemoryProvider::default();
+        p.add_file("d/f", b"x", 1);
+        let mut e = env(&p, &p, true, OperationKind::Move);
+        e.options.restore = Some(7);
+        let dir = job(item("d", "d", Kind::Dir, 0));
+        for trasher in [
+            None,
+            Some(Arc::new(FakeTrash(Default::default(), true)) as Arc<dyn Trasher>),
+        ] {
+            e.trasher = trasher;
+            let err = run_item(&e, &dir).await.unwrap_err();
+            assert_eq!(err.kind, ErrorKind::Unsupported);
+        }
+        assert!(p.exists("d/f"));
     }
 
     #[tokio::test]

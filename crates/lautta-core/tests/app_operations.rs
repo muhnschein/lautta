@@ -172,11 +172,12 @@ fn register_remote(h: &Home) -> tempfile::TempDir {
 async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
     let h = home().await;
     let _remote = register_remote(&h);
-    let summary = |uris: &[&str]| {
+    let summary_of = |uris: &[&str], for_good: bool| {
         let items: Vec<Uri> = uris.iter().map(|u| uri(u)).collect();
-        let s = h.core.delete_summary(&items);
+        let s = h.core.delete_summary(&items, for_good);
         (s.lost, s.name, s.place, s.trashed)
     };
+    let summary = |uris: &[&str]| summary_of(uris, false);
     let named = |n: usize, name: &str, place: &str, t: usize| (n, name.to_owned(), place.to_owned(), t);
     assert_eq!(
         summary(&[
@@ -198,6 +199,11 @@ async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
         "a top folder goes by its place"
     );
     assert_eq!(summary(&["lautta://user-documents/a.txt"]), named(0, "", "", 1));
+    assert_eq!(
+        summary_of(&["lautta://user-documents/a.txt"], true),
+        named(1, "a.txt", "Documents", 0),
+        "deleted for good although there is a Trash"
+    );
     assert_eq!(summary(&[]), named(0, "", "", 0));
     let mut settings = h.core.settings();
     settings.recently_deleted = false;
@@ -605,7 +611,7 @@ async fn restoring_onto_a_taken_name_brings_the_item_back_beside_it() {
         .unwrap();
     write(&h.root.join("Documents/a.txt"), b"new");
     let id = h.core.trash.list().unwrap()[0].id;
-    let back = h.core.restore(id).await.unwrap();
+    let back = h.core.restore(id).await.unwrap().uri;
     assert_eq!(back, uri("lautta://user-documents/a%202.txt"));
     assert_eq!(std::fs::read(h.root.join("Documents/a 2.txt")).unwrap(), b"old");
     assert_eq!(std::fs::read(h.root.join("Documents/a.txt")).unwrap(), b"new");
@@ -656,6 +662,7 @@ async fn a_large_move_to_trash_runs_as_one_transfer_that_trashes_each_item_once(
         .delete(&items)
         .await
         .unwrap()
+        .transfer
         .expect("a transfer shown in Activity");
     let s = h
         .core
@@ -688,7 +695,7 @@ async fn a_move_to_trash_below_the_large_size_is_done_before_delete_returns() {
     write(&h.root.join("Documents/a.txt"), b"1");
     write(&h.root.join("Documents/b.txt"), b"2");
     let items = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
-    assert_eq!(h.core.delete(&items).await.unwrap(), None);
+    assert_eq!(h.core.delete(&items).await.unwrap().transfer, None);
     assert_eq!(h.core.trash.list().unwrap().len(), 2);
 }
 
@@ -697,7 +704,13 @@ async fn a_large_move_to_trash_of_a_vanished_item_fails_and_names_it() {
     let h = home().await;
     trash_in_background_from(&h, 1);
     let gone = uri("lautta://user-documents/gone.txt");
-    let e = h.core.delete(std::slice::from_ref(&gone)).await.unwrap_err();
+    let e = h
+        .core
+        .delete(std::slice::from_ref(&gone))
+        .await
+        .unwrap()
+        .error
+        .unwrap();
     assert_eq!(e.kind, ErrorKind::NotFound);
     assert_eq!(e.subject, Some(gone));
 }
@@ -1797,7 +1810,7 @@ async fn an_archive_that_needs_too_much_memory_is_refused_by_name() {
 }
 
 #[tokio::test]
-async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_names_a_vanished_item() {
+async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_passes_over_a_vanished_item() {
     let h = home().await;
     trash_in_background_from(&h, 1);
     let mut items = Vec::new();
@@ -1810,10 +1823,10 @@ async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_names_a_vanis
     let gone = uri("lautta://user-documents/big/gone");
     let mut with_gone = items.clone();
     with_gone.push(gone.clone());
-    let e = h.core.delete(&with_gone).await.unwrap_err();
-    assert_eq!(e.kind, ErrorKind::NotFound);
-    assert_eq!(e.subject, Some(gone));
-    let id = h.core.delete(&items).await.unwrap().expect("a transfer");
+    let deleted = h.core.delete(&with_gone).await.unwrap();
+    assert!(deleted.error.is_none(), "{:?}", deleted.error);
+    assert_eq!(deleted.gone, with_gone);
+    let id = deleted.transfer.expect("a transfer");
     let s = h
         .core
         .engine

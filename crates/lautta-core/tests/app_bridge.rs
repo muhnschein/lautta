@@ -490,6 +490,7 @@ async fn server_recents_hide_once_lautta_deletes_them() {
         .delete(&[photo("a.jpg")])
         .await
         .unwrap()
+        .transfer
         .expect("a delete transfer");
     let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
     assert_eq!(done.state, TransferState::Completed);
