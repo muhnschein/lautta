@@ -4,6 +4,7 @@ use super::{EntryMeta, MemberWriter};
 use crate::entry::Kind;
 use crate::password::Password;
 use crate::zipaes::{self, AesField, Encryptor};
+use jiff::tz::TimeZone;
 use std::io::{self, Read, Write};
 use std::time::{Duration, SystemTime};
 
@@ -95,11 +96,17 @@ impl<W: Write> ZipStream<W> {
 }
 
 pub(crate) fn dos_datetime(t: SystemTime) -> (u16, u16) {
-    let secs = t
+    dos_datetime_in(&TimeZone::system(), t)
+}
+
+fn dos_datetime_in(tz: &TimeZone, t: SystemTime) -> (u16, u16) {
+    let utc = t
         .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let days = i64::try_from(secs / 86_400).unwrap_or(0);
-    let rem = secs % 86_400;
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+    let offset = jiff::Timestamp::from_second(utc).map_or(0, |t| tz.to_offset(t).seconds());
+    let secs = utc + i64::from(offset);
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
     if y < 1980 {
         return ((1 << 5) | 1, 0);
@@ -419,23 +426,28 @@ mod tests {
     #[test]
     fn dos_dates_match_known_instants() {
         let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_709_642_096);
-        let (date, time) = dos_datetime(t);
+        let (date, time) = dos_datetime_in(&TimeZone::UTC, t);
         assert_eq!((date >> 9) + 1980, 2024);
         assert_eq!((date >> 5) & 0xF, 3);
         assert_eq!(date & 0x1F, 5);
         assert_eq!((time >> 11, (time >> 5) & 0x3F, (time & 0x1F) * 2), (12, 34, 56));
         assert_eq!(
-            dos_datetime(SystemTime::UNIX_EPOCH),
+            dos_datetime_in(&TimeZone::UTC, SystemTime::UNIX_EPOCH),
             ((1 << 5) | 1, 0),
             "before 1980 clamps"
         );
         let far = SystemTime::UNIX_EPOCH + Duration::from_secs(5_000_000_000);
-        assert_eq!(dos_datetime(far).0 >> 9, 127, "after 2107 clamps");
+        assert_eq!(
+            dos_datetime_in(&TimeZone::UTC, far).0 >> 9,
+            127,
+            "after 2107 clamps"
+        );
     }
 
     #[test]
     fn dos_dates_across_the_whole_range() {
-        let dos = |secs: u64| dos_datetime(SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
+        let dos =
+            |secs: u64| dos_datetime_in(&TimeZone::UTC, SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
         let at = |y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16| {
             (((y - 1980) << 9) | (mo << 5) | d, (h << 11) | (mi << 5) | (s / 2))
         };
@@ -446,6 +458,26 @@ mod tests {
         assert_eq!(dos(4_107_542_400), at(2100, 3, 1, 0, 0, 0));
         assert_eq!(dos(4_354_819_198), at(2107, 12, 31, 23, 59, 58));
         assert_eq!(dos(171_590_400), ((1 << 5) | 1, 0), "1975 clamps");
+    }
+
+    #[test]
+    fn dos_dates_are_the_local_time_the_reader_turns_back() {
+        let summer = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        for (secs, want) in [
+            (1_719_835_200, (((2024 - 1980) << 9) | (7 << 5) | 1, 14 << 11)),
+            (1_704_110_400, (((2024 - 1980) << 9) | (1 << 5) | 1, 13 << 11)),
+        ] {
+            let t = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+            let (date, time) = dos_datetime_in(&summer, t);
+            assert_eq!((date, time), want);
+            assert_eq!(crate::provider::archive::dos_to_time_in(&summer, date, time), t);
+        }
+        let west = TimeZone::fixed(jiff::tz::offset(-5));
+        assert_eq!(
+            dos_datetime_in(&west, SystemTime::UNIX_EPOCH + Duration::from_secs(951_793_200)),
+            (((2000 - 1980) << 9) | (2 << 5) | 28, 22 << 11),
+            "the day before, in the west"
+        );
     }
 
     fn end_record_of(start: u64, size: u64) -> Vec<u8> {

@@ -329,7 +329,7 @@ pub fn dos_to_time(date: u16, time: u16) -> SystemTime {
     dos_to_time_in(&TimeZone::system(), date, time)
 }
 
-fn dos_to_time_in(tz: &TimeZone, date: u16, time: u16) -> SystemTime {
+pub(crate) fn dos_to_time_in(tz: &TimeZone, date: u16, time: u16) -> SystemTime {
     let year = 1980 + i64::from(date >> 9);
     let month = i64::from((date >> 5) & 0xF).clamp(1, 12);
     let day = i64::from(date & 0x1F).max(1);
