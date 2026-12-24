@@ -344,6 +344,12 @@ impl Core {
     }
 
     pub fn remember_pdf_page(&self, uri: &Uri, page: usize) {
+        if self
+            .provider(&uri.location)
+            .is_ok_and(|p| p.opened_with_password())
+        {
+            return;
+        }
         let page = u32::try_from(page).unwrap_or(u32::MAX);
         if let Err(e) = self.recents.set_page(uri, page) {
             log::debug!("reading position not saved: {e}");

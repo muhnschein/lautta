@@ -976,6 +976,31 @@ async fn pdfs_reopen_where_reading_stopped() {
     assert_eq!(h.core.open_pdf(&u, None).await.unwrap().last_page, Some(0));
 }
 
+#[tokio::test]
+async fn the_page_read_in_a_locked_archive_is_not_noted() {
+    let h = home().await;
+    std::fs::write(h.root.join("Documents/book.pdf"), sample_pdf()).unwrap();
+    let place = uri("lautta://user-documents/");
+    let sources = [place.join(b"book.pdf").unwrap()];
+    for (name, password, noted) in [("locked", Some("pw"), None), ("open", None, Some(1))] {
+        let password = || password.and_then(Password::new);
+        let made = h
+            .core
+            .compress(&sources, &place, name, ArchiveKind::Zip, password());
+        let made = made.await.unwrap();
+        h.core
+            .engine
+            .wait_for(made, |s| s.state.is_finished())
+            .await
+            .unwrap();
+        let zip = place.join(format!("{name}.zip").as_bytes()).unwrap();
+        let (id, _hold) = h.core.open_archive(&zip, password()).await.unwrap();
+        let book = Uri::root(id).join(b"book.pdf").unwrap();
+        h.core.remember_pdf_page(&book, 1);
+        assert_eq!(h.core.recents.page(&book).unwrap(), noted, "{name}");
+    }
+}
+
 fn searchable_pdf() -> Vec<u8> {
     use lautta_pdf::sample::{build, page, text};
     build(&[
@@ -1965,6 +1990,33 @@ async fn only_an_archive_without_a_password_leaves_previews_and_names_behind() {
             "{name}"
         );
     }
+}
+
+#[tokio::test]
+async fn an_open_archive_inside_a_locked_one_leaves_no_previews_and_names_behind() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    std::fs::write(h.root.join("Documents/photo.jpg"), jpeg(200, 100)).unwrap();
+    let place = uri("lautta://user-documents/");
+    for (from, name, password) in [("photo.jpg", "scans", None), ("scans.zip", "backup", Some("pw"))] {
+        let sources = [place.join(from.as_bytes()).unwrap()];
+        let password = password.and_then(Password::new);
+        let made = h
+            .core
+            .compress(&sources, &place, name, ArchiveKind::Zip, password);
+        let made = made.await.unwrap();
+        let done = h.core.engine.wait_for(made, |s| s.state.is_finished()).await;
+        assert_eq!(done.unwrap().items_done, 1);
+    }
+    let backup = place.join(b"backup.zip").unwrap();
+    let (backup, _outer) = h.core.open_archive(&backup, Password::new("pw")).await.unwrap();
+    let scans = Uri::root(backup).join(b"scans.zip").unwrap();
+    let (scans, _inner) = h.core.open_archive(&scans, None).await.unwrap();
+    let root = Uri::root(scans.clone());
+    assert_eq!(h.core.list(&root, |_| {}).await.unwrap().len(), 1);
+    let photo = previews.request(h.core.clone(), root.join(b"photo.jpg").unwrap(), 64);
+    assert!(!photo.rx.await.unwrap().unwrap().is_empty());
+    assert_eq!((kept_listings(&h, &scans), previews.cache().len()), (0, 0));
 }
 
 #[tokio::test]

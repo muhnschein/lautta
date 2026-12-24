@@ -664,6 +664,7 @@ impl Inner {
 
 pub struct ArchiveProvider {
     inner: Arc<Inner>,
+    inside_locked: bool,
 }
 
 impl ArchiveProvider {
@@ -714,6 +715,7 @@ impl ArchiveProvider {
         };
         Ok(ArchiveProvider {
             inner: Arc::new(inner),
+            inside_locked: source.opened_with_password(),
         })
     }
 
@@ -1151,7 +1153,7 @@ impl Provider for ArchiveProvider {
     }
 
     fn opened_with_password(&self) -> bool {
-        self.locked()
+        self.locked() || self.inside_locked
     }
 
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
