@@ -60,6 +60,7 @@ impl FsKind {
         let mut caps = Capabilities::with(&flags);
         caps.checksum_algorithms = vec!["sha256".into(), "sha1".into(), "md5".into()];
         caps.max_name_bytes = Some(255);
+        caps.max_file_bytes = (self == FsKind::Vfat).then_some(u64::from(u32::MAX));
         caps
     }
 }
@@ -92,6 +93,14 @@ mod tests {
             assert!(c.has(cap::CASE_INSENSITIVE) && c.has(cap::RESTRICTED_NAMES));
             assert!(c.has(cap::WRITE) && c.has(cap::SET_MTIME) && c.has(cap::SERVER_COPY));
             assert!(k.case_insensitive());
+        }
+    }
+
+    #[test]
+    fn only_fat32_ends_files_just_below_four_gigabytes() {
+        assert_eq!(FsKind::Vfat.capabilities().max_file_bytes, Some((4 << 30) - 1));
+        for k in [FsKind::Exfat, FsKind::Ext, FsKind::Ntfs, FsKind::Other(7)] {
+            assert_eq!(k.capabilities().max_file_bytes, None, "{k:?}");
         }
     }
 

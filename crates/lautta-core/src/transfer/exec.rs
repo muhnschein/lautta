@@ -414,6 +414,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
         }
     }
     let caps = env.dst.capabilities();
+    fits_the_drive(&caps, src_entry.size)?;
     let server_copies = env.same_location && caps.has(cap::SERVER_COPY) && !mode.resume;
     let replaced_in_place = mode.replace && caps.has(cap::ATOMIC_PUT) && !server_copies;
     let temp_used = !(replaced_in_place || mode.resume);
@@ -440,6 +441,16 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
         remove_moved_source(env, job).await?;
     }
     Ok(())
+}
+
+fn fits_the_drive(caps: &Capabilities, size: Option<u64>) -> Result<()> {
+    match (size, caps.max_file_bytes) {
+        (Some(size), Some(max)) if size > max => Err(Error::new(
+            ErrorKind::FileTooLarge,
+            format!("{size} bytes, the drive takes {max}"),
+        )),
+        _ => Ok(()),
+    }
 }
 
 async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, part: Uri) -> Result<()> {
@@ -1851,6 +1862,25 @@ mod tests {
         run_item(&e, &job(item("a", "b", Kind::File, 4))).await.unwrap();
         assert!(!p.exists("a"));
         assert_eq!(p.read_file("b").unwrap(), b"data");
+    }
+
+    #[tokio::test]
+    async fn a_file_too_large_for_the_drive_is_refused_before_a_byte_is_written() {
+        for (size, fits) in [(5, true), (6, false)] {
+            let src = MemoryProvider::default();
+            src.add_file("a", &vec![b'x'; size], 1);
+            let mut caps = Capabilities::with(&[cap::WRITE]);
+            caps.max_file_bytes = Some(5);
+            let dst = MemoryProvider::new(caps);
+            let e = env(&src, &dst, false, OperationKind::Copy);
+            let out = run_item(&e, &job(item("a", "b", Kind::File, size as u64))).await;
+            assert_eq!(dst.exists("b"), fits);
+            if !fits {
+                assert_eq!(out.unwrap_err().kind, ErrorKind::FileTooLarge);
+                let calls = dst.calls();
+                assert!(calls.iter().all(|c| c.starts_with("stat")), "{calls:?}");
+            }
+        }
     }
 
     #[tokio::test]
