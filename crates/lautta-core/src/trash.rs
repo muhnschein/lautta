@@ -9,7 +9,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
 use crate::provider::local::copy::Stop;
 use crate::provider::local::restoring_sibling;
-use crate::room::{Claim, Fit, Need, Room, PHONE};
+use crate::room::{Claim, Need, Room, PHONE};
 use crate::sys;
 use crate::uri::Uri;
 use copying::{copy_tree, look, Look};
@@ -90,6 +90,33 @@ fn unique_name(prefix: &str) -> String {
         .map_or(0, |d| d.as_millis());
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{prefix}{ms:013x}-{:x}-{n:x}", std::process::id())
+}
+
+pub struct Space {
+    room: Room,
+    dir: PathBuf,
+}
+
+impl Space {
+    fn look(&self) -> Result<(u64, u64)> {
+        self.room.space(std::fs::File::open(&self.dir)?.as_fd())
+    }
+
+    pub fn may_fit(&self, bytes: u64) -> Result<bool> {
+        let dir = std::fs::File::open(&self.dir)?;
+        self.room
+            .may_fit(PHONE, dir.as_fd(), Need::until_the_original_goes(bytes))
+    }
+
+    pub async fn try_claim(&self, bytes: u64) -> Result<Option<Arc<Claim>>> {
+        let need = Need::until_the_original_goes(bytes);
+        self.room.try_claim(PHONE, need, || async { self.look() }).await
+    }
+
+    pub async fn claim(&self, bytes: u64) -> Result<Arc<Claim>> {
+        let need = Need::until_the_original_goes(bytes);
+        self.room.claim(PHONE, need, || async { self.look() }).await
+    }
 }
 
 fn nearest_folder(path: &Path) -> &Path {
@@ -183,35 +210,24 @@ impl Trash {
 
     fn ensure_room(&self, bytes: u64) -> Result<()> {
         self.make_dir()?;
-        self.room.ensure(std::fs::File::open(&self.dir)?.as_fd(), bytes)
+        self.room
+            .ensure_free(std::fs::File::open(&self.dir)?.as_fd(), bytes)
     }
 
-    pub fn fit(&self, bytes: u64) -> Result<Fit> {
+    pub fn space(&self) -> Result<Space> {
         self.make_dir()?;
-        self.fit_in(&self.dir, bytes)
+        Ok(self.space_in(&self.dir))
     }
 
-    pub fn fit_back(&self, dest: &Path, bytes: u64) -> Result<Fit> {
-        self.fit_in(nearest_folder(dest), bytes)
+    pub fn space_at(&self, dest: &Path) -> Space {
+        self.space_in(nearest_folder(dest))
     }
 
-    fn fit_in(&self, dir: &Path, bytes: u64) -> Result<Fit> {
-        self.room.fit(PHONE, std::fs::File::open(dir)?.as_fd(), bytes)
-    }
-
-    pub async fn claim(&self, bytes: u64) -> Result<Arc<Claim>> {
-        self.make_dir()?;
-        self.claim_in(&self.dir, bytes).await
-    }
-
-    pub async fn claim_back(&self, dest: &Path, bytes: u64) -> Result<Arc<Claim>> {
-        self.claim_in(nearest_folder(dest), bytes).await
-    }
-
-    async fn claim_in(&self, dir: &Path, bytes: u64) -> Result<Arc<Claim>> {
-        let space = || async { self.room.space(std::fs::File::open(dir)?.as_fd()) };
-        let need = Need::until_the_original_goes(bytes);
-        self.room.claim(PHONE, need, space).await
+    fn space_in(&self, dir: &Path) -> Space {
+        Space {
+            room: self.room.clone(),
+            dir: dir.to_owned(),
+        }
     }
 
     pub fn copy_in(&self, path: &Path, original_uri: &Uri, watch: &Watch) -> Result<CopiedIn> {
@@ -354,7 +370,7 @@ impl Trash {
         let stored = item.stored_path();
         let bytes = weigh(&stored, &watch.stop)?.bytes;
         let into = std::fs::File::open(dest.parent().unwrap_or(&dest))?;
-        self.room.ensure(into.as_fd(), bytes)?;
+        self.room.ensure_free(into.as_fd(), bytes)?;
         let partial = Partial::new(self, restoring_sibling(&dest));
         copy_tree(&stored, &partial.path, bytes, watch)?;
         (self.sync)(&partial.path)?;
@@ -394,6 +410,7 @@ impl Trash {
     fn delete_unlocked(&self, id: i64) -> Result<()> {
         let item = self.get(id)?;
         remove_stored(&item.stored_path())?;
+        self.room.look_again();
         self.delete_row(id)
     }
 

@@ -37,6 +37,7 @@ pub trait Trasher: Send + Sync {
 pub struct TrashWatch<'a> {
     pub progress: ProgressSink,
     pub commit: &'a (dyn Fn(bool) -> bool + Send + Sync),
+    pub waiting: &'a (dyn Fn(bool) + Send + Sync),
 }
 
 #[async_trait]

@@ -14,6 +14,8 @@ use lautta_core::provider::{
     AttributeChanges, CopyOptions, Lane, ProgressSink, Provider, ProviderResolver, ReadHandle, ReadOptions,
     RenameMode, SpaceInfo, StaticResolver, WriteOptions,
 };
+use lautta_core::room::{Need, Room, PHONE};
+use lautta_core::sys::VfsInfo;
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
     Check, Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock, MoveListener, Store,
@@ -22,7 +24,7 @@ use lautta_core::transfer::{
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -2052,6 +2054,39 @@ async fn a_copy_started_while_a_delete_runs_gets_the_files_that_are_left() {
     }
     assert_eq!(r.local.read_file("q/2").unwrap(), b"2");
     assert!(!r.remote.exists("p/1") && !r.remote.exists("p/2"));
+}
+
+#[tokio::test]
+async fn space_on_the_phone_may_still_come_back_until_a_cancelled_copy_is_cleared_away() {
+    let full = VfsInfo {
+        free: 0,
+        total: 0,
+        used: 0,
+        read_only: false,
+        name_max: 255,
+    };
+    let room = Room::new(0, Arc::new(move |_| Ok(full)));
+    let folder = tempfile::tempfile().unwrap();
+    let may_fit = || room.may_fit(PHONE, folder.as_fd(), Need::lasting(1)).unwrap();
+    for (to, comes_back) in [(LOCAL, true), (REMOTE, false)] {
+        let mut cfg = config();
+        cfg.room = room.clone();
+        let r = rig_cfg(cfg);
+        r.remote.add_file("a", b"1", 1);
+        let copying = r.remote.hold_next("stat", "a");
+        let items = vec![item(REMOTE, "a", to, "b", Kind::File, 1)];
+        let copy = begin(&r, plan(OperationKind::Copy, to, items)).await;
+        reached(copying.reached).await;
+        let part = String::from_utf8(temp_name_for(b"b", copy, 0)).unwrap();
+        let dst = if to == LOCAL { &r.local } else { &r.remote };
+        dst.add_file(&part, b"half", 1);
+        let clearing = dst.hold_next("remove_file", &part);
+        r.engine.cancel(copy).unwrap();
+        reached(clearing.reached).await;
+        assert_eq!(may_fit(), comes_back, "{to}");
+        clearing.release.send(()).unwrap();
+        wait::eventually("the leftover to be cleared away", || !may_fit()).await;
+    }
 }
 
 #[tokio::test]

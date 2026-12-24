@@ -8,7 +8,7 @@ use crate::provider::memory::MemoryProvider;
 use crate::provider::no_progress;
 use crate::room::Room;
 use crate::transfer::TransferState;
-use crate::wait::eventually_blocking;
+use crate::wait::{eventually, eventually_blocking};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const KIB: u64 = 1 << 10;
@@ -130,6 +130,7 @@ async fn items_that_fit_only_one_by_one_go_to_the_trash_and_back_one_after_the_o
     let how = |progress| TrashWatch {
         progress,
         commit: &|_| true,
+        waiting: &|_| (),
     };
     let slow = how(p.until_the_other_asks());
     let (a, b) = tokio::join!(trasher.trash(&films[0], &slow), trasher.trash(&films[1], &slow));
@@ -161,74 +162,182 @@ async fn an_item_that_fails_on_its_way_gives_its_room_back() {
     let how = TrashWatch {
         progress: no_progress(),
         commit: &|_| true,
+        waiting: &|_| (),
     };
     let folder = uri("lautta://user-documents/folder");
     let failed = trasher.trash(&folder, &how).await;
     assert_eq!(failed.unwrap_err().kind, ErrorKind::Unsupported);
-    assert_eq!(trasher.trash.fit(800 * KIB - KEEP).unwrap(), Fit::Now);
-    assert_eq!(trasher.trash.fit(800 * KIB - KEEP + 1).unwrap(), Fit::Never);
+    let space = trasher.trash.space().unwrap();
+    let all = space.try_claim(800 * KIB - KEEP).await.unwrap();
+    assert!(all.is_some());
+    drop(all);
+    assert!(!space.may_fit(800 * KIB - KEEP + 1).unwrap());
+}
+
+struct Running {
+    phone: Phone,
+    core: Arc<Core>,
+    nas: MemoryProvider,
+}
+
+impl Running {
+    async fn with_free(free: u64) -> Running {
+        let phone = phone(FILM + free);
+        let room = phone.disk.room();
+        let core = Core::open_in(phone.paths.clone(), phone.locations.clone(), None, room)
+            .await
+            .unwrap();
+        let nas = MemoryProvider::default();
+        let server = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        let place = Location::remote("nv-nas", server, "NAS", None);
+        core.locations.register(place, Arc::new(nas.clone()));
+        Running { phone, core, nas }
+    }
+
+    async fn copy(&self, from: &str, to: &str) -> TransferId {
+        let started = self
+            .core
+            .copy_or_move(OperationKind::Copy, vec![uri(from)], uri(to));
+        match started.await.unwrap() {
+            crate::app::Started::Transfer(id) => id,
+            _ => panic!("a small copy starts at once"),
+        }
+    }
+
+    async fn download(&self) -> (TransferId, tokio::sync::oneshot::Sender<()>) {
+        self.nas.add_file("b", &vec![7; FILM as usize], 1);
+        let held = self.nas.hold_next("download_into", "b");
+        let id = self.copy("lautta://nv-nas/b", "lautta://user-downloads/").await;
+        held.reached.await.unwrap();
+        (id, held.release)
+    }
+
+    async fn ended(&self, id: TransferId) -> TransferState {
+        let engine = &self.core.engine;
+        let ended = engine.wait_for(id, |s| s.state.is_finished());
+        let guard = std::time::Duration::from_secs(10);
+        let ended = tokio::time::timeout(guard, ended).await;
+        ended.expect("the transfer ends").unwrap().state
+    }
+
+    async fn delete(&self, film: &Uri) -> Deleted {
+        self.core.delete(std::slice::from_ref(film)).await.unwrap()
+    }
+
+    async fn delete_waits(&self, film: &Uri) -> TransferId {
+        let deleted = self.delete(film).await;
+        assert!(deleted.too_big.is_empty(), "never offered to go for good");
+        deleted.transfer.expect("it waits in Activity")
+    }
+
+    fn documents(&self) -> u64 {
+        bytes_in(self.phone.documents.path())
+    }
 }
 
 #[tokio::test]
-async fn a_delete_beside_other_copies_waits_in_activity_or_offers_to_delete_for_good() {
-    let p = phone(FILM + 800 * KIB);
-    let core = Core::open_in(p.paths.clone(), p.locations.clone(), None, p.disk.room())
-        .await
-        .unwrap();
-    let nas = MemoryProvider::default();
-    let server = LocationKind::Server {
-        provider: "sftp".into(),
-    };
-    let place = Location::remote("nv-nas", server, "NAS", None);
-    core.locations.register(place, Arc::new(nas.clone()));
-    let downloads = uri("lautta://user-downloads/");
-    let ended = |id| {
-        let engine = core.engine.clone();
-        async move {
-            engine
-                .wait_for(id, |s| s.state.is_finished())
-                .await
-                .unwrap()
-                .state
+async fn a_film_that_fits_beside_a_download_goes_at_once_even_into_the_reserve() {
+    let r = Running::with_free(800 * KIB).await;
+    let film = r.phone.film("a");
+    let (download, release) = r.download().await;
+    assert_eq!(r.delete(&film).await.gone, [film]);
+    let id = r.core.trash.list().unwrap()[0].id;
+    assert_eq!(r.core.restore(id).await.unwrap().transfer, None);
+    assert_eq!(r.documents(), FILM);
+    release.send(()).unwrap();
+    assert_eq!(r.ended(download).await, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn a_film_that_waits_for_a_download_holds_up_no_other_copy_and_can_be_canceled() {
+    let r = Running::with_free(650 * KIB).await;
+    let film = r.phone.film("a");
+    std::fs::write(r.phone.documents.path().join("note"), b"").unwrap();
+    std::fs::create_dir(r.phone.documents.path().join("old")).unwrap();
+    r.core.engine.set_limits(1, 1);
+    let (download, _release) = r.download().await;
+    let waiting = r.delete_waits(&film).await;
+    let note = r
+        .copy("lautta://user-documents/note", "lautta://user-documents/old")
+        .await;
+    assert_eq!(r.ended(note).await, TransferState::Completed);
+    r.core.engine.cancel(waiting).unwrap();
+    assert_eq!(r.ended(waiting).await, TransferState::Canceled);
+    assert_eq!(r.documents(), FILM);
+
+    let waiting = r.delete_waits(&film).await;
+    let half_done = std::fs::read_dir(r.phone.paths.home.join("Downloads")).unwrap();
+    let part = half_done.last().unwrap().unwrap().path();
+    std::fs::write(part, vec![7; FILM as usize]).unwrap();
+    r.core.engine.cancel(download).unwrap();
+    assert_eq!(r.ended(waiting).await, TransferState::Completed);
+    assert_eq!(r.documents(), 0);
+}
+
+#[tokio::test]
+async fn a_film_that_waits_goes_on_once_the_user_makes_space() {
+    for from_the_trash in [true, false] {
+        let r = Running::with_free(FILM + 650 * KIB).await;
+        let (film, old) = (r.phone.film("a"), r.phone.film("old"));
+        if from_the_trash {
+            assert_eq!(r.delete(&old).await.gone, std::slice::from_ref(&old));
         }
-    };
-    let film = [p.film("a")];
-    let deleted = || async { core.delete(&film).await.unwrap() };
+        let (_download, _release) = r.download().await;
+        let asked = r.phone.disk.asked.load(Ordering::SeqCst);
+        let waiting = r.delete_waits(&film).await;
+        eventually("the film to wait for space", || {
+            r.phone.disk.asked.load(Ordering::SeqCst) == asked + 4
+        })
+        .await;
+        if from_the_trash {
+            let id = r.core.trash.list().unwrap()[0].id;
+            r.core.trash.delete(id).unwrap();
+        } else {
+            r.core.delete_for_good(&[old]).await.unwrap();
+        }
+        assert_eq!(r.ended(waiting).await, TransferState::Completed);
+        assert_eq!(r.documents(), 0);
+    }
+}
 
-    nas.add_file("b", &vec![7; FILM as usize], 1);
-    let held = nas.hold_next("download_into", "b");
-    let source = vec![uri("lautta://nv-nas/b")];
-    let started = core.copy_or_move(OperationKind::Copy, source, downloads);
-    let crate::app::Started::Transfer(download) = started.await.unwrap() else {
-        panic!("a small copy starts at once");
-    };
-    held.reached.await.unwrap();
-    let refused = deleted().await;
-    assert_eq!((&refused.too_big[..], refused.transfer), (&film[..], None));
-    core.engine.cancel(download).unwrap();
-    assert_eq!(ended(download).await, TransferState::Canceled);
+#[tokio::test]
+async fn a_film_a_download_left_no_space_for_stays_and_can_be_tried_again() {
+    let r = Running::with_free(650 * KIB).await;
+    let film = r.phone.film("a");
+    let (download, release) = r.download().await;
+    let waiting = r.delete_waits(&film).await;
+    release.send(()).unwrap();
+    assert_eq!(r.ended(download).await, TransferState::Completed);
+    assert_eq!(r.ended(waiting).await, TransferState::Failed);
+    let item = r.core.engine.items(waiting).unwrap().remove(0);
+    assert!(item.error.unwrap().starts_with(ErrorKind::NoSpace.name()));
+    assert_eq!(r.documents(), FILM);
+    assert_eq!(r.delete(&film).await.too_big, [film]);
 
-    let another = core.trash.claim(FILM).await.unwrap();
-    let waiting = deleted().await.transfer.expect("it waits in Activity");
-    core.engine.cancel(waiting).unwrap();
-    assert_eq!(ended(waiting).await, TransferState::Canceled);
-    assert_eq!(bytes_in(p.documents.path()), FILM);
-    let waiting = deleted().await.transfer.expect("it waits in Activity");
-    drop(another);
-    assert_eq!(ended(waiting).await, TransferState::Completed);
-    assert_eq!(bytes_in(p.documents.path()), 0);
+    std::fs::remove_file(r.phone.paths.home.join("Downloads/b")).unwrap();
+    r.core.engine.retry_failed(waiting).unwrap();
+    assert_eq!(r.ended(waiting).await, TransferState::Completed);
+    assert_eq!(r.documents(), 0);
+}
 
-    let id = core.trash.list().unwrap()[0].id;
-    let another = core.trash.claim(FILM).await.unwrap();
-    let waiting = core.restore(id).await.unwrap().transfer;
-    drop(another);
+#[tokio::test]
+async fn a_restore_beside_a_download_waits_and_one_without_space_says_so() {
+    let r = Running::with_free(650 * KIB).await;
+    let film = r.phone.film("a");
+    assert_eq!(r.delete(&film).await.gone, [film]);
+    let id = r.core.trash.list().unwrap()[0].id;
+    let (download, _release) = r.download().await;
+    let waiting = r.core.restore(id).await.unwrap().transfer;
+    r.core.engine.cancel(download).unwrap();
     let waiting = waiting.expect("it waits in Activity");
-    assert_eq!(ended(waiting).await, TransferState::Completed);
-    assert_eq!(bytes_in(p.documents.path()), FILM);
-    assert!(p.lowest() >= KEEP, "{} stayed free", p.lowest());
+    assert_eq!(r.ended(waiting).await, TransferState::Completed);
+    assert_eq!(r.documents(), FILM);
 
-    assert_eq!(deleted().await.gone, film);
-    let id = core.trash.list().unwrap()[0].id;
-    std::fs::write(p.paths.home.join("Downloads/c"), vec![7; FILM as usize]).unwrap();
-    assert_eq!(core.restore(id).await.unwrap_err().kind, ErrorKind::NoSpace);
+    let film = uri("lautta://user-documents/a");
+    assert_eq!(r.delete(&film).await.gone, [film]);
+    let id = r.core.trash.list().unwrap()[0].id;
+    std::fs::write(r.phone.paths.home.join("Downloads/c"), vec![7; FILM as usize]).unwrap();
+    assert_eq!(r.core.restore(id).await.unwrap_err().kind, ErrorKind::NoSpace);
 }
