@@ -14,6 +14,7 @@ Item {
     property bool movedAtOnce: false
     property bool refused: false
     property int polls: 0
+    property string oldThumb: ""
     property int remoteChanges: 0
 
     LocationsModel { id: locs }
@@ -505,8 +506,17 @@ Item {
              },
              function() {
                  var base = "image://lautta-thumb/lautta://nv-account:1/"
-                 return !remoteDir.loading && remoteDir.count === 4 && thumbOf("p.jpg") === base + "p.jpg"
-                        && thumbOf("d.pdf") === base + "d.pdf" && thumbOf("r1.txt") === ""
+                 return !remoteDir.loading && remoteDir.count === 4 && thumbOf("p.jpg").indexOf(base + "p.jpg#") === 0
+                        && thumbOf("d.pdf").indexOf(base + "d.pdf#") === 0 && thumbOf("r1.txt") === ""
+             })
+        step("a replaced picture's tile has another address",
+             function() {
+                 root.oldThumb = thumbOf("p.jpg")
+                 FakeWorld.setModified("account:1", "p.jpg", 5000)
+                 remoteDir.revisit()
+             },
+             function() {
+                 return !remoteDir.loading && thumbOf("p.jpg") !== "" && thumbOf("p.jpg") !== root.oldThumb
              })
         step("Thumbnails from servers off takes them from the open folder",
              function() { App.setSetting("thumbnails_remote", JSON.stringify(false)) },

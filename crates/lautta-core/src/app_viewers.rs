@@ -20,6 +20,7 @@ use crate::thumbs::{
 use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
 use crate::thumbs_kept::KeptTiles;
 use crate::thumbs_pdf::PdfThumbs;
+use crate::thumbs_stamp::Stamp;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
 use crate::uri::Uri;
 use crate::vpath::VPath;
@@ -217,6 +218,7 @@ pub struct ThumbId {
     pub size: u32,
     pub cached: bool,
     pub embedded: bool,
+    pub stamp: Option<Stamp>,
 }
 
 pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
@@ -228,8 +230,10 @@ pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
         None => (query, false, false),
     };
     let size: u32 = size.strip_prefix("size=")?.parse().ok()?;
+    let (uri_part, stamp) = uri_part.split_once('#').unwrap_or((uri_part, ""));
     Some(ThumbId {
         uri: parse_image_uri(uri_part)?,
+        stamp: Stamp::parse(stamp),
         size: size.clamp(MIN_THUMB, MAX_THUMB),
         cached,
         embedded,
@@ -1578,6 +1582,12 @@ mod tests {
             parse_thumb_id("lautta://nv-a/x.jpg?size=99999").unwrap().size,
             MAX_THUMB
         );
+        assert_eq!(t.stamp, None);
+        let t = parse_thumb_id("lautta://nv-a/p/a%20b.jpg#7.9.65?size=128").unwrap();
+        assert_eq!(t.uri.name(), Some(&b"a b.jpg"[..]));
+        assert_eq!(t.stamp, Stamp::parse("7.9.65"));
+        let t = parse_thumb_id("lautta://nv-a/x.jpg#@7?size=128").unwrap();
+        assert_eq!((t.uri.name(), t.stamp), (Some(&b"x.jpg"[..]), None));
         assert!(parse_thumb_id("lautta://nv-a/x.jpg").is_none());
         assert!(parse_thumb_id("lautta://nv-a/x.jpg?size=big").is_none());
         assert!(parse_thumb_id("http://x/y?size=3").is_none());

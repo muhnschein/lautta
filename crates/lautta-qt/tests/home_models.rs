@@ -41,6 +41,7 @@ struct FakeWorld {
     addDrive: qt_method!(fn(&self, id: QString, label: QString, locked: bool)),
     record: qt_method!(fn(&self, uri: QString, name: QString, kind: QString)),
     putFile: qt_method!(fn(&self, location: QString, path: QString)),
+    setModified: qt_method!(fn(&self, location: QString, path: QString, ms: f64)),
     superuser: qt_method!(fn(&self) -> bool),
     serverDown: qt_method!(fn(&self, name: QString)),
     serverUp: qt_method!(fn(&self)),
@@ -145,6 +146,10 @@ impl FakeWorld {
 impl FakeWorld {
     fn putFile(&self, location: QString, path: QString) {
         fake().put_file(&location.to_string(), path.to_string().as_bytes(), b"x");
+    }
+
+    fn setModified(&self, location: QString, path: QString, ms: f64) {
+        fake().set_mtime(&location.to_string(), path.to_string().as_bytes(), ms as i64);
     }
 
     fn superuser(&self) -> bool {

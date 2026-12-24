@@ -253,7 +253,7 @@ impl RowMaker {
             .as_ref()
             .and_then(|names| names.locate(&name, &mut self.scratch))
             .unwrap_or_default();
-        let look = core.item_look(&hit.uri, e.is_dir(), &self.settings);
+        let look = core.entry_look(&hit.uri, e, &self.settings);
         Some(Row {
             group,
             group_key: spec.key.clone(),

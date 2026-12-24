@@ -56,6 +56,7 @@ pub mod thumbs;
 pub mod thumbs_embedded;
 mod thumbs_kept;
 pub mod thumbs_pdf;
+pub mod thumbs_stamp;
 pub mod thumbs_text;
 pub(crate) mod zipaes;
 pub(crate) mod zipcrypto;
