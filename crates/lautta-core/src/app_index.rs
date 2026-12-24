@@ -14,6 +14,7 @@ use crate::search::{NameMatcher, Relevance, SearchHit};
 use crate::transfer::{TransferEvent, TransferId};
 use crate::uri::{LocationId, Uri};
 use crate::vpath::VPath;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -377,7 +378,12 @@ impl Core {
                 true
             },
         );
-        found.sort_unstable();
+        if found.len() > QUERY_LIMIT {
+            let dates = index.store.modified_times(root.id).unwrap_or_default();
+            found.sort_unstable_by_key(|(relevance, id)| (*relevance, Reverse(dates.get(id)), *id));
+        } else {
+            found.sort_unstable();
+        }
         let mut hits = Vec::new();
         for best in found.chunks(LOOKUP_CHUNK) {
             if stop.load(Ordering::Relaxed) {

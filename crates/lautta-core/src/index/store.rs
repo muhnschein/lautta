@@ -977,6 +977,17 @@ impl IndexStore {
         Ok(())
     }
 
+    pub fn modified_times(&self, root: i64) -> Result<HashMap<i64, i64>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT id, mtime_ms FROM node WHERE root = ?1 AND mtime_ms IS NOT NULL")
+            .map_err(sql)?;
+        let times = stmt
+            .query_map(params![root], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(sql)?;
+        times.collect::<rusqlite::Result<_>>().map_err(sql)
+    }
+
     pub fn entries(&self, ids: &[i64]) -> Result<HashMap<i64, IndexedEntry>> {
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
         let conn = self.lock();
