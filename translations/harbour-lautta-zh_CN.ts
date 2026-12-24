@@ -2855,5 +2855,15 @@
         <source>Waiting until these files are copied</source>
         <translation>正在等待这些文件复制完成</translation>
     </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>已保留 %n 个未复制的项目。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>点按即可查看详情。</translation>
+    </message>
 </context>
 </TS>

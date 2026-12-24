@@ -424,7 +424,7 @@ impl Core {
         let (kind, sources) = (request.kind, request.sources.clone());
         let mut preparing = self.preparations.begin(request, title.unwrap_or_default())?;
         if kind != OperationKind::Delete {
-            preparing.reads(self.engine.reading(&sources));
+            preparing.reads(self.engine.reading(kind, &sources));
         }
         Some(preparing)
     }

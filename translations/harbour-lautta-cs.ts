@@ -2971,11 +2971,23 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>Tato položka se nezkopírovala, proto ji Lautta ponechala. Chcete-li ji přesto smazat, zkuste to znovu.</translation>
+        <translation>Tato položka se nezkopírovala, proto ji Lautta ponechala. Pokud ji chceš přesto smazat, zkus to znovu.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Čeká se, až se tyto soubory zkopírují</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Ponechána %n položka, která se nezkopírovala.</numerusform>
+            <numerusform>Ponechány %n položky, které se nezkopírovaly.</numerusform>
+            <numerusform>Ponecháno %n položek, které se nezkopírovaly.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Klepnutím zobrazíš podrobnosti.</translation>
     </message>
 </context>
 </TS>

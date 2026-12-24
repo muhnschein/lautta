@@ -2971,11 +2971,23 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>Šis netika nokopēts, tāpēc Lautta to paturēja. Mēģiniet vēlreiz, lai to tomēr dzēstu.</translation>
+        <translation>Šis netika nokopēts, tāpēc Lautta to paturēja. Mēģini vēlreiz, lai to tomēr dzēstu.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Gaida, līdz šie faili būs nokopēti</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Paturēts %n vienums, kas netika nokopēts.</numerusform>
+            <numerusform>Paturēti %n vienumi, kas netika nokopēti.</numerusform>
+            <numerusform>Paturēti %n vienumu, kas netika nokopēti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Pieskaries, lai skatītu informāciju.</translation>
     </message>
 </context>
 </TS>

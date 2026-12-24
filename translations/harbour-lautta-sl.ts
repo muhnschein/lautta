@@ -3032,11 +3032,24 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>To ni bilo kopirano, zato je Lautta to obdržala. Poskusite znova, če želite to vseeno izbrisati.</translation>
+        <translation>To ni bilo kopirano, zato je Lautta to obdržala. Poskusi znova, če želiš to vseeno izbrisati.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Čakanje, da se te datoteke kopirajo</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Ohranjen je %n element, ki ni bil kopiran.</numerusform>
+            <numerusform>Ohranjena sta %n elementa, ki nista bila kopirana.</numerusform>
+            <numerusform>Ohranjeni so %n elementi, ki niso bili kopirani.</numerusform>
+            <numerusform>Ohranjenih je %n elementov, ki niso bili kopirani.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Dotakni se za podrobnosti.</translation>
     </message>
 </context>
 </TS>

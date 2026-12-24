@@ -2,6 +2,8 @@
 import QtQuick 2.6
 import Nemo.Notifications 1.0
 import Lautta 1.0
+import "DeleteText.js" as DeleteText
+import "transfers/Retry.js" as Retry
 import "transfers/TransferText.js" as TransferText
 
 Item {
@@ -76,12 +78,17 @@ Item {
             doneNote.publish()
             return
         }
+        var kept = Retry.keptCount(id, Transfers)
         var failedNote = failedComponent.createObject(root, {
             "transferId": id,
+            "opens": kept > 0 ? "details" : "retry",
             //% "%1 failed"
             "summary": qsTrId("lautta-xfr-note-failed").arg(titleOf(id)),
-            //% "%n items failed. Tap to retry."
-            "body": qsTrId("lautta-xfr-note-failed-body", Math.max(1, failures))
+            "body": kept > 0
+                //% "Tap for details."
+                ? DeleteText.notCopied(kept) + " " + qsTrId("lautta-xfr-note-details")
+                //% "%n items failed. Tap to retry."
+                : qsTrId("lautta-xfr-note-failed-body", Math.max(1, failures))
         })
         failedNote.publish()
     }
@@ -174,10 +181,11 @@ Item {
 
         Notification {
             property int transferId
+            property string opens
 
             appName: "Lautta"
             category: "x-lautta.transfer.failed"
-            remoteActions: root.remoteAction("retry", transferId)
+            remoteActions: root.remoteAction(opens, transferId)
             onClosed: destroy()
         }
     }

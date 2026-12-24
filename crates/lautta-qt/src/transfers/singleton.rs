@@ -2,6 +2,7 @@
 
 use super::events;
 use crate::json::to_json;
+use crate::operations::parse_uris;
 use crate::runtime::{core, spawn_then};
 use lautta_core::activity::{ActivityBar, BarMode, BarView, Task};
 use lautta_core::app::Started;
@@ -9,7 +10,7 @@ use lautta_core::app_transfers::{Aggregate, ProgressBook, StartReport};
 use lautta_core::ops::OperationKind;
 use lautta_core::preparing::is_preparing;
 use lautta_core::transfer::{Clock, SystemClock, TransferEvent, TransferState};
-use lautta_core::{Error, Result, Uri};
+use lautta_core::{Error, ErrorKind, Result, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit};
 use std::collections::HashSet;
@@ -53,6 +54,8 @@ pub struct Transfers {
     setCancelPending: qt_method!(fn(&self, id: i64, pending: bool) -> bool),
     cancelPending: qt_method!(fn(&self, id: i64) -> bool),
     retryFailed: qt_method!(fn(&mut self, id: i64) -> bool),
+    keptFiles: qt_method!(fn(&self, id: i64) -> QString),
+    retryAndDelete: qt_method!(fn(&mut self, id: i64, uris_json: QString) -> bool),
     moveUp: qt_method!(fn(&self, id: i64) -> bool),
     moveDown: qt_method!(fn(&self, id: i64) -> bool),
     moveToTop: qt_method!(fn(&self, id: i64) -> bool),
@@ -358,6 +361,20 @@ impl Transfers {
         self.report(core().map_or(Ok(()), |c| c.engine.retry_failed(id)))
     }
 
+    fn keptFiles(&self, id: i64) -> QString {
+        let kept = core().map(|c| c.engine.kept_files(id)).unwrap_or_default();
+        let uris: Vec<String> = kept.iter().map(ToString::to_string).collect();
+        QString::from(to_json(&uris).as_str())
+    }
+
+    fn retryAndDelete(&mut self, id: i64, uris_json: QString) -> bool {
+        let Some(uris) = parse_uris(&uris_json) else {
+            return self.report(Err(Error::new(ErrorKind::InvalidArgument, "bad arguments")));
+        };
+        self.notified.remove(&id);
+        self.report(core().map_or(Ok(()), |c| c.engine.retry_and_delete(id, &uris)))
+    }
+
     fn moveUp(&self, id: i64) -> bool {
         core().is_some_and(|c| c.engine.move_up(id))
     }
@@ -636,6 +653,36 @@ mod tests {
         assert!(t.retryFailed(id), "the retry is accepted");
         assert!(!t.notified.contains(&id), "and told again after a retry");
         w.until(id, |s| s == TransferState::Completed);
+    }
+
+    #[test]
+    fn a_file_that_was_not_copied_is_deleted_only_when_told_so() {
+        own_process!();
+        let w = world();
+        let mut t = Transfers::default();
+        let copy = w.waiting("a.txt");
+        let a = "lautta://user-documents/src/a.txt";
+        let delete = crate::runtime::handle()
+            .block_on(w.core.delete_for_good(&[Uri::parse(a).unwrap()]))
+            .unwrap()
+            .transfer
+            .unwrap();
+        assert!(t.cancel(copy));
+        w.until(delete, |s| s == TransferState::Failed);
+        let kept = format!("[\"{a}\"]");
+        assert_eq!(t.keptFiles(delete).to_string(), kept);
+        assert_eq!(t.keptFiles(copy).to_string(), "[]");
+        assert!(!t.retryAndDelete(delete, "a.txt".into()), "not a list of files");
+        assert!(
+            !t.retryAndDelete(copy, kept.as_str().into()),
+            "a cancelled copy has no retry"
+        );
+        assert!(w.file("Documents/src/a.txt").exists());
+        t.notify_finished(delete);
+        assert!(t.retryAndDelete(delete, kept.as_str().into()));
+        assert!(!t.notified.contains(&delete), "its end is told again");
+        w.until(delete, |s| s == TransferState::Completed);
+        assert!(!w.file("Documents/src/a.txt").exists());
     }
 
     #[test]

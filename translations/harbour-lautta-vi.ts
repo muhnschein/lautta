@@ -2855,5 +2855,15 @@
         <source>Waiting until these files are copied</source>
         <translation>Đang chờ sao chép các tập tin này</translation>
     </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Đã giữ lại %n mục chưa được sao chép.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Chạm để xem chi tiết.</translation>
+    </message>
 </context>
 </TS>
