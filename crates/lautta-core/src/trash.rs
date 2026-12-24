@@ -2,16 +2,17 @@
 
 mod copying;
 
-pub use copying::{Watch, Weight};
+pub use copying::{weigh, Watch, Weight};
 
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
+use crate::provider::local::copy::Stop;
 use crate::provider::local::restoring_sibling;
 use crate::room::Room;
 use crate::sys;
 use crate::uri::Uri;
-use copying::{copy_tree, weigh};
+use copying::{copy_tree, look, Look};
 use rusqlite::params;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -50,7 +51,7 @@ impl TrashItem {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Moved<T> {
     Done(T),
-    NeedsCopy(Weight),
+    NeedsCopy,
 }
 
 #[derive(Default)]
@@ -147,17 +148,27 @@ impl Trash {
         Ok(())
     }
 
-    pub fn move_in(&self, path: &Path, original_uri: &Uri) -> Result<Moved<TrashItem>> {
+    fn can_go(&self, path: &Path) -> Result<sys::FileStat> {
         let st = sys::stat(path, false)?;
         self.guard(path)?;
         if self.underway().leaving.contains(path) {
             return Err(being_trashed());
         }
         self.make_dir()?;
-        let weight = weigh(path);
-        let item = self.new_item(original_uri, st.is_dir(), weight.bytes);
+        Ok(st)
+    }
+
+    pub fn needs_copy(&self, path: &Path) -> Result<bool> {
+        self.can_go(path)?;
+        let onto_the_folder = (self.rename)(path, &self.dir);
+        Ok(onto_the_folder.is_err_and(|e| e.kind == ErrorKind::CrossesDevice))
+    }
+
+    pub fn move_in(&self, path: &Path, original_uri: &Uri, size: u64) -> Result<Moved<TrashItem>> {
+        let st = self.can_go(path)?;
+        let item = self.new_item(original_uri, st.is_dir(), size);
         match self.store(item, &|to| (self.rename)(path, to)) {
-            Err(e) if e.kind == ErrorKind::CrossesDevice => Ok(Moved::NeedsCopy(weight)),
+            Err(e) if e.kind == ErrorKind::CrossesDevice => Ok(Moved::NeedsCopy),
             stored => stored.map(Moved::Done),
         }
     }
@@ -184,8 +195,8 @@ impl Trash {
             ));
         }
         let leaving = Leaving::new(self, path)?;
-        let look = look(path)?;
-        let bytes = look.weight.bytes;
+        let look = look(path, &watch.stop)?;
+        let bytes = look.bytes;
         self.ensure_room(bytes)?;
         let partial = Partial::new(self, self.dir.join(unique_name(PARTIAL_PREFIX)));
         copy_tree(path, &partial.path, bytes, watch)?;
@@ -291,7 +302,7 @@ impl Trash {
         let (item, dest) = self.way_back(id, resolve)?;
         let stored = item.stored_path();
         match place_beside(&dest, item.is_dir, &|to| (self.rename)(&stored, to)) {
-            Err(e) if e.kind == ErrorKind::CrossesDevice => Ok(Moved::NeedsCopy(weigh(&stored))),
+            Err(e) if e.kind == ErrorKind::CrossesDevice => Ok(Moved::NeedsCopy),
             Err(e) => Err(e),
             Ok(at) => {
                 self.delete_row(id)?;
@@ -312,7 +323,7 @@ impl Trash {
             (Restoring::new(self, id), item, dest)
         };
         let stored = item.stored_path();
-        let bytes = weigh(&stored).bytes;
+        let bytes = weigh(&stored, &watch.stop)?.bytes;
         let into = std::fs::File::open(dest.parent().unwrap_or(&dest))?;
         self.room.ensure(into.as_fd(), bytes)?;
         let partial = Partial::new(self, restoring_sibling(&dest));
@@ -430,24 +441,6 @@ fn being_trashed() -> Error {
     Error::new(ErrorKind::Locked, "the item is being moved to the trash")
 }
 
-#[derive(PartialEq, Eq)]
-struct Look {
-    ino: u64,
-    size: u64,
-    mtime: SystemTime,
-    weight: Weight,
-}
-
-fn look(path: &Path) -> Result<Look> {
-    let st = sys::stat(path, false)?;
-    Ok(Look {
-        ino: st.ino,
-        size: st.size,
-        mtime: st.mtime,
-        weight: weigh(path),
-    })
-}
-
 struct Leaving {
     trash: Trash,
     from: PathBuf,
@@ -530,7 +523,7 @@ impl CopiedIn {
         let stored = item.stored_path();
         let from = &self.leaving.from;
         let safe = (trash.sync)(&stored).and_then(|()| {
-            let same = look(from)? == self.look;
+            let same = look(from, &Stop::default())? == self.look;
             same.then_some(())
                 .ok_or_else(|| Error::new(ErrorKind::Locked, "the item changed meanwhile"))
         });
