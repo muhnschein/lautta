@@ -6,7 +6,7 @@ use crate::transfer::{TransferId, TransferOptions, TransferState, TransferSummar
 use crate::uri::Uri;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -71,7 +71,7 @@ struct Shared {
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Table> {
-        self.table.lock().unwrap_or_else(|p| p.into_inner())
+        self.table.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
