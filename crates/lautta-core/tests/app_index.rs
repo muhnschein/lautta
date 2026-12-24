@@ -954,7 +954,7 @@ async fn a_list_cut_at_its_limit_keeps_the_newest_of_equal_matches() {
     for i in 0..QUERY_LIMIT + 50 {
         let photo = h.root.join(format!("Pictures/{i:05}.jpg"));
         write(&photo);
-        let age = if i % 100 == 7 { 1 } else { 30 };
+        let age = if i % 2 == 0 { 1 } else { 30 };
         set_modified(&photo, Duration::from_secs(age * 86_400));
     }
     index_everything(&h).await;
@@ -966,7 +966,7 @@ async fn a_list_cut_at_its_limit_keeps_the_newest_of_equal_matches() {
         };
         let seen = search_with(&h, SearchScope::Device, None, req).await;
         assert!(seen.limited[&0]);
-        let recent = (0..QUERY_LIMIT + 50).filter(|i| i % 100 == 7);
+        let recent = (0..QUERY_LIMIT + 50).step_by(2);
         let missing: Vec<usize> = recent
             .filter(|i| {
                 !seen
