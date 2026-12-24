@@ -556,6 +556,16 @@ mod tests {
         assert_eq!(out.left, [uri("own")], "there, but it can't go");
 
         let mut out = Outcome::default();
+        let leaving = trash.copy_in(&path("a.txt"), &uri("a.txt"), &Watch::default());
+        assert_eq!(
+            move_now(trash, &path("a.txt"), &uri("a.txt"), &mut out).await,
+            None
+        );
+        assert_eq!(out.left, [uri("a.txt")], "deleted a second time");
+        assert!(out.error.is_none());
+        drop(leaving);
+
+        let mut out = Outcome::default();
         copy_now(
             &trash.clone().with_free(0, &Arc::default()),
             path("a.txt"),
