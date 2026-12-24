@@ -585,6 +585,48 @@ fn a_trash_copy_that_cannot_reach_storage_keeps_the_item() {
     }
 }
 
+fn stopped_once_synced(trash: Trash, whole: PathBuf) -> (Trash, Watch) {
+    let watch = Watch::default();
+    let stop = watch.stop.clone();
+    let trash = Trash {
+        sync: Arc::new(move |path| {
+            if !is_partial(path) && whole.exists() {
+                drop(StopOnDrop(stop.clone()));
+            }
+            Ok(())
+        }),
+        ..trash
+    };
+    (trash, watch)
+}
+
+#[test]
+fn a_cancel_after_the_copy_into_the_trash_keeps_the_item_and_no_copy() {
+    let e = env();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let (trash, watch) = stopped_once_synced(e.sandboxed(), d.clone());
+    let copied = trash.copy_in(&d, &uri("Project"), &watch).unwrap();
+    assert_eq!(copied.finish().unwrap_err().kind, ErrorKind::Canceled);
+    assert_project(&d, when);
+    assert_eq!(count(trash.dir()), 0);
+    assert!(trash.list().unwrap().is_empty());
+}
+
+#[test]
+fn a_cancel_after_the_copy_out_of_the_trash_keeps_it_there_only() {
+    let e = env();
+    let d = e.loc.join("Project");
+    let when = project(&d);
+    let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
+    let (trash, watch) = stopped_once_synced(e.sandboxed(), d.clone());
+    let copied = trash.copy_back(item.id, &e.resolve(), &watch).unwrap();
+    assert_eq!(copied.finish().unwrap_err().kind, ErrorKind::Canceled);
+    assert_eq!(count(&e.loc), 0);
+    assert_project(&item.stored_path(), when);
+    assert_eq!(trash.list().unwrap().len(), 1);
+}
+
 #[test]
 fn an_item_on_its_way_to_the_trash_does_not_go_twice() {
     let e = env();

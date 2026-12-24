@@ -251,6 +251,7 @@ impl Trash {
             look,
             leaving,
             partial,
+            stop: watch.stop.clone(),
         })
     }
 
@@ -379,6 +380,7 @@ impl Trash {
             dest,
             partial,
             restoring,
+            stop: watch.stop.clone(),
         })
     }
 
@@ -560,6 +562,7 @@ pub struct CopiedIn {
     look: Look,
     leaving: Leaving,
     partial: Partial,
+    stop: Arc<Stop>,
 }
 
 impl CopiedIn {
@@ -569,7 +572,7 @@ impl CopiedIn {
         let stored = item.stored_path();
         let from = &self.leaving.from;
         let safe = (trash.sync)(&stored).and_then(|()| {
-            let same = look(from, &Stop::default())? == self.look;
+            let same = look(from, &self.stop)? == self.look;
             same.then_some(())
                 .ok_or_else(|| Error::new(ErrorKind::Locked, "the item changed meanwhile"))
         });
@@ -589,6 +592,7 @@ pub struct CopiedBack {
     dest: PathBuf,
     partial: Partial,
     restoring: Restoring,
+    stop: Arc<Stop>,
 }
 
 impl CopiedBack {
@@ -597,7 +601,8 @@ impl CopiedBack {
         let at = place_beside(&self.dest, self.item.is_dir, &|to| {
             move_without_replace(&self.partial.path, to)
         })?;
-        if let Err(e) = (trash.sync)(&at) {
+        let safe = (trash.sync)(&at).and_then(|()| Ok(self.stop.check()?));
+        if let Err(e) = safe {
             let _ = remove_tree(&at);
             return Err(e);
         }
