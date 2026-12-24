@@ -651,6 +651,35 @@ async fn recents_rows_say_where_and_when() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_viewed_and_opened_is_one_recent_and_goes_as_one() {
+    let e = env(None, &["Documents"]).await;
+    for name in ["letter.pdf", "other.pdf"] {
+        on_disk(&e.core, &uri(&format!("lautta://user-documents/{name}")));
+    }
+    record(&e.core, "other.pdf", RecentKind::Previewed, 1);
+    record(&e.core, "letter.pdf", RecentKind::Previewed, 2);
+    record(&e.core, "letter.pdf", RecentKind::Opened, 3);
+    let names = |filter: &RecentsFilter| -> Vec<(String, &'static str)> {
+        let rows = e.core.recent_rows(filter).unwrap();
+        rows.into_iter().map(|r| (r.name, r.kind)).collect()
+    };
+    let both = [
+        ("letter.pdf".to_owned(), "opened"),
+        ("other.pdf".to_owned(), "previewed"),
+    ];
+    assert_eq!(names(&RecentsFilter::default()), both);
+    let two = RecentsFilter {
+        limit: Some(2),
+        ..RecentsFilter::default()
+    };
+    assert_eq!(names(&two), both, "a double takes no place in the limit");
+    let newest = e.core.recent_rows(&RecentsFilter::default()).unwrap()[0].id;
+    assert!(e.core.recents.remove(newest).unwrap());
+    assert_eq!(names(&RecentsFilter::default()), both[1..]);
+    assert!(!e.core.recents.remove(newest).unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn servers_follow_the_bridge() {
     let (fake, e) = ready_env().await;
     fake.set_attention("account:1", Some("auth-failed")).await;

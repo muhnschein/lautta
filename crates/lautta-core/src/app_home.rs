@@ -784,11 +784,13 @@ impl Core {
             limit: None,
             ..filter.clone()
         };
+        let mut seen = BTreeSet::new();
         Ok(self
             .recents
             .list(&all)?
             .into_iter()
             .filter(|r| !self.known_gone(r))
+            .filter(|r| seen.insert(r.uri.to_string()))
             .take(filter.limit.unwrap_or(usize::MAX))
             .map(|r| self.recent_row(r, now, settings.thumbnails_local, &thumbs))
             .collect())
