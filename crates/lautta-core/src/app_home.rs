@@ -17,7 +17,7 @@ use crate::thumbs::{app_thumbnail_url, thumbnail_source, ThumbSettings, ThumbSou
 use crate::thumbs_text::{thumb_monospace, type_icon};
 use crate::transfer::scheduler::is_bridge_location;
 use crate::uri::Uri;
-use crate::volumes::VolumeWords;
+use crate::volumes::{is_volume, VolumeWords};
 use crate::vpath::{display_name, VPath};
 use crate::workcopy::blocking;
 use serde::Serialize;
@@ -266,7 +266,10 @@ impl Core {
         if location.is_none() && is_bridge_location(&uri.location) {
             return format!("/{}", uri.path.display());
         }
-        let name = location.map(|l| l.name).unwrap_or_else(|| uri.location.clone());
+        let name = location
+            .map(|l| l.name)
+            .or_else(|| self.locations.volume_words().name_of_absent(&uri.location))
+            .unwrap_or_else(|| uri.location.clone());
         if uri.path.is_root() {
             return name;
         }
@@ -799,6 +802,9 @@ impl Core {
     fn known_gone(&self, r: &Recent) -> bool {
         if let Some(path) = self.locations.to_local_path(&r.uri) {
             return std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        }
+        if is_volume(&r.uri.location) {
+            return true;
         }
         let (Some(folder), Some(name)) = (r.uri.parent(), r.uri.name()) else {
             return false;

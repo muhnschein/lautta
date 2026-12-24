@@ -9,7 +9,7 @@ use lautta_core::app_home::{LayoutRow, RecentLook, RecentTile, Row, SECTION_KIND
 use lautta_core::bridge::{BridgeStatus, Level, FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS};
 use lautta_core::date_group::DateGroup;
 use lautta_core::home_layout::SECTION_ITEM;
-use lautta_core::locations::LocationRegistry;
+use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::settings::{LocationPrefs, Settings};
@@ -680,6 +680,35 @@ async fn a_file_viewed_and_opened_is_one_recent_and_goes_as_one() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recents_on_a_drive_wait_until_it_is_back() {
+    let e = env(None, &["Documents"]).await;
+    let stick = tempfile::tempdir().unwrap();
+    std::fs::write(stick.path().join("a.jpg"), b"x").unwrap();
+    let photo = uri("lautta://vol-STICK/a.jpg");
+    e.core
+        .recents
+        .record(&photo, "a.jpg", RecentKind::Previewed)
+        .unwrap();
+    let shown = || {
+        let tiles = e.core.recent_tiles(9, &Settings::default()).unwrap().len();
+        (
+            tiles,
+            e.core.recent_rows(&RecentsFilter::default()).unwrap().len(),
+        )
+    };
+    assert_eq!(shown(), (0, 0), "the drive is out");
+    let location = Location::local(
+        "vol-STICK",
+        LocationKind::Volume,
+        "STICK",
+        stick.path().to_path_buf(),
+    );
+    let provider = lautta_core::provider::local::LocalProvider::new(stick.path().to_path_buf());
+    e.core.locations.register(location, Arc::new(provider));
+    assert_eq!(shown(), (1, 1), "the drive is back");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn servers_follow_the_bridge() {
     let (fake, e) = ready_env().await;
     fake.set_attention("account:1", Some("auth-failed")).await;
@@ -1010,8 +1039,8 @@ async fn before_consent_server_favourites_show_their_path_not_an_account_id() {
     assert_eq!(places(&e.core.home_rows().await), ["/Photos", "/", "/Photos"]);
     assert_eq!(
         e.core.place_of(&uri("lautta://vol-9-X/DCIM")),
-        "vol-9-X › DCIM",
-        "only server ids give way to the path"
+        "9-X › DCIM",
+        "a drive that is out keeps its name"
     );
 
     fake.set_consent(Consent::Allowed(Level::Full)).await;
