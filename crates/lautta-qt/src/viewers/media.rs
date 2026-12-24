@@ -37,6 +37,10 @@ cpp! {{
     #include <QtCore/QVariant>
     #include <QtQml/QQmlEngine>
     #include <QtQuick/QQuickItem>
+    #include <chrono>
+    #include <condition_variable>
+    #include <mutex>
+    #include <thread>
 
     class LauttaMediaDevice : public QIODevice {
     public:
@@ -57,6 +61,7 @@ cpp! {{
             return QIODevice::seek(pos);
         }
         void hold() { m_held = true; }
+        void end() { emit destroyed(this); }
         void *context() const { return m_ctx; }
         void releaseLater() { QCoreApplication::postEvent(this, new QEvent(releaseEvent())); }
         bool held() const { return m_held; }
@@ -98,7 +103,9 @@ cpp! {{
         qint64 m_size;
         bool m_held = false;
     };
+}}
 
+cpp! {{
     class LauttaPlayer : public QMediaPlayer {
     public:
         LauttaPlayer() : QMediaPlayer(nullptr, QMediaPlayer::StreamPlayback)
@@ -138,19 +145,84 @@ cpp! {{
         return m;
     }
 
-    static void lauttaMediaDropDevice(LauttaMedia *m)
+    static QObject *lauttaAppSrc(QMediaPlayer *player)
     {
-        if (m->device) {
-            m->player->stop();
-            m->player->setMedia(QMediaContent());
-            delete m->device;
-            m->device = nullptr;
+        if (QMediaService *service = player->service()) {
+            for (QObject *o : service->findChildren<QObject *>()) {
+                if (qstrcmp(o->metaObject()->className(), "QGstAppSrc") == 0)
+                    return o;
+            }
         }
+        return nullptr;
+    }
+
+    static void lauttaEndStream(QObject *appSrc)
+    {
+        QMetaObject::invokeMethod(appSrc, "streamDestroyed", Qt::DirectConnection);
+    }
+
+    class LauttaStreamEnd {
+    public:
+        explicit LauttaStreamEnd(QObject *appSrc) : m_repeat([this, appSrc]() { repeat(appSrc); }) {}
+        ~LauttaStreamEnd()
+        {
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_stopped = true;
+            }
+            m_changed.notify_one();
+            m_repeat.join();
+        }
+
+    private:
+        void repeat(QObject *appSrc)
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            while (!m_changed.wait_for(lock, std::chrono::milliseconds(50), [this]() { return m_stopped; }))
+                lauttaEndStream(appSrc);
+        }
+
+        std::mutex m_mutex;
+        std::condition_variable m_changed;
+        bool m_stopped = false;
+        std::thread m_repeat;
+    };
+
+    static void lauttaEndLoading(QMediaPlayer *player)
+    {
+        if (player->mediaStatus() != QMediaPlayer::LoadingMedia)
+            return;
+        auto *repeat = new QTimer(player);
+        QObject::connect(repeat, &QTimer::timeout, player, [player, repeat]() {
+            QObject *appSrc = lauttaAppSrc(player);
+            if (appSrc && player->mediaStatus() == QMediaPlayer::LoadingMedia)
+                lauttaEndStream(appSrc);
+            else
+                repeat->deleteLater();
+        });
+        repeat->start(50);
+    }
+
+    static void lauttaMediaStop(LauttaMedia *m)
+    {
+        LauttaMediaDevice *device = m->device;
+        m->device = nullptr;
+        if (device)
+            device->end();
+        if (QObject *appSrc = device ? lauttaAppSrc(m->player) : nullptr) {
+            LauttaStreamEnd end(appSrc);
+            m->player->stop();
+        } else {
+            m->player->stop();
+        }
+        if (device)
+            lauttaEndLoading(m->player);
+        delete device;
     }
 
     static void lauttaMediaStream(LauttaMedia *m, void *ctx, qint64 size)
     {
-        lauttaMediaDropDevice(m);
+        lauttaMediaStop(m);
         m->player->refused = QMediaPlayer::NoError;
         m->device = new LauttaMediaDevice(ctx, size);
         m->player->setMedia(QMediaContent(), m->device);
@@ -162,12 +234,8 @@ cpp! {{
             m->player->setPosition(ms);
             return;
         }
-        if (QMediaService *service = m->player->service()) {
-            for (QObject *o : service->findChildren<QObject *>()) {
-                if (qstrcmp(o->metaObject()->className(), "QGstAppSrc") == 0)
-                    QCoreApplication::sendPostedEvents(o, QEvent::MetaCall);
-            }
-        }
+        if (QObject *appSrc = lauttaAppSrc(m->player))
+            QCoreApplication::sendPostedEvents(appSrc, QEvent::MetaCall);
         m->device->hold();
         m->player->setPosition(ms);
         m->device->releaseLater();
@@ -218,14 +286,10 @@ cpp! {{
     static void lauttaMediaFree(LauttaMedia *m)
     {
         QObject::disconnect(m->moved);
-        m->player->stop();
-        if (lauttaKeepWhileLoading(m->player, m->player)) {
-            if (m->device)
-                m->device->setParent(m->player);
-        } else {
+        lauttaMediaStop(m);
+        if (!lauttaKeepWhileLoading(m->player, m->player)) {
             m->player->setMedia(QMediaContent());
             delete m->player;
-            delete m->device;
         }
         delete m;
     }
@@ -559,7 +623,7 @@ impl MediaSource {
         self.duration = duration;
         self.state = qstr(state);
         self.playing = state == "playing";
-        if state == "stopped" && status == END_OF_MEDIA {
+        if self.opened && state == "stopped" && status == END_OF_MEDIA {
             self.want_play = false;
         }
         let stuck = self.opened && stuck_at_start(state, self.player_position, duration as i64, status);
@@ -741,7 +805,10 @@ impl MediaSource {
         self.want_play = false;
         if self.media != 0 {
             let m = self.player_ptr();
-            cpp!(unsafe [m as "LauttaMedia*"] { m->player->pause(); });
+            cpp!(unsafe [m as "LauttaMedia*"] {
+                if (m->device)
+                    m->player->pause();
+            });
         }
         self.wake();
     }
@@ -765,9 +832,10 @@ impl MediaSource {
 
     fn stop(&mut self) {
         self.want_play = false;
+        self.opened = false;
         if self.media != 0 {
             let m = self.player_ptr();
-            cpp!(unsafe [m as "LauttaMedia*"] { m->player->stop(); });
+            cpp!(unsafe [m as "LauttaMedia*"] { lauttaMediaStop(m); });
         }
         self.wake();
     }
@@ -778,7 +846,10 @@ impl MediaSource {
         }
         self.wake();
         let ms = ms.max(0.0) as i64;
-        if self.seek_once_playing.is_some() || waits_for_playback(self.opened, &self.state.to_string()) {
+        if self.seek_once_playing.is_some()
+            || self.getCanRetry()
+            || waits_for_playback(self.opened, &self.state.to_string())
+        {
             self.seek_once_playing = Some(ms);
             self.position = ms as f64;
             self.changed();
@@ -1948,6 +2019,70 @@ mod tests {
     }
 
     #[test]
+    fn a_place_picked_while_the_server_is_away_is_kept_for_when_it_is_back() {
+        own_process!();
+        let (_home, _nas) = nas_with_a_film();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        source.borrow_mut().uri = qstr(FILM);
+        failed_stream(&mut source.borrow_mut());
+        source.borrow_mut().apply_poll(&reading(0, 0, 90_000, 0, 0));
+        assert!(source.borrow().getCanRetry());
+        assert_eq!(source.borrow().seek_once_playing, None, "it failed at the start");
+        source.borrow_mut().seek(30_000.0);
+        assert_eq!(source.borrow().position, 30_000.0);
+        source.borrow_mut().play();
+        assert_eq!(source.borrow().seek_once_playing, Some(30_000));
+    }
+
+    fn has_stream(source: &MediaSource) -> bool {
+        let m = source.player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" { return m->device != nullptr; })
+    }
+
+    #[test]
+    fn a_stopped_player_has_no_stream_left_to_wait_for() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        let reader = lost_reader();
+        source.attach(reader.clone());
+        assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (true, 2));
+        source.stop();
+        assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (false, 1));
+        source.attach(reader.clone());
+        assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (true, 2));
+        source.attach(lost_reader());
+        assert_eq!(Arc::strong_count(&reader), 1, "a new stream ends the old one");
+    }
+
+    #[test]
+    fn what_the_player_says_after_it_was_stopped_is_not_shown_as_an_error() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        failed_stream(&mut source);
+        source.apply_poll(&reading(1, 61_000, 90_000, 0, 0));
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        source.apply_poll(&reading(0, 0, 90_000, 1, 8));
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        assert!(source.getCanRetry(), "Play can still go on");
+    }
+
+    #[test]
+    fn play_is_still_wanted_while_the_stopped_player_says_the_film_ended() {
+        own_process!();
+        let mut source = MediaSource::default();
+        source.want_play = true;
+        source.apply_poll(&reading(0, 0, 90_000, 0, END_OF_MEDIA));
+        assert!(source.want_play, "the file is being opened again");
+        source.opened = true;
+        source.apply_poll(&reading(0, 0, 90_000, 0, END_OF_MEDIA));
+        assert!(!source.want_play, "the film itself ended");
+    }
+
+    #[test]
     fn play_does_not_open_a_file_again_that_failed_for_another_reason() {
         own_process!();
         let (_home, _nas) = nas_with_a_film();
@@ -2026,6 +2161,7 @@ mod tests {
         for (state, status, wanted) in [(0, 7, false), (1, 7, true), (2, 7, true), (0, 6, true)] {
             let mut source = MediaSource::default();
             source.ensure_player();
+            source.opened = true;
             source.want_play = true;
             source.apply_poll(&reading(state, 500, 500, 0, status));
             assert_eq!(source.want_play, wanted, "state {state}, status {status}");
