@@ -1223,6 +1223,33 @@ fn the_progress_of_a_folder_adds_up_its_files() {
 }
 
 #[test]
+fn the_progress_of_a_folder_counts_the_links_passed_on_the_way() {
+    let e = env();
+    let d = e.loc.join("Mixed");
+    for i in 0..12 {
+        e.put(&format!("Mixed/file {i}"), "one");
+        std::os::unix::fs::symlink("nowhere", d.join(format!("link {i}"))).unwrap();
+    }
+    let sizes: Vec<(bool, u64)> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().symlink_metadata().unwrap())
+        .map(|meta| (meta.is_file(), meta.len()))
+        .collect();
+    let last_file = sizes.iter().rposition(|(file, _)| *file).unwrap();
+    let passed = &sizes[..=last_file];
+    assert!(passed.iter().any(|(file, _)| !file));
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let sink = told.clone();
+    let watch = Watch {
+        progress: Arc::new(move |done, _| sink.lock().unwrap().push(done)),
+        ..Watch::default()
+    };
+    e.sandboxed().copy_in(&d, &uri("Mixed"), &watch).unwrap();
+    let expected: u64 = passed.iter().map(|(_, size)| size).sum();
+    assert_eq!(told.lock().unwrap().last(), Some(&expected));
+}
+
+#[test]
 fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
     let e = env();
     let f = e.put("a.txt", "x");
