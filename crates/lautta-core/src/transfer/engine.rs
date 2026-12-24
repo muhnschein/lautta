@@ -100,6 +100,7 @@ struct Live {
     finalizer: Option<AbortHandle>,
     locations: HashSet<String>,
     waits: u32,
+    round: u32,
 }
 
 impl Live {
@@ -124,6 +125,7 @@ impl Live {
             finalizer: None,
             locations,
             waits: 0,
+            round: 0,
         }
     }
 
@@ -618,7 +620,32 @@ impl Engine {
     pub fn network_available(&self, up: bool) {
         let mut st = self.inner.lock();
         st.network_up = up;
+        for live in st.live.values_mut() {
+            live.waits = 0;
+        }
         self.inner.apply_gates(&mut st);
+        self.inner.pump(&mut st);
+    }
+
+    pub fn server_connected(&self, location: &str) {
+        let mut st = self.inner.lock();
+        let waiting: Vec<TransferId> = st
+            .live
+            .values()
+            .filter(|l| {
+                matches!(
+                    l.t.state,
+                    TransferState::Waiting(WaitReason::Bridge | WaitReason::Network)
+                )
+            })
+            .filter(|l| l.locations.contains(location) && Inner::blocked_reason(&st, l).is_none())
+            .map(|l| l.t.id)
+            .collect();
+        for id in waiting {
+            if let Err(e) = self.inner.leave_wait(&mut st, id) {
+                log::debug!("go on with {id}: {e}");
+            }
+        }
         self.inner.pump(&mut st);
     }
 
@@ -1430,7 +1457,8 @@ impl Inner {
         };
         let delay = self.cfg.wait_delay(live.waits);
         live.waits = live.waits.saturating_add(1);
-        let round = live.waits;
+        live.round = live.round.wrapping_add(1);
+        let round = live.round;
         let me = Arc::downgrade(self);
         self.rt.spawn(async move {
             tokio::time::sleep(delay).await;
@@ -1443,7 +1471,7 @@ impl Inner {
     fn wait_over(self: &Arc<Self>, id: TransferId, reason: WaitReason, round: u32) {
         let mut st = self.lock();
         let due = st.live.get(&id).is_some_and(|live| {
-            live.waits == round
+            live.round == round
                 && live.t.state == TransferState::Waiting(reason)
                 && Self::blocked_reason(&st, live).is_none()
         });
@@ -1454,6 +1482,11 @@ impl Inner {
             log::debug!("try again {id}: {e}");
         }
         self.pump(&mut st);
+    }
+
+    fn asks_whether_the_server_answers(&self, pick: ItemRef, e: &Error, attempt: u32) -> bool {
+        let waited = || self.lock().live.get(&pick.transfer).is_some_and(|l| l.waits > 0);
+        e.kind == ErrorKind::TimedOut && (attempt >= self.cfg.max_retries || waited())
     }
 
     fn note_attempt(&self, pick: ItemRef, attempts: u32) {
@@ -1667,7 +1700,15 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         if exec::saves_start_first(&job, env.op) {
             inner.flush().await;
         }
-        let res = exec::run_item(&env, &job).await;
+        let mut res = exec::run_item(&env, &job).await;
+        if let Err(e) = &mut res {
+            if inner.asks_whether_the_server_answers(pick, e, attempt)
+                && exec::a_server_is_silent(&env, &job).await
+            {
+                e.kind = ErrorKind::NetworkUnreachable;
+                attempt = inner.cfg.max_retries;
+            }
+        }
         job.fresh = false;
         inner.note_placed(pick, &mut job);
         match inner.on_result(pick, &mut job, res, attempt) {

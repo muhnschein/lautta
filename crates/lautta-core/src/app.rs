@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
+use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, Network, RemoteLocation};
 use crate::db::Db;
 use crate::dircache::DirCache;
 use crate::entry::{Entry, Kind};
@@ -19,13 +19,13 @@ use crate::sort::SortKey;
 use crate::transfer::clock::SystemClock;
 use crate::transfer::{Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions, Trasher};
 use crate::trash::Trash;
-use crate::uri::Uri;
+use crate::uri::{LocationId, Uri};
 use crate::viewprefs::{ViewMode, ViewPrefs};
 use crate::volumes::VolumeWatcher;
 use crate::watch::{DirWatch, DirWatcher, WatchEvent, DIR_DEBOUNCE};
 use crate::workcopy::WorkingCopies;
 use async_trait::async_trait;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -560,10 +560,16 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
     let weak = Arc::downgrade(core);
     let mut network = client.watch_network();
     tokio::spawn(async move {
+        let mut before = None;
         loop {
             let Some(core) = weak.upgrade() else { return };
             let now = *network.borrow_and_update();
             core.index_set_conditions(|c| c.network = now);
+            let there = !matches!(now, Network::Unknown | Network::Offline);
+            if there && before.is_some_and(|b| b != now) {
+                core.engine.network_available(true);
+            }
+            before = Some(now);
             drop(core);
             if network.changed().await.is_err() {
                 return;
@@ -572,19 +578,48 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
     });
 }
 
+#[derive(Default)]
+struct BridgeNews {
+    ready: Option<bool>,
+    connected: HashSet<LocationId>,
+}
+
+impl BridgeNews {
+    fn bridge_changed(&mut self, ready: bool) -> bool {
+        self.ready.replace(ready) != Some(ready)
+    }
+
+    fn newly_connected(&mut self, remote: &[RemoteLocation]) -> Vec<LocationId> {
+        let now: HashSet<LocationId> = remote
+            .iter()
+            .filter(|l| l.connection == ConnectionState::Connected)
+            .map(|l| l.id.clone())
+            .collect();
+        let new = now.difference(&self.connected).cloned().collect();
+        self.connected = now;
+        new
+    }
+}
+
 fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
     let weak = Arc::downgrade(core);
     let mut locations = client.watch_locations();
     let mut status = client.watch_status();
     tokio::spawn(async move {
+        let mut news = BridgeNews::default();
         loop {
             let Some(core) = weak.upgrade() else { return };
             let current = *status.borrow_and_update();
             let ready = current == BridgeStatus::Ready;
-            core.engine.bridge_available(ready);
             let remote = locations.borrow_and_update().clone();
             core.locations
                 .set_remote(remote_entries(&client, &remote, current));
+            if news.bridge_changed(ready) {
+                core.engine.bridge_available(ready);
+            }
+            for server in news.newly_connected(&remote) {
+                core.engine.server_connected(&server);
+            }
             drop(core);
             tokio::select! {
                 changed = locations.changed() => if changed.is_err() { return },
@@ -654,11 +689,60 @@ fn view_defaults(s: &Settings) -> ViewPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vpath::VPath;
 
     fn uris(parent: &str, n: usize) -> Vec<Uri> {
         (0..n)
             .map(|i| Uri::parse(&format!("lautta://user-documents/{parent}/f{i}")).unwrap())
             .collect()
+    }
+
+    fn server(id: &str, connection: ConnectionState) -> RemoteLocation {
+        RemoteLocation {
+            id: id.to_owned(),
+            bridge_id: id.to_owned(),
+            provider: "sftp".to_owned(),
+            name: "NAS".to_owned(),
+            host: "nas.home".to_owned(),
+            port: None,
+            user: None,
+            account_id: None,
+            start_path: VPath::root(),
+            absolute_paths: false,
+            url: None,
+            attention: Attention::None,
+            connection,
+            access: crate::bridge::Level::Full,
+        }
+    }
+
+    #[test]
+    fn a_failed_connection_attempt_is_no_news_about_the_bridge() {
+        let mut news = BridgeNews::default();
+        assert!(news.bridge_changed(true));
+        assert!(!news.bridge_changed(true));
+        for state in [
+            ConnectionState::Connecting,
+            ConnectionState::Failed("Timeout".into()),
+            ConnectionState::Disconnected,
+        ] {
+            assert!(news.newly_connected(&[server("nv-1", state)]).is_empty());
+        }
+        assert!(news.bridge_changed(false));
+        assert!(!news.bridge_changed(false));
+        assert!(news.bridge_changed(true));
+    }
+
+    #[test]
+    fn a_server_is_newly_connected_once_per_connection() {
+        let mut news = BridgeNews::default();
+        let (up, down) = (ConnectionState::Connected, ConnectionState::Disconnected);
+        assert_eq!(news.newly_connected(&[server("nv-1", up.clone())]), ["nv-1"]);
+        let both = [server("nv-1", up.clone()), server("nv-2", up.clone())];
+        assert_eq!(news.newly_connected(&both), ["nv-2"]);
+        assert!(news.newly_connected(&both).is_empty());
+        assert!(news.newly_connected(&[server("nv-1", down)]).is_empty());
+        assert_eq!(news.newly_connected(&[server("nv-1", up)]), ["nv-1"]);
     }
 
     #[test]

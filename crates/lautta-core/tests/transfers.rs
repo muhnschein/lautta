@@ -748,6 +748,148 @@ async fn a_wait_cut_short_by_the_bridge_leaves_the_next_wait_its_full_length() {
     );
 }
 
+fn time_out(p: &MemoryProvider, op: &str, path: &str, times: usize) {
+    for _ in 0..times {
+        p.fail_next(op, path, Error::kind(ErrorKind::TimedOut));
+    }
+}
+
+async fn settled_hours_later(e: &Engine, id: TransferId) -> TransferState {
+    let finished = e.wait_for(id, |s| s.state.is_finished());
+    let s = tokio::time::timeout(Duration::from_secs(3 * 3600), finished).await;
+    s.expect("transfer finishes").unwrap().state
+}
+
+fn waiting_config() -> EngineConfig {
+    EngineConfig {
+        backoff_base: Duration::from_secs(1),
+        wait_retry: Duration::from_secs(15),
+        wait_retry_max: Duration::from_secs(300),
+        ..EngineConfig::default()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_waits_when_the_server_stops_answering_and_tries_once_per_wait() {
+    let r = rig_cfg(waiting_config());
+    r.local.add_file("f", b"hello", 1);
+    time_out(&r.remote, "stat", "f", 5);
+    time_out(&r.remote, "stat", "", 2);
+    let started = tokio::time::Instant::now();
+    let id = begin(&r, copy_one("f")).await;
+    let s = in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
+    assert_eq!(s.items_failed, 0);
+    assert_eq!(settled_hours_later(&r.engine, id).await, TransferState::Completed);
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+    assert_eq!(
+        started.elapsed().as_secs(),
+        1 + 2 + 4 + 15 + 30,
+        "one round of retries, then a single try per wait"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_download_waits_when_the_server_stops_answering_and_keeps_its_part() {
+    let r = rig_cfg(waiting_config());
+    r.remote.add_file("f", b"hello", 1);
+    time_out(&r.remote, "stat", "f", 4);
+    time_out(&r.remote, "stat", "", 1);
+    let download = plan(
+        OperationKind::Copy,
+        LOCAL,
+        vec![item(REMOTE, "f", LOCAL, "f", Kind::File, 5)],
+    );
+    let id = begin(&r, download).await;
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Network)).await;
+    let part = format!("remove_file {}", part_name("f", id, 0));
+    assert!(!r.local.calls().contains(&part));
+    assert_eq!(settled_hours_later(&r.engine, id).await, TransferState::Completed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_times_out_on_a_server_that_answers_fails_after_the_retries() {
+    let r = rig_cfg(waiting_config());
+    r.local.add_file("f", b"hello", 1);
+    time_out(&r.remote, "stat", "f", 4);
+    let id = begin(&r, copy_one("f")).await;
+    assert_eq!(settled_hours_later(&r.engine, id).await, TransferState::Failed);
+    let asked = r.remote.calls().iter().filter(|c| *c == "stat ").count();
+    assert_eq!(asked, 1, "asked once, after the last retry");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_times_out_after_a_wait_still_gets_its_retries_when_the_server_answers() {
+    let r = rig_cfg(waiting_config());
+    r.local.add_file("f", b"hello", 1);
+    time_out(&r.remote, "stat", "f", 7);
+    time_out(&r.remote, "stat", "", 1);
+    let id = begin(&r, copy_one("f")).await;
+    assert_eq!(settled_hours_later(&r.engine, id).await, TransferState::Completed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_waiting_transfer_goes_on_when_its_own_server_connects() {
+    let r = rig_cfg(waiting_config());
+    r.local.add_file("f", b"hello", 1);
+    for _ in 0..4 {
+        r.local
+            .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
+    }
+    let id = begin(&r, copy_one("f")).await;
+    let waiting = TransferState::Waiting(WaitReason::Network);
+    in_state(&r.engine, id, waiting).await;
+    let started = tokio::time::Instant::now();
+    r.engine.server_connected("nv-other");
+    assert_eq!(r.engine.get(id).unwrap().state, waiting);
+    r.engine.server_connected(REMOTE);
+    assert_eq!(settled_hours_later(&r.engine, id).await, TransferState::Completed);
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_connects_ends_no_other_wait() {
+    let r = rig_cfg(waiting_config());
+    r.local.add_file("f", b"hello", 1);
+    let waiting = |reason| TransferState::Waiting(reason);
+    r.engine.bridge_available(false);
+    let id = begin(&r, copy_one("f")).await;
+    r.engine.server_connected(REMOTE);
+    assert_eq!(r.engine.get(id).unwrap().state, waiting(WaitReason::Bridge));
+    r.remote.add_file("f", b"other", 1);
+    r.engine.bridge_available(true);
+    in_state(&r.engine, id, waiting(WaitReason::Question)).await;
+    r.engine.pause(id).unwrap();
+    r.engine.server_connected(REMOTE);
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Paused);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_network_that_is_back_starts_the_waits_over() {
+    let r = rig_cfg(waiting_config());
+    r.local.add_file("f", b"hello", 1);
+    for _ in 0..12 {
+        r.local
+            .fail_next("stat", "f", Error::kind(ErrorKind::NetworkUnreachable));
+    }
+    let id = begin(&r, copy_one("f")).await;
+    let waiting = TransferState::Waiting(WaitReason::Network);
+    in_state(&r.engine, id, waiting).await;
+    tokio::time::sleep(Duration::from_secs(15 + 7 + 1)).await;
+    assert_eq!(
+        r.engine.get(id).unwrap().state,
+        waiting,
+        "the second, longer wait"
+    );
+    let started = tokio::time::Instant::now();
+    r.engine.network_available(true);
+    assert_eq!(settled_hours_later(&r.engine, id).await, TransferState::Completed);
+    assert_eq!(
+        started.elapsed().as_secs(),
+        7 + 15,
+        "the first wait's length again"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_transfer_paused_while_it_waits_stays_paused_after_the_wait() {
     let cfg = EngineConfig {
@@ -1475,8 +1617,89 @@ async fn a_failed_upload_notes_the_part_it_left_and_a_retry_writes_another() {
     r.remote.call_on_next("rename", &part, move || {
         remote.fail_next("remove_file", &left, Error::kind(ErrorKind::ConnectionLost));
     });
-    for part in &parts {
-        remote.fail_next("remove_file", part, Error::kind(ErrorKind::ConnectionLost));
+    let id = begin(&r, copy_one("f")).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert_eq!(*kept.0.lock().unwrap(), [Uri::new(REMOTE, vp(&part))]);
+    r.remote.clear_calls();
+    r.engine.retry_failed(id).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("f").unwrap(), b"hello");
+    let touched: Vec<String> = r
+        .remote
+        .calls()
+        .into_iter()
+        .filter(|c| c.contains(&part))
+        .collect();
+    assert!(
+        touched.is_empty(),
+        "the noted part may go at any time: {touched:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_copy_inside_a_server_cancelled_while_the_server_copies_leaves_nothing() {
+    let r = rig();
+    r.remote.add_file("f", b"hello", 1);
+    r.remote.add_dir("d");
+    let hold = r.remote.hold_next("server_copy", "f");
+    let copy = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![item(REMOTE, "f", REMOTE, "d/f", Kind::File, 5)],
+    );
+    let id = begin(&r, copy).await;
+    reached(hold.reached).await;
+    r.engine.cancel(id).unwrap();
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Canceled);
+    r.remote.clear_calls();
+    hold.release.send(()).unwrap();
+    let removal = format!("remove_file d/{}", part_name("f", id, 0));
+    wait::eventually("the part to be removed", || r.remote.calls().contains(&removal)).await;
+    assert_eq!(r.remote.paths(), ["d", "f"]);
+}
+
+#[tokio::test]
+async fn a_copy_inside_a_server_resumed_while_the_server_still_copies_waits_for_that_copy() {
+    let r = rig();
+    r.remote.add_file("f", b"hello", 1);
+    r.remote.add_dir("d");
+    let hold = r.remote.hold_next("server_copy", "f");
+    let copy = plan(
+        OperationKind::Copy,
+        REMOTE,
+        vec![item(REMOTE, "f", REMOTE, "d/f", Kind::File, 5)],
+    );
+    let id = begin(&r, copy).await;
+    reached(hold.reached).await;
+    r.engine.pause(id).unwrap();
+    r.remote.clear_calls();
+    r.engine.resume(id).unwrap();
+    let part = format!("d/{}", part_name("f", id, 0));
+    let looked = || r.remote.calls().contains(&"stat f".to_owned());
+    wait::eventually("the resumed copy to look at its source", looked).await;
+    assert!(!r.remote.calls().contains(&format!("remove_file {part}")));
+    hold.release.send(()).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert_eq!(r.remote.paths(), ["d", "d/f", "f"]);
+}
+
+const HOMES: &str = "nv-homes";
+
+fn rig_with_a_folder_seen_twice() -> Rig {
+    let nas = MemoryProvider::default();
+    let resolver = StaticResolver::default()
+        .with(HOMES, Arc::new(nas.clone()))
+        .with(REMOTE, Arc::new(nas.clone()));
+    let db = Db::open_in_memory().unwrap();
+    let clock = ManualClock::new(1_700_000_000_000);
+    let mut deps = EngineDeps::new(db.clone(), Arc::new(resolver));
+    deps.clock = clock.clone();
+    Rig {
+        engine: Engine::new(deps, config()),
+        db,
+        local: nas.clone(),
+        remote: nas,
+        clock,
     }
 }
 

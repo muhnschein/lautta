@@ -788,6 +788,30 @@ pub fn keep_both_guess(plan: &PlanItem) -> Vec<u8> {
     }
 }
 
+pub async fn a_server_is_silent(env: &ItemEnv, job: &ItemJob) -> bool {
+    let packed = env.options.packing.iter().flat_map(|p| &p.sources);
+    let servers: BTreeSet<&str> = [&job.plan.src, &job.plan.dst]
+        .into_iter()
+        .chain(packed)
+        .map(|uri| uri.location.as_str())
+        .filter(|location| is_bridge_location(location))
+        .collect();
+    for server in servers {
+        let Ok(provider) = env.resolver.provider(server) else {
+            continue;
+        };
+        if let Err(e) = provider.stat(&VPath::root(), true, Lane::Bulk).await {
+            if matches!(
+                e.kind,
+                ErrorKind::TimedOut | ErrorKind::NetworkUnreachable | ErrorKind::ConnectionLost
+            ) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn saves_start_first(job: &ItemJob, op: OperationKind) -> bool {
     job.fresh && job.plan.kind == Kind::Dir && op != OperationKind::Delete
 }

@@ -401,6 +401,36 @@ async fn the_search_index_hears_which_network_the_phone_is_on() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transfer_waiting_for_the_network_goes_on_once_the_phone_has_one_again() {
+    use lautta_core::bridge::Network;
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let network = || core.index.as_ref().unwrap().conditions().network;
+    eventually("wifi", || network() == Network::Wifi).await;
+    core.engine.network_available(false);
+    let started = core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![Uri::parse("lautta://nv-account:1/photos/a.jpg").unwrap()],
+            Uri::parse("lautta://user-documents/").unwrap(),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copy starts at once")
+    };
+    let state = || core.engine.get(id).unwrap().state;
+    assert_eq!(state(), TransferState::Waiting(WaitReason::Network));
+    fake.set_network("none").await;
+    eventually("no network", || network() == Network::Offline).await;
+    assert_eq!(state(), TransferState::Waiting(WaitReason::Network));
+    fake.set_network("wifi").await;
+    let done = core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+    assert_eq!(done.state, TransferState::Completed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_connection_state_reaches_the_location() {
     let fake = fake_with_files().await;
     let (_home, core, _l) = core_with(&fake, true).await;
