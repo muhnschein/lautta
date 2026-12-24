@@ -300,8 +300,7 @@ impl Scheduler {
         let mut kept_free: HashSet<&str> = HashSet::new();
         for (i, e) in self.entries.iter().enumerate() {
             let blocked = e.uses().any(|l| full(l, load));
-            let starved = blocked && e.runnable && sims[i].running == 0 && !e.pending.is_empty();
-            if starved && !e.reads.is_empty() {
+            if blocked && e.runnable && sims[i].running == 0 && !e.pending.is_empty() {
                 kept_free.extend(e.uses());
             }
             if sims[i].running > 0 && e.uses().any(|l| kept_free.contains(l)) {
@@ -461,6 +460,30 @@ mod tests {
             running.extend(started);
         }
         assert_eq!(downloads, 2);
+    }
+
+    #[test]
+    fn a_slot_is_kept_free_only_for_a_download_that_waits_for_its_first() {
+        let left_for_the_copy = |pending: u32, runnable: bool| {
+            let mut s = Scheduler::new();
+            s.set_remote_limit("nv-b", 1);
+            s.add(9, "nv-b", files(1));
+            assert_eq!(s.start_runnable(), vec![r(9, 0)]);
+            s.add(1, "a", files(pending));
+            s.reads_from(1, vec!["nv-b".into()]);
+            s.set_runnable(1, runnable);
+            s.add(2, "a", files(5));
+            s.start_runnable().len()
+        };
+        assert_eq!(left_for_the_copy(1, true), 1);
+        assert_eq!(left_for_the_copy(1, false), 2, "paused");
+        assert_eq!(left_for_the_copy(0, true), 2, "nothing left to start");
+        let mut s = Scheduler::new();
+        s.set_limits(3, 1);
+        s.add(1, "a", files(2));
+        s.reads_from(1, vec!["nv-b".into()]);
+        s.add(2, "a", files(5));
+        assert_eq!(s.start_runnable(), vec![r(1, 0), r(2, 0), r(2, 1)]);
     }
 
     #[test]

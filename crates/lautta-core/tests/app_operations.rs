@@ -8,7 +8,7 @@ use lautta_core::app_transfers::split_error;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
-use lautta_core::ops::{ConflictChoice, OperationKind};
+use lautta_core::ops::{ConflictChoice, OperationKind, PlanHold};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::local::LocalProvider;
@@ -1585,6 +1585,12 @@ async fn a_hold_prints_and_compares_without_its_archive() {
     assert_eq!(format!("{held:?}"), "ArchiveHold(held)");
     assert_eq!(format!("{none:?}"), "ArchiveHold(none)");
     assert_eq!(held, none, "plans compare equal whatever they hold");
+    let whole = |archive: ArchiveHold| PlanHold {
+        archive,
+        reading: Some(Arc::new(h.core.engine.reading(&[]))),
+    };
+    assert_eq!(format!("{:?}", whole(held.clone())), "ArchiveHold(held)");
+    assert_eq!(whole(held), PlanHold::default());
 }
 
 #[tokio::test]
