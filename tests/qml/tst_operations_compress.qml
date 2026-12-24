@@ -88,6 +88,18 @@ ApplicationWindow {
         pageStack.pop(null, PageStackAction.Immediate)
     }
 
+    function checkDottedNames() {
+        var name = function (item, isDir) {
+            var dialog = pageStack.push(dialogComponent, { "uris": [ "lautta://user-documents/" + item ], "isDir": isDir },
+                                        PageStackAction.Immediate)
+            var proposed = dialog.defaultName()
+            pageStack.pop(null, PageStackAction.Immediate)
+            return proposed
+        }
+        expect(name("Fotos 24.12.2024", true) === "Fotos 24.12.2024", "a folder keeps its whole name")
+        expect(name("Letter 24.12.txt", false) === "Letter 24.12", "a file loses its ending")
+    }
+
     function checkFormats() {
         documents.createFolder("CompressPage")
         waitFor(function () { return documents.indexOf(base.replace(/\/$/, "")) >= 0 }, "the folder")
@@ -162,6 +174,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         checkTwoItems()
+        checkDottedNames()
         checkFormats()
         checkPassword()
         reachedEnd = true

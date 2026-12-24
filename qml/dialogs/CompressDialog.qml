@@ -8,6 +8,7 @@ Dialog {
     id: dialog
 
     property var uris: []
+    property bool isDir: false
     property string format: "zip"
     readonly property string folderUri: uris.length > 0 ? App.parentUri(uris[0]) : ""
     readonly property bool takesPassword: format === "zip" || format === "7z"
@@ -30,7 +31,7 @@ Dialog {
         if (uris.length === 0)
             return ""
         if (uris.length === 1)
-            return Json.stem(App.nameOf(uris[0]))
+            return isDir ? App.nameOf(uris[0]) : Json.stem(App.nameOf(uris[0]))
         var folder = App.nameOf(folderUri)
         //% "Compressed"
         return folder.length > 0 ? folder : qsTrId("lautta-compress-default-name")
