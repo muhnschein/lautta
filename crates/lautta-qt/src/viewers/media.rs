@@ -128,6 +128,7 @@ cpp! {{
     struct LauttaMedia {
         LauttaPlayer *player = nullptr;
         LauttaMediaDevice *device = nullptr;
+        QMetaObject::Connection moved;
     };
 
     static LauttaMedia *lauttaMediaNew()
@@ -171,6 +172,17 @@ cpp! {{
         m->player->setPosition(ms);
         m->device->releaseLater();
     }
+}}
+
+cpp! {{
+    static void lauttaMediaFollow(LauttaMedia *m, QObject *source)
+    {
+        if (!source)
+            return;
+        m->moved = QObject::connect(m->player, &QMediaPlayer::stateChanged, source, [source]() {
+            QMetaObject::invokeMethod(source, "playerMoved", Qt::QueuedConnection);
+        });
+    }
 
     static int lauttaEnumValue(const QVariant &v)
     {
@@ -205,6 +217,7 @@ cpp! {{
 
     static void lauttaMediaFree(LauttaMedia *m)
     {
+        QObject::disconnect(m->moved);
         m->player->stop();
         if (lauttaKeepWhileLoading(m->player, m->player)) {
             if (m->device)
@@ -412,6 +425,7 @@ pub struct MediaSource {
     pause: qt_method!(fn(&mut self)),
     stop: qt_method!(fn(&mut self)),
     seek: qt_method!(fn(&mut self, ms: f64)),
+    playerMoved: qt_method!(fn(&mut self)),
     playerErrorKind: qt_method!(fn(&self, code: i32, status: i32) -> QString),
 
     media: usize,
@@ -466,6 +480,8 @@ impl MediaSource {
         if self.media == 0 {
             let m = cpp!(unsafe [] -> *mut c_void as "LauttaMedia*" { return lauttaMediaNew(); });
             self.media = m as usize;
+            let source = self.get_cpp_object();
+            cpp!(unsafe [m as "LauttaMedia*", source as "QObject*"] { lauttaMediaFollow(m, source); });
             self.mediaObjectChanged();
         }
     }
@@ -476,6 +492,10 @@ impl MediaSource {
             self.polling = true;
             self.schedule_poll();
         }
+    }
+
+    fn playerMoved(&mut self) {
+        self.wake();
     }
 
     fn should_poll(&self) -> bool {
@@ -1627,6 +1647,28 @@ mod tests {
         s.want_play = false;
         s.opened = false;
         assert!(!s.should_poll(), "a file nobody wants to play waits for nothing");
+    }
+
+    #[test]
+    fn a_player_the_system_resumed_is_shown_as_it_is_without_a_tap() {
+        own_process!();
+        app();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        listen_for_changes(source.get_or_create_cpp_object());
+        source.borrow_mut().ensure_player();
+        source.borrow_mut().state = qstr("paused");
+        assert!(!source.borrow().polling, "a paused player is not watched");
+        let m = source.borrow().player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*"] { emit m->player->stateChanged(QMediaPlayer::PlayingState); });
+        crate::wait::eventually_blocking("the player's own state", || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(); });
+            source.borrow().state.to_string() == "stopped"
+        });
+        crate::wait::eventually_blocking("the polls to end", || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(); });
+            !source.borrow().polling
+        });
     }
 
     #[test]
