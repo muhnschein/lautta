@@ -2360,10 +2360,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Đang hiện 1 MB đầu tiên</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Đang tải xuống từ %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Đang phát trực tuyến từ %1</translation>
@@ -2375,10 +2371,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Bản nhạc %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Đang lấy tệp trước khi phát</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2443,10 +2435,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Tệp này không phải UTF-8 hợp lệ. Một số ký tự đã bị thay thế.</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Không thể phát rãnh âm thanh</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2800,6 +2788,17 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Các phiên bản được sao chép cho báo cáo của bạn.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Không thể phát toàn bộ tệp này.</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Xóa %n trang đã quét?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

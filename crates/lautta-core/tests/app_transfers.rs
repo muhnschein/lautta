@@ -263,11 +263,11 @@ async fn questions_carry_what_the_conflict_screen_shows() {
     let src = image["source_look"]["thumbnailSource"].as_str().unwrap();
     let dst = image["destination_look"]["thumbnailSource"].as_str().unwrap();
     assert!(
-        src.starts_with("file://") && src.ends_with("/Documents/b.jpg"),
+        src.starts_with("file://") && src.contains("/Documents/b.jpg#"),
         "{src}"
     );
     assert!(
-        dst.starts_with("file://") && dst.ends_with("/Downloads/b.jpg"),
+        dst.starts_with("file://") && dst.contains("/Downloads/b.jpg#"),
         "{dst}"
     );
 }

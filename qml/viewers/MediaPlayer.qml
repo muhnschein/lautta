@@ -186,19 +186,7 @@ Page {
     BusyIndicator {
         anchors.centerIn: parent
         size: BusyIndicatorSize.Large
-        running: playback.loading || (playback.downloading && playback.downloadProgress < 0)
-    }
-
-    ProgressBar {
-        x: page.paneX
-        width: page.paneWidth
-        y: page.height - height - Theme.paddingLarge * 2
-        visible: playback.downloading && playback.downloadProgress >= 0
-        minimumValue: 0
-        maximumValue: 1
-        value: Math.max(0, playback.downloadProgress)
-        //% "Getting the file before playing"
-        label: qsTrId("lautta-viewers-media-getting")
+        running: playback.loading
     }
 
     Column {
@@ -207,7 +195,6 @@ Page {
         x: page.paneX
         width: page.paneWidth
         anchors.bottom: parent.bottom
-        visible: !playback.downloading
 
         Slider {
             id: slider

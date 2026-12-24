@@ -58,6 +58,14 @@ Item {
              ["file-pdf-28", "file-folder-32", "file-archive-28"], "the glyph of an item at a size")
     }
 
+    function testRevision() {
+        var of = function (stamp) { return FileIcons.revision("file:///a%231.2.jpg" + stamp) }
+        same([of("#1000.5."), of("#1000.6."), of("#2000.5.")],
+             [{ "width": 4, "height": 3 }, { "width": 5, "height": 3 }, { "width": 3, "height": 6 }], "follows date and size")
+        same([of(""), of("#.5."), of("#1000..")],
+             [{ "width": 0, "height": 0 }, { "width": 5, "height": 0 }, { "width": 6, "height": 2 }], "what isn't known counts nothing")
+    }
+
     Image {
         id: drawn
     }
@@ -81,6 +89,7 @@ Item {
         testSnap()
         testKinds()
         testTokens()
+        testRevision()
         reachedEnd = true
     }
 }

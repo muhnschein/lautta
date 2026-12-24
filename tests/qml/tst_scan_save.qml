@@ -13,6 +13,7 @@ ApplicationWindow {
     property bool reachedEnd
     property int step: 0
     property int waited: 0
+    property var camera
     property var dialog
     property var tile
     property var ended: []
@@ -106,8 +107,10 @@ ApplicationWindow {
     }
 
     function open(folder, name) {
-        win.dialog = pageStack.push(Qt.resolvedUrl("../../qml/dialogs/ScanSaveDialog.qml"),
-                                    { "parentUri": folder, "owner": owner, "scan": win.scan, "name": name })
+        win.camera = pageStack.push(Qt.resolvedUrl("../../qml/pages/ScanPage.qml"),
+                                    { "parentUri": folder, "owner": owner, "scan": win.scan, "name": name },
+                                    PageStackAction.Immediate)
+        win.camera.finish()
     }
 
     function next() {
@@ -139,8 +142,11 @@ ApplicationWindow {
                 win.next()
                 break
             case 2:
-                if (!win.onTop("addPage") || tiles().length !== 3)
+                win.dialog = win.onTop("addPage")
+                if (!win.dialog || tiles().length !== 3)
                     break
+                if (named(win.dialog, "folderButton").visible)
+                    return win.fail("no folder to choose while nothing failed")
                 header = findAll(win.dialog, function(x) { return x.defaultAcceptText !== undefined }, [])[0]
                 if (!text(header.acceptText, "Save", "lautta-scan-save") || !text(header.title, "Save 3 pages as PDF", "lautta-scan-save-title"))
                     return win.fail("header says what is saved: " + header.acceptText + ", " + header.title)
@@ -265,12 +271,11 @@ ApplicationWindow {
                 win.next()
                 break
             case 10:
-                var camera = win.onTop("photoTaken")
-                if (!camera)
+                if (!win.onTop("photoTaken"))
                     break
-                if (win.ended.length !== 0 || camera.scan !== win.scan || camera.name !== "Contract")
-                    return win.fail("plus tile: camera for the same scan, name kept: " + camera.name)
-                camera.finish()
+                if (win.ended.length !== 0 || pageStack.currentPage !== win.camera || win.camera.name !== "Contract")
+                    return win.fail("plus tile: camera for the same scan, name kept: " + win.camera.name)
+                win.camera.finish()
                 win.next()
                 break
             case 11:
@@ -307,7 +312,8 @@ ApplicationWindow {
                 win.next()
                 break
             case 15:
-                if (!win.onTop("addPage"))
+                win.dialog = win.onTop("addPage")
+                if (!win.dialog)
                     break
                 if (win.dialog.canAccept || tiles().length !== 0)
                     return win.fail("no pages: nothing to save")
@@ -339,16 +345,42 @@ ApplicationWindow {
                     return win.fail("says why it failed: " + win.dialog.failure)
                 if (named(win.dialog, "nameField").text !== "Lost" || win.scan === null || win.scan.count !== 1 || win.scan.saving)
                     return win.fail("name and pages kept for another try")
-                if (win.ended.length !== 1 || pageStack.depth !== 2)
-                    return win.fail("scan goes on: " + JSON.stringify(win.ended))
-                pageStack.pop()
+                if (win.ended.length !== 1 || pageStack.previousPage(win.dialog) !== win.camera)
+                    return win.fail("scan goes on, camera below: " + JSON.stringify(win.ended))
+                if (!named(win.dialog, "folderButton").visible)
+                    return win.fail("another folder can be chosen")
+                named(win.dialog, "folderButton").clicked(null)
                 win.next()
                 break
             case 19:
+                var picker = win.onTop("folderUri")
+                if (!picker)
+                    break
+                if (picker.folderUri === "") {
+                    if (picker.canAccept)
+                        return win.fail("starts at the places, where nothing can be saved")
+                    picker.folderUri = win.folder
+                }
+                if (!picker.canAccept)
+                    break
+                picker.accept()
+                win.next()
+                break
+            case 20:
+                if (win.onTop("addPage") !== win.dialog)
+                    break
+                if (win.dialog.parentUri !== win.folder || named(win.dialog, "folderButton").value !== App.nameOf(win.folder))
+                    return win.fail("folder chosen: " + win.dialog.parentUri)
+                if (!win.dialog.acceptDestinationInstance || !win.dialog.canAccept)
+                    break
+                win.dialog.accept()
+                win.next()
+                break
+            case 21:
                 if (pageStack.busy || pageStack.depth !== 1 || win.scan !== null)
                     break
-                if (win.ended.length !== 2 || win.ended[1] !== false)
-                    return win.fail("Cancel drops the scan, once: " + JSON.stringify(win.ended))
+                if (win.ended.length !== 2 || win.ended[1] !== win.folder + "Lost.pdf")
+                    return win.fail("saved in the other folder: " + JSON.stringify(win.ended))
                 win.reachedEnd = true
                 win.scenarioRunning = false
                 break

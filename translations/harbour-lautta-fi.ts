@@ -2412,10 +2412,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Näytetään ensimmäinen 1 Mt</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Ladataan sijainnista %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Suoratoistetaan sijainnista %1</translation>
@@ -2427,10 +2423,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Kappale %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Haetaan tiedostoa ennen toistoa</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2495,10 +2487,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Tämä tiedosto ei ole kelvollista UTF-8:aa. Osa merkeistä on korvattu.</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Ääniraitaa ei voi toistaa</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2860,6 +2848,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versiot kopioidaan ilmoitustasi varten.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Tätä tiedostoa ei voi toistaa kokonaan.</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Poistetaanko %n skannattu sivu?</numerusform>
+            <numerusform>Poistetaanko %n skannattua sivua?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

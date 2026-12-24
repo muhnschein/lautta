@@ -2,10 +2,12 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../../../qml/components/operations/Share.js" as Share
+import "../wait.js" as Wait
 
 Item {
     id: root
     property bool reachedEnd
+    property var failures: []
 
     readonly property string downloads: "lautta://user-downloads/"
     readonly property string documents: "lautta://user-documents/"
@@ -59,6 +61,31 @@ Item {
         same(Share.uris(Share.readable(entries)), ["lautta://x/one.jpg", "lautta://x/three.pdf"], "what is copied")
         same(Share.readable([]), [], "nothing shared, nothing to save")
     }
+
+    function testTexts() {
+        var note = { "name": "Milk.txt", "data": "Milk, eggs", "type": "text/plain" }
+        var picture = { "filePath": "/a/one.jpg", "name": "one.jpg", "data": "raw" }
+        var shared = [note, picture, "/a/two.txt", { "data": "no name" }, { "name": "link", "status": "https://a.org" }]
+        same(Share.texts(shared), [{ "name": "Milk.txt", "data": "Milk, eggs", "readable": true }], "a text shared by itself")
+        same(Share.files(shared), shared.slice(1), "all else counts as a file")
+        same(Share.uris(Share.texts(shared).concat([{ "uri": "lautta://x/a" }])), ["lautta://x/a"], "a text isn't copied")
+        Operations.saveTexts(JSON.stringify(Share.texts(shared)), documents)
+        landed.uri = documents
+        Wait.until(tools.pump, function () {
+            if (!landed.loading && landed.indexOf(documents + "Milk.txt") < 0)
+                landed.refresh()
+            return landed.indexOf(documents + "Milk.txt") >= 0
+        })
+        check(landed.indexOf(documents + "Milk.txt") >= 0, "it is saved as a file")
+        Operations.failed.connect(function (kind) { failures = failures.concat([kind]) })
+        Operations.saveTexts(JSON.stringify(Share.texts(shared)), documents + "Gone/")
+        Wait.until(tools.pump, function () { return failures.length > 0 })
+        same(failures, ["NotFound"], "a folder that is gone is told")
+    }
+
+    ViewerTools { id: tools }
+
+    DirectoryModel { id: landed }
 
     function testRemembered() {
         same(Share.remembered("b", ["a"]), ["b", "a"], "latest first")
@@ -126,6 +153,7 @@ Item {
         testSections()
         testPlaces()
         testRoots()
+        testTexts()
         reachedEnd = true
     }
 }

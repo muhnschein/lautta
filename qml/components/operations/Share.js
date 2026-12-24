@@ -1,6 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 .pragma library
 
+function isText(resource) {
+    return typeof resource === "object" && !resource.filePath && !resource.url
+            && typeof resource.data === "string" && typeof resource.name === "string" && resource.name.length > 0
+}
+
+function texts(resources) {
+    return resources.filter(isText).map(function (text) {
+        return { "name": text.name, "data": text.data, "readable": true }
+    })
+}
+
+function files(resources) {
+    return resources.filter(function (resource) { return !isText(resource) })
+}
+
 function paths(resources) {
     var out = []
     for (var i = 0; i < resources.length; ++i) {
@@ -38,8 +53,10 @@ function skipped(entries) {
 
 function uris(entries) {
     var out = []
-    for (var i = 0; i < entries.length; ++i)
-        out.push(entries[i].uri)
+    for (var i = 0; i < entries.length; ++i) {
+        if (entries[i].uri !== undefined)
+            out.push(entries[i].uri)
+    }
     return out
 }
 

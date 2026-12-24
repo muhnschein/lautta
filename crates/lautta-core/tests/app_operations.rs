@@ -639,18 +639,18 @@ async fn summary_shows_origin_and_destination_as_tiles() {
     assert_eq!(origin.uri, "lautta://user-documents/pics/pic.jpg");
     assert_eq!(origin.look.category, "image");
     assert!(origin.look.thumbnail_source.starts_with("file://"));
-    assert!(origin.look.thumbnail_source.ends_with("/Documents/pics/pic.jpg"));
+    assert!(origin.look.thumbnail_source.contains("/Documents/pics/pic.jpg#"));
 
     let list = h.core.unresolved_conflicts(&one);
     assert_eq!(list.len(), 1);
     assert!(list[0]
         .source_look
         .thumbnail_source
-        .ends_with("/Documents/pics/pic.jpg"));
+        .contains("/Documents/pics/pic.jpg#"));
     assert!(list[0]
         .destination_look
         .thumbnail_source
-        .ends_with("/Downloads/in/pic.jpg"));
+        .contains("/Downloads/in/pic.jpg#"));
 
     let many = h
         .core

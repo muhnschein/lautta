@@ -2360,10 +2360,6 @@
         <source>Showing the first 1 MB</source>
         <translation>İlk 1 MB gösteriliyor</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>%1 konumundan indiriliyor</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>%1 konumundan akış yapılıyor</translation>
@@ -2375,10 +2371,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Parça %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Oynatmadan önce dosya alınıyor</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2443,10 +2435,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Bu dosya geçerli UTF-8 değil. Bazı karakterler değiştirildi.</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Ses parçası oynatılamıyor</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2800,6 +2788,17 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Sürümler bildirimin için kopyalanır.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Bu dosyanın tamamı oynatılamıyor.</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Taranan %n sayfa silinsin mi?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

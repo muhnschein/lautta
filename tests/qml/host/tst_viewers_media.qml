@@ -21,11 +21,7 @@ Item {
     ViewerTools { id: tools }
     MediaSource { id: idle }
     MediaSource { id: streaming }
-    MediaSource { id: copying; preferDownload: true }
-    MediaSource { id: deepCopy; preferDownload: true }
     MediaSource { id: late }
-    MediaSource { id: switched }
-    MediaSource { id: early }
     MediaPlayback { id: deep }
     MediaPlayback { id: device }
 
@@ -54,17 +50,17 @@ Item {
         check(!idle.playing, "controls on an idle source are harmless")
         check(idle.playerErrorKind(0, 6) === "", "no error, no kind")
         check(idle.playerErrorKind(2, 8) === "NotPlayable", "unplayable file: " + idle.playerErrorKind(2, 8))
-        check(idle.playerErrorKind(2, 6) === "NoSound",
+        check(idle.playerErrorKind(2, 6) === "PartlyPlayable",
               "missing decoder while the rest plays: " + idle.playerErrorKind(2, 6))
         check(idle.playerErrorKind(4, 8) === "PermissionDenied", "access denied: " + idle.playerErrorKind(4, 8))
-        check(!ErrorText.stopsPlayback("") && !ErrorText.stopsPlayback("NoSound"),
-              "a video without its sound keeps playing its picture")
+        check(!ErrorText.stopsPlayback("") && !ErrorText.stopsPlayback("PartlyPlayable"),
+              "a video missing its sound or its picture keeps playing the rest")
         check(ErrorText.stopsPlayback("NotPlayable") && ErrorText.stopsPlayback("ConnectionLost"),
               "other errors stop the video")
 
         streaming.uri = "lautta://user-documents/a.mp3"
         check(streaming.mediaObject !== null && streaming.mediaObject !== undefined, "mediaObject is the player")
-        check(streaming.mode === "stream" && streaming.loading, "streaming starts")
+        check(streaming.loading, "streaming starts")
         streaming.play()
         until(function() { return !streaming.loading && streaming.errorKind !== "" })
         check(!streaming.loading, "source opened")
@@ -74,19 +70,11 @@ Item {
         streaming.seek(5000)
         check(streaming.position === 5000, "a seek on a stopped stream waits for playback: " + streaming.position)
         nothingMovesTheWaitingSeekWhileStopped()
-        check(streaming.local && streaming.mode === "stream" && !streaming.downloading,
-              "a device file streams: " + streaming.local + " " + streaming.mode)
+        check(streaming.local, "a device file is known as one")
         streaming.uri = "lautta://user-documents/missing.mp3"
         until(function() { return !streaming.loading && streaming.errorKind !== "" })
         check(streaming.errorKind === "NotFound", "missing file: " + streaming.errorKind)
         check(streaming.position === 0, "a new file drops the waiting seek: " + streaming.position)
-
-        copying.uri = "lautta://user-documents/a.mp3"
-        check(copying.mode === "download" && copying.downloading, "download mode from the start")
-        check(copying.downloadProgress === -1, "a download starts with its size unknown: " + copying.downloadProgress)
-        until(function() { return !copying.downloading })
-        check(!copying.downloading && copying.downloadProgress === 1, "downloaded: " + copying.downloadProgress)
-        check(copying.mode === "download", "stays in download mode")
 
         deep.uri = "lautta://user-documents/deep.mp4"
         check(deep.videoSource.uri === deep.uri, "device files play through the checked source")
@@ -94,24 +82,10 @@ Item {
         check(deep.errorKind === "NotPlayable" && deep.failed, "nested boxes are refused: " + deep.errorKind)
         check(deep.videoSource.errorMessage === "media nested too deeply to play",
               "refused before the player sees it: " + deep.videoSource.errorMessage)
-        deepCopy.uri = "lautta://user-documents/deep.mp4"
-        until(function() { return !deepCopy.downloading && deepCopy.errorKind !== "" })
-        check(deepCopy.errorMessage === "media nested too deeply to play",
-              "a downloaded copy is checked too: " + deepCopy.errorMessage)
-
-        early.uri = "lautta://user-documents/a.mp3"
-        early.preferDownload = true
-        check(early.mode === "stream" && !early.downloading, "a stream still opening is not switched to a copy")
-        switched.uri = "lautta://user-documents/a.mp3"
-        until(function() { return !switched.loading })
-        switched.preferDownload = true
-        check(switched.mode === "download" && switched.downloading, "an open stream switches to a copy when asked")
-
         late.uri = "lautta://user-documents/a.mp3"
         late.uri = ""
-        until(function() { return !switched.downloading })
         staysQuietFor(500)
-        check(late.errorKind === "" && !late.downloading, "a file no longer wanted shows nothing: " + late.errorKind)
+        check(late.errorKind === "" && !late.loading, "a file no longer wanted shows nothing: " + late.errorKind)
 
         device.uri = "lautta://user-documents/zero.mp3"
         until(function() { return !device.loading && device.errorKind !== "" })

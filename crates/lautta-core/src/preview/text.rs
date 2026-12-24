@@ -9,6 +9,11 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 const UTF16_LE_BOM: &[u8] = b"\xFF\xFE";
 const UTF16_BE_BOM: &[u8] = b"\xFE\xFF";
 
+const WINDOWS_1252_80_TO_9F: [char; 32] = [
+    '€', '\u{FFFD}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{FFFD}', 'Ž', '\u{FFFD}',
+    '\u{FFFD}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{FFFD}', 'ž', 'Ÿ',
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextDoc {
     pub text: String,
@@ -51,7 +56,23 @@ fn decode(raw: &[u8], truncated: bool) -> (bool, String) {
             let ok = std::str::from_utf8(&raw[..e.valid_up_to()]).unwrap_or_default();
             (true, ok.to_owned())
         }
-        Err(_) => (false, String::from_utf8_lossy(raw).into_owned()),
+        Err(_) => decode_mixed(raw),
+    }
+}
+
+fn decode_mixed(raw: &[u8]) -> (bool, String) {
+    let mut text = String::with_capacity(raw.len());
+    for chunk in raw.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().map(|b| windows_1252(*b)));
+    }
+    (!text.contains([char::REPLACEMENT_CHARACTER, '\0']), text)
+}
+
+fn windows_1252(byte: u8) -> char {
+    match byte {
+        0x80..=0x9F => WINDOWS_1252_80_TO_9F[usize::from(byte - 0x80)],
+        _ => char::from(byte),
     }
 }
 
@@ -245,14 +266,36 @@ mod tests {
     }
 
     #[test]
-    fn invalid_utf8_is_flagged() {
-        let doc = analyze(b"caf\xE9\n");
-        assert!(!doc.valid_utf8);
-        assert!(doc.text.contains('\u{FFFD}'));
-        assert!(analyze("café".as_bytes()).valid_utf8);
-        let cut_short = analyze(b"caf\xC3");
-        assert!(!cut_short.valid_utf8, "a whole file that ends inside a character");
-        assert_eq!(cut_short.text, "caf\u{FFFD}");
+    fn text_from_old_windows_programs_is_readable() {
+        let doc = analyze(b"K\xE4se, Br\xF6tchen, \x80 5 \x96 \x84gut\x93\r\n");
+        assert_eq!(doc.text, "Käse, Brötchen, € 5 – „gut“");
+        assert!(doc.valid_utf8, "nothing had to be replaced");
+        assert_eq!(analyze(b"\x9F\xA0\xFF").text, "Ÿ\u{A0}ÿ");
+    }
+
+    #[test]
+    fn one_broken_byte_leaves_the_other_utf8_alone() {
+        let doc = analyze("Grüße é\n".as_bytes());
+        assert!(doc.valid_utf8);
+        let mut log = "Grüße ".as_bytes().to_vec();
+        log.push(0xE9);
+        log.extend_from_slice(" 🚢 ß".as_bytes());
+        assert_eq!(analyze(&log).text, "Grüße é 🚢 ß");
+        assert_eq!(
+            analyze(b"caf\xC3").text,
+            "cafÃ",
+            "a whole file that ends inside a character"
+        );
+    }
+
+    #[test]
+    fn bytes_without_a_meaning_are_replaced_and_flagged() {
+        for byte in [0x81, 0x8D, 0x8F, 0x90, 0x9D] {
+            let doc = analyze(&[b'a', byte, b'b']);
+            assert_eq!(doc.text, "a\u{FFFD}b");
+            assert!(!doc.valid_utf8, "{byte:x}");
+        }
+        assert!(!analyze(b"\xE4\0\xFC").valid_utf8, "not a text");
     }
 
     fn utf16(text: &str, big_endian: bool) -> Vec<u8> {

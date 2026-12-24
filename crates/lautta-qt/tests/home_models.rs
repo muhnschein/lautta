@@ -41,6 +41,8 @@ struct FakeWorld {
     addDrive: qt_method!(fn(&self, id: QString, label: QString, locked: bool)),
     record: qt_method!(fn(&self, uri: QString, name: QString, kind: QString)),
     putFile: qt_method!(fn(&self, location: QString, path: QString)),
+    putPhoto: qt_method!(fn(&self, location: QString, path: QString)),
+    setModified: qt_method!(fn(&self, location: QString, path: QString, ms: f64)),
     superuser: qt_method!(fn(&self) -> bool),
     serverDown: qt_method!(fn(&self, name: QString)),
     serverUp: qt_method!(fn(&self)),
@@ -147,12 +149,20 @@ impl FakeWorld {
         fake().put_file(&location.to_string(), path.to_string().as_bytes(), b"x");
     }
 
+    fn putPhoto(&self, location: QString, path: QString) {
+        fake().put_file(&location.to_string(), path.to_string().as_bytes(), PHOTO);
+    }
+
+    fn setModified(&self, location: QString, path: QString, ms: f64) {
+        fake().set_mtime(&location.to_string(), path.to_string().as_bytes(), ms as i64);
+    }
+
     fn superuser(&self) -> bool {
         lautta_core::sys::effective_ids().0 == 0
     }
 
     fn serverDown(&self, name: QString) {
-        for method in ["Capabilities", "List"] {
+        for method in ["Capabilities", "List", "OpenRead"] {
             fake().fail(Failure::new(method, &name.to_string(), "no answer"));
         }
     }
@@ -175,6 +185,7 @@ impl QSingletonInit for FakeWorld {
 }
 
 const SCRIPT: &str = include_str!("home_models.qml");
+const PHOTO: &[u8] = include_bytes!("../../../tests/qml/host/fixtures/photo.jpg");
 const WAIT: &str = concat!("file://", env!("CARGO_MANIFEST_DIR"), "/../../tests/qml/wait.js");
 
 #[test]

@@ -15,7 +15,7 @@ FullscreenContentPage {
     property bool retakeOnly
     property int retakeIndex: -1
     property bool shown
-    property bool handedOver
+    property bool adding
     property bool flashOn
     property bool taking
     property bool cameraFailed
@@ -64,9 +64,23 @@ FullscreenContentPage {
     }
 
     function finish() {
-        handedOver = true
-        pageStack.replace(Qt.resolvedUrl("../dialogs/ScanSaveDialog.qml"),
-                          { "parentUri": parentUri, "owner": owner, "scan": scan, "name": name })
+        adding = false
+        pageStack.push(Qt.resolvedUrl("../dialogs/ScanSaveDialog.qml"), { "parentUri": parentUri, "camera": page, "scan": scan, "name": name })
+    }
+
+    function dismiss() {
+        if (retakeOnly || pages === 0)
+            pageStack.pop()
+        else if (adding)
+            finish()
+        else
+            pageStack.push(Qt.resolvedUrl("../dialogs/ScanDeleteDialog.qml"),
+                           { "pages": pages, "acceptDestination": pageStack.previousPage(page) })
+    }
+
+    function savedAs(uri) {
+        owner.endScan(scan, uri)
+        pageStack.pop(pageStack.previousPage(page))
     }
 
     allowedOrientations: Orientation.Portrait
@@ -79,7 +93,7 @@ FullscreenContentPage {
             flight.complete()
     }
     Component.onDestruction: {
-        if (scan && owner && !handedOver)
+        if (scan && owner)
             owner.endScan(scan, false)
     }
 
@@ -159,7 +173,7 @@ FullscreenContentPage {
             rightMargin: Theme.horizontalPageMargin
         }
         icon.source: "image://theme/icon-m-dismiss"
-        onClicked: pageStack.pop()
+        onClicked: page.dismiss()
     }
 
     Item {

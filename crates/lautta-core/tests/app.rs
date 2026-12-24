@@ -15,6 +15,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod wait;
+
 struct Home {
     _dir: tempfile::TempDir,
     root: std::path::PathBuf,
@@ -55,6 +57,23 @@ async fn user_folders_are_locations() {
         h.core.location("user-music").is_none(),
         "missing folders are not shown"
     );
+}
+
+#[tokio::test]
+async fn films_an_older_version_fetched_to_play_them_are_gone_after_a_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::new(dir.path());
+    let film = paths.cache_dir().join("media/0123456789abcdef/film.mkv");
+    let archive = paths.cache_dir().join("archives/a.zip");
+    write(&film, b"film");
+    write(&archive, b"zip");
+    let registry = LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
+    let _core = Core::open_with(paths.clone(), registry).await.unwrap();
+    wait::eventually("the old copies to go", || {
+        !paths.cache_dir().join("media").exists()
+    })
+    .await;
+    assert!(archive.exists(), "only the copies made to play them");
 }
 
 #[tokio::test]

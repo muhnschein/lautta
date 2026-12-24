@@ -535,7 +535,7 @@ impl ReadHandle for LocalReader {
     }
 }
 
-pub async fn read_file(path: PathBuf) -> Result<Box<dyn ReadHandle>> {
+async fn read_file(path: PathBuf) -> Result<Box<dyn ReadHandle>> {
     blocking(move || {
         let (file, meta) = open_file(&path)?; // NOSONAR
         Ok(Box::new(LocalReader {

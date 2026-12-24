@@ -10,19 +10,22 @@ Dialog {
     id: dialog
 
     property string parentUri
-    property Item owner
+    property Item camera
     property QtObject scan
     property string name
     property string failure
     property bool shown
-    property bool handedOver
     readonly property int pages: scan ? scan.count : 0
     readonly property bool badName: Names.invalid(nameField.text)
 
     function addPage() {
-        handedOver = true
-        pageStack.replace(Qt.resolvedUrl("../pages/ScanPage.qml"),
-                          { "parentUri": parentUri, "owner": owner, "scan": scan, "name": nameField.text })
+        camera.adding = true
+        reject()
+    }
+
+    function chooseFolder() {
+        var picker = pageStack.push(Qt.resolvedUrl("FolderDialog.qml"))
+        picker.accepted.connect(function () { dialog.parentUri = picker.folderUri })
     }
 
     function showPage(index) {
@@ -43,19 +46,14 @@ Dialog {
         }
         shown = true
     }
+    onRejected: camera.name = nameField.text
     onAccepted: {
-        handedOver = true
         var next = acceptDestinationInstance
         next.parentUri = parentUri
-        next.owner = owner
+        next.camera = camera
         next.scan = scan
         next.name = nameField.text
     }
-    Component.onDestruction: {
-        if (scan && owner && !handedOver)
-            owner.endScan(scan, false)
-    }
-
     SilicaFlickable {
         id: flickable
 
@@ -88,6 +86,14 @@ Dialog {
                 label: dialog.badName ? ErrorText.message("InvalidName", {}) : placeholderText
                 EnterKey.iconSource: "image://theme/icon-m-enter-close"
                 EnterKey.onClicked: focus = false
+            }
+
+            ValueButton {
+                objectName: "folderButton"
+                visible: dialog.failure.length > 0
+                label: qsTrId("lautta-favourite-folder")
+                value: App.nameOf(dialog.parentUri)
+                onClicked: dialog.chooseFolder()
             }
 
             SectionHeader {

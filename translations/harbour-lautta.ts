@@ -628,16 +628,8 @@
         <oldsource>Showing the first 1 MiB</oldsource>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-viewers-read-only">
@@ -2543,11 +2535,6 @@
         <source>Waiting for Wi-Fi</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <oldsource>This phone can&apos;t play the sound.</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation type="unfinished"></translation>
@@ -2908,6 +2895,17 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <translation>
+            <numerusform>Delete %n scanned page?</numerusform>
+            <numerusform>Delete %n scanned pages?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

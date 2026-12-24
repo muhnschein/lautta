@@ -9,7 +9,7 @@
 // videos), and the slot owns its player:
 // lautta's MediaPlayback with a VideoOutput, made at the first tap on play
 // and gone once the slot is no longer current, so nothing plays or streams
-// off screen. Server videos show the bridge's download and streaming states.
+// off screen. Server videos show that they stream.
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import QtMultimedia 5.6 as MM
@@ -31,7 +31,7 @@ Item {
     readonly property QtObject player: playerLoader.item ? playerLoader.item.playback : null
     readonly property bool playing: player !== null && player.playing
     readonly property bool loaded: player !== null && (player.playing || player.position > 0)
-    readonly property bool busy: player !== null && (player.loading || (player.downloading && player.downloadProgress < 0))
+    readonly property bool busy: player !== null && player.loading
     readonly property bool error: player !== null && player.failed
     readonly property bool settled: poster.status !== Thumbnail.Loading
     readonly property bool zoomed: false
@@ -117,7 +117,6 @@ Item {
         width: icon.width
         height: icon.height
         enabled: !root.busy && (root.overlayMode || !root.playing) && !root.error
-                 && !(root.player && root.player.downloading)
         opacity: enabled ? 1.0 : 0.0
         Behavior on opacity { FadeAnimator {} }
 
@@ -132,18 +131,6 @@ Item {
         }
     }
 
-    ProgressBar {
-        objectName: "videoDownload"
-        width: parent.width
-        anchors.centerIn: parent
-        visible: root.player !== null && root.player.downloading && root.player.downloadProgress >= 0
-        minimumValue: 0
-        maximumValue: 1
-        value: root.player ? Math.max(0, root.player.downloadProgress) : 0
-        //% "Getting the file before playing"
-        label: qsTrId("lautta-viewers-media-getting")
-    }
-
     Label {
         objectName: "videoStatus"
         x: Theme.horizontalPageMargin
@@ -154,7 +141,7 @@ Item {
         text: root.player && !root.error ? root.player.statusText : ""
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.lightPrimaryColor
-        opacity: text !== "" && root.overlayMode ? 1.0 : 0.0
+        opacity: text !== "" && (root.overlayMode || root.player.canRetry) ? 1.0 : 0.0
         visible: opacity > 0
         Behavior on opacity { FadeAnimator {} }
     }

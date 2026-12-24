@@ -114,10 +114,7 @@ impl Core {
         };
         let (res, all) = tokio::join!(provider.list(&dir.path, Lane::Interactive, tx), collect);
         res?;
-        if !provider.opened_with_password() {
-            let _ = self.dircache.put(dir, &all);
-        }
-        self.archive_parts.listed(dir);
+        self.listed(&*provider, dir, &all);
         Ok(())
     }
 

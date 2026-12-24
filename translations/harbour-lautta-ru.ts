@@ -2464,10 +2464,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Показан первый 1 МБ</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Скачивание с %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Потоковое воспроизведение с %1</translation>
@@ -2479,10 +2475,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Дорожка %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Получение файла перед воспроизведением</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2547,10 +2539,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Этот файл не в корректной кодировке UTF-8. Некоторые символы заменены.</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Не удаётся воспроизвести звуковую дорожку</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2920,6 +2908,19 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версии копируются для вашего сообщения.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Не удаётся полностью воспроизвести этот файл.</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Удалить %n отсканированную страницу?</numerusform>
+            <numerusform>Удалить %n отсканированные страницы?</numerusform>
+            <numerusform>Удалить %n отсканированных страниц?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

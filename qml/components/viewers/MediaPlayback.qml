@@ -8,6 +8,7 @@ Item {
 
     property string uri
     property Item output
+    property bool appActive: Qt.application.state === Qt.ApplicationActive
 
     readonly property bool local: player.local
     readonly property QtObject videoSource: player
@@ -15,16 +16,12 @@ Item {
     readonly property real position: player.position
     readonly property real duration: player.duration
     readonly property string errorKind: player.errorKind
-    readonly property bool failed: ErrorText.stopsPlayback(errorKind)
+    readonly property bool canRetry: player.canRetry
+    readonly property bool failed: ErrorText.stopsPlayback(errorKind) && !canRetry
     readonly property bool loading: player.loading
-    readonly property bool downloading: player.downloading
-    readonly property real downloadProgress: player.downloadProgress
     readonly property string statusText: {
         if (errorKind !== "")
             return ErrorText.message(errorKind, { "item": App.nameOf(uri), "location": App.locationName(uri), "open": true })
-        if (player.downloading)
-            //% "Downloading from %1"
-            return qsTrId("lautta-viewers-media-downloading").arg(App.locationName(uri))
         if (!local)
             //% "Streaming from %1"
             return qsTrId("lautta-viewers-media-streaming").arg(App.locationName(uri))
@@ -50,6 +47,7 @@ Item {
     MediaSource {
         id: player
         uri: playback.uri
+        suspended: playback.output !== null && !playback.appActive
         Component.onCompleted: play()
     }
 

@@ -57,6 +57,7 @@ pub struct Operations {
     releaseArchive: qt_method!(fn(&self, uri: QString)),
     isArchive: qt_method!(fn(&self, uri: QString) -> bool),
     archiveSource: qt_method!(fn(&self, uri: QString) -> QString),
+    saveTexts: qt_method!(fn(&self, texts_json: QString, dest_uri: QString)),
     probeShared: qt_method!(fn(&self, paths_json: QString) -> QString),
     sharePlacesJson: qt_method!(fn(&self) -> QString),
 
@@ -76,6 +77,12 @@ pub struct Operations {
 
 impl QSingletonInit for Operations {
     fn init(&mut self) {}
+}
+
+#[derive(serde::Deserialize)]
+struct SharedText {
+    name: String,
+    data: String,
 }
 
 fn plan_id(id: u64) -> i32 {
@@ -481,6 +488,27 @@ impl Operations {
     fn archive_location(&self, uri: &QString) -> Option<lautta_core::locations::Location> {
         let location = core()?.location(&parse_uri(uri)?.location)?;
         matches!(location.kind, lautta_core::locations::LocationKind::Archive).then_some(location)
+    }
+
+    fn saveTexts(&self, texts_json: QString, dest_uri: QString) {
+        let texts: Option<Vec<SharedText>> = from_json(&texts_json.to_string());
+        let (Some(core), Some(texts), Some(dest)) = (core(), texts, parse_uri(&dest_uri)) else {
+            return self.emit_failed(&bad_arguments());
+        };
+        let me = QPointer::from(self);
+        spawn_then(
+            async move {
+                for text in texts {
+                    core.save_shared_text(text.data, &dest, &text.name).await?;
+                }
+                Ok(())
+            },
+            move |res: Result<()>| {
+                if let (Some(p), Err(e)) = (me.as_pinned(), res) {
+                    p.borrow().emit_failed(&e);
+                }
+            },
+        );
     }
 
     fn probeShared(&self, paths_json: QString) -> QString {
