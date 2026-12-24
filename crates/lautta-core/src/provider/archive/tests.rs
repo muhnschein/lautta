@@ -220,7 +220,22 @@ async fn plain_tar_is_indexed_through_ranges() {
     assert!(p.source_reads() < 12, "headers only: {} reads", p.source_reads());
     assert_eq!(read_entry(&p, "a/small.txt").await, b"small");
     assert_eq!(read_entry(&p, "z/last.txt").await, b"last");
-    assert_eq!(read_entry(&p, "big.bin").await.len(), 3_000_000);
+    let before = p.source_reads();
+    assert!(read_entry(&p, "big.bin").await == big);
+    let reads = p.source_reads() - before;
+    assert!((1..=4).contains(&reads), "3 MB cost {reads} reads");
+}
+
+#[tokio::test]
+async fn a_large_zip_entry_is_read_in_large_pieces() {
+    let tmp = tempfile::tempdir().unwrap();
+    let big = noise(3_000_000, 5);
+    let data = zip_bytes(&[("big.jpg", &big)], zip::CompressionMethod::Deflated);
+    let p = open_named("x.zip", &data, tmp.path()).await.unwrap();
+    let before = p.source_reads();
+    assert!(read_entry(&p, "big.jpg").await == big);
+    let reads = p.source_reads() - before;
+    assert!((1..=4).contains(&reads), "3 MB cost {reads} reads");
 }
 
 #[tokio::test]
@@ -1179,6 +1194,106 @@ async fn reading_every_entry_of_a_packed_tar_unpacks_it_about_once() {
         names.len(),
         data.len()
     );
+}
+
+fn full_disk() -> Room {
+    Room::new(
+        0,
+        Arc::new(|_| {
+            Ok(crate::sys::VfsInfo {
+                free: 0,
+                total: 1 << 40,
+                used: 0,
+                read_only: false,
+                name_max: 255,
+            })
+        }),
+    )
+}
+
+#[tokio::test]
+async fn an_archive_on_the_phone_opens_in_place_without_a_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cache = tmp.path().join("cache");
+    let gz = compressed(Compression::Gzip, &tar_bytes(&[("a.txt", b"alpha")]));
+    for (name, data) in [("a.tar.gz", gz), ("a.7z", sevenz_bytes(&[("a.txt", b"alpha")]))] {
+        std::fs::write(tmp.path().join(name), data).unwrap();
+        let phone = Arc::new(crate::provider::local::LocalProvider::new(
+            tmp.path().to_path_buf(),
+        ));
+        let p = ArchiveProvider::open(phone, vp(name), cache.clone(), full_disk(), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            names(&list_all(&p, &VPath::root(), Lane::Bulk).await.unwrap()),
+            ["a.txt"]
+        );
+        assert!(!cache.exists(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_locked_7z_on_a_server_asks_for_its_password_before_it_is_fetched() {
+    let tmp = tempfile::tempdir().unwrap();
+    for hidden_names in [false, true] {
+        let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+        w.set_content_methods(vec![
+            sevenz_rust2::encoder_options::AesEncoderOptions::new("pw".into()).into(),
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into(),
+        ]);
+        w.set_encrypt_header(hidden_names);
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("a.txt"), Some(&b"alpha"[..]))
+            .unwrap();
+        let server = MemoryProvider::default();
+        server.add_file("locked.7z", &w.finish().unwrap().into_inner(), 0);
+        let server: Arc<dyn Provider> = Arc::new(server);
+        let open = |password: Option<&str>| {
+            let password = password.and_then(Password::new);
+            let cache = tmp.path().to_path_buf();
+            let opening =
+                ArchiveProvider::open(server.clone(), vp("locked.7z"), cache, full_disk(), password);
+            async move { opening.await.err().map(|e| e.kind) }
+        };
+        assert_eq!(open(None).await, Some(ErrorKind::PasswordRequired));
+        assert_eq!(open(Some("no")).await, Some(ErrorKind::WrongPassword));
+        assert_eq!(
+            open(Some("pw")).await,
+            Some(ErrorKind::NoSpace),
+            "fetched only once unlocked"
+        );
+    }
+}
+
+#[tokio::test]
+async fn folders_list_in_the_order_the_archive_stores_their_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = compressed(
+        Compression::Gzip,
+        &tar_bytes(&[
+            ("a/", b""),
+            ("empty/", b""),
+            ("z.txt", b"1"),
+            ("b/late.txt", b"2"),
+            ("a/y.txt", b"3"),
+            ("a/x.txt", b"4"),
+            ("c.txt", b"5"),
+            ("b/early.txt", b"6"),
+        ]),
+    );
+    let p = open_named("order.tar.gz", &data, tmp.path()).await.unwrap();
+    let names = |dir: &'static str| {
+        let p = &p;
+        async move {
+            let found = crate::ops::plan::children(p, &vp(dir)).await.unwrap();
+            let names = found
+                .iter()
+                .map(|e| String::from_utf8_lossy(&e.name).into_owned());
+            names.collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(names("").await, ["z.txt", "b", "a", "c.txt", "empty"]);
+    assert_eq!(names("a").await, ["y.txt", "x.txt"]);
+    assert_eq!(names("b").await, ["late.txt", "early.txt"]);
 }
 
 #[tokio::test]
