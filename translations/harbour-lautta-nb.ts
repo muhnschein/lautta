@@ -2870,5 +2870,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta ble oppdatert. Lukk appen og åpne den igjen.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Minnekort eller USB-enhet</translation>
+    </message>
 </context>
 </TS>

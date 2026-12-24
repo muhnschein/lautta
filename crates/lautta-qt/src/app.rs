@@ -43,7 +43,7 @@ pub struct App {
     loadSettings: qt_method!(fn(&mut self, json: QString)),
     setting: qt_method!(fn(&self, key: QString) -> QVariant),
     setSetting: qt_method!(fn(&mut self, key: QString, value_json: QString) -> bool),
-    setVolumeNames: qt_method!(fn(&self, card: QString, usb: QString)),
+    setVolumeNames: qt_method!(fn(&self, card: QString, usb: QString, any: QString)),
     setFolderNames: qt_method!(fn(&self, names_json: QString)),
     setAppActive: qt_method!(fn(&self, active: bool)),
     setSearchOpen: qt_method!(fn(&self, open: bool)),
@@ -200,11 +200,12 @@ impl App {
         }
     }
 
-    fn setVolumeNames(&self, card: QString, usb: QString) {
+    fn setVolumeNames(&self, card: QString, usb: QString, any: QString) {
         if let Some(core) = core() {
             core.locations.set_volume_words(VolumeWords {
                 card: card.to_string(),
                 usb: usb.to_string(),
+                any: any.to_string(),
             });
         }
     }
@@ -516,9 +517,13 @@ mod tests {
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let index = core.index.as_ref().unwrap();
         let app = App::default();
-        app.setVolumeNames(QString::from("Card"), QString::from("Stick"));
+        app.setVolumeNames(
+            QString::from("Card"),
+            QString::from("Stick"),
+            QString::from("Drive"),
+        );
         let words = core.locations.volume_words();
-        assert_eq!((words.card.as_str(), words.usb.as_str()), ("Card", "Stick"));
+        assert_eq!([&words.card, &words.usb, &words.any], ["Card", "Stick", "Drive"]);
         app.setSearchOpen(true);
         assert!(index.conditions().search_open);
         app.setAppActive(true);

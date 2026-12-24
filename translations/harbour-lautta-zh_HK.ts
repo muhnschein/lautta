@@ -2809,5 +2809,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta 已更新。請關閉後重新開啟。</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>記憶卡或 USB 儲存裝置</translation>
+    </message>
 </context>
 </TS>

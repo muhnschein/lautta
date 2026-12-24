@@ -2809,5 +2809,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta güncellendi. Kapatıp yeniden aç.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Hafıza kartı ya da USB sürücü</translation>
+    </message>
 </context>
 </TS>

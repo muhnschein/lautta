@@ -2809,5 +2809,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta яңартылды. Аны ябып, яңадан ачыгыз.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Хәтер картасы яки USB-саклагыч</translation>
+    </message>
 </context>
 </TS>

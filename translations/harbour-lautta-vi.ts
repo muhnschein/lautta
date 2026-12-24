@@ -2809,5 +2809,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta đã được cập nhật. Hãy đóng rồi mở lại.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Thẻ nhớ hoặc ổ USB</translation>
+    </message>
 </context>
 </TS>

@@ -2870,5 +2870,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta päivitettiin. Sulje se ja avaa se uudelleen.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Muistikortti tai USB-asema</translation>
+    </message>
 </context>
 </TS>

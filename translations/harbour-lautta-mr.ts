@@ -2870,5 +2870,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta अपडेट झाले आहे. ते बंद करून पुन्हा उघडा.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>मेमरी कार्ड किंवा USB ड्राइव्ह</translation>
+    </message>
 </context>
 </TS>

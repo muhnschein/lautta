@@ -2809,5 +2809,9 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>A Lautta frissült. Zárd be, és nyisd meg újra.</translation>
     </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Memóriakártya vagy USB-meghajtó</translation>
+    </message>
 </context>
 </TS>

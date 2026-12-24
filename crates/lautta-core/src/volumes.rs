@@ -26,6 +26,7 @@ pub struct Volume {
 pub struct VolumeWords {
     pub card: String,
     pub usb: String,
+    pub any: String,
 }
 
 impl Default for VolumeWords {
@@ -33,6 +34,7 @@ impl Default for VolumeWords {
         VolumeWords {
             card: "Memory card".to_owned(),
             usb: "USB drive".to_owned(),
+            any: "Memory card or USB drive".to_owned(),
         }
     }
 }
@@ -56,7 +58,7 @@ impl VolumeWords {
     pub fn name_of_absent(&self, location: &str) -> Option<String> {
         let name = unsanitize_id(location.strip_prefix(LOCATION_PREFIX)?);
         Some(if is_fallback_name(&name) {
-            self.usb.clone()
+            self.any.clone()
         } else {
             name
         })
@@ -146,11 +148,15 @@ fn unsanitize_id(id: &str) -> String {
             .get(..2)
             .filter(|_| b == b'_')
             .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
-            .filter(|&c| !kept_in_id(c));
+            .filter(|&c| !c.is_ascii() || (c == b' ' && !is_year(tail)));
         out.push(coded.unwrap_or(b));
         rest = if coded.is_some() { &tail[2..] } else { tail };
     }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8(out).unwrap_or_else(|_| id.to_owned())
+}
+
+fn is_year(text: &[u8]) -> bool {
+    text.iter().take_while(|b| b.is_ascii_digit()).count() == 4
 }
 
 pub fn sanitize_id(name: &OsStr) -> String {
@@ -384,13 +390,22 @@ mod tests {
     #[test]
     fn a_drive_that_is_out_keeps_its_name() {
         let words = VolumeWords::default();
-        for name in ["STICK", "My Card", "SD-CARD_1.x:y", "Fotos_é 2026", "a_"] {
+        for name in [
+            "STICK",
+            "My Card",
+            "SD-CARD_1.x:y",
+            "Fotos_é 2026",
+            "FOTOS_2024",
+            "SANDISK_256GB",
+            "DISK_80GB",
+            "a_",
+        ] {
             let id = location_id_of(OsStr::new(name));
             assert_eq!(words.name_of_absent(&id).as_deref(), Some(name));
         }
         assert_eq!(
             words.name_of_absent("vol-0A1B-2C3D").as_deref(),
-            Some("USB drive")
+            Some("Memory card or USB drive")
         );
         assert_eq!(words.name_of_absent("user-music"), None);
     }
@@ -434,6 +449,7 @@ mod tests {
         let words = VolumeWords {
             card: "Card".into(),
             usb: "Stick".into(),
+            any: "Drive".into(),
         };
         let mut v = vol("0123-4567");
         assert_eq!(words.name_of(&v), "Stick");

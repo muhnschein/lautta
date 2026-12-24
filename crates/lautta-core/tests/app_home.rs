@@ -798,6 +798,7 @@ async fn an_unlabelled_drive_is_named_by_kind_before_and_after_mounting() {
     e.core.locations.set_volume_words(VolumeWords {
         card: "Card".into(),
         usb: "Stick".into(),
+        any: "Drive".into(),
     });
     let rows = e.core.home_rows().await;
     assert_eq!(
