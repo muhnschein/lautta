@@ -80,8 +80,28 @@ pub struct Plan {
     pub totals: PlanTotals,
     pub needs_summary: bool,
     #[serde(skip)]
-    pub hold: crate::app_archives::ArchiveHold,
+    pub hold: PlanHold,
 }
+
+#[derive(Clone, Default)]
+pub struct PlanHold {
+    pub archive: crate::app_archives::ArchiveHold,
+    pub reading: Option<std::sync::Arc<crate::transfer::Reading>>,
+}
+
+impl std::fmt::Debug for PlanHold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.archive.fmt(f)
+    }
+}
+
+impl PartialEq for PlanHold {
+    fn eq(&self, _: &PlanHold) -> bool {
+        true
+    }
+}
+
+impl Eq for PlanHold {}
 
 pub mod uri_serde {
     use crate::uri::Uri;

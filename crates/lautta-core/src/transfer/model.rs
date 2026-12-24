@@ -17,14 +17,16 @@ pub enum WaitReason {
     Network,
     Question,
     Volume,
+    Copying,
 }
 
 impl WaitReason {
-    pub const ALL: [WaitReason; 4] = [
+    pub const ALL: [WaitReason; 5] = [
         WaitReason::Bridge,
         WaitReason::Network,
         WaitReason::Question,
         WaitReason::Volume,
+        WaitReason::Copying,
     ];
 
     pub fn name(self) -> &'static str {
@@ -33,6 +35,7 @@ impl WaitReason {
             WaitReason::Network => "network",
             WaitReason::Question => "question",
             WaitReason::Volume => "volume",
+            WaitReason::Copying => "copying",
         }
     }
 
@@ -53,7 +56,7 @@ pub enum TransferState {
 }
 
 impl TransferState {
-    pub const ALL: [TransferState; 10] = [
+    pub const ALL: [TransferState; 11] = [
         TransferState::Queued,
         TransferState::Running,
         TransferState::Paused,
@@ -61,6 +64,7 @@ impl TransferState {
         TransferState::Waiting(WaitReason::Network),
         TransferState::Waiting(WaitReason::Question),
         TransferState::Waiting(WaitReason::Volume),
+        TransferState::Waiting(WaitReason::Copying),
         TransferState::Failed,
         TransferState::Completed,
         TransferState::Canceled,
@@ -208,6 +212,8 @@ pub struct TransferOptions {
     pub restore: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub packing: Option<Box<Packing>>,
+    #[serde(with = "crate::ops::uris_serde", skip_serializing_if = "Vec::is_empty")]
+    pub archives: Vec<Uri>,
 }
 
 impl Default for TransferOptions {
@@ -221,6 +227,7 @@ impl Default for TransferOptions {
             trash: false,
             restore: None,
             packing: None,
+            archives: Vec::new(),
         }
     }
 }

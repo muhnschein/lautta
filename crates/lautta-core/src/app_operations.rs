@@ -14,7 +14,7 @@ use crate::ops::conflict as conflict_ops;
 use crate::ops::names::{
     fold_name, keep_both_dir_name, keep_both_name, numbered, split_extension, NameRules,
 };
-use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem, PlanTotals};
+use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanHold, PlanItem, PlanTotals};
 use crate::password::Password;
 use crate::provider::{list_all, Lane};
 use crate::room::Room;
@@ -670,7 +670,10 @@ impl Core {
             plan.totals.conflicts = conflict_ops::unresolved(&plan).len() as u64;
         }
         plan.kind = OperationKind::Extract;
-        plan.hold = hold;
+        plan.hold = PlanHold {
+            archive: hold,
+            reading: preparing.reading(),
+        };
         if plan.needs_summary {
             return Ok(Started::NeedsSummary(Box::new(plan)));
         }
@@ -746,6 +749,9 @@ impl Core {
             ..TransferOptions::default()
         };
         let id = self.engine.add(plan, &title, options).await?;
+        if let Some(reading) = preparing.reading() {
+            reading.hand_over();
+        }
         self.invalidate(dest_dir);
         Ok(id)
     }

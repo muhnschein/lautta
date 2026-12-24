@@ -7,6 +7,7 @@ pub mod netvfs;
 
 use crate::entry::{Capabilities, Entry};
 use crate::error::{Error, ErrorKind, Result};
+use crate::uri::Uri;
 use crate::vpath::VPath;
 use async_trait::async_trait;
 use std::os::fd::OwnedFd;
@@ -286,6 +287,10 @@ pub async fn list_all(provider: &dyn Provider, dir: &VPath, lane: Lane) -> Resul
 
 pub trait ProviderResolver: Send + Sync {
     fn provider(&self, location: &str) -> Result<Arc<dyn Provider>>;
+
+    fn archive(&self, _location: &str) -> Option<Uri> {
+        None
+    }
 }
 
 #[derive(Default, Clone)]

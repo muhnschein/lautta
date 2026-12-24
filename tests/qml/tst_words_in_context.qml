@@ -153,6 +153,8 @@ ApplicationWindow {
              qsTrId("lautta-xfr-needs-answer", 2), "a task with questions asks for an answer")
         same(TransferText.rowLine(row({ "group": "waiting", "state": "waiting", "waitReason": "network" }), false),
              qsTrId("lautta-xfr-wait-network"), "a waiting task says what it waits for")
+        same(TransferText.rowLine(row({ "group": "waiting", "state": "waiting", "waitReason": "copying" }), false),
+             qsTrId("lautta-xfr-wait-copying"), "a delete that waits for a copy says so")
         var ended = { "group": "history", "dateGroup": "today", "finishedMs": new Date(2026, 10, 27, 18, 2).getTime() }
         same(TransferText.rowLine(row(ended), false), "", "a task that went well says nothing more")
         ended.state = "canceled"
