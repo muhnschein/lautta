@@ -2796,5 +2796,12 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>無法完整播放此檔案。</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>要刪除 %n 頁掃描嗎？</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

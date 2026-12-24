@@ -2796,5 +2796,12 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Бу файлны тулысынча уйнатып булмый.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Сканерланган %n битне бетерергәме?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

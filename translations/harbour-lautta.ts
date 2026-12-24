@@ -2901,5 +2901,12 @@
         <source>Can&apos;t play all of this file.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <translation>
+            <numerusform>Delete %n scanned page?</numerusform>
+            <numerusform>Delete %n scanned pages?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

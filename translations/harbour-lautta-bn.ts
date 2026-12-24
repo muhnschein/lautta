@@ -2857,5 +2857,13 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>এই ফাইলটি সম্পূর্ণ চালানো যাচ্ছে না।</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>স্ক্যান করা %nটি পৃষ্ঠা মুছবেন?</numerusform>
+            <numerusform>স্ক্যান করা %nটি পৃষ্ঠা মুছবেন?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

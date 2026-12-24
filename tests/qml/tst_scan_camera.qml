@@ -84,6 +84,7 @@ ApplicationWindow {
             win.waited++
             if (win.waited > 600)
                 return win.fail("step " + win.step + " timed out")
+            var dialog
             switch (win.step) {
             case 0:
                 win.scan = maker.createObject(win)
@@ -178,26 +179,56 @@ ApplicationWindow {
                 win.next()
                 break
             case 8:
-                var dialog = win.onTop("addPage")
+                dialog = win.onTop("addPage")
                 if (!dialog)
                     break
-                if (pageStack.depth !== 2)
-                    return win.fail("save dialog takes the camera's place: depth " + pageStack.depth)
-                if (win.ended.length !== 0 || win.scan === null || win.scan.count !== 2)
-                    return win.fail("scan goes on into the save dialog")
-                if (dialog.scan !== win.scan || dialog.owner !== owner || dialog.parentUri !== "lautta://user-documents/")
-                    return win.fail("save dialog knows scan, owner and folder")
-                dialog.addPage()
+                if (pageStack.previousPage(dialog) !== win.camera)
+                    return win.fail("the camera waits below the save dialog")
+                if (dialog.scan !== win.scan || dialog.parentUri !== "lautta://user-documents/")
+                    return win.fail("save dialog knows scan and folder")
+                named(dialog, "nameField").text = "Contract"
+                pageStack.navigateBack()
                 win.next()
                 break
             case 9:
-                win.camera = win.onTop("photoTaken")
-                if (!win.camera)
+                if (!win.onTop("photoTaken"))
                     break
-                if (win.ended.length !== 0 || win.camera.scan !== win.scan || win.camera.pages !== 2 || win.camera.retakeOnly)
+                if (win.ended.length !== 0 || pageStack.currentPage !== win.camera || win.camera.pages !== 2)
+                    return win.fail("back from the save dialog: camera with all pages")
+                win.camera.finish()
+                win.next()
+                break
+            case 10:
+                dialog = win.onTop("addPage")
+                if (!dialog)
+                    break
+                if (named(dialog, "nameField").text !== "Contract")
+                    return win.fail("name typed before is kept: " + named(dialog, "nameField").text)
+                dialog.addPage()
+                win.next()
+                break
+            case 11:
+                if (!win.onTop("photoTaken"))
+                    break
+                if (win.ended.length !== 0 || pageStack.currentPage !== win.camera || win.camera.pages !== 2 || win.camera.retakeOnly)
                     return win.fail("plus tile: camera again, same scan")
                 if (!named(win.camera, "pagesButton").visible || !named(win.camera, "doneButton").visible)
                     return win.fail("pages and Done need no camera")
+                named(win.camera, "dismissButton").clicked(null)
+                win.next()
+                break
+            case 12:
+                dialog = win.onTop("addPage")
+                if (!dialog)
+                    break
+                if (win.ended.length !== 0 || dialog.pages !== 2)
+                    return win.fail("no page added after all: X goes back to the save dialog")
+                pageStack.navigateBack()
+                win.next()
+                break
+            case 13:
+                if (!win.onTop("photoTaken"))
+                    break
                 var finder = named(win.camera, "finderLoader")
                 if (!finder.active || win.camera.cameraFailed)
                     return win.fail("viewfinder built once the page shows")
@@ -207,11 +238,35 @@ ApplicationWindow {
                 named(win.camera, "dismissButton").clicked(null)
                 win.next()
                 break
-            case 10:
+            case 14:
+                dialog = win.onTop("canAccept")
+                if (!dialog)
+                    break
+                if (win.ended.length !== 0 || dialog.pages !== 2)
+                    return win.fail("X with pages taken asks first")
+                pageStack.navigateBack()
+                win.next()
+                break
+            case 15:
+                if (!win.onTop("photoTaken"))
+                    break
+                if (win.ended.length !== 0 || win.camera.pages !== 2)
+                    return win.fail("not deleted: all pages still there")
+                named(win.camera, "dismissButton").clicked(null)
+                win.next()
+                break
+            case 16:
+                dialog = win.onTop("canAccept")
+                if (!dialog || !dialog.canAccept)
+                    break
+                dialog.accept()
+                win.next()
+                break
+            case 17:
                 if (pageStack.busy || pageStack.depth !== 1 || win.scan !== null)
                     break
                 if (JSON.stringify(win.ended) !== "[false]")
-                    return win.fail("closing the camera drops the scan, once: " + JSON.stringify(win.ended))
+                    return win.fail("Delete drops the scan, once: " + JSON.stringify(win.ended))
                 win.reachedEnd = true
                 win.scenarioRunning = false
                 break

@@ -2857,5 +2857,13 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Tätä tiedostoa ei voi toistaa kokonaan.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Poistetaanko %n skannattu sivu?</numerusform>
+            <numerusform>Poistetaanko %n skannattua sivua?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

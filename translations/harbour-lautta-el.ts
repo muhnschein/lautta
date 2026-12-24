@@ -2857,5 +2857,13 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Δεν είναι δυνατή η πλήρης αναπαραγωγή αυτού του αρχείου.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Διαγραφή %n σαρωμένης σελίδας;</numerusform>
+            <numerusform>Διαγραφή %n σαρωμένων σελίδων;</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

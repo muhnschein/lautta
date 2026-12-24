@@ -2918,5 +2918,14 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Не вдається повністю відтворити цей файл.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Видалити %n відскановану сторінку?</numerusform>
+            <numerusform>Видалити %n відскановані сторінки?</numerusform>
+            <numerusform>Видалити %n відсканованих сторінок?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

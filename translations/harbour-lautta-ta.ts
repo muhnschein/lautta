@@ -2857,5 +2857,13 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>இந்தக் கோப்பை முழுமையாக இயக்க முடியவில்லை.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>ஸ்கேன் செய்த %n பக்கத்தை நீக்கவா?</numerusform>
+            <numerusform>ஸ்கேன் செய்த %n பக்கங்களை நீக்கவா?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

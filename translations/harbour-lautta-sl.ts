@@ -2979,5 +2979,15 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Te datoteke ni mogoče predvajati v celoti.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Želiš izbrisati %n skenirano stran?</numerusform>
+            <numerusform>Želiš izbrisati %n skenirani strani?</numerusform>
+            <numerusform>Želiš izbrisati %n skenirane strani?</numerusform>
+            <numerusform>Želiš izbrisati %n skeniranih strani?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

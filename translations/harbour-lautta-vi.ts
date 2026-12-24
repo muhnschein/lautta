@@ -2796,5 +2796,12 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Không thể phát toàn bộ tệp này.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Xóa %n trang đã quét?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

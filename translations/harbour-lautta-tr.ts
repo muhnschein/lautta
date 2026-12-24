@@ -2796,5 +2796,12 @@
         <source>Can&apos;t play all of this file.</source>
         <translation>Bu dosyanın tamamı oynatılamıyor.</translation>
     </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Taranan %n sayfa silinsin mi?</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>
