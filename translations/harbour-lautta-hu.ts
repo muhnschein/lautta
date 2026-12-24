@@ -2848,11 +2848,21 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>Ez nem lett átmásolva, ezért a Lautta megtartotta. Ha mégis törölni szeretné, próbálja újra.</translation>
+        <translation>Ez nem lett átmásolva, ezért a Lautta megtartotta. Ha mégis törölni szeretnéd, próbáld újra.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Várakozás ezeknek a fájloknak a másolására</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>%n elem megmaradt, mert nem lett átmásolva.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Koppints a részletekért.</translation>
     </message>
 </context>
 </TS>

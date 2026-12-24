@@ -6,6 +6,7 @@ const STUB_QMLDIR: &str =
 const STUB_LOG: &str = r#".pragma library
 var next = 1
 var shown = ({})
+var said = ({})
 
 function count(category) {
     var n = 0
@@ -38,6 +39,7 @@ QtObject {
         if (replacesId === 0)
             replacesId = NoteLog.next++
         NoteLog.shown[replacesId] = category
+        NoteLog.said[category] = { "body": body, "tap": remoteActions[0].arguments }
     }
 
     function close() {
@@ -62,6 +64,7 @@ import QtQuick 2.6
 import Lautta 1.0
 import Nemo.Notifications 1.0
 import "file://COMPONENTS"
+import "file://COMPONENTS/DeleteText.js" as DeleteText
 
 Item {
     id: root
@@ -73,6 +76,7 @@ Item {
     property int waited: 0
     property bool restored: false
     property int queuedId: 0
+    property int copyId: 0
     property int finishedCount: 0
     property var answered: []
     property var lastNote: null
@@ -158,6 +162,7 @@ Item {
     Component.onCompleted: {
         check(notes.inBackground, "offscreen app counts as in background")
         Transfers.queued.connect(function(id) { root.queuedId = id })
+        Operations.removed.connect(function(uris, id) { root.queuedId = id })
         Transfers.finished.connect(function(id, ok, failures) { root.finishedCount += 1 })
         Transfers.changed.connect(function() { root.restored = true })
         Transfers.start()
@@ -222,6 +227,42 @@ Item {
                  notes.closeAnswered()
              },
              function() { return gone() })
+        step("copy of a file to be deleted asks",
+             function() { previous = queuedId; copy() },
+             function() { return asking(previous) })
+        step("the delete waits for it",
+             function() {
+                 copyId = queuedId
+                 Operations.removeForGood(JSON.stringify(["lautta://user-documents/src/a.txt"]))
+             },
+             function() {
+                 var s = queuedId === copyId ? "" : Transfers.summaryJson(queuedId)
+                 return s !== "" && JSON.parse(s).waitReason === "copying"
+             })
+        step("a delete that kept files opens its details",
+             function() { check(Transfers.cancel(copyId), "cancel accepted") },
+             function() {
+                 var said = NoteLog.said["x-lautta.transfer.failed"]
+                 if (!said)
+                     return false
+                 check(said.body === DeleteText.notCopied(1) + " " + qsTrId("lautta-xfr-note-details"),
+                       "says what was kept: " + said.body)
+                 check(said.tap[0] === "details" && said.tap[1] === String(queuedId), "the tap: " + said.tap)
+                 return true
+             })
+        step("a copy that failed still offers to retry",
+             function() {
+                 NoteLog.said = {}
+                 Transfers.queueCopy(JSON.stringify(["lautta://user-documents/nowhere"]), "lautta://user-downloads/")
+             },
+             function() {
+                 var said = NoteLog.said["x-lautta.transfer.failed"]
+                 if (!said)
+                     return false
+                 check(said.body === qsTrId("lautta-xfr-note-failed-body", 1), "says what failed: " + said.body)
+                 check(said.tap[0] === "retry", "the tap: " + said.tap)
+                 return true
+             })
     }
 }
 "#;
@@ -233,6 +274,7 @@ fn conflict_notifications_close_once_nothing_waits() {
         std::fs::create_dir_all(home.path().join(d)).unwrap();
     }
     std::fs::write(home.path().join("Documents/src/a.txt"), b"hello").unwrap();
+    std::os::unix::fs::symlink("gone", home.path().join("Documents/nowhere")).unwrap();
     let stub = home.path().join("stub/Nemo/Notifications");
     std::fs::create_dir_all(&stub).unwrap();
     std::fs::write(stub.join("qmldir"), STUB_QMLDIR).unwrap();

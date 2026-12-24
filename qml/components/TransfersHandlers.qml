@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Nemo.KeepAlive 1.2
 import Nemo.DBus 2.0
 import Lautta 1.0
+import "transfers/Retry.js" as Retry
 
 Item {
     id: root
@@ -84,9 +85,25 @@ Item {
     }
 
     function retry(transferId) {
+        if (Retry.keptCount(transferId, Transfers) > 0) {
+            showDetails(transferId)
+            return
+        }
         var summary = Transfers.summaryJson(transferId)
         if (summary !== "" && JSON.parse(summary).state === "failed")
             Transfers.retryFailed(transferId)
+        showTransfers()
+    }
+
+    function showDetails(transferId) {
+        if (Transfers.summaryJson(transferId) === "") {
+            showTransfers()
+            return
+        }
+        var top = pageStack.currentPage
+        if (top && top.objectName === "transferDetailsPage" && top.transferId === transferId)
+            return
+        pages.push(Qt.resolvedUrl("../pages/TransferDetailsPage.qml"), { "transferId": transferId })
     }
 
     function openPage(page, transferId) {
@@ -96,9 +113,11 @@ Item {
     function openFromNotification(page, transferId) {
         if (page === "conflict") {
             askFirstOpen(transferId)
+        } else if (page === "details") {
+            showDetails(transferId)
+        } else if (page === "retry") {
+            retry(transferId)
         } else {
-            if (page === "retry")
-                retry(transferId)
             showTransfers()
         }
         __silica_applicationwindow_instance.activate()

@@ -27,9 +27,14 @@ struct Entry {
     pending: VecDeque<(u32, bool)>,
     running: u32,
     barrier_running: bool,
+    aside: HashSet<u32>,
 }
 
 impl Entry {
+    fn busy(&self) -> usize {
+        (self.running as usize).saturating_sub(self.aside.len())
+    }
+
     fn uses(&self) -> impl Iterator<Item = &str> {
         std::iter::once(&self.location)
             .chain(&self.reads)
@@ -108,6 +113,7 @@ impl Scheduler {
             pending: items.into_iter().collect(),
             running: 0,
             barrier_running: false,
+            aside: HashSet::new(),
         });
     }
 
@@ -164,7 +170,7 @@ impl Scheduler {
         self.entries
             .iter()
             .filter(|e| e.uses().any(|l| l == location))
-            .map(|e| e.running as usize)
+            .map(Entry::busy)
             .sum()
     }
 
@@ -206,8 +212,19 @@ impl Scheduler {
     pub fn item_finished(&mut self, item: ItemRef) {
         if let Some(e) = self.entry_mut(item.transfer) {
             e.running = e.running.saturating_sub(1);
+            e.aside.remove(&item.seq);
             if e.running == 0 {
                 e.barrier_running = false;
+            }
+        }
+    }
+
+    pub fn step_aside(&mut self, item: ItemRef, on: bool) {
+        if let Some(e) = self.entry_mut(item.transfer) {
+            if on {
+                e.aside.insert(item.seq);
+            } else {
+                e.aside.remove(&item.seq);
             }
         }
     }
@@ -265,7 +282,7 @@ impl Scheduler {
         }
         let mut picked = Vec::new();
         let mut last = None;
-        let mut total: usize = self.entries.iter().map(|e| e.running as usize).sum();
+        let mut total: usize = self.entries.iter().map(Entry::busy).sum();
         let rounds: usize = self.entries.iter().map(|e| e.pending.len()).sum();
         for _ in 0..rounds {
             let before = picked.len();
@@ -306,7 +323,7 @@ impl Scheduler {
             if sims[i].running > 0 && e.uses().any(|l| kept_free.contains(l)) {
                 continue;
             }
-            if e.location != location || !e.runnable || blocked {
+            if e.location != location || !e.runnable || blocked || !e.aside.is_empty() {
                 continue;
             }
             let sim = &mut sims[i];
@@ -381,6 +398,30 @@ mod tests {
         assert_eq!(limits(&s), [1, 1, 2]);
         s.set_limits(3, 9);
         assert_eq!(limits(&s), [3, 2, 2]);
+    }
+
+    #[test]
+    fn an_item_that_steps_aside_frees_its_slot_and_its_transfer_starts_nothing_else() {
+        let mut s = Scheduler::new();
+        s.set_global_limit(Some(2));
+        s.add(1, "user-documents", files(5));
+        s.add(2, "user-documents", files(5));
+        assert_eq!(s.start_runnable(), vec![r(1, 0), r(1, 1)]);
+        s.step_aside(r(1, 0), true);
+        assert_eq!((s.running_in("user-documents"), s.running_count(1)), (1, 2));
+        assert_eq!(s.start_runnable(), vec![r(2, 0)]);
+        s.item_finished(r(1, 1));
+        assert_eq!(s.start_runnable(), vec![r(2, 1)]);
+        s.step_aside(r(1, 0), false);
+        assert_eq!(s.running_in("user-documents"), 3);
+        s.item_finished(r(2, 0));
+        s.item_finished(r(2, 1));
+        assert_eq!(s.start_runnable(), vec![r(1, 2)]);
+        s.step_aside(r(1, 0), true);
+        s.item_finished(r(1, 0));
+        s.item_finished(r(1, 2));
+        assert_eq!(s.running_in("user-documents"), 0);
+        assert_eq!(s.start_runnable(), vec![r(1, 3), r(1, 4)]);
     }
 
     #[test]

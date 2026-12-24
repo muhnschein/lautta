@@ -37,6 +37,11 @@ function trashFull(count) {
     return qsTrId("lautta-delete-trash-full", count)
 }
 
+function notCopied(count) {
+    //% "Kept %n items that weren't copied."
+    return qsTrId("lautta-delete-not-copied", count)
+}
+
 function message(summary) {
     return lines(summary).map(text).join(" ")
 }

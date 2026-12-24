@@ -269,6 +269,7 @@ mod tests {
             trasher: None,
             progress: Arc::new(move |done, total| seen.lock().unwrap().push((done, total))),
             commit: Arc::new(|_| true),
+            waiting: Arc::new(|_| ()),
             placed: Arc::new(|_| {}),
             checked: Arc::new(|_| {}),
             server_copies: Default::default(),

@@ -610,7 +610,17 @@ impl Core {
     }
 
     pub async fn mount_drive(self: &Arc<Self>, drive: &str) -> Result<Uri> {
-        let point = self.drive_client()?.mount_drive(drive).await?;
+        let client = self.drive_client()?;
+        let label = client
+            .drives()
+            .iter()
+            .find(|d| d.id == drive)
+            .map(|d| d.label.clone())
+            .filter(|label| !label.is_empty());
+        let point = client.mount_drive(drive).await?;
+        if let Some(label) = label {
+            self.locations.set_drive_label(&point, label);
+        }
         for look in 0..MOUNT_LOOKS {
             if look > 0 {
                 tokio::time::sleep(MOUNT_LOOK_EVERY).await;

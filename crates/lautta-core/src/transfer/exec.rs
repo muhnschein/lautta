@@ -42,6 +42,7 @@ pub struct ItemEnv {
     pub trasher: Option<Arc<dyn Trasher>>,
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
+    pub waiting: Arc<dyn Fn(bool) + Send + Sync>,
     pub placed: Arc<dyn Fn(Option<i64>) + Send + Sync>,
     pub checked: Arc<dyn Fn(Option<Check>) + Send + Sync>,
     pub server_copies: ServerCopies,
@@ -1083,6 +1084,7 @@ fn trash_watch(env: &ItemEnv) -> TrashWatch<'_> {
     TrashWatch {
         progress: env.progress.clone(),
         commit: &*env.commit,
+        waiting: &*env.waiting,
     }
 }
 
@@ -1122,6 +1124,7 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Kind::Dir => env.src.remove_dir(&plan.src.path).await,
         _ => env.src.remove_file(&plan.src.path).await,
     };
+    env.room.look_again();
     match removed {
         Err(e) if e.kind == ErrorKind::DirectoryNotEmpty && plan.kind == Kind::Symlink => Err(Error::new(
             ErrorKind::Unsupported,
@@ -1210,6 +1213,7 @@ mod tests {
             trasher: None,
             progress: no_progress(),
             commit: Arc::new(|_| true),
+            waiting: Arc::new(|_| ()),
             placed: Arc::new(|_| {}),
             checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),
@@ -1797,6 +1801,7 @@ mod tests {
             trasher: None,
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
+            waiting: Arc::new(|_| ()),
             placed: Arc::new(|_| {}),
             checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),

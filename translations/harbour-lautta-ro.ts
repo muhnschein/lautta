@@ -2972,11 +2972,23 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>Acest element nu a fost copiat, așa că Lautta l-a păstrat. Încercați din nou pentru a-l șterge totuși.</translation>
+        <translation>Acest element nu a fost copiat, așa că Lautta l-a păstrat. Încearcă din nou pentru a-l șterge totuși.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Se așteaptă copierea acestor fișiere</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>S-a păstrat %n element care nu a fost copiat.</numerusform>
+            <numerusform>S-au păstrat %n elemente care nu au fost copiate.</numerusform>
+            <numerusform>S-au păstrat %n de elemente care nu au fost copiate.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Atinge pentru detalii.</translation>
     </message>
 </context>
 </TS>

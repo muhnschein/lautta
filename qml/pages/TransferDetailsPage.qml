@@ -6,6 +6,7 @@ import "../components"
 import "../components/ErrorText.js" as ErrorText
 import "../components/transfers/TransferText.js" as TransferText
 import "../components/transfers/CancelUndo.js" as CancelUndo
+import "../components/transfers/Retry.js" as Retry
 
 Page {
     id: page
@@ -13,8 +14,14 @@ Page {
     property int transferId
     readonly property var s: items.summaryJson.length > 0 ? JSON.parse(items.summaryJson) : null
     readonly property bool running: s !== null && (s.state === "running" || s.state === "queued")
+    readonly property bool failed: s !== null && s.state === "failed"
     readonly property bool finished: s !== null && (s.state === "completed" || s.state === "failed" || s.state === "canceled")
 
+    function retry() {
+        Retry.start(transferId, Transfers, pageStack, Qt.resolvedUrl("../dialogs/DeleteDialog.qml"))
+    }
+
+    objectName: "transferDetailsPage"
     allowedOrientations: Orientation.All
 
     TransferItemsModel {
@@ -163,7 +170,7 @@ Page {
                         wrapMode: Text.WordWrap
                     }
                     Label {
-                        visible: retryable && page.finished
+                        visible: retryable && page.failed
                         height: visible ? implicitHeight : 0
                         //% "Retry"
                         text: qsTrId("lautta-xfr-item-retry")
@@ -173,7 +180,7 @@ Page {
                         MouseArea {
                             anchors.fill: parent
                             anchors.margins: -Theme.paddingMedium
-                            onClicked: Transfers.retryFailed(page.transferId)
+                            onClicked: page.retry()
                         }
                     }
                 }
@@ -204,8 +211,8 @@ Page {
             }
             MenuItem {
                 text: qsTrId("lautta-xfr-menu-retry")
-                visible: page.s !== null && page.finished && page.s.itemsFailed > 0
-                onClicked: Transfers.retryFailed(page.transferId)
+                visible: page.failed && page.s.itemsFailed > 0
+                onClicked: page.retry()
             }
             MenuItem {
                 text: page.s && page.s.state === "paused"

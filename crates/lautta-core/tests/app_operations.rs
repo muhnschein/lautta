@@ -264,6 +264,32 @@ async fn deleting_what_is_being_compressed_waits_for_the_archive() {
 }
 
 #[tokio::test]
+async fn a_kept_file_is_asked_about_unless_an_archive_is_still_being_made_of_it() {
+    let h = home().await;
+    write(&h.root.join("Documents/album/a.txt"), b"a");
+    let mem = memory_nas(&h);
+    let (sources, nas) = ([uri("lautta://user-documents/album")], uri("lautta://nas/"));
+    let compress = || h.core.compress(&sources, &nas, "out", ArchiveKind::Zip, None);
+    h.core.engine.volume_present("nas", false);
+    let canceled = compress().await.unwrap();
+    let delete = deleting(&h, "lautta://user-documents/album/a.txt").await;
+    h.core.engine.cancel(canceled).unwrap();
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+    let kept = [uri("lautta://user-documents/album/a.txt")];
+    assert_eq!(h.core.engine.kept_files(delete), kept);
+
+    let again = compress().await.unwrap();
+    assert!(h.core.engine.kept_files(delete).is_empty());
+    h.core.engine.retry_failed(delete).unwrap();
+    assert_eq!(state(&h, delete), COPYING);
+    h.core.engine.volume_present("nas", true);
+    for id in [again, delete] {
+        assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    }
+    assert!(mem.exists("out.zip") && !h.root.join("Documents/album/a.txt").exists());
+}
+
+#[tokio::test]
 async fn deleting_an_archive_waits_until_it_is_extracted() {
     let h = home().await;
     write(&h.root.join("Documents/one.txt"), b"one");
@@ -303,7 +329,7 @@ async fn deleting_an_archive_waits_for_a_copy_out_of_it_that_is_still_being_prep
         .unwrap();
     let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
     let inside = Uri::root(location).join(b"one.txt").unwrap();
-    let reading = h.core.engine.reading(&[inside]);
+    let reading = h.core.engine.reading(OperationKind::Copy, &[inside]);
     let delete = deleting(&h, "lautta://user-documents/z.zip").await;
     assert_eq!(state(&h, delete), COPYING);
     reading.hand_over();
@@ -1587,7 +1613,7 @@ async fn a_hold_prints_and_compares_without_its_archive() {
     assert_eq!(held, none, "plans compare equal whatever they hold");
     let whole = |archive: ArchiveHold| PlanHold {
         archive,
-        reading: Some(Arc::new(h.core.engine.reading(&[]))),
+        reading: Some(Arc::new(h.core.engine.reading(OperationKind::Copy, &[]))),
     };
     assert_eq!(format!("{:?}", whole(held.clone())), "ArchiveHold(held)");
     assert_eq!(whole(held), PlanHold::default());

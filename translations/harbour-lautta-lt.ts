@@ -2972,11 +2972,23 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>Tai nebuvo nukopijuota, todėl Lautta tai paliko. Bandykite dar kartą, jei vis tiek norite ištrinti.</translation>
+        <translation>Tai nebuvo nukopijuota, todėl Lautta tai paliko. Bandyk dar kartą, jei vis tiek nori ištrinti.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Laukiama, kol šie failai bus nukopijuoti</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Paliktas %n elementas, kuris nebuvo nukopijuotas.</numerusform>
+            <numerusform>Palikti %n elementai, kurie nebuvo nukopijuoti.</numerusform>
+            <numerusform>Palikta %n elementų, kurie nebuvo nukopijuoti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Bakstelėk, kad matytum išsamią informaciją.</translation>
     </message>
 </context>
 </TS>

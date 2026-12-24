@@ -5,13 +5,23 @@ use crate::runtime::queued_callback;
 use crate::runtime::{core, handle, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
-use lautta_core::sys::program_replaced;
+use lautta_core::sys::InstalledBuild;
 use lautta_core::{ErrorKind, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit, QVariant, QVariantList};
-use std::sync::{Arc, Once};
+use std::path::Path;
+use std::sync::{Arc, Once, OnceLock};
 
 static PURGE: Once = Once::new();
+static RUNNING_BUILD: OnceLock<InstalledBuild> = OnceLock::new();
+
+pub(crate) fn note_running_build(stamp: &Path) {
+    RUNNING_BUILD.get_or_init(|| InstalledBuild::note(stamp));
+}
+
+fn program_replaced() -> bool {
+    RUNNING_BUILD.get().is_some_and(InstalledBuild::replaced)
+}
 
 pub fn status_name(s: BridgeStatus) -> &'static str {
     match s {
@@ -314,6 +324,19 @@ mod tests {
         ] {
             assert!(!is_outdated(status, true));
         }
+    }
+
+    #[test]
+    fn installing_another_build_replaces_the_running_one() {
+        own_process!();
+        assert!(!program_replaced(), "nothing noted yet");
+        let dir = tempfile::tempdir().unwrap();
+        let stamp = dir.path().join("build");
+        std::fs::write(&stamp, "one").unwrap();
+        note_running_build(&stamp);
+        assert!(!program_replaced());
+        std::fs::write(&stamp, "two").unwrap();
+        assert!(program_replaced());
     }
 
     #[test]

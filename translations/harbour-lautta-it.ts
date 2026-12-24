@@ -2916,5 +2916,16 @@
         <source>Waiting until these files are copied</source>
         <translation>In attesa che questi file vengano copiati</translation>
     </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Conservato %n elemento che non è stato copiato.</numerusform>
+            <numerusform>Conservati %n elementi che non sono stati copiati.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Tocca per i dettagli.</translation>
+    </message>
 </context>
 </TS>

@@ -187,7 +187,7 @@ struct State {
     bridge_up: bool,
     network_up: bool,
     volumes_gone: HashSet<String>,
-    reading: HashMap<u64, Vec<Uri>>,
+    reading: HashMap<u64, (OperationKind, Vec<Uri>)>,
     throttle: ProgressThrottle,
     busy: bool,
     halted: bool,
@@ -264,11 +264,19 @@ impl<'a> Files<'a> {
         files
     }
 
-    fn touch(&self, uri: &Uri) -> bool {
+    fn hold(&self, uri: &Uri) -> bool {
         let at = uri.location.as_str();
         self.named.contains(&(at, &uri.path))
-            || self.above.contains(&(at, uri.path.clone()))
             || uri.path.ancestors().iter().any(|p| self.named.contains(&(at, p)))
+    }
+
+    fn are_in(&self, uri: &Uri) -> bool {
+        let at = uri.location.as_str();
+        self.named.contains(&(at, &uri.path)) || self.above.contains(&(at, uri.path.clone()))
+    }
+
+    fn touch(&self, uri: &Uri) -> bool {
+        self.hold(uri) || self.are_in(uri)
     }
 }
 
@@ -281,8 +289,7 @@ fn uris_on<'a>(t: &'a Transfer, server: &'a str) -> impl Iterator<Item = &'a Uri
 
 fn shares_files(a: &Transfer, b: &Transfer, server: &str) -> bool {
     let files = Files::of(uris_on(b, server));
-    let shares = uris_on(a, server).any(|uri| files.touch(uri));
-    shares
+    uris_on(a, server).any(|uri| files.touch(uri))
 }
 
 fn not_copied(t: &Transfer) -> Vec<&Uri> {
@@ -306,20 +313,72 @@ fn deletes_for_good(t: &Transfer) -> bool {
     t.kind == OperationKind::Delete && !t.options.trash
 }
 
+fn lets_copies_go_first(t: &Transfer) -> bool {
+    deletes_for_good(t) || (t.kind == OperationKind::Move && t.options.restore.is_none())
+}
+
 fn waits_for_a_copy(st: &State, live: &Live) -> bool {
-    if !deletes_for_good(&live.t) || live.t.state.is_finished() {
+    if !lets_copies_go_first(&live.t) || live.t.state.is_finished() {
         return false;
     }
-    let copying = st.live.values().filter(|l| !l.t.state.is_finished());
-    let reading = copying
+    let is_move = live.t.kind == OperationKind::Move;
+    let transfers = st.live.values().filter(|l| !l.t.state.is_finished());
+    let ahead = transfers.filter(|l| !is_move || l.t.kind != OperationKind::Move || l.t.id < live.t.id);
+    let preparing = st.reading.values();
+    let reading = ahead
         .flat_map(|l| not_copied(&l.t))
-        .chain(st.reading.values().flatten())
+        .chain(
+            preparing
+                .filter(|(kind, _)| !is_move || *kind != OperationKind::Move)
+                .flat_map(|(_, sources)| sources),
+        )
         .filter(|uri| live.locations.contains(&uri.location));
     let files = Files::of(reading);
     live.t
         .items
         .iter()
         .any(|i| !i.state.is_settled() && files.touch(&i.plan.src))
+}
+
+fn on_their_way(st: &State) -> Files<'_> {
+    let copies = st
+        .live
+        .values()
+        .map(|l| &l.t)
+        .filter(|t| matches!(t.kind, OperationKind::Copy | OperationKind::Compress))
+        .filter(|t| !t.state.is_finished());
+    Files::of(copies.flat_map(|t| {
+        let files = t.items.iter().filter(|i| i.plan.kind != Kind::Dir);
+        let packed = t.options.packing.iter().flat_map(|p| &p.sources);
+        files
+            .filter(|i| !i.state.is_settled())
+            .map(|i| &i.plan.src)
+            .chain(packed)
+    }))
+}
+
+fn was_not_copied(item: &TransferItem) -> bool {
+    let kind = item.error.as_deref().and_then(|e| e.split(':').next());
+    item.state == ItemState::Failed && kind == Some(ErrorKind::NotCopied.name())
+}
+
+fn kept(st: &State, live: &Live, agreed: &[Uri]) -> HashSet<u32> {
+    let mut asked_for = live.t.items.iter().filter(|i| was_not_copied(i)).peekable();
+    if asked_for.peek().is_none() {
+        return HashSet::new();
+    }
+    let agreed: HashSet<&Uri> = agreed.iter().collect();
+    let on_their_way = on_their_way(st);
+    let only_here = Files::of(
+        asked_for
+            .map(|i| &i.plan.src)
+            .filter(|src| !agreed.contains(src) && !on_their_way.hold(src)),
+    );
+    let failed = live.t.items.iter().filter(|i| i.state == ItemState::Failed);
+    failed
+        .filter(|i| only_here.are_in(&i.plan.src))
+        .map(|i| i.seq)
+        .collect()
 }
 
 fn servers_read(live: &Live, queue: &str) -> Vec<String> {
@@ -481,7 +540,7 @@ impl Engine {
             if st.live.contains_key(&id) {
                 continue;
             }
-            if t.state == TransferState::Waiting(WaitReason::Copying) {
+            if t.state == TransferState::Waiting(WaitReason::Copying) && deletes_for_good(&t) {
                 waited.push(id);
             }
             if !t.state.is_finished() {
@@ -533,12 +592,12 @@ impl Engine {
         Ok(id)
     }
 
-    pub fn reading(&self, sources: &[Uri]) -> Reading {
+    pub fn reading(&self, kind: OperationKind, sources: &[Uri]) -> Reading {
         let key = self.inner.next_rev();
         let archives = self.inner.archives_of(sources);
         let mut st = self.inner.lock();
-        st.reading.insert(key, [sources, &archives].concat());
-        self.inner.gate_deletes(&mut st);
+        st.reading.insert(key, (kind, [sources, &archives].concat()));
+        self.inner.gate_those_behind_copies(&mut st);
         Reading {
             inner: self.inner.clone(),
             key,
@@ -741,7 +800,22 @@ impl Engine {
 
     pub fn retry_failed(&self, id: TransferId) -> Result<()> {
         let mut st = self.inner.lock();
-        self.inner.retry_locked(&mut st, id)
+        self.inner.retry_locked(&mut st, id, &[])
+    }
+
+    pub fn retry_and_delete(&self, id: TransferId, agreed: &[Uri]) -> Result<()> {
+        let mut st = self.inner.lock();
+        self.inner.retry_locked(&mut st, id, agreed)
+    }
+
+    pub fn kept_files(&self, id: TransferId) -> Vec<Uri> {
+        let st = self.inner.lock();
+        let Some(live) = st.live.get(&id) else {
+            return Vec::new();
+        };
+        let kept = kept(&st, live, &[]);
+        let items = live.t.items.iter().filter(|i| kept.contains(&i.seq));
+        items.map(|i| i.plan.src.clone()).collect()
     }
 
     pub fn move_up(&self, id: TransferId) -> bool {
@@ -912,14 +986,14 @@ impl Reading {
     pub fn hand_over(&self) {
         let mut st = self.inner.lock();
         st.reading.remove(&self.key);
-        self.inner.gate_deletes(&mut st);
+        self.inner.gate_those_behind_copies(&mut st);
     }
 }
 
 impl Drop for Reading {
     fn drop(&mut self) {
         let mut st = self.inner.lock();
-        if let Some(sources) = st.reading.remove(&self.key) {
+        if let Some((_, sources)) = st.reading.remove(&self.key) {
             self.inner.keep(&mut st, &Files::of(&sources));
         }
     }
@@ -961,7 +1035,7 @@ impl Inner {
                 self.emit(TransferEvent::Changed(live.t.id));
             }
         }
-        self.gate_deletes(st);
+        self.gate_those_behind_copies(st);
     }
 
     fn keep_what_lost_its_copy(self: &Arc<Self>, st: &mut State, waited: Vec<TransferId>) {
@@ -1178,6 +1252,8 @@ impl Inner {
         if let Some(h) = live.finalizer.take() {
             h.abort();
         }
+        let on_the_phone = !is_bridge_location(&live.t.dest.location);
+        let clearing = on_the_phone.then(|| self.cfg.room.clearing());
         let running: Vec<(u32, Running)> = live.running.drain().collect();
         let mut stopped = Vec::with_capacity(running.len());
         for (seq, r) in running {
@@ -1200,8 +1276,10 @@ impl Inner {
         self.emit(TransferEvent::Finished(id));
         self.let_deletes_go(st, id);
         let inner = self.clone();
-        self.rt
-            .spawn(async move { inner.remove_leftovers(op, stopped, leftovers).await });
+        self.rt.spawn(async move {
+            inner.remove_leftovers(op, stopped, leftovers).await;
+            drop(clearing);
+        });
         Ok(())
     }
 
@@ -1249,7 +1327,8 @@ impl Inner {
         }
     }
 
-    fn retry_locked(self: &Arc<Self>, st: &mut State, id: TransferId) -> Result<()> {
+    fn retry_locked(self: &Arc<Self>, st: &mut State, id: TransferId, agreed: &[Uri]) -> Result<()> {
+        let kept = st.live.get(&id).map(|l| kept(st, l, agreed)).unwrap_or_default();
         let live = self.live_mut(st, id)?;
         if live.t.state != TransferState::Failed {
             return Err(bad_state("retry", live.t.state));
@@ -1258,7 +1337,7 @@ impl Inner {
             .t
             .items
             .iter()
-            .filter(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
+            .filter(|i| i.state == ItemState::Failed && i.plan.failure.is_none() && !kept.contains(&i.seq))
             .map(|i| i.seq)
             .collect();
         for seq in failed {
@@ -1308,8 +1387,8 @@ impl Inner {
         self.gate(st, |_| true);
     }
 
-    fn gate_deletes(self: &Arc<Self>, st: &mut State) {
-        self.gate(st, deletes_for_good);
+    fn gate_those_behind_copies(self: &Arc<Self>, st: &mut State) {
+        self.gate(st, lets_copies_go_first);
     }
 
     fn gate(self: &Arc<Self>, st: &mut State, which: impl Fn(&Transfer) -> bool) {
@@ -1528,6 +1607,15 @@ impl Inner {
             r.committed = on;
         }
         true
+    }
+
+    fn step_aside(self: &Arc<Self>, pick: ItemRef, on: bool) {
+        let mut st = self.lock();
+        let live = st.live.get(&pick.transfer);
+        if live.is_some_and(|l| l.is_current(pick.seq)) {
+            st.sched.step_aside(pick, on);
+            self.pump(&mut st);
+        }
     }
 
     fn settle(self: &Arc<Self>, pick: ItemRef, state: ItemState, error: Option<String>) {
@@ -2053,6 +2141,8 @@ impl Inner {
         let inner = self.clone();
         let commit = Arc::new(move |on| inner.commit(pick, on));
         let inner = self.clone();
+        let waiting = Arc::new(move |on| inner.step_aside(pick, on));
+        let inner = self.clone();
         let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
         let inner = self.clone();
         let checked = Arc::new(move |check| inner.mark_checked(pick, check));
@@ -2068,6 +2158,7 @@ impl Inner {
             trasher: self.deps.trasher.clone(),
             progress,
             commit,
+            waiting,
             placed: mark_placed,
             checked,
             server_copies: self.server_copies.clone(),

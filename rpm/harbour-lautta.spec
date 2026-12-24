@@ -49,6 +49,8 @@ lrelease -idbased translations/*.ts
 rm -rf %{buildroot}
 install -D -m 0755 prebuilt/harbour-lautta %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/%{name}/qml %{buildroot}%{_datadir}/%{name}/translations
+sha256sum < prebuilt/harbour-lautta > %{buildroot}%{_datadir}/%{name}/build
+chmod 0644 %{buildroot}%{_datadir}/%{name}/build
 cp -r qml/* %{buildroot}%{_datadir}/%{name}/qml/
 install -m 0644 translations/*.qm %{buildroot}%{_datadir}/%{name}/translations/
 install -m 0644 LICENSE %{buildroot}%{_datadir}/%{name}/LICENSE

@@ -2916,5 +2916,16 @@
         <source>Waiting until these files are copied</source>
         <translation>Odotetaan, että nämä tiedostot on kopioitu</translation>
     </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Säilytettiin %n kohde, jota ei kopioitu.</numerusform>
+            <numerusform>Säilytettiin %n kohdetta, joita ei kopioitu.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Näytä tiedot napauttamalla.</translation>
+    </message>
 </context>
 </TS>

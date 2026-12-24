@@ -2916,5 +2916,16 @@
         <source>Waiting until these files are copied</source>
         <translation>Αναμονή μέχρι να αντιγραφούν αυτά τα αρχεία</translation>
     </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Διατηρήθηκε %n στοιχείο που δεν αντιγράφηκε.</numerusform>
+            <numerusform>Διατηρήθηκαν %n στοιχεία που δεν αντιγράφηκαν.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Πατήστε για λεπτομέρειες.</translation>
+    </message>
 </context>
 </TS>
