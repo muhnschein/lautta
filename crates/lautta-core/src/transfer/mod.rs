@@ -48,7 +48,8 @@ pub trait LeftoverKeeper: Send + Sync {
 
 #[async_trait]
 pub trait ArchiveOpener: Send + Sync {
-    async fn reopen(&self, engine: &Engine, archive: &Uri) -> Result<ArchiveHold>;
+    fn is_open(&self, archive: &ArchiveSource) -> bool;
+    async fn reopen(&self, engine: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold>;
 }
 
 pub trait MoveListener: Send + Sync {

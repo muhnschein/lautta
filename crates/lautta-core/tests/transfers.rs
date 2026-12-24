@@ -4537,7 +4537,12 @@ impl ProviderResolver for Shelf {
 
 #[async_trait::async_trait]
 impl ArchiveOpener for Shelf {
-    async fn reopen(&self, _: &Engine, archive: &Uri) -> Result<ArchiveHold> {
+    fn is_open(&self, _: &ArchiveSource) -> bool {
+        *self.open.lock().unwrap()
+    }
+
+    async fn reopen(&self, _: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold> {
+        let archive = &archive.file;
         self.tries.lock().unwrap().push(archive.clone());
         tokio::task::yield_now().await;
         if let Some(kind) = self.troubles.lock().unwrap().pop() {
@@ -4573,6 +4578,8 @@ async fn extract_abc(e: &Engine) -> TransferId {
         archive: Some(Box::new(ArchiveSource {
             location: "arc-1".into(),
             file: Uri::new(REMOTE, vp("photos.zip")),
+            version: None,
+            inside: None,
         })),
         ..TransferOptions::default()
     };

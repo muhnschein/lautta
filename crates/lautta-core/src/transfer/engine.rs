@@ -118,7 +118,8 @@ impl Live {
         locations.insert(t.dest.location.clone());
         let packed = t.options.packing.iter().flat_map(|p| &p.sources);
         locations.extend(packed.map(|uri| uri.location.clone()));
-        locations.extend(t.options.archive.iter().map(|a| a.file.location.clone()));
+        let archives = t.options.archive.iter().flat_map(|a| a.files());
+        locations.extend(archives.map(|file| file.location.clone()));
         let revs = vec![born; t.items.len()];
         Live {
             t,
@@ -2032,7 +2033,7 @@ impl Inner {
         };
         let options = &live.t.options;
         let chosen = options.packing.iter().flat_map(|p| &p.sources);
-        let chosen = chosen.chain(options.archive.iter().map(|a| &a.file));
+        let chosen = chosen.chain(options.archive.iter().flat_map(|a| a.files()));
         let from_chosen = |uri: &&Uri| chosen.clone().any(|source| uri.is_inside(source));
         let unreadable = e.subject.as_ref().filter(from_chosen).cloned();
         if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
@@ -2121,8 +2122,8 @@ impl Inner {
         let _turn = opening.lock().await;
         let engine = Engine { inner: self.clone() };
         let mut attempt = 0;
-        while self.deps.resolver.provider(location).is_err() {
-            let Err(mut e) = opener.reopen(&engine, &archive.file).await else {
+        while !opener.is_open(archive) {
+            let Err(mut e) = opener.reopen(&engine, archive).await else {
                 return true;
             };
             self.wait_if_silent(pick, job, options, &mut e, &mut attempt)

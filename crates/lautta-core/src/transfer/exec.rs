@@ -902,7 +902,7 @@ pub async fn a_server_is_silent(
     job: &ItemJob,
 ) -> bool {
     let packed = options.packing.iter().flat_map(|p| &p.sources);
-    let archive = options.archive.iter().map(|a| &a.file);
+    let archive = options.archive.iter().flat_map(|a| a.files());
     let servers: BTreeSet<&str> = [&job.plan.src, &job.plan.dst]
         .into_iter()
         .chain(packed)

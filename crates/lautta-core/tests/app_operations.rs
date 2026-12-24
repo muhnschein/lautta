@@ -2842,16 +2842,31 @@ async fn a_compress_that_cannot_read_a_file_names_that_file() {
 }
 
 async fn extract_cut_off_by_closing(h: Home, mem: &Arc<MemoryProvider>, zip: &str) -> (Home, TransferId) {
-    let server = mem.clone();
-    let (started, uploading) = tokio::sync::oneshot::channel();
-    mem.call_on_next_of_any_path("upload_from", move |part| {
-        let _ = started.send(server.hold_next("upload_from", part));
-    });
+    let uploading = first_upload(mem);
     let password = zip.starts_with("in/locked").then(|| pw("pw")).flatten();
     let zip = uri(&format!("lautta://nas/{zip}"));
     let Started::Transfer(id) = h.core.extract(&zip, password).await.unwrap() else {
         panic!("a small extract starts at once");
     };
+    let h = closed_and_opened(h, mem, uploading).await;
+    h.core.start_transfers(true).await.unwrap();
+    (h, id)
+}
+
+fn first_upload(mem: &Arc<MemoryProvider>) -> tokio::sync::oneshot::Receiver<Hold> {
+    let server = mem.clone();
+    let (started, uploading) = tokio::sync::oneshot::channel();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        let _ = started.send(server.hold_next("upload_from", part));
+    });
+    uploading
+}
+
+async fn closed_and_opened(
+    h: Home,
+    mem: &Arc<MemoryProvider>,
+    uploading: tokio::sync::oneshot::Receiver<Hold>,
+) -> Home {
     let mut hold = uploading.await.unwrap();
     (&mut hold.reached).await.unwrap();
     h.core.engine.halt();
@@ -2863,8 +2878,124 @@ async fn extract_cut_off_by_closing(h: Home, mem: &Arc<MemoryProvider>, zip: &st
     let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
     registry.register(place, mem.clone());
     let core = Core::open_with(paths, registry).await.unwrap();
-    core.start_transfers(true).await.unwrap();
-    (Home { _dir, root, core }, id)
+    Home { _dir, root, core }
+}
+
+async fn zip_on_the_nas(h: &Home, mem: &MemoryProvider, path: &str, files: &[(&str, &[u8])], date: i64) {
+    let sources: Vec<Uri> = files
+        .iter()
+        .map(|(name, content)| {
+            write(&h.root.join("Documents").join(name), content);
+            uri(&format!("lautta://user-documents/{name}"))
+        })
+        .collect();
+    let made = uri("lautta://user-downloads/");
+    let zip = compressed(&h.core, &sources, &made, "made", ArchiveKind::Zip, None);
+    zip.await.unwrap();
+    let zip = h.root.join("Downloads/made.zip");
+    mem.add_file(path, &std::fs::read(&zip).unwrap(), date);
+    std::fs::remove_file(zip).unwrap();
+}
+
+async fn failed_because_changed(h: &Home, id: TransferId, changed: &str) {
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
+    let items = h.core.engine.items(id).unwrap();
+    let errors: Vec<_> = items
+        .into_iter()
+        .filter_map(|i| Some((i.error?, i.unreadable)))
+        .collect();
+    assert!(!errors.is_empty());
+    for (error, unreadable) in errors {
+        assert_eq!(split_error(&error).0, "SourceChanged");
+        assert_eq!(unreadable, Some(uri(changed)));
+    }
+}
+
+#[tokio::test]
+async fn an_extract_never_goes_on_from_an_archive_that_was_replaced() {
+    let yesterday: [(&str, &[u8]); 2] = [("a.txt", b"old a"), ("b.txt", b"old b")];
+    let today: [(&str, &[u8]); 2] = [("a.txt", b"new a"), ("b.txt", b"new b")];
+    for opened_before in [false, true] {
+        let h = home().await;
+        let mem = nas(&h);
+        zip_on_the_nas(&h, &mem, "in/export.zip", &yesterday, 1_000).await;
+        let zip = uri("lautta://nas/in/export.zip");
+        let uploading = first_upload(&mem);
+        let Started::Transfer(id) = h.core.extract(&zip, None).await.unwrap() else {
+            panic!("a small extract starts at once");
+        };
+        let h = closed_and_opened(h, &mem, uploading).await;
+        zip_on_the_nas(&h, &mem, "in/export.zip", &today, 2_000).await;
+        let _shown = match opened_before {
+            true => Some(h.core.open_archive(&zip, None).await.unwrap()),
+            false => None,
+        };
+        h.core.start_transfers(true).await.unwrap();
+        failed_because_changed(&h, id, "lautta://nas/in/export.zip").await;
+        let new = |path: &String| mem.read_file(path).is_some_and(|c| c.starts_with(b"new"));
+        assert!(!mem.paths().iter().any(new), "{:?}", mem.paths());
+    }
+}
+
+#[tokio::test]
+async fn an_open_archive_is_not_looked_at_again_for_every_file_out_of_it() {
+    let h = home().await;
+    let mem = nas(&h);
+    zip_on_the_nas(&h, &mem, "in.zip", &[("a.txt", b"a"), ("b.txt", b"b")], 1_000).await;
+    let zip = uri("lautta://nas/in.zip");
+    let (id, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let looks = || mem.calls().iter().filter(|c| *c == "stat in.zip").count();
+    let before = looks();
+    let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{id}/{n}")));
+    let out = uri("lautta://user-downloads/");
+    let copying = h.core.copy_or_move(OperationKind::Copy, sources.to_vec(), out);
+    let Started::Transfer(id) = copying.await.unwrap() else {
+        panic!("small copies start at once");
+    };
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    assert_eq!(looks(), before);
+}
+
+#[tokio::test]
+async fn a_copy_out_of_an_archive_in_an_archive_goes_on_after_the_next_start() {
+    for replaced in [false, true] {
+        let h = home().await;
+        let mem = nas(&h);
+        zip_on_the_nas(&h, &mem, "inner.zip", &[("a.txt", b"a"), ("b.txt", b"b")], 1_000).await;
+        let inner = mem.read_file("inner.zip").unwrap();
+        zip_on_the_nas(&h, &mem, "outer.zip", &[("inner.zip", &inner)], 1_000).await;
+        let (outer, outer_hold) = h
+            .core
+            .open_archive(&uri("lautta://nas/outer.zip"), None)
+            .await
+            .unwrap();
+        let inner = uri(&format!("lautta://{outer}/inner.zip"));
+        let (inner, inner_hold) = h.core.open_archive(&inner, None).await.unwrap();
+        mem.add_dir("out");
+        let uploading = first_upload(&mem);
+        let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{inner}/{n}")));
+        let out = uri("lautta://nas/out/");
+        let copying = h.core.copy_or_move(OperationKind::Copy, sources.to_vec(), out);
+        let Started::Transfer(id) = copying.await.unwrap() else {
+            panic!("small copies start at once");
+        };
+        drop((outer_hold, inner_hold));
+        let h = closed_and_opened(h, &mem, uploading).await;
+        if replaced {
+            zip_on_the_nas(&h, &mem, "outer.zip", &[("c.txt", b"c")], 2_000).await;
+        }
+        let changed = h.core.locations.subscribe();
+        h.core.start_transfers(true).await.unwrap();
+        if replaced {
+            failed_because_changed(&h, id, "lautta://nas/outer.zip").await;
+            continue;
+        }
+        let s = ended(&h.core, id).await;
+        assert_eq!((s.state, s.items_done), (TransferState::Completed, 2));
+        assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
+        until_closed(&h, &inner, changed).await;
+        assert!(h.core.location(&outer).is_none(), "the outer one closes too");
+    }
 }
 
 #[tokio::test]

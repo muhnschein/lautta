@@ -7,6 +7,7 @@ use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
 use crate::provider::{Lane, ProviderResolver};
 use crate::room::Room;
+use crate::thumbs_stamp::Stamp;
 use crate::transfer::{ArchiveOpener, ArchiveSource, Engine, TransferId};
 use crate::uri::Uri;
 use async_trait::async_trait;
@@ -14,15 +15,12 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 use tokio::runtime::Handle;
-
-type Stamp = Option<(Option<u64>, Option<SystemTime>)>;
 
 #[derive(Default)]
 pub(crate) struct Opened {
     holds: HashMap<String, usize>,
-    stamps: HashMap<String, Stamp>,
+    stamps: HashMap<String, Option<Stamp>>,
     waiting: HashSet<String>,
 }
 
@@ -148,14 +146,18 @@ impl OpenArchives {
         engine: &Engine,
         uri: &Uri,
         password: Option<Password>,
+        planned: Option<&Stamp>,
     ) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
         let source = self.locations.provider(&uri.location)?;
-        let stamp = source
-            .stat(&uri.path, true, Lane::Interactive)
-            .await
-            .ok()
-            .map(|e| (e.size, e.modified));
+        let now = source.stat(&uri.path, true, Lane::Interactive).await;
+        let stamp = now.as_ref().ok().map(Stamp::of);
+        if let Some(planned) = planned {
+            now.map_err(|e| about(e, uri))?;
+            if stamp.as_ref() != Some(planned) {
+                return Err(Error::kind(ErrorKind::SourceChanged).about(uri));
+            }
+        }
         let held = self.hold_if_open(engine, &id);
         if let Some(hold) = &held {
             if self.with(|m| m.stamps.get(&id) == Some(&stamp)) {
@@ -209,23 +211,42 @@ impl OpenArchives {
     pub(crate) fn source_of(&self, item: &Uri) -> Option<ArchiveSource> {
         let place = self.locations.get(&item.location)?;
         let file = (place.kind == LocationKind::Archive).then_some(place.url)??;
+        let file = Uri::parse(&file).ok()?;
         Some(ArchiveSource {
+            version: self.with(|m| m.stamps.get(&place.id).cloned()).flatten(),
+            inside: self.source_of(&file).map(Box::new),
             location: place.id,
-            file: Uri::parse(&file).ok()?,
+            file,
         })
     }
 }
 
 #[async_trait]
 impl ArchiveOpener for OpenArchives {
-    async fn reopen(&self, engine: &Engine, archive: &Uri) -> Result<ArchiveHold> {
-        self.open(engine, archive, None).await.map(|(_, hold)| hold)
+    fn is_open(&self, archive: &ArchiveSource) -> bool {
+        let as_planned = |version: &Stamp| {
+            self.with(|m| m.stamps.get(&archive.location).cloned())
+                .flatten()
+                .as_ref()
+                == Some(version)
+        };
+        self.locations.provider(&archive.location).is_ok() && archive.version.as_ref().is_none_or(as_planned)
+    }
+
+    async fn reopen(&self, engine: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold> {
+        let _outer = match &archive.inside {
+            Some(outer) => Some(self.reopen(engine, outer).await?),
+            None => None,
+        };
+        let version = archive.version.as_ref();
+        let (_, hold) = self.open(engine, &archive.file, None, version).await?;
+        Ok(hold)
     }
 }
 
 impl Core {
     pub async fn open_archive(&self, uri: &Uri, password: Option<Password>) -> Result<(String, ArchiveHold)> {
-        self.open_archives.open(&self.engine, uri, password).await
+        self.open_archives.open(&self.engine, uri, password, None).await
     }
 
     pub fn hold_archive(&self, id: &str) -> ArchiveHold {
