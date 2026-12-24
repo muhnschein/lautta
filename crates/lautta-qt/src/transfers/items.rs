@@ -306,7 +306,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "destName": core.display_title(&s.dest),
         "sourceAddress": source_dir.as_ref().map(|u| core.locations.display_address(u)),
         "sourceName": source_dir.as_ref().map(loc_name),
-        "checkedBy": source_dir.as_ref().map_or("", |from| core.checked_by(&s, from)),
+        "checkedBy": core.engine.weakest_check(id).map_or("", |c| c.name()),
         "preserveMtime": s.options.preserve_mtime,
         "refusedLevel": refused_level,
         "refusedName": refused_name,
@@ -358,6 +358,7 @@ mod tests {
             error: error.map(str::to_owned),
             placed: false,
             unreadable: None,
+            check: None,
         }
     }
 

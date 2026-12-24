@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::conflict::{build_conflict, decide, Decision, WriteMode};
-use super::model::TransferOptions;
+use super::model::{Check, TransferOptions};
 use super::scheduler::is_bridge_location;
 use super::{TrashWatch, Trasher};
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
@@ -44,6 +44,7 @@ pub struct ItemEnv {
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
     pub placed: Arc<dyn Fn(Option<i64>) + Send + Sync>,
+    pub checked: Arc<dyn Fn(Option<Check>) + Send + Sync>,
     pub server_copies: ServerCopies,
 }
 
@@ -745,14 +746,14 @@ fn digests_match(a: &[u8], b: &[u8]) -> Result<()> {
     }
 }
 
-async fn verify_checksum(env: &ItemEnv, src: &VPath, dst: &VPath) -> Result<()> {
+async fn verify_checksum(env: &ItemEnv, src: &VPath, dst: &VPath) -> Result<bool> {
     let Some(alg) = common_algorithm(&env.src.capabilities(), &env.dst.capabilities()) else {
-        return Ok(());
+        return Ok(false);
     };
     let (a, b) = tokio::join!(env.src.checksum(src, &alg), env.dst.checksum(dst, &alg));
     match (a, b) {
-        (Ok(x), Ok(y)) => digests_match(&x, &y),
-        (Err(e), _) | (_, Err(e)) if e.kind == ErrorKind::Unsupported => Ok(()),
+        (Ok(x), Ok(y)) => digests_match(&x, &y).map(|()| true),
+        (Err(e), _) | (_, Err(e)) if e.kind == ErrorKind::Unsupported => Ok(false),
         (Err(e), _) | (_, Err(e)) => Err(e),
     }
 }
@@ -795,11 +796,14 @@ async fn finish_placement(
         Ok(()) => check_written(env, plan, write_path, &got, expected).await,
         Err(e) => Err(e),
     };
-    if let Err(e) = checked {
-        if matches!(e.kind, ErrorKind::Io | ErrorKind::SourceChanged) && temp_used {
-            cleanup_temp(&*env.dst, job).await;
+    match checked {
+        Ok(check) => (env.checked)(check),
+        Err(e) => {
+            if matches!(e.kind, ErrorKind::Io | ErrorKind::SourceChanged) && temp_used {
+                cleanup_temp(&*env.dst, job).await;
+            }
+            return Err(e);
         }
-        return Err(e);
     }
     apply_attributes(env, write_path, &got, plan, src_entry, mode).await?;
     if temp_used {
@@ -833,17 +837,19 @@ async fn check_written(
     write_path: &VPath,
     got: &Entry,
     expected: Option<u64>,
-) -> Result<()> {
+) -> Result<Option<Check>> {
     if expected.is_some() && got.size != expected {
         return Err(Error::new(
             ErrorKind::Io,
             "verification failed: size differs after writing",
         ));
     }
-    if env.options.verify_checksums || is_move(env) {
-        verify_checksum(env, &plan.src.path, write_path).await?;
+    if (env.options.verify_checksums || is_move(env))
+        && verify_checksum(env, &plan.src.path, write_path).await?
+    {
+        return Ok(Some(Check::Checksum));
     }
-    Ok(())
+    Ok(expected.map(|_| Check::Size))
 }
 
 pub(super) async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
@@ -1184,6 +1190,7 @@ mod tests {
             progress: no_progress(),
             commit: Arc::new(|_| true),
             placed: Arc::new(|_| {}),
+            checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),
         }
     }
@@ -1770,6 +1777,7 @@ mod tests {
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
             placed: Arc::new(|_| {}),
+            checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),
         };
         let out = run_item(&e, &job(item("a", "b", Kind::File, 9 << 20))).await;
@@ -2660,14 +2668,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_card_may_be_filled_and_moves_within_the_phone_need_no_space_left() {
-        let (_d, card) = on_disk("f", &[]);
-        let other_card = plain();
-        other_card.set_free(100);
-        let mut e = env(&other_card, &other_card, false, OperationKind::Copy);
-        e.src = Arc::new(card.clone());
-        let it = job(item("f", "g", Kind::File, 100));
     async fn until_asked(asked: impl Fn() -> usize) {
         crate::wait::eventually("a second look at the free space", || asked() == 2).await;
     }
@@ -2757,6 +2757,14 @@ mod tests {
         beside.expect("a card is another disk").unwrap();
     }
 
+    #[tokio::test]
+    async fn a_card_may_be_filled_and_moves_within_the_phone_need_no_space_left() {
+        let (_d, card) = on_disk("f", &[]);
+        let other_card = plain();
+        other_card.set_free(100);
+        let mut e = env(&other_card, &other_card, false, OperationKind::Copy);
+        e.src = Arc::new(card.clone());
+        let it = job(item("f", "g", Kind::File, 100));
         run_item(&e, &it).await.unwrap();
 
         let (documents_dir, documents) = on_disk("f", &[cap::TRASH]);
