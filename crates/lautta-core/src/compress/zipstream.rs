@@ -480,6 +480,13 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_stored_date_reads_back_as_the_same_moment_on_the_same_phone() {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_719_835_200);
+        let (date, time) = dos_datetime(t);
+        assert_eq!(crate::provider::archive::dos_to_time(date, time), t);
+    }
+
     fn end_record_of(start: u64, size: u64) -> Vec<u8> {
         let mut zip = ZipStream::new(Vec::new(), 6, None);
         zip.end_of_directory(start, size).unwrap();

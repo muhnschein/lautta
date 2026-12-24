@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use tokio::sync::mpsc;
 #[cfg(test)]
-pub(crate) use zipdir::dos_to_time_in;
+pub(crate) use zipdir::{dos_to_time, dos_to_time_in};
 
 pub const MEMORY_LIMIT: u64 = 16 * 1024 * 1024;
 const LIST_BATCH: usize = 256;
