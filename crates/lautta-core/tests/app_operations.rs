@@ -263,6 +263,81 @@ async fn deleting_what_is_being_compressed_waits_for_the_archive() {
     assert!(!h.root.join("Documents/album/a.txt").exists());
 }
 
+async fn canceled_compress(h: &Home, sources: &[Uri]) -> TransferId {
+    h.core.engine.volume_present("nas", false);
+    let nas = uri("lautta://nas/");
+    let compress = h.core.compress(sources, &nas, "out", ArchiveKind::Zip, None);
+    compress.await.unwrap()
+}
+
+#[tokio::test]
+async fn a_canceled_compress_never_counts_as_copied_not_even_after_a_restart() {
+    let mut h = home().await;
+    write(&h.root.join("Documents/album/a.txt"), b"a");
+    memory_nas(&h);
+    let sources = [uri("lautta://user-documents/album")];
+    let compress = canceled_compress(&h, &sources).await;
+    let delete = deleting(&h, "lautta://user-documents/album/a.txt").await;
+    h.core.engine.cancel(compress).unwrap();
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+    let again = canceled_compress(&h, &sources).await;
+    h.core.engine.cancel(again).unwrap();
+    let kept = [uri("lautta://user-documents/album/a.txt")];
+    assert_eq!(h.core.engine.kept_files(delete), kept);
+
+    h.core.engine.flush().await;
+    h.core.engine.halt();
+    let paths = AppPaths::new(&h.root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
+    h.core = Core::open_with(paths, registry).await.unwrap();
+    h.core.engine.load(true).await.unwrap();
+    assert_eq!(h.core.engine.kept_files(delete), kept);
+
+    let mem = memory_nas(&h);
+    compressed(
+        &h.core,
+        &sources,
+        &uri("lautta://nas/"),
+        "out",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(mem.exists("out.zip") && h.core.engine.kept_files(delete).is_empty());
+    h.core.engine.retry_failed(delete).unwrap();
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn one_file_copied_out_of_an_archive_is_not_the_whole_archive() {
+    let h = home().await;
+    let documents = uri("lautta://user-documents/");
+    for name in ["one.txt", "two.txt"] {
+        write(&h.root.join("Documents").join(name), b"text");
+    }
+    let sources = ["one.txt", "two.txt"].map(|n| documents.join(n.as_bytes()).unwrap());
+    let zip = compressed(&h.core, &sources, &documents, "z", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let reading = h
+        .core
+        .engine
+        .reading(OperationKind::Copy, std::slice::from_ref(&zip));
+    let delete = deleting(&h, "lautta://user-documents/z.zip").await;
+    drop(reading);
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+
+    let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let inside = Uri::root(location).join(b"one.txt").unwrap();
+    let copy = h
+        .core
+        .copy_or_move(OperationKind::Copy, vec![inside], uri("lautta://user-downloads/"));
+    finish(&h, copy.await.unwrap()).await;
+    assert!(h.root.join("Downloads/one.txt").exists());
+    assert_eq!(h.core.engine.kept_files(delete), [zip]);
+}
+
 #[tokio::test]
 async fn deleting_an_archive_waits_until_it_is_extracted() {
     let h = home().await;

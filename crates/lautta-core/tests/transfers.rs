@@ -2066,6 +2066,20 @@ async fn a_copy_from_before_the_delete_does_not_count_as_copied_since() {
 }
 
 #[tokio::test]
+async fn a_file_moved_away_and_back_does_not_count_as_copied() {
+    let r = rig_with_photos();
+    let one = photos(REMOTE, LOCAL, &["1"]);
+    let (_, delete) = a_delete_that_kept(&r, one, deleting(REMOTE, &["p/1"])).await;
+    let away = item(REMOTE, "p/1", REMOTE, "q/away", Kind::File, 1);
+    let back = item(REMOTE, "q/away", REMOTE, "p/1", Kind::File, 1);
+    for step in [away, back] {
+        let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![step])).await;
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    }
+    assert_eq!(r.engine.kept_files(delete), on_nas(&["p/1"]));
+}
+
+#[tokio::test]
 async fn a_folder_is_kept_until_everything_in_it_is_copied() {
     let r = rig_with_photos();
     let whole = |names: &[&str]| {

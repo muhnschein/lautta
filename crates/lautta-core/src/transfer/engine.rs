@@ -348,11 +348,11 @@ impl<'a> Copied<'a> {
             .items
             .iter()
             .partition(|i| i.state == ItemState::Done || (on_its_way && !i.state.is_settled()));
+        let all = left_out.is_empty() && !whole.is_empty();
         let sources = t.options.packing.iter().flat_map(|p| &p.sources);
-        let packed = sources.chain(&t.options.archives).filter(|_| left_out.is_empty());
         Copied {
             whole: whole.into_iter().map(|i| &i.plan.src).collect(),
-            packed: Files::of(packed),
+            packed: Files::of(sources.filter(|_| all)),
             left_out: Files::of(left_out.into_iter().map(|i| &i.plan.src)),
         }
     }
@@ -376,7 +376,7 @@ fn kept(st: &State, live: &Live, agreed: &[Uri]) -> HashSet<u32> {
     let copies: Vec<Copied<'_>> = st
         .live
         .values()
-        .filter(|l| l.t.kind != OperationKind::Delete)
+        .filter(|l| !matches!(l.t.kind, OperationKind::Delete | OperationKind::Move))
         .filter(|l| !l.t.state.is_finished() || l.t.finished_ms >= live.t.finished_ms)
         .map(|l| Copied::by(&l.t))
         .collect();

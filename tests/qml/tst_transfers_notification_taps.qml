@@ -231,6 +231,9 @@ ApplicationWindow {
         waitFor(function () { return onTop("transfersPage") }, "Activity")
         var row
         waitFor(function () {
+            find(pageStack.currentPage, function (x) {
+                return x.forceLayout !== undefined && x.cacheBuffer !== undefined
+            }).forceLayout()
             row = find(pageStack.currentPage, function (x) {
                 return x.openMenu !== undefined && x.titleParts !== undefined && x.row.transferId === id
             })
