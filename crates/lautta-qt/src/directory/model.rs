@@ -38,6 +38,7 @@ const BATCH_EVERY: std::time::Duration = std::time::Duration::from_millis(120);
 const SUGGEST_SAMPLE: usize = 64;
 const QUIET_AFTER_LISTINGS_OF: std::time::Duration = std::time::Duration::from_secs(1);
 const REST_PER_LISTING: u32 = 3;
+const LEFT_LISTING_ENDS_AT: std::time::Duration = std::time::Duration::from_secs(1);
 const ROLE_BASE: i32 = 0x0100;
 const ROLES: [&str; 26] = [
     "name",
@@ -175,6 +176,7 @@ pub struct DirectoryModel {
 
     refresh: qt_method!(fn(&mut self)),
     revisit: qt_method!(fn(&mut self)),
+    makeWay: qt_method!(fn(&mut self)),
     stopLoading: qt_method!(fn(&mut self)),
     select: qt_method!(fn(&mut self, uri: QString)),
     toggle: qt_method!(fn(&mut self, uri: QString)),
@@ -212,7 +214,8 @@ pub struct DirectoryModel {
     shown: usize,
     generation: u64,
     listing: u64,
-    task: Option<AbortHandle>,
+    task: Option<Running>,
+    making_way: bool,
     pending: Option<Vec<Entry>>,
     dirty: bool,
     listing_started: Option<std::time::Instant>,
@@ -232,6 +235,40 @@ pub struct DirectoryModel {
     transfer_states: HashMap<Vec<u8>, String>,
     counts: HashMap<Vec<u8>, CountSlot>,
     previews: HashMap<Vec<u8>, PreviewSlot>,
+}
+
+struct Running {
+    task: AbortHandle,
+    until: std::time::Instant,
+}
+
+impl Running {
+    fn new(task: AbortHandle) -> Running {
+        Running {
+            task,
+            until: std::time::Instant::now() + LEFT_LISTING_ENDS_AT,
+        }
+    }
+
+    fn rest(&self) -> std::time::Duration {
+        self.until.saturating_duration_since(std::time::Instant::now())
+    }
+
+    fn stop(mut self) {
+        self.until = std::time::Instant::now();
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let rest = self.rest();
+        if rest.is_zero() {
+            self.task.abort();
+        } else if !self.task.is_finished() {
+            let task = self.task.clone();
+            crate::timer::single_shot(rest, move || task.abort());
+        }
+    }
 }
 
 impl DirectoryModel {
@@ -291,8 +328,8 @@ impl DirectoryModel {
     }
 
     fn stop_tasks(&mut self) {
-        if let Some(t) = self.task.take() {
-            t.abort();
+        if let Some(running) = self.task.take() {
+            running.stop();
         }
         self.watcher = None;
         self.pending = None;
@@ -337,7 +374,7 @@ impl DirectoryModel {
             let forward = forward_coalesced(rx, BATCH_EVERY, cb);
             tokio::join!(core.list_stream(&dir, use_cache, tx), forward);
         });
-        self.task = Some(task.abort_handle());
+        self.task = Some(Running::new(task.abort_handle()));
     }
 
     fn next_listing(&mut self) -> u64 {
@@ -530,8 +567,8 @@ impl DirectoryModel {
         if self.dir.is_none() {
             return;
         }
-        if let Some(t) = self.task.take() {
-            t.abort();
+        if let Some(running) = self.task.take() {
+            running.stop();
         }
         self.pending = Some(Vec::new());
         self.loading = true;
@@ -539,15 +576,39 @@ impl DirectoryModel {
         self.publish();
     }
 
+    fn makeWay(&mut self) {
+        let Some(running) = self.task.as_ref().filter(|_| self.stops_unseen()) else {
+            return;
+        };
+        self.making_way = true;
+        let (me, listing) = (QPointer::from(&*self), self.listing);
+        crate::timer::single_shot(running.rest(), move || {
+            if let Some(m) = me.as_pinned() {
+                m.borrow_mut().make_way(listing);
+            }
+        });
+    }
+
+    fn stops_unseen(&self) -> bool {
+        self.loading && self.watcher.is_none() && !self.archive
+    }
+
+    fn make_way(&mut self, listing: u64) {
+        if self.making_way && self.listing == listing && self.loading {
+            self.stopLoading();
+        }
+    }
+
     fn revisit(&mut self) {
+        self.making_way = false;
         if self.watcher.is_none() && !self.archive && !self.loading {
             self.refresh();
         }
     }
 
     fn stopLoading(&mut self) {
-        if let Some(t) = self.task.take() {
-            t.abort();
+        if let Some(running) = self.task.take() {
+            running.stop();
         }
         self.pending = None;
         self.state.finish();
@@ -1657,6 +1718,91 @@ mod tests {
         let mut dir = Entry::new(b"d", Kind::Dir);
         dir.size = Some(4096);
         assert_eq!(shown_roles(&m, &dir, &[4, 5]), ["false", "-1"]);
+    }
+
+    fn endless(m: &mut DirectoryModel, for_a_while: bool) -> AbortHandle {
+        relist(m);
+        let task = runtime::handle()
+            .spawn(std::future::pending::<()>())
+            .abort_handle();
+        let mut running = Running::new(task.clone());
+        if for_a_while {
+            running.until = std::time::Instant::now();
+        }
+        m.task = Some(running);
+        task
+    }
+
+    fn stopped(what: &str, task: &AbortHandle) {
+        crate::wait::eventually_blocking(what, || {
+            process_events();
+            task.is_finished()
+        });
+    }
+
+    #[test]
+    fn leaving_a_folder_stops_a_listing_that_has_run_for_a_while() {
+        own_process!();
+        qt_app();
+        let mut m = on_server();
+        let task = endless(&mut m, true);
+        drop(m);
+        stopped("the listing nobody sees", &task);
+    }
+
+    #[test]
+    fn leaving_a_folder_soon_stops_its_listing_after_a_moment() {
+        own_process!();
+        qt_app();
+        let mut m = on_server();
+        let task = endless(&mut m, false);
+        drop(m);
+        assert!(!task.is_finished(), "a short listing may still end by itself");
+        stopped("the listing nobody sees", &task);
+    }
+
+    fn covered(for_a_while: bool) -> (QObjectBox<DirectoryModel>, AbortHandle) {
+        let boxed = QObjectBox::new(on_server());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let task = endless(&mut pinned.borrow_mut(), for_a_while);
+        pinned.borrow_mut().makeWay();
+        (boxed, task)
+    }
+
+    #[test]
+    fn a_folder_under_another_stops_listing_and_lists_again_on_return() {
+        own_process!();
+        qt_app();
+        let (boxed, task) = covered(true);
+        stopped("the covered listing", &task);
+        assert!(!boxed.pinned().borrow().loading);
+        boxed.pinned().borrow_mut().revisit();
+        assert!(boxed.pinned().borrow().loading, "lists again on return");
+    }
+
+    #[test]
+    fn a_folder_shown_again_at_once_is_not_stopped() {
+        own_process!();
+        qt_app();
+        let (boxed, task) = covered(true);
+        boxed.pinned().borrow_mut().revisit();
+        let listing = boxed.pinned().borrow().listing;
+        boxed.pinned().borrow_mut().make_way(listing);
+        assert!(boxed.pinned().borrow().loading && !task.is_finished());
+    }
+
+    #[test]
+    fn only_a_running_listing_on_a_server_stops_under_another_folder() {
+        own_process!();
+        let mut m = on_server();
+        relist(&mut m);
+        assert!(m.stops_unseen());
+        m.archive = true;
+        assert!(!m.stops_unseen());
+        m.archive = false;
+        m.loading = false;
+        assert!(!m.stops_unseen(), "nothing to stop");
     }
 
     #[test]
