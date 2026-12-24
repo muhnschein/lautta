@@ -101,7 +101,14 @@ Page {
 
     Connections {
         target: dates.items
-        onChanged: page.fitGrid()
+        onChanged: gridFit.restart()
+    }
+
+    Timer {
+        id: gridFit
+
+        interval: 0
+        onTriggered: page.fitGrid()
     }
 
     ListModel {
@@ -447,7 +454,14 @@ Page {
 
             Connections {
                 target: rowCells.items
-                onChanged: row.regroup()
+                onChanged: rowFit.restart()
+            }
+
+            Timer {
+                id: rowFit
+
+                interval: 0
+                onTriggered: row.regroup()
             }
 
             MouseArea {

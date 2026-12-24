@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::events;
+use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::core;
 use lautta_core::app_transfers::ProgressBook;
 use lautta_core::app_transfers::{state_name, wait_reason_name, TransferRow};
@@ -40,7 +41,7 @@ const ROLES: [&str; 25] = [
 const FIRST_ROLE: i32 = 257;
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(super) struct RowData {
+pub struct RowData {
     pub id: i64,
     pub group: &'static str,
     pub date_group: &'static str,
@@ -175,6 +176,18 @@ impl QAbstractListModel for TransfersModel {
     }
 }
 
+impl KeyedRows for TransfersModel {
+    type Row = RowData;
+
+    fn rows_mut(&mut self) -> &mut Vec<RowData> {
+        &mut self.rows
+    }
+
+    fn same_item(a: &RowData, b: &RowData) -> bool {
+        a.id == b.id
+    }
+}
+
 impl TransfersModel {
     fn ensure_registered(&self) {
         if self.registered.replace(true) {
@@ -223,22 +236,12 @@ impl TransfersModel {
     }
 
     fn apply(&mut self, new: Vec<RowData>) {
-        let same = new.len() == self.rows.len() && new.iter().zip(&self.rows).all(|(a, b)| a.id == b.id);
-        if same {
-            for (i, row) in new.into_iter().enumerate() {
-                if self.rows[i] != row {
-                    self.rows[i] = row;
-                    let ix = self.row_index(i as i32);
-                    self.data_changed(ix, ix);
-                }
-            }
-            return;
+        update_rows(self, new);
+        let count = self.rows.len() as i32;
+        if self.count != count {
+            self.count = count;
+            self.countChanged();
         }
-        self.begin_reset_model();
-        self.rows = new;
-        self.end_reset_model();
-        self.count = self.rows.len() as i32;
-        self.countChanged();
     }
 }
 
