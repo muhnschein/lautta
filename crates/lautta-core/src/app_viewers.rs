@@ -666,9 +666,7 @@ impl Previews {
             .ok()?;
         let head = read_all(handle.as_ref(), TEXT_THUMB_BYTES).await.ok()?;
         if !file.local {
-            if let Err(e) = self.cache.put(&key, &head) {
-                log::warn!("text thumbnail not cached: {e}");
-            }
+            self.put(&file, &key, &head);
         }
         thumb_text(&head)
     }
@@ -765,7 +763,7 @@ impl Previews {
         } else if audio {
             let (bytes, own) = self.audio_cover(core, &file, size).await?;
             if own {
-                self.put(&key, &bytes);
+                self.put(&file, &key, &bytes);
             }
             return Ok(Arc::new(bytes));
         } else {
@@ -775,7 +773,7 @@ impl Previews {
             }
             made.bytes
         };
-        self.put(&key, &bytes);
+        self.put(&file, &key, &bytes);
         Ok(Arc::new(bytes))
     }
 
@@ -812,7 +810,10 @@ impl Previews {
         remote_thumb(handle.as_ref(), size, max).await
     }
 
-    fn put(&self, key: &str, bytes: &[u8]) {
+    fn put(&self, file: &ThumbFile, key: &str, bytes: &[u8]) {
+        if file.provider.opened_with_password() {
+            return;
+        }
         if let Err(e) = self.cache.put(key, bytes) {
             log::warn!("thumbnail not cached: {e}");
         }
@@ -845,7 +846,7 @@ impl Previews {
                     return Ok((done, true));
                 }
             }
-            self.put(&none_key, &[]);
+            self.put(file, &none_key, &[]);
         }
         match self.folder_cover(core, file, size).await {
             Some(bytes) => Ok((bytes, false)),
@@ -883,7 +884,7 @@ impl Previews {
         let rendered = spawn_render(move || render_thumbnail(&bytes, size, exif::orientation(&bytes)))
             .await
             .ok()?;
-        self.put(&key, &rendered);
+        self.put(file, &key, &rendered);
         Some(rendered)
     }
 
@@ -898,7 +899,7 @@ impl Previews {
             None => self.audio_cover(core, file, GLOW_FROM).await?.0,
         };
         let glow = spawn_render(move || render_glow(&base)).await?;
-        self.put(&key, &glow);
+        self.put(file, &key, &glow);
         Ok(Arc::new(glow))
     }
 

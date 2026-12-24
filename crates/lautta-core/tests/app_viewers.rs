@@ -4,8 +4,10 @@
 mod wait;
 
 use lautta_core::app::Core;
+use lautta_core::compress::ArchiveKind;
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::org::recents::{RecentKind, RecentsFilter};
+use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
 use lautta_core::preview::markdown::Style;
 use lautta_core::provider::memory::MemoryProvider;
@@ -1928,4 +1930,48 @@ async fn a_folder_picture_grown_past_the_limit_since_listing_is_no_cover() {
         .await
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::NotFound);
+}
+
+fn kept_listings(h: &Home, location: &str) -> i64 {
+    let db = h.core.db.lock();
+    let count = "SELECT COUNT(*) FROM dircache WHERE location_id = ?1";
+    db.query_row(count, [location], |row| row.get(0)).unwrap()
+}
+
+#[tokio::test]
+async fn only_an_archive_without_a_password_leaves_previews_and_names_behind() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    std::fs::write(h.root.join("Documents/photo.jpg"), jpeg(200, 100)).unwrap();
+    std::fs::write(h.root.join("Documents/note.txt"), b"my secret").unwrap();
+    let sources = ["photo.jpg", "note.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
+    for (name, password, kept) in [("locked", Some("pw"), 0), ("open", None, 1)] {
+        let password = || password.and_then(Password::new);
+        let place = uri("lautta://user-documents/");
+        let made = h
+            .core
+            .compress(&sources, &place, name, ArchiveKind::Zip, password());
+        let made = made.await.unwrap();
+        let done = h.core.engine.wait_for(made, |s| s.state.is_finished()).await;
+        assert_eq!(done.unwrap().items_done, 1);
+        let zip = place.join(format!("{name}.zip").as_bytes()).unwrap();
+        let (id, _hold) = h.core.open_archive(&zip, password()).await.unwrap();
+
+        let root = Uri::root(id.clone());
+        assert_eq!(h.core.list(&root, |_| {}).await.unwrap().len(), 2);
+        assert_eq!(kept_listings(&h, &id), kept, "{name}");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        h.core.list_stream(&root, false, tx).await;
+        assert_eq!(kept_listings(&h, &id), kept, "{name}");
+
+        let photo = previews.request(h.core.clone(), root.join(b"photo.jpg").unwrap(), 64);
+        assert!(!photo.rx.await.unwrap().unwrap().is_empty(), "{name}");
+        let note = previews.request_text(h.core.clone(), root.join(b"note.txt").unwrap());
+        assert_eq!(note.rx.await.unwrap().as_deref(), Some("my secret"), "{name}");
+        assert_eq!(
+            previews.cache().len(),
+            2 * usize::from(password().is_none()),
+            "{name}"
+        );
+    }
 }

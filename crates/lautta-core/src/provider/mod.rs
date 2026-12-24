@@ -218,6 +218,10 @@ pub trait Provider: Send + Sync {
         false
     }
 
+    fn opened_with_password(&self) -> bool {
+        false
+    }
+
     async fn file_id(&self, _path: &VPath) -> Option<FileId> {
         None
     }

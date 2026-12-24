@@ -319,7 +319,9 @@ impl Core {
         }
         let provider = self.provider(&dir.location)?;
         let fresh = list_all(provider.as_ref(), &dir.path, Lane::Interactive).await?;
-        let _ = self.dircache.put(dir, &fresh);
+        if !provider.opened_with_password() {
+            let _ = self.dircache.put(dir, &fresh);
+        }
         self.archive_parts.listed(dir);
         Ok(fresh)
     }

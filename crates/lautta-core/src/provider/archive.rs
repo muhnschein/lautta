@@ -1150,6 +1150,10 @@ impl Provider for ArchiveProvider {
         true
     }
 
+    fn opened_with_password(&self) -> bool {
+        self.locked()
+    }
+
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
         let dir = dir.clone();
         self.run(move |inner, stop| {
