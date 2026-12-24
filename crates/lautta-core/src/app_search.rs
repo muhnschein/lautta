@@ -791,8 +791,9 @@ impl Core {
         self.dircache
             .set_disabled(&prefs.location_id, prefs.no_listing_cache)?;
         self.location_prefs.set(prefs)?;
-        let lanes = prefs.bulk_lanes.unwrap_or(self.settings().remote_lanes);
-        self.engine.set_remote_limit(&prefs.location_id, lanes as usize);
+        if let Some(lanes) = prefs.bulk_lanes {
+            self.engine.set_remote_limit(&prefs.location_id, lanes as usize);
+        }
         Ok(())
     }
 }

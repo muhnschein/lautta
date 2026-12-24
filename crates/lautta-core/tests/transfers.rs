@@ -1641,6 +1641,29 @@ async fn reached(hold: tokio::sync::oneshot::Receiver<()>) {
 }
 
 #[tokio::test]
+async fn a_running_file_shows_how_far_it_is() {
+    let r = rig();
+    r.local.add_file("f", b"hello", 1);
+    let part = part_name("f", 1, 0);
+    r.remote.report_next("upload_from", &part, 3);
+    let hold = r.remote.hold_next("upload_from", &part);
+    let id = begin(&r, copy_one("f")).await;
+    reached(hold.reached).await;
+    assert_eq!(r.engine.items(id).unwrap()[0].committed, 4);
+    let first = r.engine.items_since(id, 0).unwrap();
+    assert_eq!(first.items[0].committed, 4);
+    let later = r.engine.items_since(id, first.rev).unwrap();
+    assert!(!later.all);
+    assert_eq!(later.items.len(), 1, "a running file is news each time");
+    assert_eq!(later.items[0].committed, 4);
+    hold.release.send(()).unwrap();
+    settled(&r.engine, id).await;
+    let last = r.engine.items_since(id, first.rev).unwrap();
+    assert_eq!(last.items[0].committed, 5);
+    assert!(r.engine.items_since(id, last.rev).unwrap().items.is_empty());
+}
+
+#[tokio::test]
 async fn a_server_that_deletes_whole_folders_is_asked_once() {
     let remote = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::TREE_DELETE]));
     remote.add_file("album/2025/a.jpg", b"1", 1);
@@ -2090,6 +2113,24 @@ async fn history_is_purged_after_the_retention() {
     settled(&r.engine, id).await;
     r.clock.advance(29 * 86_400_000);
     assert_eq!(r.engine.purge_history().await.unwrap(), 0);
+    r.engine.flush().await;
+    let kept = rig_with(
+        db.clone(),
+        MemoryProvider::default(),
+        MemoryProvider::default(),
+        EngineConfig {
+            retention_days: 7,
+            ..config()
+        },
+        None,
+    );
+    kept.clock.advance(29 * 86_400_000);
+    kept.engine.keep_history_for(30);
+    kept.engine.load(false).await.unwrap();
+    assert!(
+        kept.engine.get(id).is_some(),
+        "the chosen days count, not the first ones"
+    );
     assert!(r.engine.get(id).is_some());
     r.clock.advance(2 * 86_400_000);
     assert_eq!(r.engine.purge_history().await.unwrap(), 1);
@@ -2310,7 +2351,7 @@ async fn the_local_limit_caps_parallel_items_at_two() {
 #[tokio::test]
 async fn a_remote_limit_applies_to_remote_destinations() {
     let r = rig();
-    r.engine.set_remote_limit(REMOTE, 4);
+    r.engine.set_remote_limit(REMOTE, 1);
     let mut items = Vec::new();
     for n in 0..6 {
         r.local.add_file(&format!("f{n}"), b"hello", 1);
@@ -2331,7 +2372,7 @@ async fn a_remote_limit_applies_to_remote_destinations() {
         .iter()
         .filter(|i| i.state == ItemState::Running)
         .count();
-    assert_eq!(running, 4);
+    assert_eq!(running, 1);
     assert_eq!(settled(&r.engine, id).await.items_done, 6);
 }
 

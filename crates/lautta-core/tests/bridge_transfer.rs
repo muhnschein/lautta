@@ -241,11 +241,18 @@ async fn an_interrupted_download_resumes_at_the_offset() {
     assert_eq!(std::fs::read(&dst).unwrap(), b"0123");
 
     let again: OwnedFd = OpenOptions::new().write(true).open(&dst).unwrap().into();
+    let (sink, seen) = recorder();
     provider
-        .download_into(&p("remote.bin"), again, ReadOptions { offset: 4 }, no_progress())
+        .download_into(&p("remote.bin"), again, ReadOptions { offset: 4 }, sink)
         .await
         .unwrap();
     assert_eq!(std::fs::read(&dst).unwrap(), DATA);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.last(), Some(&(10, Some(10))));
+    assert!(
+        seen.iter().all(|(done, _)| *done > 4),
+        "counts from where it was: {seen:?}"
+    );
 }
 
 #[tokio::test]

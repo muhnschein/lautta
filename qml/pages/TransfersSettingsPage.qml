@@ -43,7 +43,7 @@ Page {
                 label: qsTrId("lautta-settings-lanes")
                 settingKey: "remote_lanes"
                 minimumValue: 1
-                maximumValue: 6
+                maximumValue: 2
             }
             SettingSwitch {
                 //% "Keep modification times"

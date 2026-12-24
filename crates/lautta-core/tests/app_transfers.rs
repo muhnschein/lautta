@@ -7,6 +7,7 @@ use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::OperationKind;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::memory::MemoryProvider;
+use lautta_core::settings::Settings;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::{ErrorKind, Uri};
 use std::path::Path;
@@ -291,6 +292,53 @@ async fn unfinished_transfers_come_back_paused_or_resumed() {
         .wait_for(id, |s| s.state == TransferState::Waiting(WaitReason::Question))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_chosen_limits_and_history_days_reach_the_transfers() {
+    let h = home().await;
+    let limits = || ["user-documents", "nv-nas"].map(|l| h.core.engine.limit_for(l));
+    assert_eq!(limits(), [2, 2]);
+    write(&h.root.join("Documents/a.txt"), b"a");
+    let docs = vec![uri("lautta://user-documents/a.txt")];
+    let started = h
+        .core
+        .copy_or_move(OperationKind::Copy, docs, uri("lautta://user-downloads/"))
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copies start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| s.state.is_finished())
+        .await
+        .unwrap();
+    h.core.engine.flush().await;
+    let ten_days_ms = 10 * 86_400_000_i64;
+    h.core
+        .db
+        .lock()
+        .execute(
+            "UPDATE transfers SET finished_ms = finished_ms - ?1",
+            [ten_days_ms],
+        )
+        .unwrap();
+    for (days, kept) in [(14, true), (7, false)] {
+        let core = open(&h.paths, &h.root).await;
+        core.apply_settings(Settings {
+            history_retention_days: days,
+            ..core.settings()
+        });
+        core.start_transfers(false).await.unwrap();
+        assert_eq!(core.engine.get(id).is_some(), kept, "{days} days");
+    }
+    h.core.apply_settings(Settings {
+        local_concurrency: 4,
+        remote_lanes: 1,
+        ..h.core.settings()
+    });
+    assert_eq!(limits(), [4, 1]);
 }
 
 #[tokio::test]

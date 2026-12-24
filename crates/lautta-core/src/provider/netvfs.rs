@@ -78,6 +78,15 @@ impl NetvfsProvider {
     }
 }
 
+fn counted_from(offset: u64, progress: ProgressSink) -> ProgressSink {
+    Arc::new(move |done, total| {
+        progress(
+            offset.saturating_add(done),
+            total.map(|t| offset.saturating_add(t)),
+        )
+    })
+}
+
 impl BridgeClient {
     pub fn provider(&self, location: &str) -> NetvfsProvider {
         NetvfsProvider::new(self.clone(), location)
@@ -409,6 +418,7 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = download_opts(&opts);
+        let progress = counted_from(opts.offset, progress);
         let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(src));
         let start = async move {
             let started = proxy.download(&loc, &path, Fd::from(&dst), &wire).await;

@@ -174,7 +174,7 @@ impl TransferItemsModel {
                 eta_secs,
             } if *id == i64::from(self.transferId) => {
                 self.book.update(*id, *bytes_done, *rate, *eta_secs);
-                self.publish_summary();
+                self.refresh();
             }
             TransferEvent::Changed(id) | TransferEvent::Added(id) | TransferEvent::Finished(id)
                 if *id == i64::from(self.transferId) || events::is_reload(ev) =>

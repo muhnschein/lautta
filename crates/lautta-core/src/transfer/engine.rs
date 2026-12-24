@@ -18,7 +18,7 @@ use crate::room::Room;
 use crate::uri::Uri;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -129,6 +129,17 @@ impl Live {
         }
     }
 
+    fn shown(&self, item: &TransferItem) -> TransferItem {
+        TransferItem {
+            committed: self.item_bytes.get(&item.seq).copied().unwrap_or(item.committed),
+            ..item.clone()
+        }
+    }
+
+    fn shown_items(&self) -> Vec<TransferItem> {
+        self.t.items.iter().map(|i| self.shown(i)).collect()
+    }
+
     fn is_current(&self, seq: u32) -> bool {
         let me = tokio::task::try_id();
         me.is_some() && self.running.get(&seq).map(|r| r.task.id()) == me
@@ -189,6 +200,7 @@ struct Inner {
     writer: mpsc::UnboundedSender<Cmd>,
     rt: tokio::runtime::Handle,
     rev: AtomicU64,
+    retention_days: AtomicU32,
     server_copies: ServerCopies,
 }
 
@@ -324,6 +336,7 @@ impl Engine {
                 writer: spawn_writer(store.clone()),
                 rt: tokio::runtime::Handle::current(),
                 deps,
+                retention_days: AtomicU32::new(cfg.retention_days),
                 cfg,
                 store,
                 state: Mutex::new(state),
@@ -340,7 +353,7 @@ impl Engine {
 
     pub async fn load(&self, auto_resume: bool) -> Result<usize> {
         let store = self.inner.store.clone();
-        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
+        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         let (all, cancel_pending) = blocking(move || {
             store.purge_history(now, days)?;
             Ok((store.load_all()?, store.pending_cancels()?))
@@ -414,7 +427,7 @@ impl Engine {
         let st = self.inner.lock();
         st.live
             .get(&id)
-            .map(|l| l.t.items.clone())
+            .map(Live::shown_items)
             .ok_or_else(|| not_found(id))
     }
 
@@ -426,7 +439,7 @@ impl Engine {
             return Ok(ItemChanges {
                 rev,
                 all: true,
-                items: live.t.items.clone(),
+                items: live.shown_items(),
             });
         }
         let items = live
@@ -434,8 +447,8 @@ impl Engine {
             .items
             .iter()
             .zip(&live.revs)
-            .filter(|(_, r)| **r > since)
-            .map(|(i, _)| i.clone())
+            .filter(|(i, r)| **r > since || live.item_bytes.contains_key(&i.seq))
+            .map(|(i, _)| live.shown(i))
             .collect();
         Ok(ItemChanges {
             rev,
@@ -674,6 +687,20 @@ impl Engine {
         self.inner.pump(&mut st);
     }
 
+    pub fn set_limits(&self, local: usize, remote: usize) {
+        let mut st = self.inner.lock();
+        st.sched.set_limits(local, remote);
+        self.inner.pump(&mut st);
+    }
+
+    pub fn limit_for(&self, location: &str) -> usize {
+        self.inner.lock().sched.limit_for(location)
+    }
+
+    pub fn keep_history_for(&self, days: u32) {
+        self.inner.retention_days.store(days, Ordering::Relaxed);
+    }
+
     pub fn set_remote_limit(&self, location: &str, limit: usize) {
         let mut st = self.inner.lock();
         st.sched.set_remote_limit(location, limit);
@@ -707,7 +734,7 @@ impl Engine {
 
     pub async fn purge_history(&self) -> Result<usize> {
         let store = self.inner.store.clone();
-        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
+        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         self.flush().await;
         let n = blocking(move || store.purge_history(now, days)).await?;
         let cutoff = now - i64::from(days) * 86_400_000;
@@ -757,6 +784,10 @@ impl Inner {
 
     fn write_summary(&self, live: &Live) {
         self.send(Write::Summary(live.summary()));
+    }
+
+    fn retention_days(&self) -> u32 {
+        self.retention_days.load(Ordering::Relaxed)
     }
 
     fn next_rev(&self) -> u64 {
