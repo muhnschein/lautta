@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{find, fraction, gap, Gap, Placed, TextChar, TextSink, LINE_BACK, LINE_SHIFT, WORD_GAP};
-use crate::sample::{build, page, text, Spec};
+use crate::sample::{build, page, text, Doc, Spec};
 use crate::{PageRect, PageSize, PdfDocument, PdfError, TextHit, MAX_PAGE_CHARS, MAX_PAGE_HITS};
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::kurbo::{Affine, Point, Rect};
@@ -232,4 +232,91 @@ fn hits_after_lowercase_expansions_keep_their_areas() {
         }]
     );
     assert_eq!(find(&chars, "i\u{307}x", UNIT).len(), 1);
+}
+
+fn with_font(font: impl Fn(&mut Doc) -> String, content: &str) -> PdfDocument {
+    let mut doc = Doc::new(vec![page(300, 200, "/X1 Do")]);
+    let font = font(&mut doc);
+    let form = doc.object(&format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 300 200] /Resources << /Font << /F2 {font} >> >> /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    ));
+    doc.page_resource(0, &format!("/XObject << /X1 {form} >>"));
+    PdfDocument::open(doc.build()).unwrap()
+}
+
+fn drawn_letters(doc: &mut Doc) -> String {
+    let mut procs = String::new();
+    let mut widths = vec!["0".to_owned(); 256];
+    let mut names = String::new();
+    for (name, width) in [
+        ("S", 667),
+        ("e", 556),
+        ("m", 833),
+        ("o", 556),
+        ("l", 222),
+        ("u", 556),
+    ] {
+        let body = format!("{width} 0 d0 0 0 400 500 re f");
+        let glyph = doc.object(&format!(
+            "<< /Length {} >>\nstream\n{body}\nendstream",
+            body.len()
+        ));
+        let code = name.as_bytes()[0];
+        procs.push_str(&format!(" /{name} {glyph}"));
+        names.push_str(&format!(" {code} /{name}"));
+        widths[usize::from(code)] = width.to_string();
+    }
+    doc.object(&format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 -200 1000 800] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs <<{procs} >> /Encoding << /Type /Encoding /Differences [{names} ] >> /FirstChar 0 /LastChar 255 /Widths [{}] /Resources << >> >>",
+        widths.join(" ")
+    ))
+}
+
+#[test]
+fn a_word_of_wide_letters_in_a_font_of_drawings_is_found_whole() {
+    let doc = with_font(
+        drawn_letters,
+        "BT /F2 12 Tf 10 100 Td (Summe) Tj 60 0 Td (lose) Tj ET",
+    );
+    let hits = doc.search_page(0, "summe").unwrap();
+    let width = 667.0 + 556.0 + 833.0 + 833.0 + 556.0;
+    let top = 200.0 - 100.0 - pt(800.0);
+    assert_near(
+        only_area(&hits),
+        10.0 / 300.0,
+        top / 200.0,
+        pt(width) / 300.0,
+        12.0 / 200.0,
+    );
+    assert_eq!(
+        doc.search_page(0, "summe l").unwrap().len(),
+        1,
+        "a real gap stays one"
+    );
+}
+
+#[test]
+fn letters_joined_in_one_sign_are_found_as_typed() {
+    let joined = |names: &str, content: &str| {
+        with_font(
+            |doc| {
+                doc.object(&format!("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding << /Type /Encoding /Differences [2 {names}] >> >>"))
+            },
+            content,
+        )
+    };
+    let doc = joined("/fi", "BT /F2 12 Tf 10 100 Td (De\\002nition) Tj ET");
+    for query in ["definition", "DEFINITION", "fin", "de\u{FB01}nition"] {
+        assert_eq!(doc.search_page(0, query).unwrap().len(), 1, "{query}");
+    }
+    assert!(doc.search_page(0, "definiton").unwrap().is_empty());
+}
+
+#[test]
+fn every_joined_sign_reads_as_its_letters() {
+    let signs = "\u{FB00} \u{FB01} \u{FB02} \u{FB03} \u{FB04} \u{FB05} \u{FB06}";
+    let mut read = String::new();
+    super::fold(signs.chars(), |c, _| read.push(c));
+    assert_eq!(read, "ff fi fl ffi ffl st st");
 }
