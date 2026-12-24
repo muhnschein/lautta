@@ -15,7 +15,6 @@ FullscreenContentPage {
     property bool retakeOnly
     property int retakeIndex: -1
     property bool shown
-    property bool saved
     property bool adding
     property bool flashOn
     property bool taking
@@ -80,7 +79,6 @@ FullscreenContentPage {
     }
 
     function savedAs(uri) {
-        saved = true
         owner.endScan(scan, uri)
         pageStack.pop(pageStack.previousPage(page))
     }
@@ -95,7 +93,7 @@ FullscreenContentPage {
             flight.complete()
     }
     Component.onDestruction: {
-        if (scan && owner && !saved)
+        if (scan && owner)
             owner.endScan(scan, false)
     }
 
