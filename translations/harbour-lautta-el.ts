@@ -356,12 +356,14 @@
         <translation>Ο διακομιστής δεν παρουσιάζει την ταυτότητα που έχει αποθηκευτεί για αυτόν. Αν δεν τον επανεγκαταστήσατε ή δεν τον αλλάξατε, κάποιος μπορεί να υποκλέπτει τη σύνδεση.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Το «%1» δεν έχει επαληθευτεί ακόμη.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Δεν μπορεί να επιβεβαιωθεί ότι αυτό είναι πράγματι το «%1». Το πιστοποιητικό του μπορεί να έχει λήξει ή ένα δημόσιο Wi-Fi μπορεί να ζητά πρώτα σύνδεση.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Ο διακομιστής δεν έχει επαληθευτεί ακόμη.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Δεν μπορεί να επιβεβαιωθεί ότι αυτός είναι πράγματι ο διακομιστής σας. Το πιστοποιητικό του μπορεί να έχει λήξει ή ένα δημόσιο Wi-Fi μπορεί να ζητά πρώτα σύνδεση.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Οι εκδόσεις αντιγράφονται για την αναφορά σας.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Αρχεία πάνω από 4 GB δεν χωράνε στο «%1».</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Αρχεία πάνω από 4 GB δεν χωράνε σε αυτή τη μονάδα.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Ρυθμίσεις διακομιστή</translation>
     </message>
 </context>
 </TS>

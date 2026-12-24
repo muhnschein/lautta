@@ -30,9 +30,9 @@ function message(kind, context) {
                      qsTrId("lautta-err-identity-changed-unnamed"))
     case "ServerIdentityUnknown":
         return _pick(loc,
-                     //% "%1 has not been verified yet."
+                     //% "Can't confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first."
                      qsTrId("lautta-err-identity-unknown"),
-                     //% "The server has not been verified yet."
+                     //% "Can't confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first."
                      qsTrId("lautta-err-identity-unknown-unnamed"))
     case "SecurityPolicy":
         return _pick(loc,

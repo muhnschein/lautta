@@ -356,12 +356,14 @@
         <translation>O servidor não está apresentando a identidade salva para ele. Se você não o reinstalou nem alterou, alguém pode estar interceptando a conexão.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 ainda não foi verificado.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Não é possível confirmar que este é mesmo %1. O certificado pode ter expirado ou uma rede Wi-Fi pública pode pedir login primeiro.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>O servidor ainda não foi verificado.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Não é possível confirmar que este é mesmo o seu servidor. O certificado pode ter expirado ou uma rede Wi-Fi pública pode pedir login primeiro.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>As versões são copiadas para o seu relato.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Arquivos com mais de 4 GB não cabem em %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Arquivos com mais de 4 GB não cabem nesta unidade.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Configurações do servidor</translation>
     </message>
 </context>
 </TS>

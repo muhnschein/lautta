@@ -364,12 +364,14 @@
         <translation>Сервер не показує збереженої для нього ідентичності. Якщо ви не перевстановлювали й не змінювали його, хтось може перехоплювати з&apos;єднання.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 ще не перевірено.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Не вдається підтвердити, що це справді %1. Можливо, термін дії його сертифіката минув або публічна мережа Wi-Fi вимагає спершу увійти.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Сервер ще не перевірено.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Не вдається підтвердити, що це справді ваш сервер. Можливо, термін дії його сертифіката минув або публічна мережа Wi-Fi вимагає спершу увійти.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2925,6 +2927,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версії копіюються для вашого повідомлення.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Файли понад 4 ГБ не вміщаються на %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Файли понад 4 ГБ не вміщаються на цей накопичувач.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Налаштування сервера</translation>
     </message>
 </context>
 </TS>

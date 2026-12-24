@@ -356,12 +356,14 @@
         <translation>Palvelin ei vastaa sille tallennettua identiteettiä. Jos et asentanut palvelinta uudelleen tai muuttanut sitä, joku saattaa siepata yhteyden.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Palvelinta %1 ei ole vielä varmennettu.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Ei voida varmistaa, että tämä on todella %1. Sen varmenne on ehkä vanhentunut, tai julkinen Wi-Fi vaatii ensin kirjautumisen.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Palvelinta ei ole vielä varmennettu.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Ei voida varmistaa, että tämä on todella palvelimesi. Sen varmenne on ehkä vanhentunut, tai julkinen Wi-Fi vaatii ensin kirjautumisen.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versiot kopioidaan ilmoitustasi varten.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Yli 4 Gt:n tiedostot eivät mahdu sijaintiin %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Yli 4 Gt:n tiedostot eivät mahdu tälle asemalle.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Palvelimen asetukset</translation>
     </message>
 </context>
 </TS>

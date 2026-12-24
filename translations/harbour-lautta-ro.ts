@@ -364,12 +364,14 @@
         <translation>Serverul nu prezintă identitatea salvată pentru el. Dacă nu l-ai reinstalat sau schimbat, cineva poate intercepta conexiunea.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 nu a fost încă verificat.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Nu se poate confirma că acesta este într-adevăr %1. Este posibil ca certificatul lui să fi expirat sau ca o rețea Wi-Fi publică să ceară mai întâi autentificarea.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Serverul nu a fost încă verificat.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Nu se poate confirma că acesta este într-adevăr serverul dvs. Este posibil ca certificatul lui să fi expirat sau ca o rețea Wi-Fi publică să ceară mai întâi autentificarea.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2925,6 +2927,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versiunile sunt copiate pentru raportul tău.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Fișierele de peste 4 GB nu încap pe %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Fișierele de peste 4 GB nu încap pe această unitate.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Setări server</translation>
     </message>
 </context>
 </TS>

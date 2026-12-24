@@ -356,12 +356,14 @@
         <translation>Serveren viser ikke identiteten som er lagret for den. Hvis du ikke har installert den på nytt eller endret den, kan noen avlytte tilkoblingen.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 er ikke bekreftet ennå.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Kan ikke bekrefte at dette virkelig er %1. Sertifikatet kan ha utløpt, eller et offentlig Wi-Fi krever kanskje at du logger på først.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Serveren er ikke bekreftet ennå.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Kan ikke bekrefte at dette virkelig er serveren din. Sertifikatet kan ha utløpt, eller et offentlig Wi-Fi krever kanskje at du logger på først.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versjonene kopieres til rapporten din.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Filer over 4 GB får ikke plass på %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Filer over 4 GB får ikke plass på denne enheten.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Serverinnstillinger</translation>
     </message>
 </context>
 </TS>

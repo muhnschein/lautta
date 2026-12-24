@@ -356,12 +356,14 @@
         <translation>Самоличността на сървъра не съвпада със запазената. Ако не сте го преинсталирали или променяли, е възможно някой да прихваща връзката.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Самоличността на %1 все още не е проверена.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Не може да се потвърди, че това наистина е %1. Сертификатът му може да е изтекъл или обществената Wi-Fi мрежа може да иска първо да влезете.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Самоличността на сървъра все още не е проверена.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Не може да се потвърди, че това наистина е вашият сървър. Сертификатът му може да е изтекъл или обществената Wi-Fi мрежа може да иска първо да влезете.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версиите се копират за вашия доклад.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Файлове над 4 GB не се събират на %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Файлове над 4 GB не се събират на това устройство.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Настройки на сървъра</translation>
     </message>
 </context>
 </TS>

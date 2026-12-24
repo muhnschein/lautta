@@ -356,12 +356,14 @@
         <translation>De server toont niet de identiteit die ervoor is opgeslagen. Als je de server niet opnieuw hebt geïnstalleerd of gewijzigd, onderschept iemand mogelijk de verbinding.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 is nog niet geverifieerd.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Kan niet bevestigen dat dit echt %1 is. Misschien is het certificaat verlopen, of moet je eerst inloggen op een openbaar wifi-netwerk.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>De server is nog niet geverifieerd.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Kan niet bevestigen dat dit echt je server is. Misschien is het certificaat verlopen, of moet je eerst inloggen op een openbaar wifi-netwerk.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>De versies worden gekopieerd voor je melding.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Bestanden groter dan 4 GB passen niet op %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Bestanden groter dan 4 GB passen niet op deze schijf.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Serverinstellingen</translation>
     </message>
 </context>
 </TS>

@@ -46,6 +46,9 @@ function fixText(kind) {
     case "AuthFailed":
         //% "Update sign-in"
         return qsTrId("lautta-attention-update")
+    case "ServerIdentityUnknown":
+        //% "Server settings"
+        return qsTrId("lautta-attention-server-settings")
     default: return ""
     }
 }

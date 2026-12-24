@@ -348,12 +348,14 @@
         <translation>Сервер аның өчен сакланган таныклыкны күрсәтми. Аны яңадан урнаштырмаган яки үзгәртмәгән булсагыз, кемдер тоташуны тотып алырга мөмкин.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 әле тикшерелмәгән.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Моның чыннан да %1 икәнен раслап булмый. Аның сертификаты вакыты чыккан булырга мөмкин яки җәмәгать Wi-Fi челтәре башта керүне сорый.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Сервер әле тикшерелмәгән.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Моның чыннан да сезнең сервер икәнен раслап булмый. Аның сертификаты вакыты чыккан булырга мөмкин яки җәмәгать Wi-Fi челтәре башта керүне сорый.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2803,6 +2805,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версияләр сезнең хәбәрегез өчен күчерелә.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>%1: 4 ГБ-тан зуррак файллар сыймый.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 ГБ-тан зуррак файллар бу саклагычка сыймый.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Сервер көйләүләре</translation>
     </message>
 </context>
 </TS>

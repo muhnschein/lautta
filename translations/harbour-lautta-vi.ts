@@ -348,12 +348,14 @@
         <translation>Máy chủ không xuất trình danh tính đã lưu cho nó. Nếu bạn chưa cài lại hoặc thay đổi máy chủ, có thể ai đó đang chặn kết nối.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 chưa được xác minh.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Không thể xác nhận đây đúng là %1. Chứng chỉ của máy chủ có thể đã hết hạn, hoặc Wi-Fi công cộng yêu cầu bạn đăng nhập trước.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Máy chủ chưa được xác minh.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Không thể xác nhận đây đúng là máy chủ của bạn. Chứng chỉ của máy chủ có thể đã hết hạn, hoặc Wi-Fi công cộng yêu cầu bạn đăng nhập trước.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2803,6 +2805,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Các phiên bản được sao chép cho báo cáo của bạn.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Tệp lớn hơn 4 GB không vừa với %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Tệp lớn hơn 4 GB không vừa với ổ này.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Cài đặt máy chủ</translation>
     </message>
 </context>
 </TS>

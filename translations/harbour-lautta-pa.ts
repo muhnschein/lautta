@@ -356,12 +356,14 @@
         <translation>ਸਰਵਰ ਉਸ ਲਈ ਸੰਭਾਲੀ ਪਛਾਣ ਨਹੀਂ ਦਿਖਾ ਰਿਹਾ। ਜੇ ਤੁਸੀਂ ਇਸ ਨੂੰ ਮੁੜ ਇੰਸਟਾਲ ਨਹੀਂ ਕੀਤਾ ਜਾਂ ਬਦਲਿਆ ਨਹੀਂ, ਤਾਂ ਹੋ ਸਕਦਾ ਹੈ ਕੋਈ ਕਨੈਕਸ਼ਨ ਨੂੰ ਵਿਚਾਲੇ ਰੋਕ ਰਿਹਾ ਹੋਵੇ।</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 ਦੀ ਹਾਲੇ ਤਸਦੀਕ ਨਹੀਂ ਹੋਈ।</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕਦੀ ਕਿ ਇਹ ਸੱਚਮੁੱਚ %1 ਹੈ। ਹੋ ਸਕਦਾ ਹੈ ਕਿ ਇਸਦੇ ਸਰਟੀਫਿਕੇਟ ਦੀ ਮਿਆਦ ਪੁੱਗ ਗਈ ਹੋਵੇ, ਜਾਂ ਜਨਤਕ Wi-Fi ਪਹਿਲਾਂ ਸਾਈਨ ਇਨ ਮੰਗਦਾ ਹੋਵੇ।</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>ਸਰਵਰ ਦੀ ਹਾਲੇ ਤਸਦੀਕ ਨਹੀਂ ਹੋਈ।</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕਦੀ ਕਿ ਇਹ ਸੱਚਮੁੱਚ ਤੁਹਾਡਾ ਸਰਵਰ ਹੈ। ਹੋ ਸਕਦਾ ਹੈ ਕਿ ਇਸਦੇ ਸਰਟੀਫਿਕੇਟ ਦੀ ਮਿਆਦ ਪੁੱਗ ਗਈ ਹੋਵੇ, ਜਾਂ ਜਨਤਕ Wi-Fi ਪਹਿਲਾਂ ਸਾਈਨ ਇਨ ਮੰਗਦਾ ਹੋਵੇ।</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>ਤੁਹਾਡੀ ਰਿਪੋਰਟ ਲਈ ਵਰਜਨ ਕਾਪੀ ਕੀਤੇ ਜਾਂਦੇ ਹਨ।</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>4 GB ਤੋਂ ਵੱਡੀਆਂ ਫਾਈਲਾਂ %1 ਉੱਤੇ ਨਹੀਂ ਸਮਾਉਂਦੀਆਂ।</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 GB ਤੋਂ ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਇਸ ਡਰਾਈਵ ਉੱਤੇ ਨਹੀਂ ਸਮਾਉਂਦੀਆਂ।</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>ਸਰਵਰ ਸੈਟਿੰਗਾਂ</translation>
     </message>
 </context>
 </TS>

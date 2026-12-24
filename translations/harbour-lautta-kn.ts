@@ -356,12 +356,14 @@
         <translation>ಸರ್ವರ್ ತನಗಾಗಿ ಉಳಿಸಲಾದ ಗುರುತನ್ನು ತೋರಿಸುತ್ತಿಲ್ಲ. ನೀವು ಅದನ್ನು ಮರುಅನುಸ್ಥಾಪಿಸದಿದ್ದರೆ ಅಥವಾ ಬದಲಾಯಿಸದಿದ್ದರೆ, ಯಾರಾದರೂ ಸಂಪರ್ಕವನ್ನು ಪ್ರತಿಬಂಧಿಸುತ್ತಿರಬಹುದು.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 ಅನ್ನು ಇನ್ನೂ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>ಇದು ನಿಜವಾಗಿಯೂ %1 ಎಂದು ದೃಢೀಕರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಅದರ ಪ್ರಮಾಣಪತ್ರದ ಅವಧಿ ಮುಗಿದಿರಬಹುದು, ಅಥವಾ ಸಾರ್ವಜನಿಕ Wi-Fi ಮೊದಲು ಸೈನ್ ಇನ್ ಮಾಡಲು ಕೇಳುತ್ತಿರಬಹುದು.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>ಸರ್ವರ್ ಅನ್ನು ಇನ್ನೂ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>ಇದು ನಿಜವಾಗಿಯೂ ನಿಮ್ಮ ಸರ್ವರ್ ಎಂದು ದೃಢೀಕರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಅದರ ಪ್ರಮಾಣಪತ್ರದ ಅವಧಿ ಮುಗಿದಿರಬಹುದು, ಅಥವಾ ಸಾರ್ವಜನಿಕ Wi-Fi ಮೊದಲು ಸೈನ್ ಇನ್ ಮಾಡಲು ಕೇಳುತ್ತಿರಬಹುದು.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2864,6 +2866,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>ನಿಮ್ಮ ವರದಿಗಾಗಿ ಆವೃತ್ತಿಗಳನ್ನು ನಕಲಿಸಲಾಗುತ್ತದೆ.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>4 GB ಗಿಂತ ದೊಡ್ಡ ಫೈಲ್‌ಗಳು %1 ನಲ್ಲಿ ಹಿಡಿಯುವುದಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 GB ಗಿಂತ ದೊಡ್ಡ ಫೈಲ್‌ಗಳು ಈ ಡ್ರೈವ್‌ನಲ್ಲಿ ಹಿಡಿಯುವುದಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>ಸರ್ವರ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು</translation>
     </message>
 </context>
 </TS>
