@@ -11,6 +11,7 @@ Item {
     property bool scenarioRunning: true
     property bool begun
     property var ids: []
+    property int compressing: -1
     property int ticks: 0
 
     function state(id) {
@@ -39,14 +40,17 @@ Item {
         Operations.failed.connect(function(kind, message) { console.error("FAILED: " + kind + " " + message) })
         Operations.needsSummary.connect(function(id) { console.error("FAILED: extract asked first") })
         Operations.started.connect(function(id) {
+            if (root.compressing < 0) {
+                root.compressing = id
+                return
+            }
             root.ids = root.ids.concat([id])
             if (root.ids.length === 1)
                 Operations.extract("lautta://user-documents/bad.zip", "")
         })
-        Operations.jobFinished.connect(function(job, ok, uri) {
-            if (!ok)
-                console.error("FAILED: compress")
-            Operations.extract(uri, "")
+        Transfers.landed.connect(function(urisJson) {
+            if (root.ids.length === 0)
+                Operations.extract(JSON.parse(urisJson)[0], "")
         })
         // First change after creating Transfers: its start has loaded stored tasks.
         Transfers.changed.connect(function() {

@@ -607,10 +607,6 @@
         <source>Go back</source>
         <translation>Quay lại</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>Đã tạo tệp nén</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>Máy chủ</translation>

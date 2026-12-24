@@ -11,11 +11,12 @@ use lautta_core::ops::OperationKind;
 use lautta_core::transfer::model::kind_name;
 use lautta_core::transfer::{ItemState, TransferEvent, TransferItem, TransferState};
 use lautta_core::vpath::display_name;
+use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use std::collections::HashMap;
 
-const ROLES: [&str; 12] = [
+const ROLES: [&str; 13] = [
     "seq",
     "name",
     "src",
@@ -26,6 +27,7 @@ const ROLES: [&str; 12] = [
     "state",
     "errorKind",
     "errorMessage",
+    "unreadable",
     "progress",
     "retryable",
 ];
@@ -43,7 +45,12 @@ struct ItemData {
     state: &'static str,
     error_kind: String,
     error_message: String,
+    unreadable: String,
     retryable: bool,
+}
+
+fn name_of(uri: Option<&Uri>) -> String {
+    uri.and_then(Uri::name).map(display_name).unwrap_or_default()
 }
 
 impl ItemData {
@@ -52,7 +59,7 @@ impl ItemData {
         let named = if delete { &i.plan.src } else { &i.plan.dst };
         ItemData {
             seq: i64::from(i.seq),
-            name: named.name().map(display_name).unwrap_or_default(),
+            name: name_of(Some(named)),
             src: i.plan.src.to_string(),
             dst: i.plan.dst.to_string(),
             kind: kind_name(i.plan.kind),
@@ -61,6 +68,7 @@ impl ItemData {
             state: i.state.name(),
             error_kind,
             error_message,
+            unreadable: name_of(i.unreadable.as_ref()),
             retryable: i.state == ItemState::Failed && i.plan.failure.is_none(),
         }
     }
@@ -86,6 +94,7 @@ impl ItemData {
             "state" => s(self.state),
             "errorKind" => s(&self.error_kind),
             "errorMessage" => s(&self.error_message),
+            "unreadable" => s(&self.unreadable),
             "progress" => QVariant::from(self.progress()),
             "retryable" => QVariant::from(self.retryable),
             _ => QVariant::default(),
@@ -348,6 +357,7 @@ mod tests {
             attempts: 0,
             error: error.map(str::to_owned),
             placed: false,
+            unreadable: None,
         }
     }
 
@@ -364,6 +374,11 @@ mod tests {
             ("NoSpace", "full")
         );
         assert_eq!(d.progress(), 0.25);
+        assert_eq!(d.unreadable, "", "no file to blame");
+        let mut blamed = item(ItemState::Failed, Some("PermissionDenied: x"), 100, 0);
+        blamed.unreadable = Some(Uri::parse("lautta://a/x/b%20c.txt").unwrap());
+        let model = ItemData::of(&blamed, false);
+        assert_eq!(model.value("unreadable").to_qstring().to_string(), "b c.txt");
         let del = ItemData::of(&item(ItemState::Done, None, 100, 100), true);
         assert_eq!(del.name, "in.txt", "deletes name the source");
         assert_eq!(del.progress(), 1.0);
@@ -655,7 +670,7 @@ mod tests {
         for r in ROLES {
             assert!(d.value(r).is_valid(), "{r}");
         }
-        assert_eq!(ROLES.len(), 12);
+        assert_eq!(ROLES.len(), 13);
     }
 
     #[test]
@@ -708,7 +723,7 @@ mod tests {
     fn summary_names_the_archive_a_finished_extract_read_from() {
         own_process!();
         use lautta_core::app::{Core, Started};
-        use lautta_core::compress::{ArchiveKind, CompressOptions};
+        use lautta_core::compress::ArchiveKind;
         use lautta_core::locations::LocationRegistry;
         use lautta_core::paths::AppPaths;
         let dir = tempfile::tempdir().unwrap();
@@ -725,15 +740,14 @@ mod tests {
         let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
         let text = rt.block_on(async {
             let core = Core::open_with(paths, registry).await.unwrap();
-            let zip = core
-                .compress_to(
-                    &[Uri::parse("lautta://user-documents/src").unwrap()],
-                    &Uri::parse("lautta://user-downloads/").unwrap(),
-                    "packed",
-                    CompressOptions::new(ArchiveKind::Zip),
-                )
+            let sources = [Uri::parse("lautta://user-documents/src").unwrap()];
+            let downloads = Uri::parse("lautta://user-downloads/").unwrap();
+            let id = core
+                .compress(&sources, &downloads, "packed", ArchiveKind::Zip, None)
                 .await
                 .unwrap();
+            core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap();
+            let zip = downloads.join(b"packed.zip").unwrap();
             let mut changed = core.locations.subscribe();
             let Started::Transfer(id) = core.extract(&zip, None).await.unwrap() else {
                 panic!("starts at once")

@@ -8,17 +8,19 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
 use crate::ops::{Conflict, OperationKind, PlanItem};
 use crate::provider::{
-    list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ReadOptions,
-    RenameMode, WriteOptions,
+    list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ProviderResolver,
+    ReadOptions, RenameMode, WriteOptions,
 };
 use crate::room::Room;
 use crate::uri::Uri;
 use crate::vpath::VPath;
+use std::collections::hash_map::RandomState;
 use std::fs::File;
+use std::hash::BuildHasher;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const MAX_TEMP_STEM: usize = 200;
 
@@ -26,6 +28,7 @@ const MAX_TEMP_STEM: usize = 200;
 pub struct ItemEnv {
     pub src: Arc<dyn Provider>,
     pub dst: Arc<dyn Provider>,
+    pub resolver: Arc<dyn ProviderResolver>,
     pub same_location: bool,
     pub op: OperationKind,
     pub options: TransferOptions,
@@ -65,6 +68,14 @@ pub fn temp_name_for(name: &[u8], transfer: i64, seq: u32) -> Vec<u8> {
     out
 }
 
+pub fn own_temp_name(name: &[u8]) -> Vec<u8> {
+    static STATE: OnceLock<RandomState> = OnceLock::new();
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let token = STATE.get_or_init(RandomState::new).hash_one(n);
+    temp_name_for(name, i64::from_ne_bytes(token.to_ne_bytes()), 0)
+}
+
 fn temp_stem_len(name: &[u8]) -> usize {
     let cut = name.len().min(MAX_TEMP_STEM);
     match std::str::from_utf8(name) {
@@ -90,8 +101,10 @@ pub fn common_algorithm(a: &Capabilities, b: &Capabilities) -> Option<String> {
 }
 
 pub async fn run_item(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
-    if env.op == OperationKind::Delete {
-        return run_delete(env, job).await;
+    match env.op {
+        OperationKind::Delete => return run_delete(env, job).await,
+        OperationKind::Compress => return super::pack::run(env, job).await,
+        _ => {}
     }
     match job.plan.kind {
         Kind::Dir => run_dir(env, job).await,
@@ -104,7 +117,7 @@ pub async fn run_item(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     }
 }
 
-async fn stat_opt(p: &dyn Provider, path: &VPath) -> Result<Option<Entry>> {
+pub(super) async fn stat_opt(p: &dyn Provider, path: &VPath) -> Result<Option<Entry>> {
     match p.stat(path, false, Lane::Bulk).await {
         Ok(e) => Ok(Some(e)),
         Err(e) if e.kind == ErrorKind::NotFound => Ok(None),
@@ -112,7 +125,7 @@ async fn stat_opt(p: &dyn Provider, path: &VPath) -> Result<Option<Entry>> {
     }
 }
 
-async fn remove_if_exists(p: &dyn Provider, path: &VPath) -> Result<()> {
+pub(super) async fn remove_if_exists(p: &dyn Provider, path: &VPath) -> Result<()> {
     match p.remove_file(path).await {
         Err(e) if e.kind != ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -127,7 +140,10 @@ fn hidden(env: &ItemEnv, e: &Error) -> bool {
     e.kind == ErrorKind::PermissionDenied && !env.dst.capabilities().readable()
 }
 
-async fn stat_dst(env: &ItemEnv, path: &VPath) -> std::result::Result<Option<Entry>, Option<Error>> {
+pub(super) async fn stat_dst(
+    env: &ItemEnv,
+    path: &VPath,
+) -> std::result::Result<Option<Entry>, Option<Error>> {
     match stat_opt(&*env.dst, path).await {
         Err(e) if hidden(env, &e) => Err(None),
         other => other.map_err(Some),
@@ -154,7 +170,7 @@ fn rename_unavailable(e: &Error) -> bool {
     matches!(e.kind, ErrorKind::CrossesDevice | ErrorKind::Unsupported)
 }
 
-fn commit(env: &ItemEnv, on: bool) -> Result<()> {
+pub(super) fn commit(env: &ItemEnv, on: bool) -> Result<()> {
     if (env.commit)(on) {
         Ok(())
     } else {
@@ -162,17 +178,22 @@ fn commit(env: &ItemEnv, on: bool) -> Result<()> {
     }
 }
 
-fn temp_path(dst: &Uri, temp_name: &[u8]) -> Result<VPath> {
+pub(super) fn temp_path(dst: &Uri, temp_name: &[u8]) -> Result<VPath> {
     dst.path
         .parent()
         .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "destination has no parent"))?
         .join(temp_name)
 }
 
-pub async fn cleanup_temp(dst: &dyn Provider, job: &ItemJob) {
-    if let Ok(p) = temp_path(&job.plan.dst, &job.temp_name) {
-        if let Err(e) = remove_if_exists(dst, &p).await {
+pub async fn cleanup_temp(dst: &dyn Provider, job: &ItemJob) -> bool {
+    let Ok(p) = temp_path(&job.plan.dst, &job.temp_name) else {
+        return true;
+    };
+    match remove_if_exists(dst, &p).await {
+        Ok(()) => true,
+        Err(e) => {
             log::debug!("could not remove temporary: {e}");
+            false
         }
     }
 }
@@ -644,7 +665,7 @@ async fn check_written(
     Ok(())
 }
 
-async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
+pub(super) async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
     let (Some(parent), Some(name)) = (plan.dst.parent(), plan.dst.name()) else {
         return Err(Error::new(ErrorKind::InvalidArgument, "destination has no name"));
     };
@@ -922,6 +943,7 @@ mod tests {
         ItemEnv {
             src: Arc::new(src.clone()),
             dst: Arc::new(dst.clone()),
+            resolver: Arc::new(crate::provider::StaticResolver::default()),
             same_location: same,
             op,
             options: TransferOptions::default(),
@@ -969,6 +991,26 @@ mod tests {
         assert_ne!(n, temp_name_for(b"movie.mkv", 8, 3));
         let long = temp_name_for(&[b'a'; 300], 1, 1);
         assert!(long.len() < 255);
+    }
+
+    #[test]
+    fn an_archive_is_staged_under_a_fresh_bounded_name_servers_were_tested_with() {
+        let long = format!("{}.zip", "x".repeat(251));
+        let (a, b) = (own_temp_name(long.as_bytes()), own_temp_name(long.as_bytes()));
+        assert_ne!(a, b, "every compress gets a part file of its own");
+        assert!(a.len() <= 255, "{}", a.len());
+        let shape = |n: &[u8]| {
+            let n = String::from_utf8(n.to_vec()).unwrap();
+            let token = n
+                .strip_prefix(&format!(".{}.lautta-", &long[..200]))?
+                .strip_suffix(".partial")?
+                .to_owned();
+            Some(token.len() == 8 && token.bytes().all(|c| c.is_ascii_hexdigit()))
+        };
+        assert_eq!(shape(&a), Some(true), "{}", String::from_utf8_lossy(&a));
+        assert!(String::from_utf8(own_temp_name(b"a.zip"))
+            .unwrap()
+            .starts_with(".a.zip.lautta-"));
     }
 
     #[test]
@@ -1404,6 +1446,7 @@ mod tests {
         let e = ItemEnv {
             src: local.clone(),
             dst: local,
+            resolver: Arc::new(crate::provider::StaticResolver::default()),
             same_location: true,
             op: OperationKind::Copy,
             options: TransferOptions::default(),

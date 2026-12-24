@@ -11,9 +11,10 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 
 const EXTENSION: &str = ".pdf";
+const NAMES_TRIED: usize = 1000;
 
 pub fn scan_part_name(final_name: &[u8]) -> Vec<u8> {
-    crate::app_operations::server_part_name(final_name)
+    crate::transfer::exec::own_temp_name(final_name)
 }
 
 pub fn pdf_file_name(name: &str) -> String {
@@ -39,13 +40,12 @@ impl Core {
         }
         let file_name = pdf_file_name(name);
         validate_name(file_name.as_bytes())?;
-        let taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
+        let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
             .into_iter()
             .map(|e| e.name)
             .collect();
         let final_name = free_name(file_name.as_bytes(), &taken);
-        let target = dest_dir.join(&final_name)?;
         let part = dest_dir.join(&scan_part_name(&final_name))?;
         let source = pdf.to_path_buf();
         let (file, size) = tokio::task::spawn_blocking(move || -> Result<(std::fs::File, u64)> {
@@ -56,25 +56,41 @@ impl Core {
         .await
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
         let opts = WriteOptions {
-            disposition: Disposition::Truncate,
+            disposition: Disposition::Create,
             size: Some(size),
             ..WriteOptions::default()
         };
-        provider.make_file(&part.path).await?;
-        let mut placed = provider
+        let uploaded = provider
             .upload_from(OwnedFd::from(file), &part.path, opts, progress)
             .await;
-        if placed.is_ok() {
-            placed = provider
-                .rename(&part.path, &target.path, RenameMode::NoReplace)
-                .await;
-        }
-        if let Err(e) = placed {
-            let _ = provider.remove_file(&part.path).await;
+        if let Err(e) = uploaded {
+            if e.kind != ErrorKind::AlreadyExists {
+                let _ = provider.remove_file(&part.path).await;
+            }
             return Err(e);
         }
-        self.invalidate(dest_dir);
-        Ok(target)
+        for _ in 0..NAMES_TRIED {
+            let free = free_name(file_name.as_bytes(), &taken);
+            let target = dest_dir.join(&free)?;
+            let placed = provider
+                .rename(&part.path, &target.path, RenameMode::NoReplace)
+                .await;
+            match placed {
+                Ok(()) => {
+                    self.invalidate(dest_dir);
+                    return Ok(target);
+                }
+                Err(e) if e.kind == ErrorKind::AlreadyExists => {
+                    taken.insert(free);
+                }
+                Err(e) => {
+                    let _ = provider.remove_file(&part.path).await;
+                    return Err(e);
+                }
+            }
+        }
+        let _ = provider.remove_file(&part.path).await;
+        Err(Error::kind(ErrorKind::AlreadyExists))
     }
 }
 

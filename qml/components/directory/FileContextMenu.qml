@@ -11,6 +11,8 @@ ContextMenu {
     property var info: ({})
     property var access: owner ? owner.model : ({})
 
+    VerticalAutoScroll.bottomMargin: owner && owner.coveredHeight || 0
+
     Repeater {
         model: Actions.menu({
             "isDir": self.info.isDir,

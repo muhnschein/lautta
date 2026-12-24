@@ -348,6 +348,8 @@ Page {
                 id: tileMenu
 
                 ContextMenu {
+                    VerticalAutoScroll.bottomMargin: activityBar.space
+
                     MenuItem {
                         //% "Remove from recents"
                         text: qsTrId("lautta-recents-remove")
@@ -360,6 +362,8 @@ Page {
                 id: contextMenu
 
                 ContextMenu {
+                    VerticalAutoScroll.bottomMargin: activityBar.space
+
                     MenuItem {
                         visible: row.kind === "favourite"
                         //% "Edit favourite"

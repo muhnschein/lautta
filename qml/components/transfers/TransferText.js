@@ -438,7 +438,7 @@ function itemStatus(state, kind, sizeBytes, direction, op) {
         //% "Queued"
         label = qsTrId("lautta-xfr-queued")
     }
-    return kind === "dir" || sizeBytes <= 0 ? label : label + " · " + size(sizeBytes)
+    return kind === "dir" || op === "compress" || sizeBytes <= 0 ? label : label + " · " + size(sizeBytes)
 }
 
 function barTitle(mode, s) {

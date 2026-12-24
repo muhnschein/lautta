@@ -595,11 +595,6 @@ Item {
         onFinished: if (view.visible && Qt.application.state === Qt.ApplicationActive) dir.revisit()
     }
 
-    Connections {
-        target: Operations
-        onJobFinished: if (ok && resultUri) view.landed([resultUri], true)
-    }
-
     ViewerPrefetch { id: prefetch }
 
     SequentialAnimation {

@@ -623,10 +623,6 @@
         <source>Go back</source>
         <translation>Grįžti</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>Suglaudintas failas sukurtas</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>Serveris</translation>

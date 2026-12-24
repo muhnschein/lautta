@@ -607,10 +607,6 @@
         <source>Go back</source>
         <translation>Vissza</translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation>Tömörített fájl létrehozva</translation>
-    </message>
     <message id="lautta-place-server">
         <source>Server</source>
         <translation>Kiszolgáló</translation>

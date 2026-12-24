@@ -97,6 +97,22 @@ pub mod uri_serde {
     }
 }
 
+pub mod uris_serde {
+    use crate::uri::Uri;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(uris: &[Uri], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(uris.iter().map(Uri::to_string))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Uri>, D::Error> {
+        Vec::<String>::deserialize(d)?
+            .iter()
+            .map(|s| Uri::parse(s).map_err(serde::de::Error::custom))
+            .collect()
+    }
+}
+
 pub mod kind_serde {
     use crate::entry::Kind;
     use serde::{Deserialize, Deserializer, Serializer};

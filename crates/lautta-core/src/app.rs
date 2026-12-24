@@ -182,6 +182,9 @@ impl Core {
             recents: recents.clone(),
             locations: locations.clone(),
         }));
+        let (archive_parts, requests) =
+            crate::app_operations::parts::Cleanup::new(db.clone(), locations.clone());
+        deps.leftovers = Some(Arc::new(archive_parts.clone()));
         let cfg = EngineConfig {
             scratch_dir: paths.cache_dir(),
             ..EngineConfig::default()
@@ -199,7 +202,6 @@ impl Core {
             .map_err(|e| log::warn!("search index not opened: {e}"))
             .ok()
             .map(crate::app_index::NameIndex::new);
-        let (archive_parts, requests) = crate::app_operations::parts::Cleanup::new();
         let core = Core {
             archive_parts,
             index,

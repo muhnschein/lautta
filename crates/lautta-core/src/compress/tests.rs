@@ -6,6 +6,7 @@ use crate::provider::archive::ArchiveFormat;
 use crate::provider::memory::MemoryProvider;
 use crate::provider::{list_all, read_all, ReadHandle, StaticResolver};
 use crate::room::Room;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 fn vp(s: &str) -> VPath {
@@ -337,29 +338,6 @@ async fn progress_counts_bytes_and_uses_the_hint() {
     assert!(seen.len() >= 4, "several chunks: {seen:?}");
     assert!(seen.windows(2).all(|w| w[0].0 < w[1].0), "strictly increasing");
     assert_eq!(seen.last().copied(), Some((700_017, Some(700_037))));
-}
-
-#[tokio::test]
-async fn cancel_stops_the_run_with_canceled() {
-    let f = fixture();
-    let mut opts = CompressOptions::new(ArchiveKind::TarGz);
-    let cancel = Arc::clone(&opts.cancel);
-    opts.progress = Arc::new(move |_, _| cancel.store(true, Ordering::Relaxed));
-    let err = compress(&f.resolver, &[uri("mem", "proj")], SharedBuf::default(), &opts)
-        .await
-        .err();
-    assert_eq!(err.map(|e| e.kind), Some(ErrorKind::Canceled));
-    let pre = CompressOptions::new(ArchiveKind::Zip);
-    pre.cancel.store(true, Ordering::Relaxed);
-    let err = compress(
-        &f.resolver,
-        &[uri("mem", "single.txt")],
-        SharedBuf::default(),
-        &pre,
-    )
-    .await
-    .err();
-    assert_eq!(err.map(|e| e.kind), Some(ErrorKind::Canceled));
 }
 
 #[tokio::test]

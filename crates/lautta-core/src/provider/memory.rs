@@ -730,6 +730,7 @@ impl Provider for MemoryProvider {
     ) -> Result<()> {
         self.enter("upload_from", dst)?;
         self.require_write()?;
+        self.held("upload_from", dst).await;
         let offset = opts.offset;
         let data = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
             let mut file = std::fs::File::from(src);

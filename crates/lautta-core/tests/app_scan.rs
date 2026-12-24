@@ -249,7 +249,7 @@ async fn a_part_claimed_by_another_writer_is_never_overwritten_or_removed() {
     let h = home().await;
     let mem = server(&h, &[cap::WRITE]);
     let other = mem.clone();
-    mem.call_on_next_of_any_path("make_file", move |part| other.add_file(part, b"theirs", 1));
+    mem.call_on_next_of_any_path("upload_from", move |part| other.add_file(part, b"theirs", 1));
     let err = h
         .core
         .save_scan(&h.pdf, &uri("lautta://nas/scans"), "contract", no_progress())
@@ -273,4 +273,29 @@ async fn a_scan_with_a_full_length_pdf_name_fits_on_disk() {
     let folder = h.root.join("Documents/Letters");
     assert_eq!(names(&folder), [format!("{stem}.pdf")]);
     assert_eq!(std::fs::read(folder.join(format!("{stem}.pdf"))).unwrap(), PDF);
+}
+
+#[tokio::test]
+async fn a_scan_is_written_once_and_numbered_past_a_name_taken_meanwhile() {
+    let h = home().await;
+    let mem = server(&h, &[cap::WRITE]);
+    let other = mem.clone();
+    mem.call_on_next_of_any_path("rename", move |_| {
+        other.add_file("scans/contract.pdf", b"theirs", 1);
+        other.add_file("scans/contract 2.pdf", b"theirs too", 1);
+    });
+    let saved = h
+        .core
+        .save_scan(&h.pdf, &uri("lautta://nas/scans"), "contract", no_progress())
+        .await
+        .unwrap();
+    assert_eq!(saved, uri("lautta://nas/scans/contract%203.pdf"));
+    assert_eq!(
+        mem.read_file("scans/contract.pdf").as_deref(),
+        Some(&b"theirs"[..])
+    );
+    assert_eq!(mem.read_file("scans/contract 3.pdf").as_deref(), Some(PDF));
+    assert_eq!(mem.paths().len(), 4, "no part stays: {:?}", mem.paths());
+    let count = |op: &str| mem.calls().iter().filter(|c| c.starts_with(op)).count();
+    assert_eq!((count("make_file "), count("upload_from ")), (0, 1));
 }

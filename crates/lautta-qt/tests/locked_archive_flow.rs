@@ -48,10 +48,11 @@ Item {
         check(!Operations.weakPassword(""), "no password is not a weak one")
         Operations.failed.connect(function(kind, message) { console.error("FAILED: " + kind + " " + message) })
         Operations.needsSummary.connect(function(id) { console.error("FAILED: extract asked first") })
-        Operations.jobFinished.connect(function(job, ok, uri) {
-            check(ok, "compress with a password")
-            root.zip = uri
-            Operations.openArchive(uri, "")
+        Transfers.landed.connect(function(urisJson) {
+            if (root.zip !== "")
+                return
+            root.zip = JSON.parse(urisJson)[0]
+            Operations.openArchive(root.zip, "")
         })
         Operations.locked.connect(function(uri, action, wrong) {
             check(uri === root.zip, "asked about " + uri)
@@ -74,7 +75,10 @@ Item {
             check(!Operations.isArchive(rootUri), "closed with its last hold")
             Operations.extract(root.zip, "")
         })
-        Operations.started.connect(function(id) { root.ids = root.ids.concat([id]) })
+        Operations.started.connect(function(id) {
+            if (root.zip !== "")
+                root.ids = root.ids.concat([id])
+        })
         // First change after creating Transfers: its start has loaded stored tasks.
         Transfers.changed.connect(function() {
             if (root.begun)

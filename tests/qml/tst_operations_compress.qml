@@ -19,8 +19,16 @@ ApplicationWindow {
     DirectoryModel { id: documents; uri: "lautta://user-documents/" }
 
     Connections {
+        target: Transfers
+        onLanded: {
+            var archive = JSON.parse(urisJson)[0]
+            if (/\/notes\.(tar\.xz|7z)$/.test(archive))
+                test.made = archive
+        }
+    }
+
+    Connections {
         target: Operations
-        onJobFinished: test.made = ok ? resultUri : "failed"
         onFailed: console.error("FAILED: " + kind + " " + message)
         onLocked: test.asked = test.asked.concat([action + (wrong ? " wrong" : "")])
         onArchiveOpened: test.opened = rootUri

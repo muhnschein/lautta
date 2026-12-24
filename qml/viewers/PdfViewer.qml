@@ -23,30 +23,107 @@ Page {
     readonly property string problem: doc.problem
     readonly property bool loading: doc.loading
     readonly property int currentPage: {
-        var item = view.itemAt(view.width / 2, view.contentY + view.height / 2)
-        return item ? item.pageIndex + 1 : 1
+        var sheet = sheetAt(view.height / 2)
+        return sheet ? sheet.pageIndex + 1 : 1
     }
-    readonly property int topPage: {
-        var x = view.width / 2
-        var y = Math.max(0, view.contentY)
-        var item = view.itemAt(x, y) || view.itemAt(x, y + view.spacing)
-        return item ? item.pageIndex : 0
-    }
+    property int topPage
+    property real topPart
     readonly property bool hasOutline: doc.loaded && doc.outline !== "" && JSON.parse(doc.outline).length > 0
     property bool searchMode
     property alias searchText: searchField.text
     property alias document: doc
     property bool hitShown
 
+    function sheets() {
+        var out = []
+        var items = view.contentItem.children
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i].pageIndex !== undefined)
+                out.push(items[i])
+        }
+        return out
+    }
+
+    function sheetOf(index) {
+        return sheets().filter(function (sheet) { return sheet.pageIndex === index }).pop()
+    }
+
+    function sheetAt(y) {
+        var x = view.width / 2
+        var at = view.contentY + y
+        var last = view.originY + view.contentHeight - 1
+        return view.itemAt(x, at) || view.itemAt(x, at + view.spacing)
+                || view.itemAt(x, Math.max(view.originY, Math.min(last, at)))
+    }
+
+    function partAt(sheet, y) {
+        return (view.contentY + y - sheet.y) / sheet.height
+    }
+
+    function rememberPlace() {
+        var sheet = sheetAt(0)
+        if (!sheet)
+            return
+        topPage = sheet.pageIndex
+        topPart = partAt(sheet, 0)
+    }
+
+    function step(index) {
+        return doc.heightFor(index, pan.contentWidth) + view.spacing
+    }
+
+    function stackAround(anchor) {
+        sheets().forEach(function (sheet) {
+            var y = anchor.y
+            for (var i = anchor.pageIndex; i < sheet.pageIndex; ++i)
+                y += step(i)
+            for (i = sheet.pageIndex; i < anchor.pageIndex; ++i)
+                y -= step(i)
+            sheet.y = y
+        })
+    }
+
+    function scrollTo(y, sheet) {
+        var i
+        var end = sheet.y + sheet.height
+        for (i = sheet.pageIndex + 1; i < doc.pageCount && end < y + view.height; ++i)
+            end += step(i)
+        var to = Math.min(y, end - view.height)
+        var start = sheet.y
+        for (i = sheet.pageIndex - 1; i >= 0 && start > to; --i)
+            start -= step(i)
+        view.contentY = Math.max(start, to)
+        rememberPlace()
+    }
+
     function zoomTo(to, x, y) {
         var z = Math.max(1, Math.min(maxZoom, to))
         var ratio = z / zoom
         var cx = (pan.contentX + x) * ratio - x
-        var cy = (view.contentY - view.originY + y) * ratio - y + view.originY
+        var sheet = sheetAt(y)
+        var part = sheet ? partAt(sheet, y) : 0
         zoom = z
         pan.contentX = Math.max(0, Math.min(cx, pan.contentWidth - pan.width))
-        view.contentY = cy
+        if (sheet) {
+            stackAround(sheet)
+            scrollTo(sheet.y + part * sheet.height - y, sheet)
+        }
         settle.restart()
+    }
+
+    function fitWidth() {
+        var index = topPage
+        var part = topPart
+        zoom = 1
+        renderZoom = 1
+        if (!doc.loaded)
+            return
+        view.positionViewAtIndex(index, ListView.Beginning)
+        var sheet = sheetOf(index)
+        if (!sheet)
+            return
+        stackAround(sheet)
+        scrollTo(sheet.y + part * sheet.height, sheet)
     }
 
     function showPage(index, top) {
@@ -169,7 +246,7 @@ Page {
 
     allowedOrientations: Orientation.All
     backNavigation: zoom <= 1
-    onWidthChanged: { zoom = 1; renderZoom = 1 }
+    onWidthChanged: fitWidth()
 
     PdfDocument {
         id: doc
@@ -355,9 +432,11 @@ Page {
                     width: pan.width
                     height: pan.height
                     model: doc.loaded ? doc.pageCount : 0
+                    currentIndex: -1
                     clip: true
                     flickableDirection: Flickable.VerticalFlick
                     spacing: Theme.paddingSmall
+                    onContentYChanged: page.rememberPlace()
 
                     delegate: PdfPage {
                         id: pdfPage

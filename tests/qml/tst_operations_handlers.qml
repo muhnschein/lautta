@@ -144,9 +144,8 @@ ApplicationWindow {
         if (!expect(notice !== null && notice.text === "", "the handlers hold one notice, still empty"))
             return
         Operations.started(41)
-        Operations.jobStarted(42)
         expect(notice.text === "", "a started task shows a notice: " + notice.text)
-        Operations.failed("NotFound", "", "lautta://user-documents/t152/gone.txt", false)
+        Operations.failed("NotFound", "", "lautta://user-documents/t152/gone.txt")
         expect(notice.text !== "", "a failed task shows no notice")
     }
 

@@ -11,10 +11,10 @@ use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolve
 use crate::room::Room;
 use crate::uri::{LocationId, Uri};
 use crate::vpath::{validate_name, VPath};
+use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 use tokio::sync::mpsc;
@@ -24,7 +24,7 @@ const QUEUE: usize = 8;
 const SPOOL_LIMIT: u64 = 64 * 1024 * 1024;
 const WRITER_GONE: &str = "archive writer stopped";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArchiveKind {
     Zip,
     SevenZ,
@@ -68,7 +68,6 @@ pub struct CompressOptions {
     pub spool_dir: Option<std::path::PathBuf>,
     pub room: Room,
     pub progress: ProgressSink,
-    pub cancel: Arc<AtomicBool>,
     pub password: Option<Password>,
     pub writing: Vec<Vec<u8>>,
 }
@@ -84,7 +83,6 @@ impl CompressOptions {
             password: None,
             writing: Vec::new(),
             progress: no_progress(),
-            cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -310,7 +308,6 @@ impl<W: Sink> MemberWriter for SevenZ<W> {
         let methods = self.methods(options)?;
         self.archive.set_content_methods(methods);
         let pushed = match meta.kind {
-            Kind::Dir => self.archive.push_archive_entry::<&[u8]>(entry, None),
             Kind::Symlink => {
                 let target = meta.link.as_deref().unwrap_or_default();
                 self.archive.push_archive_entry(entry, Some(target))
@@ -414,14 +411,6 @@ impl Walker<'_> {
         self.tx.send(msg).await.map_err(|_| writer_gone())
     }
 
-    fn check_cancel(&self) -> Result<()> {
-        if self.opts.cancel.load(Ordering::Relaxed) {
-            Err(Error::kind(ErrorKind::Canceled))
-        } else {
-            Ok(())
-        }
-    }
-
     async fn add_source(&mut self, uri: &Uri, name: Vec<u8>) -> Result<()> {
         let provider = self.resolver.provider(&uri.location)?;
         let entry = provider
@@ -445,7 +434,6 @@ impl Walker<'_> {
             depth: 0,
         }];
         while let Some(item) = stack.pop() {
-            self.check_cancel()?;
             match item.entry.kind {
                 Kind::Dir => self.add_dir(item, &mut stack, &mut loops).await?,
                 Kind::File => self.add_file(&item).await?,
@@ -584,7 +572,6 @@ impl Walker<'_> {
     ) -> Result<()> {
         let mut offset = 0u64;
         loop {
-            self.check_cancel()?;
             let want = size.map_or(CHUNK as u64, |s| (s - offset).min(CHUNK as u64));
             if want == 0 {
                 return Ok(());

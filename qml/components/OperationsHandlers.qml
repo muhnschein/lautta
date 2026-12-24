@@ -2,7 +2,6 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Share 1.0
-import Nemo.KeepAlive 1.2
 import Lautta 1.0
 import "ErrorText.js" as ErrorText
 
@@ -16,13 +15,12 @@ Item {
         notice.show()
     }
 
-    function context(subject, reading) {
+    function context(subject) {
         if (!subject)
             return {}
         return {
             "item": App.nameOf(subject),
-            "location": App.locationName(subject),
-            "open": reading === true
+            "location": App.locationName(subject)
         }
     }
 
@@ -48,10 +46,6 @@ Item {
         id: pages
     }
 
-    KeepAlive {
-        enabled: Operations.jobsActive > 0
-    }
-
     Connections {
         target: Operations
 
@@ -63,12 +57,7 @@ Item {
             if (action === "extract")
                 handlers.askPassword(uri, wrong)
         }
-        onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject, reading)))
-        onJobFinished: {
-            if (ok)
-                //% "Compressed file created"
-                handlers.show(qsTrId("lautta-ops-compressed-created"))
-        }
+        onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject)))
     }
 
     Loader {

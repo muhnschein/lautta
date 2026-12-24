@@ -2000,10 +2000,6 @@
         <source>Compressed file · read only</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-ops-compressed-created">
-        <source>Compressed file created</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-compress-zip-line">
         <source>Opens on every phone and computer</source>
         <translation type="unfinished"></translation>

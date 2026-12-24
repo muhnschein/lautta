@@ -6,19 +6,15 @@ use crate::runtime::{core, spawn_then};
 use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::{parse_choice, ConflictEntry, DeleteSummary, PendingPlans, StartOptions};
-use lautta_core::compress::{ArchiveKind, CompressOptions};
+use lautta_core::compress::ArchiveKind;
 use lautta_core::ops::{OperationKind, Plan};
 use lautta_core::password::{self, Password};
 use lautta_core::{Error, ErrorKind, Result, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 enum Launched {
     Transfer(i64),
@@ -27,7 +23,6 @@ enum Launched {
 
 #[derive(Default)]
 struct State {
-    jobs: HashMap<i64, Arc<AtomicBool>>,
     pages: HashMap<String, Vec<ArchiveHold>>,
     opened: HashMap<String, ArchiveHold>,
     opening: HashMap<i32, tokio::task::AbortHandle>,
@@ -37,8 +32,6 @@ struct State {
 #[derive(QObject, Default)]
 pub struct Operations {
     base: qt_base_class!(trait QObject),
-    jobsActive: qt_property!(i32; READ jobs_active NOTIFY jobs_changed),
-    jobs_changed: qt_signal!(),
 
     copyTo: qt_method!(fn(&self, uris_json: QString, dest_uri: QString)),
     moveTo: qt_method!(fn(&self, uris_json: QString, dest_uri: QString)),
@@ -54,7 +47,6 @@ pub struct Operations {
         fn(&self, uris_json: QString, dest_uri: QString, name: QString, kind: QString, password: QString)
     ),
     weakPassword: qt_method!(fn(&self, text: QString) -> bool),
-    cancelJob: qt_method!(fn(&self, job_id: i32)),
     extract: qt_method!(fn(&self, archive_uri: QString, password: QString)),
     openArchive: qt_method!(fn(&self, uri: QString, password: QString) -> i32),
     cancelArchiveOpen: qt_method!(fn(&self, open_id: i32)),
@@ -67,19 +59,14 @@ pub struct Operations {
 
     needsSummary: qt_signal!(planId: i32, summaryJson: QString),
     started: qt_signal!(transferId: i64),
-    failed: qt_signal!(kind: QString, message: QString, subject: QString, reading: bool),
+    failed: qt_signal!(kind: QString, message: QString, subject: QString),
     removed: qt_signal!(trashedCount: i32, transferId: i64),
     conflictResolved: qt_signal!(planId: i32, remaining: i32),
-    jobStarted: qt_signal!(jobId: i32),
-    jobProgress: qt_signal!(jobId: i32, done: i64, total: i64),
-    jobFinished: qt_signal!(jobId: i32, ok: bool, resultUri: QString),
     archiveOpened: qt_signal!(uri: QString, rootUri: QString),
     archiveOpenFailed: qt_signal!(uri: QString),
     locked: qt_signal!(uri: QString, action: QString, wrong: bool),
 
     pending: Arc<PendingPlans>,
-    next_job: Cell<i32>,
-    jobs_count: Cell<i32>,
     state: RefCell<State>,
 }
 
@@ -151,23 +138,10 @@ pub(crate) fn local_path(text: &str) -> std::path::PathBuf {
 }
 
 impl Operations {
-    fn jobs_active(&self) -> i32 {
-        self.jobs_count.get()
-    }
-
     fn emit_failed(&self, e: &Error) {
-        self.report_failure(e, false);
-    }
-
-    fn report_failure(&self, e: &Error, reading: bool) {
         let (kind, message) = error_parts(e);
         let subject = e.subject.as_ref().map(Uri::to_string).unwrap_or_default();
-        self.failed(kind, message, QString::from(subject.as_str()), reading);
-    }
-
-    fn change_jobs(&self, delta: i32) {
-        self.jobs_count.set((self.jobs_count.get() + delta).max(0));
-        self.jobs_changed();
+        self.failed(kind, message, QString::from(subject.as_str()));
     }
 
     fn copyTo(&self, uris_json: QString, dest_uri: QString) {
@@ -341,69 +315,20 @@ impl Operations {
         ) else {
             return self.emit_failed(&bad_arguments());
         };
-        let job = self.next_job.get() + 1;
-        self.next_job.set(job);
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.state
-            .borrow_mut()
-            .jobs
-            .insert(i64::from(job), cancel.clone());
-        self.change_jobs(1);
-        self.jobStarted(job);
-        let me = QPointer::from(self);
-        let opts = CompressOptions {
-            progress: self.progress_sink(job),
-            cancel,
-            password: password_of(&password),
-            ..CompressOptions::new(kind)
-        };
+        let password = password_of(&password);
         let name = name.to_string();
-        let read_from = sources.clone();
+        let me = QPointer::from(self);
         spawn_then(
-            async move { core.compress_to(&sources, &dest, &name, opts).await },
+            async move {
+                let started = core.compress(&sources, &dest, &name, kind, password).await;
+                started.map(Launched::Transfer)
+            },
             move |res| {
-                let Some(p) = me.as_pinned() else { return };
-                let this = p.borrow();
-                this.state.borrow_mut().jobs.remove(&i64::from(job));
-                this.change_jobs(-1);
-                match res {
-                    Ok(uri) => this.jobFinished(job, true, QString::from(uri.to_string().as_str())),
-                    Err(e) => {
-                        this.jobFinished(job, false, QString::default());
-                        if e.kind != ErrorKind::Canceled {
-                            this.report_failure(&e, came_from(&e, &read_from));
-                        }
-                    }
+                if let Some(p) = me.as_pinned() {
+                    p.borrow().arrived(res);
                 }
             },
         );
-    }
-
-    fn progress_sink(&self, job: i32) -> lautta_core::provider::ProgressSink {
-        let started = Instant::now();
-        self.progress_sink_with(job, move || {
-            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
-        })
-    }
-
-    fn progress_sink_with(
-        &self,
-        job: i32,
-        elapsed_ms: impl Fn() -> u64 + Send + Sync + 'static,
-    ) -> lautta_core::provider::ProgressSink {
-        let me = QPointer::from(self);
-        let deliver = crate::runtime::queued_callback(move |(done, total): (i64, i64)| {
-            if let Some(p) = me.as_pinned() {
-                p.borrow().jobProgress(job, done, total);
-            }
-        });
-        paced_progress(elapsed_ms, deliver)
-    }
-
-    fn cancelJob(&self, job_id: i32) {
-        if let Some(flag) = self.state.borrow().jobs.get(&i64::from(job_id)) {
-            flag.store(true, Ordering::Relaxed);
-        }
     }
 
     fn weakPassword(&self, text: QString) -> bool {
@@ -536,132 +461,9 @@ impl Operations {
     }
 }
 
-fn came_from(e: &Error, sources: &[Uri]) -> bool {
-    e.subject
-        .as_ref()
-        .is_some_and(|s| sources.iter().any(|src| s.is_inside(src)))
-}
-
-fn paced_progress(
-    elapsed_ms: impl Fn() -> u64 + Send + Sync + 'static,
-    deliver: impl Fn((i64, i64)) + Send + Sync + 'static,
-) -> lautta_core::provider::ProgressSink {
-    let interval = u64::try_from(PROGRESS_INTERVAL.as_millis()).unwrap_or(250);
-    let last = AtomicU64::new(0);
-    Arc::new(move |done, total| {
-        let now = elapsed_ms();
-        if now.saturating_sub(last.load(Ordering::Relaxed)) < interval {
-            return;
-        }
-        last.store(now, Ordering::Relaxed);
-        deliver((
-            i64::try_from(done).unwrap_or(i64::MAX),
-            total.and_then(|t| i64::try_from(t).ok()).unwrap_or(-1),
-        ));
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cpp::cpp;
-
-    #[test]
-    fn a_compress_failure_is_about_reading_only_when_it_names_a_chosen_item_or_something_inside_one() {
-        let uri = |s: &str| Uri::parse(s).unwrap();
-        let sources = [
-            uri("lautta://user-documents/c471"),
-            uri("lautta://user-documents/x.txt"),
-        ];
-        let about = |subject: Option<&str>| {
-            let mut e = Error::new(ErrorKind::PermissionDenied, "denied");
-            e.subject = subject.map(uri);
-            came_from(&e, &sources)
-        };
-        assert!(about(Some("lautta://user-documents/c471/b.txt")));
-        assert!(about(Some("lautta://user-documents/x.txt")));
-        assert!(!about(Some("lautta://user-documents/c471.zip")));
-        assert!(!about(Some("lautta://user-downloads/c471/b.txt")));
-        assert!(!about(None));
-    }
-
-    cpp! {{
-        #include <QtCore/QCoreApplication>
-        #include <QtCore/QEventLoop>
-        #include <QtQml/QQmlComponent>
-        #include <QtQml/QQmlContext>
-        #include <QtQml/QQmlEngine>
-    }}
-
-    fn listen_in_qml(source: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
-        cpp!(unsafe [source as "QObject *"] -> *mut std::ffi::c_void as "QObject *" {
-            static int count = 1;
-            static char arg0[] = "operations";
-            static char *args[] = {arg0, nullptr};
-            if (QCoreApplication::instance() == nullptr) {
-                new QCoreApplication(count, args);
-            }
-            static QQmlEngine *engine = new QQmlEngine;
-            QQmlComponent component(engine);
-            component.setData("import QtQml 2.2\n"
-                              "QtObject {\n"
-                              "    property QtObject source\n"
-                              "    property string got: \"\"\n"
-                              "    Component.onCompleted: source.jobProgress.connect(function (job, done, total) {\n"
-                              "        got += job + \",\" + done + \",\" + total + \";\"\n"
-                              "    })\n"
-                              "}\n", QUrl());
-            QObject *listener = component.beginCreate(engine->rootContext());
-            listener->setProperty("source", QVariant::fromValue(source));
-            component.completeCreate();
-            return listener;
-        })
-    }
-
-    fn heard(listener: *mut std::ffi::c_void) -> String {
-        cpp!(unsafe [listener as "QObject *"] -> QString as "QString" {
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-            return listener->property("got").toString();
-        })
-        .to_string()
-    }
-
-    #[test]
-    fn progress_reaches_qml_as_job_bytes_and_total() {
-        own_process!();
-        let ops = QObjectBox::new(Operations::default());
-        let ops = ops.pinned();
-        let listener = listen_in_qml(ops.get_or_create_cpp_object());
-        let sink = ops.borrow().progress_sink_with(7, || 250);
-        sink(3, None);
-        crate::wait::eventually_blocking("progress heard", || !heard(listener).is_empty());
-        assert_eq!(heard(listener), "7,3,-1;");
-    }
-
-    #[test]
-    fn progress_comes_once_per_interval_and_an_unknown_total_is_minus_one() {
-        let now = Arc::new(AtomicU64::new(0));
-        let got = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = {
-            let now = now.clone();
-            let got = got.clone();
-            paced_progress(
-                move || now.load(Ordering::SeqCst),
-                move |v| got.lock().unwrap().push(v),
-            )
-        };
-        let at = |ms: u64, done: u64, total: Option<u64>| {
-            now.store(ms, Ordering::SeqCst);
-            sink(done, total);
-        };
-        at(0, 1, None);
-        at(249, 2, None);
-        at(250, 3, None);
-        at(499, 4, Some(10));
-        at(500, 5, Some(10));
-        assert_eq!(*got.lock().unwrap(), [(3, -1), (5, 10)]);
-    }
-
     #[test]
     fn plan_ids_fit_signals() {
         assert_eq!(plan_id(3), 3);

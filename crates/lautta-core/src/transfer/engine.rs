@@ -7,13 +7,13 @@ use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
 use super::store::{ProgressThrottle, Store, Write, DEFAULT_RETENTION_DAYS};
-use super::{MoveListener, TransferEvent, Trasher};
+use super::{LeftoverKeeper, MoveListener, TransferEvent, Trasher};
 use crate::db::Db;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
-use crate::provider::{ProgressSink, ProviderResolver};
+use crate::provider::{ProgressSink, Provider, ProviderResolver};
 use crate::room::Room;
 use crate::uri::Uri;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -72,6 +72,7 @@ pub struct EngineDeps {
     pub resolver: Arc<dyn ProviderResolver>,
     pub trasher: Option<Arc<dyn Trasher>>,
     pub moves: Option<Arc<dyn MoveListener>>,
+    pub leftovers: Option<Arc<dyn LeftoverKeeper>>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -82,6 +83,7 @@ impl EngineDeps {
             resolver,
             trasher: None,
             moves: None,
+            leftovers: None,
             clock: Arc::new(SystemClock),
         }
     }
@@ -108,6 +110,8 @@ impl Live {
             .flat_map(|i| [i.plan.src.location.clone(), i.plan.dst.location.clone()])
             .collect();
         locations.insert(t.dest.location.clone());
+        let packed = t.options.packing.iter().flat_map(|p| &p.sources);
+        locations.extend(packed.map(|uri| uri.location.clone()));
         let revs = vec![born; t.items.len()];
         Live {
             t,
@@ -200,6 +204,14 @@ enum Next {
 struct Prepared {
     env: ItemEnv,
     job: ItemJob,
+}
+
+fn temp_name(op: OperationKind, name: &[u8], pick: ItemRef) -> Vec<u8> {
+    if op == OperationKind::Compress {
+        exec::own_temp_name(name)
+    } else {
+        exec::temp_name_for(name, pick.transfer, pick.seq)
+    }
 }
 
 fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
@@ -325,7 +337,8 @@ impl Engine {
                 continue;
             }
             if !t.state.is_finished() {
-                if cancel_pending.contains(&id) {
+                let unlockable = t.options.packing.as_ref().is_some_and(|p| p.lost_its_password());
+                if cancel_pending.contains(&id) || unlockable {
                     to_cancel.push(id);
                 } else {
                     resumable.push(id);
@@ -420,6 +433,17 @@ impl Engine {
             .get(&id)
             .map(|l| l.t.landed())
             .unwrap_or_default()
+    }
+
+    pub fn unfinished_archives(&self, dir: &Uri) -> Vec<Vec<u8>> {
+        let st = self.inner.lock();
+        st.live
+            .values()
+            .filter(|l| l.t.kind == OperationKind::Compress && !l.t.state.is_finished())
+            .filter(|l| l.t.dest == *dir)
+            .flat_map(|l| &l.t.items)
+            .filter_map(|i| i.plan.dst.name().map(<[u8]>::to_vec))
+            .collect()
     }
 
     pub fn may_still_run(&self, id: TransferId) -> bool {
@@ -771,6 +795,11 @@ impl Inner {
             live.t.finished_ms = Some(now);
             live.rate.reset();
         }
+        if let (TransferState::Completed | TransferState::Canceled, Some(packing)) =
+            (to, &mut live.t.options.packing)
+        {
+            packing.password = None;
+        }
         self.write_summary(live);
         st.sched.set_runnable(id, to.is_runnable());
         if to.is_finished() {
@@ -895,18 +924,26 @@ impl Inner {
                 continue;
             };
             if let Ok(dst) = self.deps.resolver.provider(&item.plan.dst.location) {
-                exec::cleanup_temp(
-                    &*dst,
-                    &ItemJob {
-                        plan: item.plan,
-                        temp_name,
-                        fresh: false,
-                        children_planned: false,
-                        placed: false,
-                    },
-                )
-                .await;
+                let job = ItemJob {
+                    plan: item.plan,
+                    temp_name,
+                    fresh: false,
+                    children_planned: false,
+                    placed: false,
+                };
+                self.clean_up(op, &*dst, &job).await;
             }
+        }
+    }
+
+    async fn clean_up(&self, op: OperationKind, dst: &dyn Provider, job: &ItemJob) {
+        let removed = exec::cleanup_temp(dst, job).await;
+        if removed || op != OperationKind::Compress {
+            return;
+        }
+        let part = job.plan.dst.parent().and_then(|d| d.join(&job.temp_name).ok());
+        if let (Some(leftovers), Some(part)) = (&self.deps.leftovers, part) {
+            leftovers.keep(part).await;
         }
     }
 
@@ -927,6 +964,7 @@ impl Inner {
             let item = &mut live.t.items[seq as usize];
             item.attempts = 0;
             item.error = None;
+            item.unreadable = None;
             self.write_item(live, seq);
         }
         live.t.error = None;
@@ -1301,6 +1339,7 @@ impl Inner {
         let Some(live) = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq)) else {
             return false;
         };
+        let op = live.t.kind;
         let old = live.t.items[pick.seq as usize].plan.dst.clone();
         let below = pick.seq as usize..live.t.subtree_end(pick.seq as usize);
         let mut touched = vec![pick.seq];
@@ -1309,11 +1348,7 @@ impl Inner {
                 item.plan.dst = new_dst.clone();
                 item.plan.resolution = None;
                 item.plan.conflict = None;
-                item.temp_name = Some(exec::temp_name_for(
-                    new_dst.name().unwrap_or(b"item"),
-                    pick.transfer,
-                    pick.seq,
-                ));
+                item.temp_name = Some(temp_name(op, new_dst.name().unwrap_or(b"item"), pick));
                 job.plan = item.plan.clone();
                 job.temp_name = item.temp_name.clone().unwrap_or_default();
                 job.fresh = true;
@@ -1521,6 +1556,19 @@ impl Inner {
         self.write_item(live, pick.seq);
     }
 
+    fn note_unreadable(&self, pick: ItemRef, e: &Error) {
+        let mut st = self.lock();
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        let chosen = live.t.options.packing.iter().flat_map(|p| &p.sources);
+        let from_chosen = |uri: &&Uri| chosen.clone().any(|source| uri.is_inside(source));
+        let unreadable = e.subject.as_ref().filter(from_chosen).cloned();
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
+            item.unreadable = unreadable;
+        }
+    }
+
     fn note_placed(&self, pick: ItemRef, job: &mut ItemJob) {
         let st = self.lock();
         let live = st.live.get(&pick.transfer);
@@ -1534,11 +1582,12 @@ impl Inner {
         let (plan, temp_name, fresh, placed, children_planned, op, options) = {
             let mut st = self.lock();
             let live = st.live.get_mut(&pick.transfer)?;
+            let op = live.t.kind;
             let item = live.t.items.get_mut(pick.seq as usize)?;
             let fresh = item.temp_name.is_none();
             if fresh {
                 let name = item.plan.dst.name().unwrap_or(b"item").to_vec();
-                item.temp_name = Some(exec::temp_name_for(&name, pick.transfer, pick.seq));
+                item.temp_name = Some(temp_name(op, &name, pick));
                 self.write_item(live, pick.seq);
             }
             let item = &live.t.items[pick.seq as usize];
@@ -1551,7 +1600,7 @@ impl Inner {
                     .items
                     .get(pick.seq as usize + 1)
                     .is_some_and(|next| next.plan.src.is_inside(&item.plan.src)),
-                live.t.kind,
+                op,
                 live.t.options.clone(),
             )
         };
@@ -1577,6 +1626,7 @@ impl Inner {
             same_location: plan.src.location == plan.dst.location,
             src,
             dst,
+            resolver: self.deps.resolver.clone(),
             op,
             options,
             scratch_dir: self.cfg.scratch_dir.clone(),
@@ -1622,8 +1672,9 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
             }
             Next::Fail(e) => {
                 if e.kind != ErrorKind::AlreadyExists {
-                    exec::cleanup_temp(&*env.dst, &job).await;
+                    inner.clean_up(env.op, &*env.dst, &job).await;
                 }
+                inner.note_unreadable(pick, &e);
                 inner.settle(pick, ItemState::Failed, Some(e.to_string()));
                 return;
             }

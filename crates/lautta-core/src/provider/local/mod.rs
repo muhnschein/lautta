@@ -149,10 +149,6 @@ where
     blocking(move || f(&stop)).await
 }
 
-pub(crate) fn staging_sibling(path: &Path) -> PathBuf {
-    leftovers::sibling(path, Leftover::Copy)
-}
-
 fn list_blocking(
     real: &Path,
     builder: &EntryBuilder,
@@ -699,8 +695,8 @@ impl Provider for LocalProvider {
         self.require_write()?;
         let real = self.real_path(path);
         let opts = opts.clone();
-        blocking(move || {
-            let mut file = open_for_upload(&real, &opts)?;
+        stoppable(move |stop| {
+            let mut file = stop.commit(|| open_for_upload(&real, &opts))?;
             if opts.disposition == Disposition::Resume {
                 position_for_resume(&mut file, opts.offset)?;
             }

@@ -34,9 +34,11 @@ pub struct GalleryListModel {
     errorKind: qt_property!(QString; NOTIFY stateChanged),
     errorMessage: qt_property!(QString; NOTIFY stateChanged),
     stateChanged: qt_signal!(),
+    held: qt_property!(bool; WRITE setHeld),
     indexOf: qt_method!(fn(&self, uri: QString) -> i32),
     reload: qt_method!(fn(&mut self)),
     items: Vec<GalleryItem>,
+    listed: Option<Vec<GalleryItem>>,
     generation: u64,
 }
 
@@ -74,17 +76,38 @@ impl GalleryListModel {
                 if me.generation != gen {
                     return;
                 }
-                me.loading = false;
                 match res {
-                    Ok(items) => me.replace(items),
+                    Ok(items) => {
+                        me.listed = Some(items);
+                        me.show_listed();
+                    }
                     Err(e) => {
+                        me.loading = false;
                         me.errorKind = qstr(e.kind.name());
                         me.errorMessage = qstr(&e.message);
+                        me.stateChanged();
                     }
                 }
-                me.stateChanged();
             },
         );
+    }
+
+    fn setHeld(&mut self, held: bool) {
+        self.held = held;
+        if self.listed.is_some() {
+            run_then(self, async { Ok(()) }, |me, _| me.show_listed());
+        }
+    }
+
+    fn show_listed(&mut self) {
+        if self.held {
+            return;
+        }
+        if let Some(items) = self.listed.take() {
+            self.loading = false;
+            self.replace(items);
+            self.stateChanged();
+        }
     }
 
     fn replace(&mut self, items: Vec<GalleryItem>) {
