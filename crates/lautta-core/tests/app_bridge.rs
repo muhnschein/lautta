@@ -86,6 +86,11 @@ async fn an_absolute_start_folder_is_reached_from_the_server_root() {
     assert_eq!(names, [&b"a.jpg"[..]]);
     let reader = core.open_reader(&start.join(b"a.jpg").unwrap()).await.unwrap();
     assert_eq!(reader.read_at(0, 64).await.unwrap(), b"jpeg bytes");
+    assert_eq!(
+        fake.calls_of("OpenRead")[0].lane,
+        "stream",
+        "music and video leave the browsing connection free"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
