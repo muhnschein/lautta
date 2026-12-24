@@ -222,12 +222,14 @@ impl Room {
         share.taken()
     }
 
-    pub async fn undisturbed(&self) {
+    pub async fn fits_beside_the_trash(&self, fd: BorrowedFd<'_>, need: u64) -> Result<()> {
         loop {
             let mut ended = pin!(self.claims.ended.notified());
             ended.as_mut().enable();
-            if self.claims.on(PHONE).returns == 0 {
-                return;
+            let held = self.claims.on(PHONE);
+            let all = need.saturating_add(held.borrowed).saturating_add(held.lasting);
+            if held.returns == 0 || self.fits(self.space(fd)?, all) {
+                return Ok(());
             }
             ended.await;
         }
@@ -772,15 +774,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn packing_waits_until_borrowed_space_is_back() {
-        let room = fixed(0, 10_000);
+    async fn packing_waits_for_the_trash_only_when_it_does_not_fit_beside_it() {
+        let file = tempfile::tempfile().unwrap();
+        let free = Arc::new(AtomicU64::new(0));
+        let left = free.clone();
+        let room = Room::new(
+            100,
+            Arc::new(move |_| Ok(info(left.load(Ordering::SeqCst), 10_000))),
+        );
         let _download = room.claim(PHONE, Need::lasting(150), || space(250)).await;
-        room.undisturbed().await;
+        room.fits_beside_the_trash(file.as_fd(), 50).await.unwrap();
         let trashing = room.claim(PHONE, borrowed(100), || space(250)).await.unwrap();
-        let mut packing = pin!(room.undisturbed());
+        free.store(400, Ordering::SeqCst);
+        room.fits_beside_the_trash(file.as_fd(), 50).await.unwrap();
+        let mut packing = pin!(room.fits_beside_the_trash(file.as_fd(), 51));
         assert!(waits(packing.as_mut()).await);
         drop(trashing);
-        packing.await;
+        packing.await.unwrap();
     }
 
     #[tokio::test]

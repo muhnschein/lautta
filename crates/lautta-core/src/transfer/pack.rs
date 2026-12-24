@@ -10,10 +10,11 @@ use crate::entry::cap;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::PlanItem;
 use crate::provider::{no_progress, Disposition, Lane, ProgressSink, RenameMode, WriteOptions};
-use crate::room::Guarded;
+use crate::room::{Guarded, Share};
 use crate::vpath::VPath;
 use std::fs::File;
 use std::io::{self, Write};
+use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ pub(super) async fn run(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     if packing.lost_its_password() {
         return Err(Error::kind(ErrorKind::PasswordRequired));
     }
+    let uses_room = Arc::new(env.room.running(plan.size.unwrap_or(0), true));
     let part = temp_path(&plan.dst, &job.temp_name)?;
     if !job.fresh {
         remove_if_exists(&*env.dst, &part).await?;
@@ -36,7 +38,7 @@ pub(super) async fn run(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Ok(Some(_)) | Err(None) => return keep_both(env, plan).await,
         Err(Some(e)) => return Err(e),
     }
-    write(env, packing, job, &part).await?;
+    write(env, packing, job, &part, uses_room).await?;
     commit(env, true)?;
     let placed = env.dst.rename(&part, &plan.dst.path, RenameMode::NoReplace).await;
     match placed {
@@ -49,9 +51,18 @@ pub(super) async fn run(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     }
 }
 
-async fn write(env: &ItemEnv, packing: &Packing, job: &ItemJob, part: &VPath) -> Result<()> {
-    env.room.undisturbed().await;
-    let opts = options(env, packing, job);
+async fn write(
+    env: &ItemEnv,
+    packing: &Packing,
+    job: &ItemJob,
+    part: &VPath,
+    uses_room: Arc<Share>,
+) -> Result<()> {
+    let size = job.plan.size.unwrap_or(0);
+    let opts = CompressOptions {
+        uses_room: Some(uses_room),
+        ..options(env, packing, job)
+    };
     let wire = WriteOptions {
         disposition: Disposition::Create,
         lane: Lane::Stream,
@@ -60,13 +71,14 @@ async fn write(env: &ItemEnv, packing: &Packing, job: &ItemJob, part: &VPath) ->
     if let Some(fd) = env.dst.open_local_write(part, &wire).await? {
         let (file, sources) = (File::from(fd), &packing.sources);
         let packed = if keeps_room(env) {
+            env.room.fits_beside_the_trash(file.as_fd(), size).await?;
             compress(&*env.resolver, sources, env.room.guard(file, 0)?, &opts).await
         } else {
             compress(&*env.resolver, sources, file, &opts).await
         };
         return packed.map(|_| ());
     }
-    let packed = match packed_first(env, packing, job.plan.size.unwrap_or(0)).await {
+    let packed = match packed_first(env, packing, size).await {
         Some(file) => pack_then_upload(env, packing, &opts, part, wire, file).await?,
         None => upload_while_packing(env, packing, &opts, part, wire).await?,
     };
@@ -78,12 +90,14 @@ async fn packed_first(env: &ItemEnv, packing: &Packing, need: u64) -> Option<Gua
     if !only_whole && env.dst.known_capabilities().await.has(cap::RESUME_UPLOAD) {
         return None;
     }
-    let (dir, room) = (env.scratch_dir.clone(), env.room.clone());
-    let file = tokio::task::spawn_blocking(move || -> Result<_> {
+    let dir = env.scratch_dir.clone();
+    let file = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&dir)?;
-        room.guard(tempfile::tempfile_in(dir)?, if only_whole { 0 } else { need })
+        tempfile::tempfile_in(dir)
     });
-    file.await.ok()?.ok()
+    let file = file.await.ok()?.ok()?;
+    env.room.fits_beside_the_trash(file.as_fd(), need).await.ok()?;
+    env.room.guard(file, if only_whole { 0 } else { need }).ok()
 }
 
 async fn pack_then_upload(
@@ -195,9 +209,10 @@ mod tests {
     use super::*;
     use crate::entry::{Capabilities, Kind};
     use crate::ops::OperationKind;
+    use crate::provider::local::LocalProvider;
     use crate::provider::memory::MemoryProvider;
     use crate::provider::{Provider, StaticResolver};
-    use crate::room::Room;
+    use crate::room::{Claim, Need, Room, PHONE};
     use crate::sys::VfsInfo;
     use crate::uri::Uri;
     use std::sync::Mutex;
@@ -212,7 +227,7 @@ mod tests {
         job: ItemJob,
         server: MemoryProvider,
         reports: Reports,
-        _dir: tempfile::TempDir,
+        dir: tempfile::TempDir,
     }
 
     fn free(bytes: u64) -> Room {
@@ -300,7 +315,7 @@ mod tests {
             },
             server,
             reports,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -369,6 +384,104 @@ mod tests {
         assert!(done.is_sorted(), "{done:?}");
         assert!(done.contains(&150_000), "{done:?}");
         assert_eq!(done.last(), Some(&300_000));
+    }
+
+    fn on_the_phone(kind: ArchiveKind, room: Room) -> Desk {
+        let mut d = desk(kind, server(ONLY_WHOLE), room);
+        d.env.dst = Arc::new(LocalProvider::new(d.dir.path().to_path_buf()).with_capability(cap::TRASH));
+        d
+    }
+
+    async fn waiting<T>(mut it: std::pin::Pin<&mut impl std::future::Future<Output = T>>) -> bool {
+        std::future::poll_fn(|cx| std::task::Poll::Ready(it.as_mut().poll(cx).is_pending())).await
+    }
+
+    async fn borrow(room: &Room, bytes: u64, free: u64) -> Result<Option<Arc<Claim>>> {
+        let need = Need::until_the_original_goes(bytes);
+        room.try_claim(PHONE, need, || async { Ok((free, 1 << 40)) })
+            .await
+    }
+
+    #[tokio::test]
+    async fn an_archive_on_the_phone_starts_beside_the_trash_when_both_fit() {
+        let room = free(400_002);
+        let d = on_the_phone(ArchiveKind::Zip, room.clone());
+        let _trashing = borrow(&room, 100_001, 400_002).await.unwrap().unwrap();
+        assert_eq!(run(&d.env, &d.job).await.unwrap(), Outcome::Done);
+        assert!(d.dir.path().join("out.zip").exists());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_archive_waits_for_the_trash_only_where_it_needs_room_on_the_phone() {
+        let room = || free(400_001);
+        let to_a_server = |kind, room| desk(kind, server(ONLY_WHOLE), room);
+        let (zip, scratch) = (room(), room());
+        for (d, room) in [
+            (on_the_phone(ArchiveKind::Zip, zip.clone()), zip),
+            (to_a_server(ArchiveKind::SevenZ, scratch.clone()), scratch),
+        ] {
+            let trashing = borrow(&room, 100_001, 400_001).await.unwrap().unwrap();
+            let mut packing = Box::pin(run(&d.env, &d.job));
+            let ended = tokio::time::timeout(std::time::Duration::from_secs(1), packing.as_mut()).await;
+            assert!(ended.is_err(), "{ended:?}");
+            drop(trashing);
+            assert_eq!(packing.await.unwrap(), Outcome::Done);
+        }
+        let room = room();
+        let d = desk(
+            ArchiveKind::Zip,
+            MemoryProvider::new(Capabilities::with(STREAMS)),
+            room.clone(),
+        );
+        let _trashing = borrow(&room, 100_001, 400_001).await.unwrap().unwrap();
+        assert_eq!(run(&d.env, &d.job).await.unwrap(), Outcome::Done);
+    }
+
+    #[tokio::test]
+    async fn a_canceled_archive_may_give_its_space_back_until_its_file_is_closed() {
+        for to_the_phone in [true, false] {
+            let (reached, parked) = std::sync::mpsc::channel();
+            let (release, released) = std::sync::mpsc::channel();
+            let park = Mutex::new(Some((reached, released)));
+            let probe = move |fd: std::os::fd::BorrowedFd<'_>| {
+                let file = File::from(fd.try_clone_to_owned().unwrap());
+                let written = file.metadata().unwrap();
+                let park = park.lock().unwrap().take_if(|_| written.len() >= 4 << 20);
+                if let Some((reached, released)) = park {
+                    let _ = reached.send(());
+                    let _ = released.recv();
+                }
+                Ok(VfsInfo {
+                    free: 1 << 40,
+                    total: 1 << 40,
+                    used: 0,
+                    read_only: false,
+                    name_max: 255,
+                })
+            };
+            let room = Room::new(1, Arc::new(probe));
+            let mut d = match to_the_phone {
+                true => on_the_phone(ArchiveKind::TarGz, room.clone()),
+                false => desk(ArchiveKind::TarGz, server(ONLY_WHOLE), room.clone()),
+            };
+            let phone = MemoryProvider::default();
+            phone.add_file("f.bin", &noise(6 << 20), 0);
+            d.env.resolver = Arc::new(StaticResolver::default().with("phone", Arc::new(phone)));
+            let packing = tokio::spawn(async move { run(&d.env, &d.job).await.map(|_| ()) });
+            tokio::task::spawn_blocking(move || parked.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            packing.abort();
+            assert!(packing.await.unwrap_err().is_cancelled());
+            assert!(borrow(&room, 299_999, 0).await.unwrap().is_none());
+            assert!(borrow(&room, 300_000, 0).await.is_err());
+            let need = Need::until_the_original_goes(1);
+            let mut film = Box::pin(room.claim(PHONE, need, || async { Ok((0, 1 << 40)) }));
+            assert!(waiting(film.as_mut()).await);
+            release.send(()).unwrap();
+            assert_eq!(film.await.err().map(|e| e.kind), Some(ErrorKind::NoSpace));
+        }
     }
 
     #[test]
