@@ -1522,7 +1522,10 @@ async fn a_failed_copy_from_an_archive_keeps_it_open_until_retried() {
     let h = home().await;
     let zip = plain_zip(&h).await;
     let mem = nas(&h);
-    mem.fail_next("upload_from", "a.txt", Error::kind(ErrorKind::PermissionDenied));
+    let faulty = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        faulty.fail_next("upload_from", part, Error::kind(ErrorKind::PermissionDenied));
+    });
     let (id, hold) = h.core.open_archive(&zip, None).await.unwrap();
     let Started::Transfer(t) = h
         .core

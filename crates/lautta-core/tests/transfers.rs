@@ -1123,6 +1123,111 @@ async fn an_answer_for_all_leaves_questions_it_does_not_fit_open() {
     assert!(!r.remote.exists("a 2"));
 }
 
+fn a_folder_copied_again(r: &Rig) -> Plan {
+    r.remote.add_file("d/a", b"old", 1);
+    r.remote.add_file("d/sub/b", b"old", 1);
+    let mut items = vec![item(LOCAL, "d", REMOTE, "d", Kind::Dir, 0)];
+    items.push(item(LOCAL, "d/a", REMOTE, "d/a", Kind::File, 5));
+    items.push(item(LOCAL, "d/sub", REMOTE, "d/sub", Kind::Dir, 0));
+    for file in ["d/sub/b", "d/sub/new"] {
+        items.push(item(LOCAL, file, REMOTE, file, Kind::File, 5));
+    }
+    for file in ["d/a", "d/sub/b", "d/sub/new"] {
+        r.local.add_file(file, b"new!!", 1);
+    }
+    plan(OperationKind::Copy, REMOTE, items)
+}
+
+async fn a_folder_copied_again_answering(folder: (ConflictChoice, bool), file: ConflictChoice) -> Rig {
+    let r = rig();
+    let p = a_folder_copied_again(&r);
+    let id = begin(&r, p).await;
+    for (seq, choice, for_all) in [(0, folder.0, folder.1), (1, file, true)] {
+        in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+        r.engine.answer(id, seq, choice, for_all).unwrap();
+    }
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    r
+}
+
+#[tokio::test]
+async fn an_answer_for_all_given_for_a_file_still_brings_new_files_into_existing_folders() {
+    for folder_for_all in [false, true] {
+        for file in [
+            ConflictChoice::Skip,
+            ConflictChoice::KeepBoth,
+            ConflictChoice::Replace,
+        ] {
+            let r = a_folder_copied_again_answering((ConflictChoice::Merge, folder_for_all), file).await;
+            let case = format!("{file:?}, folder for all: {folder_for_all}");
+            assert_eq!(
+                r.remote.read_file("d/sub/new").as_deref(),
+                Some(&b"new!!"[..]),
+                "{case}"
+            );
+            assert!(!r.remote.exists("d/sub 2"), "{case}");
+            let replaced = file == ConflictChoice::Replace;
+            let kept: &[u8] = if replaced { b"new!!" } else { b"old" };
+            for old in ["d/a", "d/sub/b"] {
+                assert_eq!(r.remote.read_file(old).as_deref(), Some(kept), "{case} {old}");
+                assert_eq!(
+                    r.remote.exists(&format!("{old} 2")),
+                    file == ConflictChoice::KeepBoth,
+                    "{case} {old}"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_for_all_given_for_a_folder_covers_folders_and_files() {
+    for (choice, second) in [(ConflictChoice::Skip, false), (ConflictChoice::KeepBoth, true)] {
+        let r = rig();
+        let mut items = Vec::new();
+        for dir in ["d", "e"] {
+            let file = format!("{dir}/f");
+            r.local.add_file(&file, b"new!!", 1);
+            r.remote.add_dir(dir);
+            items.push(item(LOCAL, dir, REMOTE, dir, Kind::Dir, 0));
+            items.push(item(LOCAL, &file, REMOTE, &file, Kind::File, 5));
+        }
+        r.local.add_file("g", b"new!!", 1);
+        r.remote.add_file("g", b"old", 1);
+        items.push(item(LOCAL, "g", REMOTE, "g", Kind::File, 5));
+        let id = begin(&r, plan(OperationKind::Copy, REMOTE, items)).await;
+        in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+        r.engine.answer(id, 0, choice, true).unwrap();
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+        for file in ["d/f", "e/f"] {
+            assert!(!r.remote.exists(file), "{choice:?} {file}");
+        }
+        for copy in ["d 2/f", "e 2/f", "g 2"] {
+            assert_eq!(r.remote.exists(copy), second, "{choice:?} {copy}");
+        }
+        assert_eq!(r.remote.read_file("g").unwrap(), b"old");
+    }
+}
+
+#[tokio::test]
+async fn keeping_both_for_all_when_copying_in_place_doubles_the_folder_too() {
+    let r = rig();
+    r.local.add_file("a", b"12345", 1);
+    r.local.add_file("d/f", b"12345", 1);
+    let items = vec![
+        item(LOCAL, "a", LOCAL, "a", Kind::File, 5),
+        item(LOCAL, "d", LOCAL, "d", Kind::Dir, 0),
+        item(LOCAL, "d/f", LOCAL, "d/f", Kind::File, 5),
+    ];
+    let id = begin(&r, plan(OperationKind::Copy, LOCAL, items)).await;
+    in_state(&r.engine, id, TransferState::Waiting(WaitReason::Question)).await;
+    r.engine.answer(id, 0, ConflictChoice::KeepBoth, true).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    for copy in ["a 2", "d 2/f"] {
+        assert_eq!(r.local.read_file(copy).as_deref(), Some(&b"12345"[..]), "{copy}");
+    }
+}
+
 #[tokio::test]
 async fn answering_the_last_question_of_a_paused_transfer_keeps_it_paused() {
     let r = rig();

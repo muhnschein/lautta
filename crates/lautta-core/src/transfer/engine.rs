@@ -11,6 +11,7 @@ use super::{LeftoverKeeper, MoveListener, TransferEvent, Trasher};
 use crate::db::Db;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
+use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::provider::{ProgressSink, Provider, ProviderResolver};
 use crate::room::Room;
@@ -1477,6 +1478,11 @@ impl Inner {
             .get(seq as usize)
             .filter(|i| i.state == ItemState::NeedsAnswer)
             .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "no open question"))?;
+        let about_folders = item
+            .plan
+            .conflict
+            .as_ref()
+            .is_some_and(|c| ConflictType::of(c) == ConflictType::FolderOnFolder);
         let allowed = |i: &TransferItem| {
             i.plan
                 .conflict
@@ -1492,6 +1498,7 @@ impl Inner {
         let mut targets = vec![seq];
         if apply_to_all {
             live.t.options.resolve_all = Some(choice);
+            live.t.options.merge_folders = !about_folders;
             targets = live
                 .t
                 .items
