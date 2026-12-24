@@ -50,6 +50,7 @@ struct State {
     root_at: Vec<u8>,
     deep_etags: bool,
     hides_links: bool,
+    untold_links: bool,
     mounts: Vec<VPath>,
 }
 
@@ -111,6 +112,12 @@ impl MemoryProvider {
 
     pub fn hiding_links(mut self) -> MemoryProvider {
         self.lock().hides_links = true;
+        self.caps.raw.remove(cap::SYMLINKS);
+        self
+    }
+
+    pub fn with_untold_links(mut self) -> MemoryProvider {
+        self.lock().untold_links = true;
         self.caps.raw.remove(cap::SYMLINKS);
         self
     }
@@ -540,6 +547,7 @@ impl Provider for MemoryProvider {
         self.enter("read_link", path)?;
         let st = self.lock();
         match st.nodes.get(&canonical(&st, path, false)) {
+            Some(Node::Link { .. }) if st.untold_links => Err(Error::kind(ErrorKind::Unsupported)),
             Some(Node::Link { target }) => Ok(target.clone()),
             Some(_) => Err(Error::kind(ErrorKind::InvalidArgument)),
             None => Err(Error::kind(ErrorKind::NotFound)),

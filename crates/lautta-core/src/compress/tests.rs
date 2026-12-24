@@ -1023,6 +1023,29 @@ async fn a_loop_back_into_the_folder_the_archive_goes_to_leaves_out_the_archive_
     assert_eq!(stats.skipped, 1);
 }
 
+#[tokio::test]
+async fn links_that_do_not_tell_where_they_lead_go_in_as_what_they_show() {
+    let mem = MemoryProvider::default().with_untold_links();
+    mem.add_file("s/own", b"1", 0);
+    mem.add_file("shared/x", b"22", 0);
+    mem.add_symlink("s/linked", "../shared");
+    mem.add_symlink("s/note", "own");
+    mem.add_symlink("s/up", "../s");
+    let resolver = StaticResolver::default().with("mem", Arc::new(mem));
+    let sink = SharedBuf::default();
+    let opts = CompressOptions::new(ArchiveKind::Zip);
+    let stats = compress(&resolver, &[uri("mem", "s")], sink.clone(), &opts)
+        .await
+        .unwrap();
+    let mut z = zip::ZipArchive::new(io::Cursor::new(sink.bytes())).unwrap();
+    let mut names: Vec<String> = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["s/", "s/linked/", "s/linked/x", "s/note", "s/own"]);
+    assert_eq!((stats.symlinks, stats.skipped), (0, 1));
+}
+
 fn zip_of(metas: &[(EntryMeta, Vec<u8>)]) -> Vec<u8> {
     let sink = SharedBuf::default();
     let mut w: Box<dyn MemberWriter> = Box::new(ZipStream::new(sink.clone(), 6, None));

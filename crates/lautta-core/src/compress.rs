@@ -4,7 +4,9 @@ mod zipstream;
 
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
-use crate::ops::plan::{children, hides_links, listing_print, repeats, FoldersAbove, Print};
+use crate::ops::plan::{
+    children, hides_links, leads_somewhere_untold, listing_print, repeats, FoldersAbove, Print,
+};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
@@ -452,7 +454,11 @@ impl Walker<'_> {
             match item.entry.kind {
                 Kind::Dir => self.add_dir(item, &mut stack, &mut loops).await?,
                 Kind::File => self.add_file(&item).await?,
-                Kind::Symlink => self.add_link(&item).await?,
+                Kind::Symlink => {
+                    if let Some(shown) = self.add_link(item).await? {
+                        stack.push(shown);
+                    }
+                }
                 _ => self.stats.skipped += 1,
             }
         }
@@ -503,18 +509,24 @@ impl Walker<'_> {
         Ok(())
     }
 
-    async fn add_link(&mut self, item: &Item) -> Result<()> {
-        let mut meta = Self::meta(item);
+    async fn add_link(&mut self, mut item: Item) -> Result<Option<Item>> {
+        let link = match item.provider.read_link(&item.path).await {
+            Err(e) if leads_somewhere_untold(&item.entry, &e) => {
+                item.entry = item
+                    .provider
+                    .stat(&item.path, true, Lane::Bulk)
+                    .await
+                    .map_err(|e| e.about(&item.uri()))?;
+                return Ok(Some(item));
+            }
+            link => link.map_err(|e| e.about(&item.uri()))?,
+        };
+        let mut meta = Self::meta(&item);
         meta.size = None;
-        meta.link = Some(
-            item.provider
-                .read_link(&item.path)
-                .await
-                .map_err(|e| e.about(&item.uri()))?,
-        );
+        meta.link = Some(link);
         self.send(Msg::Entry(meta)).await?;
         self.stats.symlinks += 1;
-        Ok(())
+        Ok(None)
     }
 
     async fn add_file(&mut self, item: &Item) -> Result<()> {

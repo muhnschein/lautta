@@ -142,6 +142,10 @@ fn fails_one_entry(e: &Error) -> bool {
     )
 }
 
+pub(crate) fn leads_somewhere_untold(link: &Entry, e: &Error) -> bool {
+    e.kind == ErrorKind::Unsupported && matches!(link.target_kind, Kind::Dir | Kind::File)
+}
+
 async fn link_gone(provider: &dyn Provider, path: &VPath) -> bool {
     matches!(provider.stat(path, false, Lane::Interactive).await, Err(e) if e.kind == ErrorKind::NotFound)
 }
@@ -683,15 +687,16 @@ impl Scan<'_> {
     async fn add_link(&mut self, node: Node, parent: &Uri, frame: Frame) -> Result<Option<(Node, Frame)>> {
         let provider = self.resolver.provider(&node.src.location)?;
         let link = match provider.read_link(&node.src.path).await {
-            Ok(link) => link,
+            Ok(link) => Some(link),
+            Err(e) if leads_somewhere_untold(&node.entry, &e) => None,
             Err(e) if fails_one_entry(&e) => {
                 self.add_failed(&node.src, &node.entry, parent, e)?;
                 return Ok(None);
             }
             Err(e) => return Err(e.about(&node.src)),
         };
-        if self.as_links {
-            self.add_item(&node.src, &node.entry, Kind::Symlink, parent, frame, Some(link))
+        if self.as_links && link.is_some() {
+            self.add_item(&node.src, &node.entry, Kind::Symlink, parent, frame, link)
                 .await?;
             return Ok(None);
         }
@@ -700,18 +705,17 @@ impl Scan<'_> {
             self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::LinkLoop))?;
             return Ok(None);
         }
-        let resolved = if frame.through_link {
-            None
-        } else {
-            resolve_link(&node.real, &link)
-        };
+        let resolved = link
+            .as_ref()
+            .filter(|_| !frame.through_link)
+            .and_then(|link| resolve_link(&node.real, link));
         let chosen = node.src.path == self.root;
         let inside = resolved.as_ref().is_some_and(|r| r.starts_with(&self.root));
         if chosen {
             if let Some(real) = &resolved {
                 self.root = real.clone();
             }
-        } else if !inside && !self.opts.follow_links_outside {
+        } else if link.is_some() && !inside && !self.opts.follow_links_outside {
             self.add_failed(
                 &node.src,
                 &node.entry,
@@ -735,11 +739,12 @@ impl Scan<'_> {
             self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::NotFound))?;
             return Ok(None);
         }
-        let followed_link = link.clone();
+        let followed_link = link.clone().unwrap_or_default();
         let through_link = resolved.is_none();
-        let (real, seen) = match resolved {
-            Some(real) => (real.clone(), Seen::Path(real)),
-            None => (node.real.clone(), Seen::Target(link)),
+        let (real, seen) = match (resolved, link) {
+            (Some(real), _) => (real.clone(), Seen::Path(real)),
+            (None, Some(link)) => (node.real.clone(), Seen::Target(link)),
+            (None, None) => (node.real.clone(), Seen::Path(node.real)),
         };
         let followed = Node {
             src: node.src,
@@ -1261,6 +1266,17 @@ mod tests {
             let p = plan(OperationKind::Delete, &["a", "x"], "", &r).await.unwrap();
             assert_eq!(srcs(&p), items);
         }
+    }
+
+    #[tokio::test]
+    async fn deleting_a_link_that_does_not_tell_where_it_leads_removes_only_the_link() {
+        let src = MemoryProvider::default().with_untold_links();
+        src.add_file("shared/x", b"22", 1);
+        src.add_symlink("s/linked", "../shared");
+        let r = StaticResolver::default().with("m", Arc::new(src));
+        let p = plan(OperationKind::Delete, &["s"], "", &r).await.unwrap();
+        assert_eq!(srcs(&p), ["s/linked", "s"]);
+        assert_eq!(p.items[0].kind, Kind::Symlink);
     }
 
     #[tokio::test]
@@ -2149,6 +2165,50 @@ mod entry_failure_tests {
             ]
         );
         assert_eq!(p.items[3].kind, Kind::Dir);
+    }
+
+    #[tokio::test]
+    async fn links_that_do_not_tell_where_they_lead_are_copied_as_what_they_show() {
+        let src = MemoryProvider::default().with_untold_links();
+        src.add_file("s/own", b"1", 1);
+        src.add_file("shared/x", b"22", 1);
+        src.add_symlink("s/linked", "../shared");
+        src.add_symlink("s/linked too", "../shared");
+        src.add_symlink("s/note", "own");
+        let (_, r) = two(src);
+        let p = copy(&["s"], &r, &PlanOptions::default()).await.unwrap();
+        assert_eq!(
+            rows(&p),
+            vec![
+                ok("d/s"),
+                ok("d/s/linked"),
+                ok("d/s/linked/x"),
+                ok("d/s/linked too"),
+                ok("d/s/linked too/x"),
+                ok("d/s/note"),
+                ok("d/s/own")
+            ]
+        );
+        assert_eq!((p.items[1].kind, p.items[5].kind), (Kind::Dir, Kind::File));
+        assert!(p.items[2].keep_source, "a move leaves what the link leads to");
+    }
+
+    #[tokio::test]
+    async fn a_link_back_up_that_does_not_tell_where_it_leads_is_a_loop() {
+        let src = MemoryProvider::default().with_untold_links();
+        src.add_file("s/a/x", b"1", 1);
+        src.add_symlink("s/a/up", "..");
+        src.add_symlink("s/a/top", "../..");
+        src.add_file("s/b", b"22", 2);
+        src.add_file("other", b"3", 3);
+        for chosen in ["s", "s/a"] {
+            let (_, r) = two(src.clone());
+            let p = copy(&[chosen], &r, &PlanOptions::default()).await.unwrap();
+            let is_loop = Some(Error::kind(ErrorKind::LinkLoop).to_string());
+            let loops = p.items.iter().filter(|i| i.failure == is_loop).count();
+            assert_eq!(loops, 2, "{chosen}: {:?}", rows(&p));
+            assert!(p.items.len() <= 6, "{chosen}: {:?}", rows(&p));
+        }
     }
 
     #[tokio::test]

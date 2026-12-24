@@ -1017,6 +1017,10 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         _ => env.src.remove_file(&plan.src.path).await,
     };
     match removed {
+        Err(e) if e.kind == ErrorKind::DirectoryNotEmpty && plan.kind == Kind::Symlink => Err(Error::new(
+            ErrorKind::Unsupported,
+            "the server cannot delete this link",
+        )),
         Err(e) if e.kind != ErrorKind::NotFound => Err(e),
         _ => Ok(Outcome::Done),
     }
@@ -2480,6 +2484,23 @@ mod tests {
             self.0.lock().unwrap().push(uri.path.display());
             Ok(self.1)
         }
+    }
+
+    #[tokio::test]
+    async fn a_link_the_server_takes_for_a_full_folder_is_not_called_a_folder_that_is_not_empty() {
+        let p = MemoryProvider::default();
+        p.add_dir("d");
+        p.add_symlink("l", "d");
+        let e = env(&p, &p, true, OperationKind::Delete);
+        for (kind, op, name, said) in [
+            (Kind::Symlink, "remove_file", "l", ErrorKind::Unsupported),
+            (Kind::Dir, "remove_dir", "d", ErrorKind::DirectoryNotEmpty),
+        ] {
+            p.fail_next(op, name, Error::kind(ErrorKind::DirectoryNotEmpty));
+            let refused = run_item(&e, &job(item(name, name, kind, 0))).await;
+            assert_eq!(refused.unwrap_err().kind, said);
+        }
+        assert!(p.exists("l"));
     }
 
     #[tokio::test]
