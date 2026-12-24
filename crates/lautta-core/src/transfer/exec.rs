@@ -597,7 +597,6 @@ async fn stream_to(
             claim.follow(end, down),
         )
         .await?;
-    drop(claim);
     let len = file_len(&scratch).await?;
     if total.is_some_and(|t| t != len) {
         return Err(Error::new(
@@ -614,7 +613,7 @@ async fn stream_to(
         lane: Lane::Bulk,
     };
     env.dst
-        .upload_from(OwnedFd::from(scratch), write_path, opts, up)
+        .upload_from(OwnedFd::from(scratch), write_path, opts, claim.follow(end, up))
         .await
 }
 
@@ -1118,7 +1117,6 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Kind::Dir => env.src.remove_dir(&plan.src.path).await,
         _ => env.src.remove_file(&plan.src.path).await,
     };
-    env.room.look_again();
     match removed {
         Err(e) if e.kind == ErrorKind::DirectoryNotEmpty && plan.kind == Kind::Symlink => Err(Error::new(
             ErrorKind::Unsupported,

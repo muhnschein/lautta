@@ -12,7 +12,10 @@ use netvfs_bridge_proto::{
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
+
+const CANCEL_TAKES_AT_MOST: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobOutcome {
@@ -121,6 +124,26 @@ impl Link {
         }
     }
 
+    fn cancel_and_see_it_end(
+        self: &Arc<Self>,
+        id: u32,
+        (mut events, progress): (mpsc::UnboundedReceiver<JobEvent>, ProgressSink),
+    ) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return self.jobs.forget(id);
+        };
+        let link = self.clone();
+        rt.spawn(async move {
+            let ended = async {
+                let _ = link.proxy().cancel(id).await;
+                while !matches!(events.recv().await, None | Some(JobEvent::Finished(_))) {}
+            };
+            let _ = tokio::time::timeout(CANCEL_TAKES_AT_MOST, ended).await;
+            link.jobs.forget(id);
+            drop(progress);
+        });
+    }
+
     async fn start<F>(self: &Arc<Self>, kind: Kind, call: F) -> Result<RequestGuard>
     where
         F: Future<Output = ProxyResult<u32>> + Send + 'static,
@@ -197,8 +220,8 @@ impl Link {
         F: Future<Output = ProxyResult<u32>> + Send + 'static,
     {
         let mut guard = self.start(Kind::Job, start).await?;
-        let mut rx = self.jobs.subscribe(guard.id);
-        while let Some(event) = rx.recv().await {
+        guard.told = Some((self.jobs.subscribe(guard.id), progress.clone()));
+        while let Some(event) = guard.next().await {
             match event {
                 JobEvent::Progress { done, total } => {
                     progress(u64::try_from(done).unwrap_or(0), u64::try_from(total).ok());
@@ -311,6 +334,7 @@ struct RequestGuard {
     kind: Kind,
     id: u32,
     done: bool,
+    told: Option<(mpsc::UnboundedReceiver<JobEvent>, ProgressSink)>,
 }
 
 impl RequestGuard {
@@ -320,7 +344,12 @@ impl RequestGuard {
             kind,
             id,
             done: false,
+            told: None,
         }
+    }
+
+    async fn next(&mut self) -> Option<JobEvent> {
+        self.told.as_mut()?.0.recv().await
     }
 
     fn finish(&mut self) {
@@ -330,9 +359,14 @@ impl RequestGuard {
 
 impl Drop for RequestGuard {
     fn drop(&mut self) {
-        self.link.forget(self.kind, self.id);
-        if !self.done {
-            self.link.cancel_later(self.id);
+        match self.told.take() {
+            Some(told) if !self.done => self.link.cancel_and_see_it_end(self.id, told),
+            _ => {
+                self.link.forget(self.kind, self.id);
+                if !self.done {
+                    self.link.cancel_later(self.id);
+                }
+            }
         }
     }
 }
@@ -366,6 +400,58 @@ mod tests {
             total: 2,
         });
         assert_eq!(link.jobs.len(), 0, "signals of the dropped job are ignored");
+    }
+
+    #[tokio::test]
+    async fn a_job_that_is_dropped_keeps_what_follows_it_until_it_has_ended() {
+        let fake = FakeBridge::new();
+        for told_the_end in [true, false] {
+            let link = Link::new(fake.connect().await.unwrap());
+            let progress: ProgressSink = Arc::new(|_, _| ());
+            let still_there = Arc::downgrade(&progress);
+            let mut job = Box::pin(link.run_job(async { ProxyResult::Ok(9) }, &progress));
+            tokio::select! {
+                biased;
+                _ = &mut job => panic!("the job goes on"),
+                () = crate::wait::eventually("the job to start", || link.jobs.len() == 1) => {}
+            }
+            let asked = fake.calls_of("Cancel").len();
+            drop(job);
+            drop(progress);
+            crate::wait::eventually("the cancel", || fake.calls_of("Cancel").len() > asked).await;
+            assert!(still_there.upgrade().is_some(), "the job may still write");
+            if told_the_end {
+                link.route(Signal::JobFinished {
+                    job: 9,
+                    error: "Canceled".into(),
+                    message: String::new(),
+                    extra: HashMap::new(),
+                });
+            } else {
+                link.close();
+            }
+            let ended = crate::wait::eventually("the job to end", || still_there.upgrade().is_none());
+            let soon = tokio::time::timeout(CANCEL_TAKES_AT_MOST / 2, ended).await;
+            assert!(soon.is_ok(), "it was told that the job has ended");
+            assert_eq!(link.jobs.len(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_that_ended_by_itself_is_not_cancelled() {
+        let fake = FakeBridge::new();
+        let link = Link::new(fake.connect().await.unwrap());
+        link.route(Signal::JobFinished {
+            job: 9,
+            error: String::new(),
+            message: String::new(),
+            extra: HashMap::new(),
+        });
+        let start = async { ProxyResult::Ok(9) };
+        link.run_job(start, &no_progress()).await.unwrap();
+        assert_eq!(link.jobs.len(), 0);
+        let _ = link.proxy().cancel(10).await;
+        assert_eq!(fake.calls_of("Cancel").len(), 1, "only the one just sent");
     }
 
     #[test]

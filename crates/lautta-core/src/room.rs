@@ -37,8 +37,20 @@ struct Claims {
 struct Held {
     lasting: u64,
     borrowed: u64,
-    coming_back: u64,
-    clearing: u32,
+    returns: u64,
+    may_return: u64,
+    running: u32,
+    careful: u32,
+}
+
+impl Held {
+    fn unwritten(&mut self, borrowed: bool) -> &mut u64 {
+        if borrowed {
+            &mut self.borrowed
+        } else {
+            &mut self.lasting
+        }
+    }
 }
 
 impl Claims {
@@ -84,19 +96,40 @@ impl Need {
     }
 }
 
-pub struct Clearing(Arc<Claims>);
+pub struct Share {
+    claims: Arc<Claims>,
+    disk: String,
+    returns: u64,
+    may_return: u64,
+    careful: bool,
+}
 
-impl Drop for Clearing {
+impl Share {
+    fn change(&self, change: impl Fn(&mut u64, u64), count: impl Fn(&mut u32, u32)) {
+        self.claims.change(&self.disk, |held| {
+            change(&mut held.returns, self.returns);
+            change(&mut held.may_return, self.may_return);
+            count(&mut held.running, 1);
+            count(&mut held.careful, u32::from(self.careful));
+        });
+    }
+
+    fn taken(self) -> Share {
+        self.change(|sum, mine| *sum += mine, |sum, mine| *sum += mine);
+        self
+    }
+}
+
+impl Drop for Share {
     fn drop(&mut self) {
-        self.0.change(PHONE, |held| held.clearing -= 1);
-        self.0.ended.notify_waiters();
+        self.change(|sum, mine| *sum -= mine, |sum, mine| *sum -= mine);
+        self.claims.ended.notify_waiters();
     }
 }
 
 pub struct Claim {
-    claims: Arc<Claims>,
-    disk: String,
-    need: Need,
+    share: Share,
+    borrowed: bool,
     left: Mutex<u64>,
 }
 
@@ -105,24 +138,17 @@ impl Claim {
         let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         if bytes < *left {
             let written = *left - bytes;
-            self.claims.change(&self.disk, |held| {
-                if self.need.borrowed {
-                    held.borrowed -= written;
-                    held.coming_back += written;
-                } else {
-                    held.lasting -= written;
-                }
+            self.share.claims.change(&self.share.disk, |held| {
+                *held.unwritten(self.borrowed) -= written;
             });
             *left = bytes;
         }
     }
 
     pub fn follow(self: &Arc<Self>, end: u64, progress: ProgressSink) -> ProgressSink {
-        let claim = Arc::downgrade(self);
+        let claim = self.clone();
         Arc::new(move |done, total| {
-            if let Some(claim) = claim.upgrade() {
-                claim.shrink_to(end.saturating_sub(done));
-            }
+            claim.shrink_to(end.saturating_sub(done));
             progress(done, total);
         })
     }
@@ -131,11 +157,6 @@ impl Claim {
 impl Drop for Claim {
     fn drop(&mut self) {
         self.shrink_to(0);
-        if self.need.borrowed {
-            self.claims
-                .change(&self.disk, |held| held.coming_back -= self.need.bytes);
-        }
-        self.claims.ended.notify_waiters();
     }
 }
 
@@ -182,9 +203,34 @@ impl Room {
         self.claims.ended.notify_waiters();
     }
 
-    pub fn clearing(&self) -> Clearing {
-        self.claims.change(PHONE, |held| held.clearing += 1);
-        Clearing(self.claims.clone())
+    pub fn running(&self, may_return: u64, careful: bool) -> Share {
+        self.share(PHONE, 0, may_return, careful)
+    }
+
+    pub fn clearing(&self, bytes: u64) -> Share {
+        self.share(PHONE, bytes, 0, false)
+    }
+
+    fn share(&self, disk: &str, returns: u64, may_return: u64, careful: bool) -> Share {
+        let share = Share {
+            claims: self.claims.clone(),
+            disk: disk.to_owned(),
+            returns,
+            may_return,
+            careful,
+        };
+        share.taken()
+    }
+
+    pub async fn undisturbed(&self) {
+        loop {
+            let mut ended = pin!(self.claims.ended.notified());
+            ended.as_mut().enable();
+            if self.claims.on(PHONE).returns == 0 {
+                return;
+            }
+            ended.await;
+        }
     }
 
     pub fn space(&self, fd: BorrowedFd<'_>) -> Result<(u64, u64)> {
@@ -199,8 +245,11 @@ impl Room {
         loop {
             let mut ended = pin!(self.claims.ended.notified());
             ended.as_mut().enable();
-            if let Some(claim) = self.try_claim(disk, need, &space).await? {
-                return Ok(claim);
+            let patient = need.borrowed && self.claims.on(disk).running > 0;
+            match self.try_claim(disk, need, &space).await {
+                Ok(Some(claim)) => return Ok(claim),
+                Err(e) if !(patient && e.kind == ErrorKind::NoSpace) => return Err(e),
+                _ => {}
             }
             ended.await;
         }
@@ -216,40 +265,44 @@ impl Room {
         S: Future<Output = Result<(u64, u64)>>,
     {
         let _turn = self.claims.turn.lock().await;
+        let held = self.claims.on(disk);
         let space = space().await?;
-        match self.fit(disk, space, need) {
+        match self.fit(held, space, need) {
             Fit::Now => {}
             Fit::Later => return Ok(None),
             Fit::Never => return self.check(space.0, space.1, need.bytes).map(|()| None),
         }
+        let (returns, may_return) = if need.borrowed {
+            (need.bytes, 0)
+        } else {
+            (0, need.bytes)
+        };
+        let share = self.share(disk, returns, may_return, false);
         self.claims.change(disk, |held| {
-            if need.borrowed {
-                held.borrowed += need.bytes;
-            } else {
-                held.lasting += need.bytes;
-            }
+            *held.unwritten(need.borrowed) += need.bytes;
         });
         Ok(Some(Arc::new(Claim {
-            claims: self.claims.clone(),
-            disk: disk.to_owned(),
-            need,
+            share,
+            borrowed: need.borrowed,
             left: Mutex::new(need.bytes),
         })))
     }
 
     pub fn may_fit(&self, disk: &str, fd: BorrowedFd<'_>, need: Need) -> Result<bool> {
-        Ok(self.fit(disk, self.space(fd)?, need) != Fit::Never)
+        let held = self.claims.on(disk);
+        Ok(self.fit(held, self.space(fd)?, need) != Fit::Never)
     }
 
-    fn fit(&self, disk: &str, (free, total): (u64, u64), need: Need) -> Fit {
-        let held = self.claims.on(disk);
-        let once_back = free.saturating_add(held.coming_back);
-        if !self.fits((once_back, total), need.bytes) {
-            return if held.clearing > 0 { Fit::Later } else { Fit::Never };
+    fn fit(&self, held: Held, (free, total): (u64, u64), need: Need) -> Fit {
+        let may_return = if need.borrowed { held.may_return } else { 0 };
+        let at_most = free.saturating_add(held.returns).saturating_add(may_return);
+        if !self.fits((at_most, total), need.bytes) {
+            return Fit::Never;
         }
         let beside_borrowed = need.bytes.saturating_add(held.borrowed);
         let beside_all = beside_borrowed.saturating_add(held.lasting);
-        let fits = if need.borrowed {
+        let may_use_the_reserve = need.borrowed && held.careful == 0;
+        let fits = if may_use_the_reserve {
             self.fits((free, total), beside_borrowed) && free >= beside_all
         } else {
             self.fits((free, total), beside_all)
@@ -582,7 +635,8 @@ mod tests {
         progress(0, None);
         assert_eq!(room.claims.on("a").lasting, 59, "never grows back");
         drop(first);
-        progress(80, None);
+        assert_eq!(room.claims.on("a").lasting, 59, "its writer is still there");
+        drop(progress);
         assert_eq!(room.claims.on("a").lasting, 0);
     }
 
@@ -611,6 +665,8 @@ mod tests {
         let _second = second.await.unwrap();
         let held = Held {
             lasting: 100,
+            may_return: 100,
+            running: 1,
             ..Held::default()
         };
         assert_eq!(room.claims.on("a"), held);
@@ -623,29 +679,30 @@ mod tests {
     #[tokio::test]
     async fn a_borrowed_claim_may_use_the_reserve_beside_a_lasting_one_but_never_more_than_is_free() {
         let room = fixed(0, 10_000);
-        let fit = |free, bytes| room.fit(PHONE, (free, 10_000), borrowed(bytes));
+        let fit = |free, bytes| room.fit(room.claims.on(PHONE), (free, 10_000), borrowed(bytes));
         assert_eq!([fit(200, 100), fit(200, 101)], [Fit::Now, Fit::Never]);
         let _download = room.claim(PHONE, Need::lasting(150), || space(250)).await;
         assert_eq!(
-            [fit(250, 100), fit(250, 101), fit(250, 150), fit(250, 151)],
+            [fit(250, 100), fit(250, 101), fit(250, 300), fit(250, 301)],
             [Fit::Now, Fit::Later, Fit::Later, Fit::Never]
         );
-        let lasting = room.fit(PHONE, (300, 10_000), Need::lasting(51));
+        let lasting = room.fit(room.claims.on(PHONE), (300, 10_000), Need::lasting(51));
         assert_eq!(lasting, Fit::Later, "what stays leaves the reserve alone");
     }
 
     #[tokio::test]
-    async fn beside_borrowed_claims_the_reserve_stays_and_only_what_they_wrote_comes_back() {
+    async fn beside_borrowed_claims_the_reserve_stays_and_no_more_than_they_took_comes_back() {
         let room = fixed(0, 10_000);
-        let fit = |free, bytes| room.fit(PHONE, (free, 10_000), borrowed(bytes));
+        let fit = |free, bytes| room.fit(room.claims.on(PHONE), (free, 10_000), borrowed(bytes));
         let first = room.claim(PHONE, borrowed(100), || space(250)).await.unwrap();
         assert_eq!(
-            [fit(250, 50), fit(250, 51), fit(250, 150), fit(250, 151)],
+            [fit(250, 50), fit(250, 51), fit(250, 250), fit(250, 251)],
             [Fit::Now, Fit::Later, Fit::Later, Fit::Never]
         );
+        assert_eq!(fit(150, 50), Fit::Later, "100 are written but not told yet");
         first.follow(100, crate::provider::no_progress())(60, None);
         assert_eq!(
-            [fit(190, 50), fit(190, 51), fit(190, 150), fit(190, 151)],
+            [fit(190, 50), fit(190, 51), fit(190, 190), fit(190, 191)],
             [Fit::Now, Fit::Later, Fit::Later, Fit::Never]
         );
         drop(first);
@@ -657,7 +714,7 @@ mod tests {
         let room = fixed(0, 10_000);
         let free = AtomicU64::new(100);
         let left = || space(free.load(Ordering::SeqCst));
-        let clearing = room.clearing();
+        let clearing = room.clearing(50);
         let mut waiting = pin!(room.claim(PHONE, borrowed(50), left));
         assert!(waits(waiting.as_mut()).await);
         free.store(150, Ordering::SeqCst);
@@ -680,6 +737,63 @@ mod tests {
         assert!(waits(waiting.as_mut()).await, "nobody told it");
         room.look_again();
         waiting.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_borrowed_claim_gives_up_only_once_nothing_is_running() {
+        let room = fixed(0, 10_000);
+        let looks = AtomicU64::new(0);
+        let full = || {
+            looks.fetch_add(1, Ordering::SeqCst);
+            space(100)
+        };
+        let (upload, copy) = (room.running(0, false), room.running(0, false));
+        let lasting = room.claim(PHONE, Need::lasting(1), full).await;
+        assert_eq!(lasting.err().map(|e| e.kind), Some(ErrorKind::NoSpace));
+        assert!(room.try_claim(PHONE, borrowed(1), full).await.is_err());
+        let mut waiting = pin!(room.claim(PHONE, borrowed(1), full));
+        assert!(waits(waiting.as_mut()).await);
+        drop(upload);
+        assert!(waits(waiting.as_mut()).await);
+        assert_eq!(looks.load(Ordering::SeqCst), 4, "looks again when one ends");
+        drop(copy);
+        assert_eq!(waiting.await.err().map(|e| e.kind), Some(ErrorKind::NoSpace));
+    }
+
+    #[tokio::test]
+    async fn what_checks_the_reserve_keeps_a_borrowed_claim_out_of_it() {
+        let room = fixed(0, 10_000);
+        let _download = room.claim(PHONE, Need::lasting(150), || space(250)).await;
+        let fit = |free| room.fit(room.claims.on(PHONE), (free, 10_000), borrowed(100));
+        let unpacking = room.running(0, true);
+        assert_eq!([fit(349), fit(350)], [Fit::Later, Fit::Now]);
+        drop(unpacking);
+        assert_eq!([fit(249), fit(250)], [Fit::Later, Fit::Now]);
+    }
+
+    #[tokio::test]
+    async fn packing_waits_until_borrowed_space_is_back() {
+        let room = fixed(0, 10_000);
+        let _download = room.claim(PHONE, Need::lasting(150), || space(250)).await;
+        room.undisturbed().await;
+        let trashing = room.claim(PHONE, borrowed(100), || space(250)).await.unwrap();
+        let mut packing = pin!(room.undisturbed());
+        assert!(waits(packing.as_mut()).await);
+        drop(trashing);
+        packing.await;
+    }
+
+    #[tokio::test]
+    async fn what_a_claim_writes_while_the_space_is_measured_is_not_missed() {
+        let room = fixed(0, 10_000);
+        let first = room.claim(PHONE, Need::lasting(50), || space(200)).await.unwrap();
+        let progress = first.follow(50, crate::provider::no_progress());
+        let measured = || {
+            progress(50, None);
+            space(200)
+        };
+        let second = room.try_claim(PHONE, Need::lasting(51), measured).await;
+        assert!(second.unwrap().is_none(), "the 50 were not written when measured");
     }
 
     #[test]
