@@ -203,6 +203,7 @@ Item {
 
     function showIndex(index) {
         var f = flickable
+        listPlace.keepTop = false
         var row = gridMode ? GridRows.rowOf(index, grid.columns) : index
         f.positionViewAtIndex(row, ListView.Contain)
         var covered = f.indexAt(f.width / 2, f.contentY + f.height - coveredHeight)
