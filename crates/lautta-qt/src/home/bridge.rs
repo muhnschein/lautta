@@ -5,6 +5,7 @@ use crate::runtime::queued_callback;
 use crate::runtime::{core, handle, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
+use lautta_core::sys::program_replaced;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit, QVariant, QVariantList};
@@ -21,6 +22,10 @@ pub fn status_name(s: BridgeStatus) -> &'static str {
         BridgeStatus::Reconnecting => "reconnecting",
         BridgeStatus::Unavailable => "unavailable",
     }
+}
+
+fn is_outdated(status: BridgeStatus, replaced: bool) -> bool {
+    replaced && matches!(status, BridgeStatus::Reconnecting | BridgeStatus::Unavailable)
 }
 
 const DEFAULT_PROVIDER: &str = "sftp";
@@ -58,6 +63,7 @@ pub struct Bridge {
     statusChanged: qt_signal!(),
     version: qt_property!(QString; NOTIFY statusChanged),
     ready: qt_property!(bool; NOTIFY statusChanged),
+    outdated: qt_property!(bool; NOTIFY statusChanged),
     storageSettings: qt_property!(bool; NOTIFY statusChanged),
     busyDrives: qt_property!(QVariantList; NOTIFY statusChanged),
 
@@ -102,6 +108,7 @@ impl Bridge {
         };
         self.status = QString::from(status_name(status));
         self.ready = status == BridgeStatus::Ready;
+        self.outdated = is_outdated(status, program_replaced());
         self.version = QString::from(version.as_str());
         self.storageSettings = storage;
         self.statusChanged();
@@ -284,6 +291,22 @@ mod tests {
         assert_eq!(status_name(BridgeStatus::Reconnecting), "reconnecting");
         assert_eq!(status_name(BridgeStatus::Unavailable), "unavailable");
         assert_eq!(status_name(BridgeStatus::Connecting), "connecting");
+    }
+
+    #[test]
+    fn an_updated_lautta_is_outdated_only_while_the_bridge_refuses_it() {
+        own_process!();
+        for status in [BridgeStatus::Reconnecting, BridgeStatus::Unavailable] {
+            assert!(is_outdated(status, true));
+            assert!(!is_outdated(status, false));
+        }
+        for status in [
+            BridgeStatus::Ready,
+            BridgeStatus::Absent,
+            BridgeStatus::ConsentUnknown,
+        ] {
+            assert!(!is_outdated(status, true));
+        }
     }
 
     #[test]

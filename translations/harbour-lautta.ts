@@ -2911,5 +2911,9 @@
         <source>The versions are copied for your report.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

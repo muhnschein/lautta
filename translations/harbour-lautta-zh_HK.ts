@@ -2805,5 +2805,9 @@
         <source>The versions are copied for your report.</source>
         <translation>版本資料會被複製，供你報告時使用。</translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta 已更新。請關閉後重新開啟。</translation>
+    </message>
 </context>
 </TS>

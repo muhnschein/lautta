@@ -2866,5 +2866,9 @@
         <source>The versions are copied for your report.</source>
         <translation>আপনার রিপোর্টের জন্য সংস্করণগুলো কপি করা হয়।</translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta আপডেট হয়েছে। এটি বন্ধ করে আবার খুলুন।</translation>
+    </message>
 </context>
 </TS>

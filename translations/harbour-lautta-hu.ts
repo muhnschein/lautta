@@ -2805,5 +2805,9 @@
         <source>The versions are copied for your report.</source>
         <translation>A verziók a bejelentésedhez kimásolódnak.</translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>A Lautta frissült. Zárd be, és nyisd meg újra.</translation>
+    </message>
 </context>
 </TS>

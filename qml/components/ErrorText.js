@@ -105,6 +105,9 @@ function message(kind, context) {
     case "BridgeUnavailable":
         //% "Network locations are unavailable right now."
         return qsTrId("lautta-err-bridge-gone")
+    case "AppUpdated":
+        //% "Lautta was updated. Close it and open it again."
+        return qsTrId("lautta-err-app-updated")
     case "LocationGone":
         return _pick(loc,
                      //% "%1 is no longer connected."

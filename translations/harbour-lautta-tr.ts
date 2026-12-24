@@ -2805,5 +2805,9 @@
         <source>The versions are copied for your report.</source>
         <translation>Sürümler bildirimin için kopyalanır.</translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta güncellendi. Kapatıp yeniden aç.</translation>
+    </message>
 </context>
 </TS>

@@ -2805,5 +2805,9 @@
         <source>The versions are copied for your report.</source>
         <translation>Các phiên bản được sao chép cho báo cáo của bạn.</translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta đã được cập nhật. Hãy đóng rồi mở lại.</translation>
+    </message>
 </context>
 </TS>

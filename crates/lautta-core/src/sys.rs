@@ -9,6 +9,7 @@ use rustix::io::Errno;
 use std::fs::File;
 use std::io;
 use std::os::fd::BorrowedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -248,6 +249,14 @@ pub fn effective_ids() -> (u32, u32) {
     )
 }
 
+pub fn program_replaced() -> bool {
+    names_a_deleted_file(Path::new("/proc/self/exe"))
+}
+
+fn names_a_deleted_file(link: &Path) -> bool {
+    std::fs::read_link(link).is_ok_and(|file| file.as_os_str().as_bytes().ends_with(b" (deleted)"))
+}
+
 pub fn cap_malloc_arenas(arenas: i32) -> io::Result<()> {
     let ok = unsafe { libc::mallopt(libc::M_ARENA_MAX, arenas) };
     if ok == 1 {
@@ -270,11 +279,22 @@ pub fn readable_fd(fd: std::os::fd::OwnedFd) -> io::Result<tokio::io::unix::Asyn
 mod tests {
     use super::*;
     use std::io::{Read, Seek, SeekFrom, Write};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
 
     fn tmp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn a_program_whose_file_was_replaced_is_told_by_its_link() {
+        let d = tmp();
+        for (target, replaced) in [("/usr/bin/app", false), ("/usr/bin/app (deleted)", true)] {
+            let link = d.path().join(replaced.to_string());
+            std::os::unix::fs::symlink(target, &link).unwrap();
+            assert_eq!(names_a_deleted_file(&link), replaced, "{target}");
+        }
+        assert!(!names_a_deleted_file(&d.path().join("missing")));
+        assert!(!program_replaced());
     }
 
     #[test]

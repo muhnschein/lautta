@@ -39,6 +39,10 @@ ApplicationWindow {
         return name ? qsTrId("lautta-dir-err-unreachable-hint").arg(name) : qsTrId("lautta-dir-err-unreachable-hint-unnamed")
     }
 
+    function actions(view) {
+        return view.placeholderButtons("error", "BridgeUnavailable").map(function (b) { return b.action }).join(" ")
+    }
+
     Component.onCompleted: {
         var server = viewAt("lautta://nv-nas/docs/")
         if (server) {
@@ -50,6 +54,14 @@ ApplicationWindow {
             hint = server.placeholderHint("error", "LocationGone")
             var gone = name ? qsTrId("lautta-err-location-gone").arg(name) : qsTrId("lautta-err-location-gone-unnamed")
             expect(hint === gone, "removed server keeps its own line: " + hint)
+            hint = server.placeholderHint("error", "BridgeUnavailable")
+            expect(hint === qsTrId("lautta-err-bridge-gone"), "a stopped network service says so: " + hint)
+            expect(actions(server) === "retry details", "and offers to try again: " + actions(server))
+            Bridge.outdated = true
+            hint = server.placeholderHint("error", "BridgeUnavailable")
+            expect(hint === qsTrId("lautta-err-app-updated"), "an updated Lautta asks to be opened again: " + hint)
+            expect(actions(server) === "details", "with no way to try again: " + actions(server))
+            Bridge.outdated = false
         }
         var local = viewAt("lautta://user-documents/")
         if (local) {

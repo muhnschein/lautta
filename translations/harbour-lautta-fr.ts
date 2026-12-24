@@ -2866,5 +2866,9 @@
         <source>The versions are copied for your report.</source>
         <translation>Les versions sont copiées pour votre signalement.</translation>
     </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta a été mis à jour. Fermez-le et ouvrez-le de nouveau.</translation>
+    </message>
 </context>
 </TS>
