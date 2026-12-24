@@ -20,6 +20,8 @@ pub enum Decision {
     Ask(Conflict),
 }
 
+const SAME_DATE_WITHIN_MS: i64 = 2000;
+
 fn is_real_dir(e: &Entry) -> bool {
     e.kind == Kind::Dir
 }
@@ -116,7 +118,7 @@ pub fn decide(
         Some(c) if add_only && both_files && replaces(c) => Decision::Ask(conflict),
         Some(ConflictChoice::Replace) if both_files => replace,
         Some(ConflictChoice::ReplaceIfNewer) if both_files => match (plan.mtime_ms, conflict.dst_mtime_ms) {
-            (Some(s), Some(d)) if s > d => replace,
+            (Some(s), Some(d)) if s.saturating_sub(d) >= SAME_DATE_WITHIN_MS => replace,
             _ => Decision::Skip,
         },
         Some(ConflictChoice::Resume) if conflict.resumable => Decision::Proceed(WriteMode {
@@ -351,7 +353,10 @@ mod tests {
     fn replace_if_newer_compares_mtimes() {
         let newer = |dst_mtime: i64| {
             decide(
-                &resolved(file(1), ConflictChoice::ReplaceIfNewer),
+                &PlanItem {
+                    mtime_ms: Some(10_000),
+                    ..resolved(file(1), ConflictChoice::ReplaceIfNewer)
+                },
                 Some(&dst_entry(Kind::File, 1, dst_mtime)),
                 false,
                 None,
@@ -359,9 +364,10 @@ mod tests {
                 false,
             )
         };
-        assert_eq!(newer(999), proceed(true, false, false));
-        assert_eq!(newer(1000), Decision::Skip);
-        assert_eq!(newer(2000), Decision::Skip);
+        assert_eq!(newer(8000), proceed(true, false, false));
+        assert_eq!(newer(8001), Decision::Skip, "a card keeps steps of two seconds");
+        assert_eq!(newer(10_000), Decision::Skip);
+        assert_eq!(newer(20_000), Decision::Skip);
         let mut unknown = dst_entry(Kind::File, 1, 0);
         unknown.modified = None;
         let p = resolved(file(1), ConflictChoice::ReplaceIfNewer);

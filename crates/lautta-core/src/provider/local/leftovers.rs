@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::trash::remove_tree;
 use std::collections::HashSet;
 use std::fs::DirEntry;
 use std::os::unix::ffi::OsStrExt;
@@ -9,12 +10,14 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 const COPY_PREFIX: &[u8] = b".lautta-copy-";
 const CASE_PREFIX: &[u8] = b".lautta-case-";
+const RESTORE_PREFIX: &[u8] = b".lautta-restore-";
 const OLD_PREFIX: &[u8] = b".lautta-tmp-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Leftover {
     Copy,
     Case,
+    Restore,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +56,7 @@ pub(super) fn sibling(path: &Path, kind: Leftover) -> PathBuf {
     let prefix = match kind {
         Leftover::Copy => COPY_PREFIX,
         Leftover::Case => CASE_PREFIX,
+        Leftover::Restore => RESTORE_PREFIX,
     };
     let run = this_run().unwrap_or(Run {
         pid: std::process::id(),
@@ -111,6 +115,7 @@ fn settle(
     match found {
         Found::Ours(_, of) if of == run || runs(of) => Ok(()),
         Found::Ours(Leftover::Copy, _) if plain => std::fs::remove_file(entry.path()), // NOSONAR
+        Found::Ours(Leftover::Restore, _) => remove_tree(&entry.path()).map_err(std::io::Error::other),
         Found::Ours(Leftover::Case, _) if kind.is_dir() => restore(&entry.path(), dir),
         Found::Old(pid) if plain && !case_insensitive && !runs_old(pid, own) => {
             std::fs::remove_file(entry.path()) // NOSONAR
@@ -128,9 +133,13 @@ fn parse(name: &[u8]) -> Option<Found> {
             .flatten()
             .map(Found::Old);
     }
-    let (kind, rest) = [(Leftover::Copy, COPY_PREFIX), (Leftover::Case, CASE_PREFIX)]
-        .into_iter()
-        .find_map(|(kind, prefix)| name.strip_prefix(prefix).map(|rest| (kind, rest)))?;
+    let (kind, rest) = [
+        (Leftover::Copy, COPY_PREFIX),
+        (Leftover::Case, CASE_PREFIX),
+        (Leftover::Restore, RESTORE_PREFIX),
+    ]
+    .into_iter()
+    .find_map(|(kind, prefix)| name.strip_prefix(prefix).map(|rest| (kind, rest)))?;
     let parts: Vec<&str> = std::str::from_utf8(rest).ok()?.split('-').collect();
     let [pid, start, n] = parts.as_slice() else {
         return None;
@@ -466,6 +475,29 @@ mod tests {
             .map(|d| d.join("sleep"))
             .find(|p| p.is_file())
             .unwrap()
+    }
+
+    #[test]
+    fn half_restored_files_and_folders_of_runs_that_are_gone_are_swept() {
+        let d = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::write(elsewhere.path().join("mine.txt"), b"x").unwrap();
+        let gone = Run { pid: GONE, start: 5 };
+        let folder = d.path().join(name_of("restore", gone, 0));
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        std::fs::write(folder.join("sub/a"), b"half").unwrap();
+        std::fs::write(d.path().join(name_of("restore", gone, 1)), b"half").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), d.path().join(name_of("restore", gone, 2))).unwrap();
+        let mine = sibling(&d.path().join("a.txt"), Leftover::Restore);
+        std::fs::create_dir(&mine).unwrap();
+        sweep(d.path(), true, me(), &own_name());
+        assert_eq!(
+            left(d.path()),
+            [mine.file_name().unwrap().to_str().unwrap()],
+            "a restore of this run is left alone"
+        );
+        assert!(elsewhere.path().join("mine.txt").exists());
+        assert!(is_leftover_name(mine.file_name().unwrap().as_bytes()));
     }
 
     #[test]

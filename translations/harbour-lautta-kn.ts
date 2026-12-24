@@ -396,12 +396,12 @@
         <translation>ಐಟಂ ಬೇರೆಡೆ ತೆರೆದಿದೆ.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 ಗೆ ಸಂಪರ್ಕ ಕಡಿದುಹೋಗಿದೆ. ಮರುಪ್ರಯತ್ನಿಸಲಾಗುತ್ತಿದೆ…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 ಗೆ ಸಂಪರ್ಕ ಕಡಿದುಹೋಗಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>ಸಂಪರ್ಕ ಕಡಿದುಹೋಗಿದೆ. ಮರುಪ್ರಯತ್ನಿಸಲಾಗುತ್ತಿದೆ…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>ಸಂಪರ್ಕ ಕಡಿದುಹೋಗಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>ಮುಂದಿನ ಸಂಘರ್ಷಗಳು</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>ಉಳಿದ %n ಸಂಘರ್ಷಕ್ಕೂ ಇದನ್ನೇ ಮಾಡಿ</numerusform>
-            <numerusform>ಉಳಿದ %n ಸಂಘರ್ಷಗಳಿಗೂ ಇದನ್ನೇ ಮಾಡಿ</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>&quot;%1&quot; ಅನ್ನು %2 ನಿಂದ ಅಳಿಸಲಾಗುತ್ತದೆ. ಇದನ್ನು ಹಿಂಪಡೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ.</translation>
@@ -2232,8 +2225,8 @@
         <translation>ಚೆಕ್‌ಸಮ್‌ಗಳೊಂದಿಗೆ ಪರಿಶೀಲಿಸಿ</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>ಸರಿಸುವಾಗ ಯಾವಾಗಲೂ ಆನ್</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>ಫೋನ್ ಮತ್ತು SD ಕಾರ್ಡ್ ನಡುವೆ ಮಾತ್ರ, ಅಲ್ಲಿ ಸರಿಸುವಾಗ ಯಾವಾಗಲೂ ಆನ್. ಸರ್ವರ್‌ಗಳಲ್ಲಿನ ಫೈಲ್‌ಗಳನ್ನು ಗಾತ್ರದಿಂದ ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2865,6 +2858,29 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>ನಿಮ್ಮ ವರದಿಗಾಗಿ ಆವೃತ್ತಿಗಳನ್ನು ನಕಲಿಸಲಾಗುತ್ತದೆ.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n ಐಟಂ ಅನ್ನು ಅನುಪಯುಕ್ತಕ್ಕೆ ಸರಿಸಲು ಸಾಕಷ್ಟು ಜಾಗವಿಲ್ಲ.</numerusform>
+            <numerusform>%n ಐಟಂಗಳನ್ನು ಅನುಪಯುಕ್ತಕ್ಕೆ ಸರಿಸಲು ಸಾಕಷ್ಟು ಜಾಗವಿಲ್ಲ.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>ಎರಡರ ದಿನಾಂಕವೂ ಒಂದೇ</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>ಪಾಸ್‌ವರ್ಡ್ ಇದ್ದರೆ ಕೆಲವು ಫೋನ್ ಮತ್ತು ಕಂಪ್ಯೂಟರ್‌ಗಳಿಗೆ ಆ್ಯಪ್ ಬೇಕು</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>ಮುಂದಿನ ಎಲ್ಲಾ ಸಂಘರ್ಷಗಳಿಗೂ ಇದನ್ನೇ ಮಾಡಿ</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ</translation>
     </message>
     <message id="lautta-err-app-updated">
         <source>Lautta was updated. Close it and open it again.</source>

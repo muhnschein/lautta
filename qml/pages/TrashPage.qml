@@ -7,6 +7,7 @@ import "../components"
 import "../components/directory"
 import "../components/directory/GridRows.js" as GridRows
 import "../components/operations"
+import "../components/transfers"
 import "../components/ErrorText.js" as ErrorText
 
 Page {
@@ -90,6 +91,11 @@ Page {
             notice.text = qsTrId("lautta-trash-restored")
             notice.show()
         }
+    }
+
+    Connections {
+        target: Transfers
+        onFinished: trash.reload()
     }
 
     DelegateModel {
@@ -177,6 +183,7 @@ Page {
                 left: parent.left
                 right: parent.right
                 bottom: parent.bottom
+                bottomMargin: activityBar.space
             }
             clip: true
 
@@ -216,6 +223,10 @@ Page {
 
             VerticalScrollDecorator { }
         }
+    }
+
+    ActivityBar {
+        id: activityBar
     }
 
     Component {

@@ -396,12 +396,12 @@
         <translation>आइटम कहीं और खुला है।</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 से कनेक्शन टूट गया। फिर से कोशिश की जा रही है…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 से कनेक्शन टूट गया। फिर कोशिश करें।</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>कनेक्शन टूट गया। फिर से कोशिश की जा रही है…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>कनेक्शन टूट गया। फिर कोशिश करें।</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>आगे के टकराव</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>बचे हुए %n टकराव के लिए यही करें</numerusform>
-            <numerusform>बचे हुए %n टकरावों के लिए यही करें</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>&quot;%1&quot; को %2 से हटा दिया जाएगा। इसे पूर्ववत नहीं किया जा सकता।</translation>
@@ -2232,8 +2225,8 @@
         <translation>चेकसम से सत्यापित करें</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>ले जाने पर हमेशा चालू</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>सिर्फ़ फ़ोन और SD कार्ड के बीच, वहाँ ले जाने पर हमेशा चालू। सर्वर की फ़ाइलें आकार से जाँची जाती हैं।</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2865,6 +2858,29 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>आपकी रिपोर्ट के लिए संस्करण कॉपी किए जाते हैं।</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n आइटम को ट्रैश में ले जाने के लिए पर्याप्त जगह नहीं है।</numerusform>
+            <numerusform>%n आइटम को ट्रैश में ले जाने के लिए पर्याप्त जगह नहीं है।</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>दोनों की तारीख एक ही है</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>पासवर्ड होने पर कुछ फ़ोन और कंप्यूटर में ऐप चाहिए</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>आगे के सभी टकरावों के लिए यही करें</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>तैयारी हो रही है</translation>
     </message>
     <message id="lautta-err-app-updated">
         <source>Lautta was updated. Close it and open it again.</source>

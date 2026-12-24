@@ -329,12 +329,15 @@ Item {
         var action = function () {
             Operations.remove(JSON.stringify(uris))
             refreshTimer.restart()
-            if (view.selecting)
-                view.endSelection()
         }
+        var chosen = view.selecting && !listItem
         if (Operations.deletesPermanently(JSON.stringify(uris))) {
             var dialog = pageStack.push(Qt.resolvedUrl("../../dialogs/DeleteDialog.qml"), { "uris": uris })
-            dialog.accepted.connect(action)
+            dialog.accepted.connect(function () {
+                action()
+                if (chosen)
+                    view.endSelection()
+            })
             return
         }
         var timeout = App.setting("remorse_seconds") * 1000
@@ -345,6 +348,8 @@ Item {
             settleRemorse()
             //% "Moving %n items to trash"
             remorsePopup.execute(qsTrId("lautta-dir-trashing-many", uris.length), action, timeout)
+            if (chosen)
+                view.endSelection()
         }
     }
 

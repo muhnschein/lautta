@@ -404,12 +404,12 @@
         <translation>Položka je otevřená jinde.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Spojení s %1 bylo ztraceno. Zkouší se znovu…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Spojení s %1 bylo ztraceno. Zkus to znovu.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Spojení bylo ztraceno. Zkouší se znovu…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Spojení bylo ztraceno. Zkus to znovu.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1436,6 @@
         <source>Further conflicts</source>
         <translation>Další konflikty</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Použít pro zbývající %n konflikt</numerusform>
-            <numerusform>Použít pro zbývající %n konflikty</numerusform>
-            <numerusform>Použít pro zbývajících %n konfliktů</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Položka „%1“ bude smazána z %2. Tuto akci nelze vrátit zpět.</translation>
@@ -2283,8 +2275,8 @@
         <translation>Ověřovat kontrolními součty</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>U přesunů vždy zapnuto</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Jen mezi telefonem a SD kartou, tam je u přesunů vždy zapnuto. Soubory na serverech se kontrolují podle velikosti.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2926,6 +2918,30 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Verze se zkopírují pro tvé hlášení.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Není dost místa pro přesun %n položky do koše.</numerusform>
+            <numerusform>Není dost místa pro přesun %n položek do koše.</numerusform>
+            <numerusform>Není dost místa pro přesun %n položek do koše.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Obě mají stejné datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>S heslem potřebují některé telefony a počítače aplikaci</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Použít pro všechny další konflikty</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Příprava</translation>
     </message>
     <message id="lautta-err-app-updated">
         <source>Lautta was updated. Close it and open it again.</source>

@@ -388,12 +388,12 @@
         <translation>Элемент башка урында ачык.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 белән элемтә өзелде. Кабатлана…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 белән элемтә өзелде. Яңадан сынап карагыз.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Элемтә өзелде. Кабатлана…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Элемтә өзелде. Яңадан сынап карагыз.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1364,12 +1364,6 @@
         <source>Further conflicts</source>
         <translation>Калган конфликтлар</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Калган %n конфликт өчен дә шулай эшләргә</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>«%1» %2 урыныннан бетереләчәк. Моны кире кайтарып булмый.</translation>
@@ -2181,8 +2175,8 @@
         <translation>Контроль суммалар белән тикшерергә</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Күчергәндә һәрвакыт кабызылган</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Телефон белән SD карта арасында гына, анда күчергәндә һәрвакыт кабызылган. Серверлардагы файллар зурлыгы буенча тикшерелә.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2804,6 +2798,28 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версияләр сезнең хәбәрегез өчен күчерелә.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n элементны Кәрзингә күчерү өчен урын җитми.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Икесенең дә датасы бер үк</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Серсүз белән кайбер телефоннарга һәм компьютерларга кушымта кирәк</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Алдагы барлык конфликтлар өчен дә шулай эшләргә</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Әзерләнә</translation>
     </message>
     <message id="lautta-err-app-updated">
         <source>Lautta was updated. Close it and open it again.</source>

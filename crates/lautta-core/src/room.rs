@@ -40,13 +40,17 @@ impl Room {
 
     pub fn ensure(&self, fd: BorrowedFd<'_>, need: u64) -> Result<()> {
         let v = (self.probe)(fd)?;
-        let keep = self.keep_free.min(v.total / KEEP_FREE_SHARE);
-        if v.free >= need.saturating_add(keep) {
+        self.check(v.free, v.total, need)
+    }
+
+    pub fn check(&self, free: u64, total: u64, need: u64) -> Result<()> {
+        let keep = self.keep_free.min(total / KEEP_FREE_SHARE);
+        if free >= need.saturating_add(keep) {
             return Ok(());
         }
         Err(Error::new(
             ErrorKind::NoSpace,
-            format!("{need} bytes do not fit: {} free, {keep} must stay free", v.free),
+            format!("{need} bytes do not fit: {free} free, {keep} must stay free"),
         ))
     }
 

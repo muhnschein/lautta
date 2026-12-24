@@ -396,12 +396,12 @@
         <translation>Елементът се използва другаде.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Връзката с %1 е прекъсната. Нов опит…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Връзката с %1 е прекъсната. Опитайте отново.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Връзката е прекъсната. Нов опит…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Връзката е прекъсната. Опитайте отново.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1400,6 @@
         <source>Further conflicts</source>
         <translation>Следващи конфликти</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Същото за оставащия %n конфликт</numerusform>
-            <numerusform>Същото за оставащите %n конфликта</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1“ ще се изтрие от %2. Това не може да бъде отменено.</translation>
@@ -2232,8 +2225,8 @@
         <translation>Проверка с контролни суми</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Винаги включено при преместване</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Само между телефона и SD картата, там винаги включено при преместване. Файловете на сървъри се проверяват по размер.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2865,6 +2858,29 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версиите се копират за вашия доклад.</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Няма достатъчно място за преместване на %n елемент в кошчето.</numerusform>
+            <numerusform>Няма достатъчно място за преместване на %n елемента в кошчето.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Двата елемента са с еднаква дата</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>С парола някои телефони и компютри се нуждаят от приложение</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Същото за всички следващи конфликти</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Подготовка</translation>
     </message>
     <message id="lautta-err-app-updated">
         <source>Lautta was updated. Close it and open it again.</source>

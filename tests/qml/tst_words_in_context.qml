@@ -34,9 +34,18 @@ ApplicationWindow {
         same(ErrorText.message("ConnectionLost", { "open": true }),
              qsTrId("lautta-err-unreachable-unnamed"), "unnamed open file promises no retry")
         same(ErrorText.message("ConnectionLost", { "location": "NAS" }),
-             qsTrId("lautta-err-connection-lost").arg("NAS"), "a folder that retries says so")
+             qsTrId("lautta-err-connection-lost").arg("NAS"), "a change that failed asks to try again")
         same(ErrorText.message("ConnectionLost", {}),
-             qsTrId("lautta-err-connection-lost-unnamed"), "unnamed folder that retries says so")
+             qsTrId("lautta-err-connection-lost-unnamed"), "unnamed place asks to try again")
+    }
+
+    function checkNoSpace() {
+        same(ErrorText.message("NoSpace", { "location": "NAS" }), qsTrId("lautta-err-no-space").arg("NAS"),
+             "a full place is named")
+        same(ErrorText.message("NoSpace", { "item": "a.7z", "location": "NAS", "open": true }),
+             qsTrId("lautta-err-no-space-unnamed"), "opening needs space on the phone, not on the server")
+        same(ErrorText.message("NoSpace", { "item": "a.pdf", "location": "NAS", "fetched": true }),
+             qsTrId("lautta-err-no-space-unnamed"), "sharing fetches the file to the phone first")
     }
 
     function checkPasswords() {
@@ -127,6 +136,9 @@ ApplicationWindow {
              progress + " · " + qsTrId("lautta-xfr-eta-left").arg(TransferText.duration(240)),
              "a running task says how far and how long, not how fast")
         same(TransferText.rowLine(row({ "rate": 0 }), false), progress, "no time left without a rate")
+        var preparing = row({ "state": "preparing", "bytesDone": 0, "bytesTotal": 0, "rate": 0 })
+        same(TransferText.rowLine(preparing, false), qsTrId("lautta-xfr-preparing"), "a task that is still read in")
+        same(TransferText.barDetail("running", preparing, 0, 0), qsTrId("lautta-xfr-preparing"), "the same in the bar")
         var empty = row({ "kind": "delete", "bytesDone": 0, "bytesTotal": 0, "rate": 0, "itemsDone": 250, "itemsTotal": 1000 })
         var counted = qsTrId("lautta-xfr-items-progress").arg(250).arg(1000)
         same(TransferText.rowLine(empty, false), counted, "a task of empty items counts items, not bytes")
@@ -179,6 +191,7 @@ ApplicationWindow {
             return p.before + p.rest
         }
         same(parts({}), qsTrId("lautta-xfr-title-copying-one").arg("a.txt").arg("Documents"), "a running task is doing it")
+        same(parts({ "state": "preparing" }), parts({}), "and so is one that is prepared")
         same(parts({ "state": "queued" }), qsTrId("lautta-xfr-title-copy-one").arg("a.txt").arg("Documents"),
              "a queued task is still to do")
         same(parts({ "group": "history", "state": "completed" }),
@@ -241,6 +254,7 @@ ApplicationWindow {
             Component.onCompleted: {
                 test.checkPermission()
                 test.checkConnectionLost()
+                test.checkNoSpace()
                 test.checkPasswords()
                 test.checkNoSound()
                 test.checkItemStates()

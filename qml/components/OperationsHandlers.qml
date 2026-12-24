@@ -38,6 +38,15 @@ Item {
         })
     }
 
+    function offerToDeleteForGood(urisJson) {
+        pages.push(Qt.resolvedUrl("../dialogs/DeleteDialog.qml"), {
+            "uris": JSON.parse(urisJson),
+            "trashFull": true
+        }, function (dialog) {
+            dialog.accepted.connect(function () { Operations.removeForGood(urisJson) })
+        })
+    }
+
     Notice {
         id: notice
     }
@@ -57,6 +66,7 @@ Item {
             if (action === "extract")
                 handlers.askPassword(uri, wrong)
         }
+        onTrashFull: handlers.offerToDeleteForGood(urisJson)
         onFailed: handlers.show(ErrorText.message(kind, handlers.context(subject)))
     }
 

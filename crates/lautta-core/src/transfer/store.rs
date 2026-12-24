@@ -191,7 +191,7 @@ impl Store {
 
 #[derive(Debug, Clone)]
 pub enum Write {
-    Summary(TransferSummary),
+    Summary(Box<TransferSummary>),
     Item(TransferId, Box<TransferItem>),
     Delete(TransferId),
 }
@@ -488,7 +488,7 @@ mod tests {
         t.items[1].state = ItemState::Done;
         store
             .apply(&[
-                Write::Summary(t.summary()),
+                Write::Summary(Box::new(t.summary())),
                 Write::Item(t.id, Box::new(t.items[1].clone())),
             ])
             .unwrap();

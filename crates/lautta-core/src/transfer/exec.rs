@@ -2,7 +2,7 @@
 
 use super::conflict::{build_conflict, decide, Decision, WriteMode};
 use super::model::TransferOptions;
-use super::Trasher;
+use super::{TrashWatch, Trasher};
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
@@ -101,6 +101,9 @@ pub fn common_algorithm(a: &Capabilities, b: &Capabilities) -> Option<String> {
 }
 
 pub async fn run_item(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
+    if let Some(id) = env.options.restore {
+        return run_restore(env, id).await;
+    }
     match env.op {
         OperationKind::Delete => return run_delete(env, job).await,
         OperationKind::Compress => return super::pack::run(env, job).await,
@@ -323,7 +326,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     let total = src_entry.size;
     if server_copies {
         remove_if_exists(&*env.dst, &write_path).await?;
-        server_copy_to(env, plan, &write_path).await?;
+        server_copy_to(env, plan, &write_path, total.unwrap_or(0)).await?;
     } else {
         let partial_is_ours =
             !job.fresh && plan.size == src_entry.size && plan.mtime_ms == src_entry.modified_ms();
@@ -338,7 +341,8 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
     Ok(())
 }
 
-async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, write_path: &VPath) -> Result<()> {
+async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, write_path: &VPath, size: u64) -> Result<()> {
+    ensure_room_beside(env, plan, write_path, size).await?;
     env.dst
         .server_copy(
             &plan.src.path,
@@ -473,6 +477,20 @@ async fn stream_to(
         .await
 }
 
+pub(super) fn keeps_room(env: &ItemEnv) -> bool {
+    env.dst.capabilities().has(cap::TRASH)
+}
+
+async fn ensure_room_beside(env: &ItemEnv, plan: &PlanItem, write_path: &VPath, need: u64) -> Result<()> {
+    let stays_on_the_phone = is_move(env) && env.src.capabilities().has(cap::TRASH);
+    if !keeps_room(env) || stays_on_the_phone {
+        return Ok(());
+    }
+    let dir = write_path.parent().unwrap_or_else(VPath::root);
+    let space = env.dst.space(&dir).await.map_err(|e| e.about(&plan.dst))?;
+    env.room.check(space.free, space.total, need)
+}
+
 async fn ensure_room(env: &ItemEnv, file: &File, need: u64) -> Result<()> {
     let (room, probe) = (env.room.clone(), file.try_clone().map_err(Error::from)?);
     tokio::task::spawn_blocking(move || room.ensure(probe.as_fd(), need))
@@ -513,6 +531,7 @@ async fn upload_direct(
             "the source changed or ended early while reading",
         ));
     }
+    ensure_room_beside(env, &job.plan, write_path, len.saturating_sub(offset)).await?;
     let opts = WriteOptions {
         disposition: disposition(job, write_path, offset, mode),
         offset,
@@ -848,12 +867,27 @@ async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     Ok(Outcome::Done)
 }
 
+fn trash_watch(env: &ItemEnv) -> TrashWatch<'_> {
+    TrashWatch {
+        progress: env.progress.clone(),
+        commit: &*env.commit,
+    }
+}
+
+async fn run_restore(env: &ItemEnv, id: i64) -> Result<Outcome> {
+    let trasher = env
+        .trasher
+        .as_ref()
+        .ok_or_else(|| Error::kind(ErrorKind::Unsupported))?;
+    trasher.restore(id, &trash_watch(env)).await?;
+    Ok(Outcome::Done)
+}
+
 async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     let plan = &job.plan;
     if env.options.trash {
-        commit(env, true)?;
         let trashed = match &env.trasher {
-            Some(t) => match t.trash(&plan.src).await {
+            Some(t) => match t.trash(&plan.src, &trash_watch(env)).await {
                 Err(e) if e.kind == ErrorKind::NotFound => {
                     return match stat_opt(&*env.src, &plan.src.path).await? {
                         None => Ok(Outcome::Subtree),
@@ -865,7 +899,6 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
             None => false,
         };
         if !trashed {
-            commit(env, false)?;
             remove_tree(&*env.src, &plan.src.path, plan.kind == Kind::Dir).await?;
         }
         return Ok(Outcome::Subtree);
@@ -1318,7 +1351,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Trasher for RefusingTrash {
-        async fn trash(&self, _uri: &Uri) -> Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             Err(Error::kind(ErrorKind::PermissionDenied))
         }
     }
@@ -1511,6 +1544,52 @@ mod tests {
                 })
             }),
         )
+    }
+
+    #[tokio::test]
+    async fn compressing_onto_the_phone_stops_before_it_is_full() {
+        let d = tempfile::tempdir().unwrap();
+        let mut seed = 9u64;
+        let noise: Vec<u8> = (0..6 << 17)
+            .flat_map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed.to_le_bytes()
+            })
+            .collect();
+        let mem = plain();
+        mem.add_file("film.bin", &noise, 1);
+        for (on_the_phone, capacity) in [(true, 2 << 20), (true, 16 << 20), (false, 2 << 20)] {
+            let out = tempfile::tempdir_in(d.path()).unwrap();
+            let mut local = crate::provider::local::LocalProvider::new(out.path().to_owned());
+            if on_the_phone {
+                local = local.with_capability(cap::TRASH);
+            }
+            let packing = crate::transfer::Packing::new(
+                vec![Uri::parse("lautta://mem/film.bin").unwrap()],
+                crate::compress::ArchiveKind::Zip,
+                None,
+            );
+            let mut e = env(&mem, &mem, false, OperationKind::Compress);
+            e.dst = Arc::new(local);
+            e.resolver =
+                Arc::new(crate::provider::StaticResolver::default().with("mem", Arc::new(mem.clone())));
+            e.room = disk_of(capacity);
+            e.options.packing = Some(Box::new(packing));
+            let done = run_item(
+                &e,
+                &job(item("film.bin", "film.zip", Kind::File, noise.len() as u64)),
+            )
+            .await;
+            if on_the_phone && capacity == 2 << 20 {
+                assert_eq!(done.unwrap_err().kind, ErrorKind::NoSpace);
+                assert!(!out.path().join("film.zip").exists());
+            } else {
+                assert_eq!(done.unwrap(), Outcome::Done);
+                assert!(out.path().join("film.zip").exists());
+            }
+        }
     }
 
     async fn extract_bomb(capacity: u64) -> (Result<Outcome>, MemoryProvider, tempfile::TempDir) {
@@ -2195,14 +2274,92 @@ mod tests {
         );
     }
 
+    fn phone(caps: &[&str]) -> MemoryProvider {
+        MemoryProvider::new(Capabilities::with(&[&[cap::WRITE, cap::TRASH], caps].concat()))
+    }
+
+    fn on_disk(name: &str, caps: &[&str]) -> (tempfile::TempDir, crate::provider::local::LocalProvider) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(name), [1; 100]).unwrap();
+        let local = crate::provider::local::LocalProvider::new(d.path().to_owned());
+        let local = caps.iter().fold(local, |l, c| l.with_capability(c));
+        (d, local)
+    }
+
+    #[tokio::test]
+    async fn a_copy_onto_the_phone_leaves_some_space_free() {
+        let (_d, card) = on_disk("f", &[]);
+        for same in [false, true] {
+            let p = phone(&[cap::SERVER_COPY]);
+            p.add_file("f", &[1; 100], 1);
+            let mut e = env(&p, &p, same, OperationKind::Copy);
+            if !same {
+                e.src = Arc::new(card.clone());
+            }
+            let it = job(item("f", "g", Kind::File, 100));
+            p.set_free(121);
+            let err = run_item(&e, &it).await.unwrap_err();
+            assert_eq!(err.kind, ErrorKind::NoSpace, "within the phone: {same}");
+            assert!(!p.exists("g"));
+            p.set_free(122);
+            run_item(&e, &it).await.unwrap();
+            assert_eq!(p.read_file("g").unwrap(), [1; 100]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_card_may_be_filled_and_moves_within_the_phone_need_no_space_left() {
+        let (_d, card) = on_disk("f", &[]);
+        let other_card = plain();
+        other_card.set_free(100);
+        let mut e = env(&other_card, &other_card, false, OperationKind::Copy);
+        e.src = Arc::new(card.clone());
+        let it = job(item("f", "g", Kind::File, 100));
+        run_item(&e, &it).await.unwrap();
+
+        let (documents_dir, documents) = on_disk("f", &[cap::TRASH]);
+        let downloads = phone(&[]);
+        downloads.set_free(100);
+        let mut e = env(&downloads, &downloads, false, OperationKind::Move);
+        e.src = Arc::new(documents);
+        run_item(&e, &it).await.unwrap();
+        assert!(downloads.exists("g") && !documents_dir.path().join("f").exists());
+
+        let (from_card_dir, from_card) = on_disk("h", &[]);
+        e.src = Arc::new(from_card);
+        let err = run_item(&e, &job(item("h", "h", Kind::File, 100)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NoSpace, "a move from a card is a copy");
+        assert!(from_card_dir.path().join("h").exists());
+    }
+
     struct FakeTrash(std::sync::Mutex<Vec<String>>, bool);
 
     #[async_trait::async_trait]
     impl Trasher for FakeTrash {
-        async fn trash(&self, uri: &Uri) -> Result<bool> {
+        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             self.0.lock().unwrap().push(uri.path.display());
             Ok(self.1)
         }
+    }
+
+    #[tokio::test]
+    async fn a_restore_needs_a_trash_that_can_give_back() {
+        let p = MemoryProvider::default();
+        p.add_file("d/f", b"x", 1);
+        let mut e = env(&p, &p, true, OperationKind::Move);
+        e.options.restore = Some(7);
+        let dir = job(item("d", "d", Kind::Dir, 0));
+        for trasher in [
+            None,
+            Some(Arc::new(FakeTrash(Default::default(), true)) as Arc<dyn Trasher>),
+        ] {
+            e.trasher = trasher;
+            let err = run_item(&e, &dir).await.unwrap_err();
+            assert_eq!(err.kind, ErrorKind::Unsupported);
+        }
+        assert!(p.exists("d/f"));
     }
 
     #[tokio::test]

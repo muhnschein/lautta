@@ -41,7 +41,7 @@ function message(kind, context) {
                      //% "The server doesn't meet the account's security settings."
                      qsTrId("lautta-err-security-policy-unnamed"))
     case "NoSpace":
-        return _noSpace(loc, c)
+        return _noSpace(c.open || c.fetched ? "" : loc, c)
     case "PermissionDenied":
         if (c.open)
             return _pick(item || loc,
@@ -64,9 +64,9 @@ function message(kind, context) {
         if (c.open)
             return message("NetworkUnreachable", c)
         return _pick(loc,
-                     //% "Connection to %1 was lost. Retrying…"
+                     //% "Connection to %1 was lost. Try again."
                      qsTrId("lautta-err-connection-lost"),
-                     //% "The connection was lost. Retrying…"
+                     //% "The connection was lost. Try again."
                      qsTrId("lautta-err-connection-lost-unnamed"))
     case "NetworkUnreachable":
     case "TimedOut":
