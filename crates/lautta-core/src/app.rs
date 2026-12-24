@@ -8,6 +8,7 @@ use crate::entry::Entry;
 use crate::error::{Error, ErrorKind, Result};
 use crate::home_layout::HomeLayout;
 use crate::locations::{ConnectionState, Location, LocationKind, LocationRegistry, LocationStatus};
+use crate::ops::names::{is_valid_name, NameRules};
 use crate::ops::plan::{PlanOptions, Planner};
 use crate::ops::{OperationKind, Plan};
 use crate::org::favourites::Favourites;
@@ -42,6 +43,17 @@ pub enum Started {
 }
 
 const LIST_PARENT_FROM: usize = 64;
+
+pub(crate) async fn check_name(provider: &dyn Provider, name: &[u8]) -> Result<()> {
+    let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
+    if is_valid_name(name, rules) {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::InvalidName,
+        "the name is not allowed there",
+    ))
+}
 
 fn parents_worth_listing(items: &[Uri]) -> Vec<Uri> {
     let mut counts: HashMap<Uri, usize> = HashMap::new();
@@ -298,7 +310,9 @@ impl Core {
 
     pub async fn make_folder(&self, parent: &Uri, name: &[u8]) -> Result<Uri> {
         let uri = parent.join(name)?;
-        self.provider(&uri.location)?.make_dir(&uri.path, true).await?;
+        let provider = self.provider(&uri.location)?;
+        check_name(&*provider, name).await?;
+        provider.make_dir(&uri.path, true).await?;
         self.invalidate(parent);
         Ok(uri)
     }
@@ -311,7 +325,9 @@ impl Core {
         if &to == uri {
             return Ok(to);
         }
-        self.provider(&uri.location)?
+        let provider = self.provider(&uri.location)?;
+        check_name(&*provider, new_name).await?;
+        provider
             .rename(&uri.path, &to.path, RenameMode::NoReplace)
             .await?;
         self.after_move(uri, &to);

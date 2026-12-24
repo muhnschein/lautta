@@ -2,7 +2,7 @@
 
 pub(crate) mod parts;
 
-use crate::app::{Core, Started};
+use crate::app::{check_name, Core, Started};
 use crate::app_directory::file_url;
 use crate::app_home::RecentLook;
 use crate::compress::ArchiveKind;
@@ -23,7 +23,7 @@ use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
 use crate::transfer::{Packing, TransferId, TransferOptions};
 use crate::trash::TrashItem;
 use crate::uri::Uri;
-use crate::vpath::{display_name, validate_name};
+use crate::vpath::display_name;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -685,7 +685,7 @@ impl Core {
         }
         let name = name.trim();
         let file_name = archive_file_name(name, kind);
-        validate_name(file_name.as_bytes())?;
+        check_name(&*provider, file_name.as_bytes()).await?;
         let size = self.measure(sources).await.ok().map(|m| m.bytes);
         let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
         let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)

@@ -13,6 +13,7 @@ use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, 
 use lautta_core::ops::OperationKind;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
+use lautta_core::provider::no_progress;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::Uri;
 use netvfs_bridge_proto::fake::{FakeBridge, InfoValue};
@@ -230,6 +231,41 @@ async fn uploads_follow_the_server_name_rules() {
         Some(&b"text"[..])
     );
     assert!(!fake.exists("account:1", b"photos/a:b.txt"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_typed_name_the_place_does_not_take_is_refused_as_a_name() {
+    let fake = fake_with_files().await;
+    fake.set_capabilities("account:1", &["WindowsNames"], &[], 255);
+    let (home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let photos = Uri::parse("lautta://nv-account:1/photos").unwrap();
+    let photo = photos.join(b"a.jpg").unwrap();
+    let scan = home.path().join("scan.pdf");
+    std::fs::write(&scan, b"%PDF").unwrap();
+    let refused = |r: Result<(), lautta_core::Error>| r.unwrap_err().kind == ErrorKind::InvalidName;
+
+    let made = core.make_folder(&photos, b"Trip 10:30").await;
+    assert!(refused(made.map(|_| ())));
+    assert!(refused(core.rename(&photo, b"Really?.jpg").await.map(|_| ())));
+    let packed = core
+        .compress(
+            std::slice::from_ref(&photo),
+            &photos,
+            "10:30",
+            ArchiveKind::Zip,
+            None,
+        )
+        .await;
+    assert!(refused(packed.map(|_| ())));
+    let saved = core.save_scan(&scan, &photos, "10:30", no_progress()).await;
+    assert!(refused(saved.map(|_| ())));
+
+    for method in ["MakeDir", "Rename", "Upload", "Walk"] {
+        assert!(fake.calls_of(method).is_empty(), "{method} for a refused name");
+    }
+    assert!(core.engine.list().is_empty());
+    core.make_folder(&photos, b"Trip 10.30").await.unwrap();
 }
 
 async fn core_at(
