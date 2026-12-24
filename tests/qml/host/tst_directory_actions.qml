@@ -170,7 +170,20 @@ Item {
         same(Actions.text("showFolder"), "lautta-xfr-menu-show-folder", "Show in folder")
     }
 
+    function testInArchive() {
+        var inside = { "isDir": false, "changeable": false, "readable": true, "writable": false, "inArchive": true }
+        same(ids(Actions.more(inside)), ["checksums"], "inside an archive: no Add to favourites")
+        inside.favourite = true
+        same(ids(Actions.more(inside)), ["favourite", "checksums"], "a favourite from before can still go")
+        same(ids(Actions.menu({ "isDir": true, "changeable": false, "readable": true, "inArchive": true })), ["copy"],
+             "a folder inside an archive: nothing on More actions, so no More")
+        same(ids(Selection.panelButtons(1, Selection.context({ "changeable": false, "readable": true, "writable": false,
+                                                               "selectedFolders": 1 }, true))),
+             ["copy", "done"], "a picked folder inside an archive: no More")
+    }
+
     Component.onCompleted: {
+        testInArchive()
         testSearchResult()
         testMenu()
         testFavourite()

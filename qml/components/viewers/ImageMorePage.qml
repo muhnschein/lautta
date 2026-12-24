@@ -48,7 +48,8 @@ Page {
             //% "Rename"
             { "id": "rename", "text": qsTrId("lautta-viewers-more-rename"), "icon": Actions.icon("rename") }
         ] : []).concat(Actions.more({
-            "isDir": false, "writable": page.writable, "favourite": App.isFavourite(page.uri), "pathKind": App.pathKind(page.uri)
+            "isDir": false, "writable": page.writable, "favourite": App.isFavourite(page.uri), "pathKind": App.pathKind(page.uri),
+            "inArchive": Operations.isArchive(page.uri)
         }))
 
         header: PageHeader {

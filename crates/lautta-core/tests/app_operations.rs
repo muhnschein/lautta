@@ -1376,6 +1376,32 @@ async fn a_hold_prints_and_compares_without_its_archive() {
 }
 
 #[tokio::test]
+async fn items_opened_inside_an_archive_leave_no_recents_even_from_before() {
+    use lautta_core::org::recents::{RecentKind, RecentsFilter};
+    let h = home().await;
+    let zip = plain_zip(&h).await;
+    let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let inside = Uri::root(location).join(b"src").unwrap().join(b"a.txt").unwrap();
+    h.core.recents.clear().unwrap();
+    h.core.note_viewed(&inside, RecentKind::Previewed);
+    assert!(h.core.recents.list(&RecentsFilter::default()).unwrap().is_empty());
+    h.core
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO recents(uri, name, kind, location_id, at_ms) VALUES (?1, 'a.txt', 'opened', ?2, 1)",
+            [&inside.to_string(), &inside.location],
+        )
+        .unwrap();
+    assert_eq!(h.core.recents.list(&RecentsFilter::default()).unwrap().len(), 1);
+    drop(h.core);
+    let paths = AppPaths::new(&h.root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
+    let core = Core::open_with(paths, registry).await.unwrap();
+    assert!(core.recents.list(&RecentsFilter::default()).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn an_unlocked_archive_closes_with_its_last_hold() {
     let h = home().await;
     write(&h.root.join("Documents/src/a.txt"), b"alpha");

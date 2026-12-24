@@ -107,9 +107,15 @@ pub struct ArchiveEntry {
     pub size: u64,
 }
 
+pub const ARCHIVE_PREFIX: &str = "arc-";
+
 pub fn archive_location_id_str(source_uri: &str) -> String {
     let digest = Sha256::digest(source_uri.as_bytes());
-    format!("arc-{}", hex::encode(&digest[..8]))
+    format!("{ARCHIVE_PREFIX}{}", hex::encode(&digest[..8]))
+}
+
+pub fn is_archive_location(id: &str) -> bool {
+    id.starts_with(ARCHIVE_PREFIX)
 }
 
 pub fn archive_location_id(source_uri: &Uri) -> String {
