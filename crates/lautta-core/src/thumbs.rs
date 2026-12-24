@@ -318,7 +318,7 @@ async fn render_off_thread(bytes: Vec<u8>, target_size: u32, orientation: u8) ->
         .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
 }
 
-fn covers(preview: &[u8], target_size: u32) -> bool {
+pub(crate) fn covers(preview: &[u8], target_size: u32) -> bool {
     dimensions(preview).is_ok_and(|(w, h)| w.max(h) >= target_size)
 }
 

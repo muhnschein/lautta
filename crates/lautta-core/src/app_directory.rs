@@ -114,8 +114,7 @@ impl Core {
         };
         let (res, all) = tokio::join!(provider.list(&dir.path, Lane::Interactive, tx), collect);
         res?;
-        let _ = self.dircache.put(dir, &all);
-        self.archive_parts.listed(dir);
+        self.listed(dir, &all);
         Ok(())
     }
 

@@ -6,6 +6,7 @@ pub mod exif;
 pub mod images;
 pub mod media;
 pub mod pdf;
+pub mod server_wait;
 pub mod tools;
 
 use crate::runtime::spawn_then;
@@ -20,6 +21,7 @@ pub fn register() {
     images::register();
     media::register();
     pdf::register();
+    server_wait::register();
     tools::register();
 }
 

@@ -11,12 +11,15 @@
 // text is lautta's.
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import Lautta 1.0
 import ".."
+import "../../ErrorText.js" as ErrorText
 
 ZoomableFlickable {
     id: flickable
 
     property alias source: photo.source
+    property alias uri: serverWait.uri
     property alias placeholder: placeholderImage.source
     property alias tile: tileImage.source
     property int tileSize
@@ -24,6 +27,7 @@ ZoomableFlickable {
     property bool active: true
     readonly property bool _active: active || viewMoving
     readonly property bool error: photo.status == Image.Error
+    readonly property bool waitsForServer: photo.status === Image.Loading && serverWait.errorKind !== ""
     readonly property bool settled: photo.status === Image.Ready || photo.status === Image.Error
 
     property alias photo: photo
@@ -52,10 +56,21 @@ ZoomableFlickable {
     implicitContentWidth: photo.implicitWidth
     implicitContentHeight: photo.implicitHeight
 
+    ServerWait { id: serverWait }
+
+    InfoLabel {
+        objectName: "waitLabel"
+        parent: flickable
+        anchors.verticalCenter: parent.verticalCenter
+        text: ErrorText.message(serverWait.errorKind, { "location": App.locationName(flickable.uri), "open": true })
+        visible: flickable.waitsForServer
+    }
+
     Image {
         id: placeholderImage
 
         objectName: "placeholderImage"
+        opacity: flickable.waitsForServer ? Theme.opacityLow : 1.0
         // Content is the photo's size, none until it loads: the view's size instead, under it.
         parent: flickable
         z: -1
@@ -146,7 +161,7 @@ ZoomableFlickable {
     }
 
     BusyIndicator {
-        running: photo.status === Image.Loading && !delayBusyIndicator.running
+        running: photo.status === Image.Loading && !flickable.waitsForServer && !delayBusyIndicator.running
                  && placeholderImage.status !== Image.Ready
         size: BusyIndicatorSize.Large
         anchors.centerIn: parent

@@ -160,6 +160,30 @@ impl QAbstractListModel for GalleryListModel {
 }
 
 cpp! {{
+    #include <QtGui/QImage>
+    #include <QtGui/QPainter>
+
+    static qreal lauttaRatio(const QSize &shown, int w, int h)
+    {
+        const qreal rw = w > 0 ? qreal(w) / shown.width() : 1e9;
+        const qreal rh = h > 0 ? qreal(h) / shown.height() : 1e9;
+        return qMin(rw, rh);
+    }
+
+    static QSize lauttaDrawnSize(const QSize &shown, int w, int h)
+    {
+        return shown * qMax(lauttaRatio(shown, w, h), lauttaRatio(shown, h, w));
+    }
+
+    static void lauttaLightBehind(QImage *image)
+    {
+        QPainter painter(image);
+        painter.setCompositionMode(QPainter::CompositionMode_DestinationOver);
+        painter.fillRect(image->rect(), QColor(0xd8, 0xd8, 0xd8));
+    }
+}}
+
+cpp! {{
     #include <QtQuick/QQuickImageProvider>
     #include <QtQuick/QQuickTextureFactory>
     #include <QtQml/QQmlEngine>
@@ -211,7 +235,7 @@ cpp! {{
     };
 
     static void lauttaImageDone(void *handle, const char *data, size_t len, int w, int h,
-                                int orientation, bool transform, bool exact, const char *err,
+                                int orientation, bool viewer, const QSize &exact, const char *err,
                                 size_t errLen)
     {
         std::unique_ptr<std::shared_ptr<LauttaImageState>> owner(
@@ -226,22 +250,24 @@ cpp! {{
             QBuffer buffer(&bytes);
             buffer.open(QIODevice::ReadOnly);
             QImageReader reader(&buffer);
-            reader.setAutoTransform(transform);
+            reader.setAutoTransform(viewer);
+            const bool svg = reader.format().startsWith("svg");
             QSize size = reader.size();
-            if (exact) {
-                if (w > 0 && h > 0)
-                    reader.setScaledSize(QSize(w, h));
+            if (svg && !size.isEmpty() && w > 0 && h > 0) {
+                reader.setScaledSize(lauttaDrawnSize(size, w, h).expandedTo(QSize(1, 1)));
+            } else if (exact.isValid()) {
+                if (!exact.isEmpty())
+                    reader.setScaledSize(exact);
             } else if (size.isValid() && (w > 0 || h > 0)) {
-                QSize shown = (transform && orientation >= 5) ? size.transposed() : size;
-                qreal rw = w > 0 ? qreal(w) / shown.width() : 1e9;
-                qreal rh = h > 0 ? qreal(h) / shown.height() : 1e9;
-                qreal ratio = qMin(rw, rh);
+                const qreal ratio = lauttaRatio(viewer && orientation >= 5 ? size.transposed() : size, w, h);
                 if (ratio < 1.0) {
                     QSize target(qMax(1, qRound(size.width() * ratio)), qMax(1, qRound(size.height() * ratio)));
                     reader.setScaledSize(target);
                 }
             }
             image = reader.read();
+            if (svg && viewer && !image.isNull())
+                lauttaLightBehind(&image);
             if (image.isNull())
                 error = reader.errorString().isEmpty() ? QStringLiteral("not an image") : reader.errorString();
         }
@@ -326,22 +352,31 @@ fn cancellers() -> std::sync::MutexGuard<'static, Option<HashMap<u64, Canceller>
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+enum View {
+    Tile,
+    Viewer(Option<(i32, i32)>),
+}
+
 pub(crate) struct Reply(*mut c_void);
 
 unsafe impl Send for Reply {}
 
 impl Reply {
-    fn done(self, bytes: &[u8], (w, h): (i32, i32), orientation: u8, transform: bool, exact: bool) {
+    fn done(self, bytes: &[u8], (w, h): (i32, i32), orientation: u8, view: View) {
         if let Some(why) = svg_refusal(bytes) {
             return self.fail(&format!("{}: {}", ErrorKind::Unsupported.name(), why.message()));
         }
         let handle = self.take();
         let (data, len) = (bytes.as_ptr(), bytes.len());
         let orientation = i32::from(orientation);
+        let (viewer, (ew, eh)) = match view {
+            View::Tile => (false, (-1, -1)),
+            View::Viewer(exact) => (true, exact.unwrap_or((-1, -1))),
+        };
         unsafe {
             cpp!([handle as "void*", data as "const char*", len as "size_t", w as "int", h as "int",
-                  orientation as "int", transform as "bool", exact as "bool"] {
-                lauttaImageDone(handle, data, len, w, h, orientation, transform, exact, nullptr, 0);
+                  orientation as "int", viewer as "bool", ew as "int", eh as "int"] {
+                lauttaImageDone(handle, data, len, w, h, orientation, viewer, QSize(ew, eh), nullptr, 0);
             })
         }
     }
@@ -367,7 +402,7 @@ impl Reply {
         let (data, len) = (message.as_ptr(), message.len());
         unsafe {
             cpp!([handle as "void*", data as "const char*", len as "size_t"] {
-                lauttaImageDone(handle, nullptr, 0, 0, 0, 1, false, false, data, len);
+                lauttaImageDone(handle, nullptr, 0, 0, 0, 1, false, QSize(), data, len);
             })
         }
     }
@@ -433,41 +468,30 @@ fn thumb_request(
         reply.fail("bad thumbnail id");
         return;
     };
-    let rt = handle();
     if thumb.embedded {
         spawn_cancellable(req, async move {
             let res = core.viewer_preview(&thumb.uri, thumb.size).await;
-            cancellers().get_or_insert_with(HashMap::new).remove(&req);
-            match res {
-                Ok(bytes) => reply.done(&bytes, shown, 1, false, false),
-                Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
-            }
+            finished(req);
+            answer(reply, res.as_deref(), shown);
         });
         return;
     }
-    let previews = match core.previews(&rt) {
+    let previews = match core.previews(&handle()) {
         Ok(p) => p,
         Err(e) => return finish_error(reply, req, &e),
     };
-    let ticket = match preview {
-        PreviewKind::Thumb if thumb.cached => previews.request_cached(core, thumb.uri, thumb.size),
-        PreviewKind::Thumb => previews.request(core, thumb.uri, thumb.size),
-        cover => previews.request_cover(core, thumb.uri, thumb.size, cover),
-    };
-    let rx = ticket.rx;
-    let cancel = ticket.cancel;
-    cancellers()
-        .get_or_insert_with(HashMap::new)
-        .insert(req, Box::new(move || cancel.cancel()));
-    rt.spawn(async move {
-        let res = rx.await;
-        cancellers().get_or_insert_with(HashMap::new).remove(&req);
-        match res {
-            Ok(Ok(bytes)) => reply.done(&bytes, shown, 1, false, false),
-            Ok(Err(e)) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
-            Err(_) => reply.fail("canceled"),
-        }
+    spawn_cancellable(req, async move {
+        let res = previews.show(&core, &thumb, preview).await;
+        finished(req);
+        answer(reply, res.as_deref().map(Vec::as_slice), shown);
     });
+}
+
+fn answer(reply: Reply, made: Result<&[u8], &lautta_core::Error>, shown: (i32, i32)) {
+    match made {
+        Ok(bytes) => reply.done(bytes, shown, 1, View::Tile),
+        Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
+    }
 }
 
 fn preview_kind(id: &str, kind: i32) -> (&str, PreviewKind) {
@@ -492,13 +516,13 @@ fn file_request(
         return;
     };
     spawn_cancellable(req, async move {
-        let res = core.full_image(&uri).await;
+        let res = core.shown_image(&uri).await;
         cancellers().get_or_insert_with(HashMap::new).remove(&req);
         match res {
             Ok(img) => {
-                let _ = tokio::task::spawn_blocking(move || match screen_decode_size(&img.bytes, size) {
-                    Some(decode) => reply.done(&img.bytes, decode, img.orientation, true, true),
-                    None => reply.done(&img.bytes, size, img.orientation, true, false),
+                let _ = tokio::task::spawn_blocking(move || {
+                    let view = View::Viewer(screen_decode_size(&img.bytes, size));
+                    reply.done(&img.bytes, size, img.orientation, view);
                 })
                 .await;
             }
@@ -526,6 +550,7 @@ fn cancel(id: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lautta_core::error::{Error, ErrorKind};
     use lautta_core::locations::{Location, LocationKind};
     use lautta_core::provider::memory::MemoryProvider;
     use std::sync::Arc;
@@ -544,7 +569,8 @@ mod tests {
             Q_UNUSED(app);
         }
 
-        static QString lauttaProbe(const char *provider, const QString &id, int rw, int rh, int *w, int *h)
+        static QString lauttaProbe(const char *provider, const QString &id, int rw, int rh, int *w, int *h,
+                                  quint32 *corner)
         {
             lauttaTestApp();
             QQmlEngine engine;
@@ -558,6 +584,7 @@ mod tests {
             QString error = r->errorString();
             QQuickTextureFactory *f = r->textureFactory();
             QSize size = f ? f->textureSize() : QSize();
+            *corner = size.isEmpty() ? 0 : f->image().pixel(0, 0);
             delete f;
             delete r;
             *w = size.width();
@@ -595,19 +622,26 @@ mod tests {
     }}
 
     fn probe(provider: &str, id: &str, req: (i32, i32)) -> (String, i32, i32) {
+        let (error, w, h, _) = probe_corner(provider, id, req);
+        (error, w, h)
+    }
+
+    fn probe_corner(provider: &str, id: &str, req: (i32, i32)) -> (String, i32, i32, u32) {
         let provider = std::ffi::CString::new(provider).unwrap();
         let id = QString::from(id);
         let (mut w, mut h) = (0i32, 0i32);
-        let (pw, ph) = (&mut w as *mut i32, &mut h as *mut i32);
+        let mut corner = 0u32;
+        let (pw, ph, pc) = (&mut w as *mut i32, &mut h as *mut i32, &mut corner as *mut u32);
         let p = provider.as_ptr();
         let (rw, rh) = req;
         let err = unsafe {
-            cpp!([p as "const char*", id as "QString", rw as "int", rh as "int", pw as "int*", ph as "int*"]
+            cpp!([p as "const char*", id as "QString", rw as "int", rh as "int", pw as "int*", ph as "int*",
+                  pc as "quint32*"]
                  -> QString as "QString" {
-                return lauttaProbe(p, id, rw, rh, pw, ph);
+                return lauttaProbe(p, id, rw, rh, pw, ph, pc);
             })
         };
-        (err.to_string(), w, h)
+        (err.to_string(), w, h, corner)
     }
 
     fn test_core() -> Arc<lautta_core::app::Core> {
@@ -649,6 +683,36 @@ mod tests {
         svg.push_str(&"</g>".repeat(depth - 1));
         svg.push_str("</svg>");
         svg.into_bytes()
+    }
+
+    fn svg(w: u32, h: u32, drawn: &str) -> Vec<u8> {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{drawn}</svg>"#
+        )
+        .into_bytes()
+    }
+
+    fn clear_png() -> Vec<u8> {
+        let bytes = cpp!(unsafe [] -> QByteArray as "QByteArray" {
+            QImage image(24, 24, QImage::Format_ARGB32);
+            image.fill(Qt::transparent);
+            QByteArray out;
+            QBuffer buffer(&out);
+            buffer.open(QIODevice::WriteOnly);
+            image.save(&buffer, "PNG");
+            return out;
+        });
+        bytes.to_slice().to_vec()
+    }
+
+    fn served(id: &str) -> MemoryProvider {
+        let nas = MemoryProvider::default();
+        let kind = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        let loc = Location::remote(id, kind, "NAS", None);
+        test_core().locations.register(loc, Arc::new(nas.clone()));
+        nas
     }
 
     fn test_jpeg(w: i32, h: i32) -> Vec<u8> {
@@ -729,6 +793,75 @@ mod tests {
                 canceled_finishes(provider, "lautta://nv-qt-cancel/p/photo.jpg?size=64"),
                 "{provider}: no finished() after cancel, Qt never deletes the response"
             );
+        }
+    }
+
+    #[test]
+    fn a_tile_and_a_photo_load_by_themselves_once_their_server_is_back() {
+        own_process!();
+        let (core, nas) = (test_core(), served("nv-qt-back"));
+        nas.add_file("p/a.jpg", &test_jpeg(200, 100), 1);
+        let uri = "lautta://nv-qt-back/p/a.jpg";
+        for (provider, call, id) in [
+            ("lautta-thumb", "stat", format!("{uri}?size=128")),
+            ("lautta-file", "open_read", uri.to_owned()),
+        ] {
+            nas.fail_next(call, "p/a.jpg", Error::kind(ErrorKind::ConnectionLost));
+            let back = core.clone();
+            nas.call_on_next(call, "p/a.jpg", move || back.server_returned("nv-qt-back"));
+            let (e, w, _) = probe(provider, &id, (0, 0));
+            assert_eq!((e.as_str(), w > 0), ("", true), "{provider}");
+        }
+    }
+
+    #[test]
+    fn an_svg_is_drawn_at_the_size_it_shows_at() {
+        own_process!();
+        let nas = served("nv-qt-svg");
+        nas.add_file("icon.svg", &svg(24, 24, ""), 1);
+        nas.add_file("wide.svg", &svg(40, 10, ""), 1);
+        nas.add_file("huge.svg", &svg(40_000, 20_000, ""), 1);
+        nas.add_file("line.svg", &svg(10_000, 1, ""), 1);
+        for (kind, name, request, drawn) in [
+            ("lautta-file", "icon.svg", (108, 228), (108, 108)),
+            ("lautta-file", "icon.svg", (326, 326), (326, 326)),
+            ("lautta-file", "wide.svg", (108, 228), (228, 57)),
+            ("lautta-file", "huge.svg", (108, 228), (216, 108)),
+            ("lautta-file", "line.svg", (108, 228), (228, 1)),
+            ("lautta-file", "icon.svg", (0, 0), (24, 24)),
+            ("lautta-file", "icon.svg", (108, 0), (24, 24)),
+            ("lautta-thumb", "icon.svg", (64, 64), (64, 64)),
+            ("lautta-thumb", "wide.svg", (64, 64), (64, 16)),
+        ] {
+            let query = if kind == "lautta-thumb" { "?size=64" } else { "" };
+            let (e, w, h) = probe(kind, &format!("lautta://nv-qt-svg/{name}{query}"), request);
+            assert_eq!((e.as_str(), (w, h)), ("", drawn), "{kind} {name} {request:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_clear_parts_of_an_svg_in_the_viewer_turn_light() {
+        own_process!();
+        const LIGHT: u32 = 0xffd8_d8d8;
+        const CLEAR: u32 = 0;
+        let nas = served("nv-qt-clear");
+        nas.add_file("clear.svg", &svg(24, 24, r#"<circle cx="12" cy="12" r="6"/>"#), 1);
+        nas.add_file(
+            "full.svg",
+            &svg(24, 24, r##"<rect width="24" height="24" fill="#00f"/>"##),
+            1,
+        );
+        nas.add_file("clear.png", &clear_png(), 1);
+        for (kind, name, corner) in [
+            ("lautta-file", "clear.svg", LIGHT),
+            ("lautta-file", "full.svg", 0xff00_00ff),
+            ("lautta-file", "clear.png", CLEAR),
+            ("lautta-thumb", "clear.svg", CLEAR),
+        ] {
+            let query = if kind == "lautta-thumb" { "?size=64" } else { "" };
+            let (e, _, _, pixel) =
+                probe_corner(kind, &format!("lautta://nv-qt-clear/{name}{query}"), (64, 64));
+            assert_eq!((e.as_str(), pixel), ("", corner), "{kind} {name}: {pixel:08x}");
         }
     }
 

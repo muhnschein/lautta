@@ -15,10 +15,12 @@ use crate::sort::sort_permutation;
 use crate::thumbs::{
     is_svg, remote_thumb, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
     RemoteThumb, ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES,
-    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES, THUMB_SIZES,
+    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES,
 };
 use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
+use crate::thumbs_kept::KeptTiles;
 use crate::thumbs_pdf::PdfThumbs;
+use crate::thumbs_stamp::Stamp;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
 use crate::uri::Uri;
 use crate::vpath::VPath;
@@ -215,6 +217,7 @@ pub struct ThumbId {
     pub size: u32,
     pub cached: bool,
     pub embedded: bool,
+    pub stamp: Option<Stamp>,
 }
 
 pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
@@ -226,8 +229,10 @@ pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
         None => (query, false, false),
     };
     let size: u32 = size.strip_prefix("size=")?.parse().ok()?;
+    let (uri_part, stamp) = uri_part.split_once('#').unwrap_or((uri_part, ""));
     Some(ThumbId {
         uri: parse_image_uri(uri_part)?,
+        stamp: Stamp::parse(stamp),
         size: size.clamp(MIN_THUMB, MAX_THUMB),
         cached,
         embedded,
@@ -549,7 +554,74 @@ impl ThumbCancel {
     }
 }
 
+struct CancelOnDrop(ThumbCancel);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 impl Previews {
+    pub async fn show(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
+        if kind != PreviewKind::Thumb || asked.cached {
+            return self.ask(core, asked, kind).await;
+        }
+        let name = asked.uri.name().unwrap_or_default();
+        if let Some(entry) = asked.stamp.as_ref().map(|s| s.entry(name)) {
+            if let Some(kept) = self.kept_of(&asked.uri, &entry, asked.size).await {
+                return Ok(kept);
+            }
+        }
+        core.once_reached(&asked.uri, false, || self.ask_or_kept(core, asked))
+            .await
+    }
+
+    async fn ask_or_kept(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId) -> ThumbResult {
+        let error = match self.ask(core, asked, PreviewKind::Thumb).await {
+            Err(e) if e.kind.is_connectivity() => e,
+            done => return done,
+        };
+        let kept = match listed_file(core, &asked.uri) {
+            Some(entry) => self.kept_of(&asked.uri, &entry, asked.size).await,
+            None => None,
+        };
+        kept.ok_or(error)
+    }
+
+    async fn ask(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
+        let ticket = self.request_as(
+            Arc::clone(core),
+            asked.uri.clone(),
+            asked.size,
+            asked.cached,
+            kind,
+        );
+        let _cancel = CancelOnDrop(ticket.cancel);
+        ticket
+            .rx
+            .await
+            .unwrap_or_else(|_| Err(Error::kind(ErrorKind::Canceled)))
+    }
+
+    async fn kept_of(&self, uri: &Uri, entry: &Entry, size: u32) -> Option<Arc<Vec<u8>>> {
+        let kept = KeptTiles::of(&uri.to_string(), entry, false);
+        let bytes = self.kept_tile(&kept, thumb_bucket(size)).await.ok()??;
+        Some(Arc::new(bytes))
+    }
+
+    async fn kept_tile(&self, kept: &KeptTiles, size: u32) -> Result<Option<Vec<u8>>> {
+        if let Some(hit) = kept.get(&self.cache, size, size) {
+            return Ok(Some(hit));
+        }
+        let Some(larger) = kept.larger(&self.cache, size) else {
+            return Ok(None);
+        };
+        let bytes = spawn_render(move || render_thumbnail(&larger, size, 1)).await?;
+        self.put(&kept.key(size), &bytes);
+        Ok(Some(bytes))
+    }
+
     pub fn cache(&self) -> &ThumbnailCache {
         &self.cache
     }
@@ -729,20 +801,14 @@ impl Previews {
         if pdf && self.pdf.is_refused(&version) {
             return Err(Error::new(ErrorKind::Unsupported, "PDF cannot be drawn"));
         }
-        let key_of = |s: u32| thumb_key(&file.key_uri, s, entry.modified_ms(), entry.etag.as_deref());
-        let key = key_of(size);
-        if let Some(hit) = self.cache.get(&key) {
+        let kept = KeptTiles::of(&file.key_uri, entry, file.local);
+        if let Some(hit) = self.kept_tile(&kept, size).await? {
             return Ok(Arc::new(hit));
         }
-        let larger = THUMB_SIZES.iter().filter(|s| **s > size);
-        let bytes = if let Some(hit) = larger.filter_map(|s| self.cache.get(&key_of(*s))).next() {
-            tokio::task::spawn_blocking(move || render_thumbnail(&hit, size, 1))
-                .await
-                .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))??
-        } else if cached {
-            let mut smaller = THUMB_SIZES.iter().rev().filter(|s| **s < size);
-            return smaller
-                .find_map(|s| self.cache.get(&key_of(*s)))
+        let key = kept.key(size);
+        let bytes = if cached {
+            return kept
+                .smaller(&self.cache, size)
                 .map(Arc::new)
                 .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"));
         } else if pdf && core.power_save() {
@@ -803,7 +869,7 @@ impl Previews {
                 stand_in: false,
             });
         }
-        let max = if core.power_save() {
+        let max = if core.power_save() || core.on_mobile_data() {
             0
         } else {
             MAX_REMOTE_THUMB_BYTES
@@ -862,13 +928,8 @@ impl Previews {
         };
         let picture = audio::folder_cover(&entries)?.clone();
         let uri = folder.join(&picture.name).ok()?;
-        let key = thumb_key(
-            &uri.to_string(),
-            size,
-            picture.modified_ms(),
-            picture.etag.as_deref(),
-        );
-        if let Some(hit) = self.cache.get(&key) {
+        let kept = KeptTiles::of(&uri.to_string(), &picture, file.local);
+        if let Some(hit) = kept.get(&self.cache, size, size) {
             return Some(hit);
         }
         if picture.size.is_some_and(|s| s > MAX_FOLDER_COVER_BYTES) {
@@ -882,7 +943,7 @@ impl Previews {
         let rendered = spawn_render(move || render_thumbnail(&bytes, size, exif::orientation(&bytes)))
             .await
             .ok()?;
-        self.put(&key, &rendered);
+        self.put(&kept.key(size), &rendered);
         Some(rendered)
     }
 
@@ -1155,6 +1216,10 @@ impl Core {
         tokio::task::spawn_blocking(move || render_thumbnail(&thumb, size, orientation))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
+    }
+
+    pub async fn shown_image(&self, uri: &Uri) -> Result<FullImage> {
+        self.once_reached(uri, true, || self.full_image(uri)).await
     }
 
     pub async fn full_image(&self, uri: &Uri) -> Result<FullImage> {
@@ -1554,6 +1619,12 @@ mod tests {
             parse_thumb_id("lautta://nv-a/x.jpg?size=99999").unwrap().size,
             MAX_THUMB
         );
+        assert_eq!(t.stamp, None);
+        let t = parse_thumb_id("lautta://nv-a/p/a%20b.jpg#7.9.65?size=128").unwrap();
+        assert_eq!(t.uri.name(), Some(&b"a b.jpg"[..]));
+        assert_eq!(t.stamp, Stamp::parse("7.9.65"));
+        let t = parse_thumb_id("lautta://nv-a/x.jpg#@7?size=128").unwrap();
+        assert_eq!((t.uri.name(), t.stamp), (Some(&b"x.jpg"[..]), None));
         assert!(parse_thumb_id("lautta://nv-a/x.jpg").is_none());
         assert!(parse_thumb_id("lautta://nv-a/x.jpg?size=big").is_none());
         assert!(parse_thumb_id("http://x/y?size=3").is_none());
