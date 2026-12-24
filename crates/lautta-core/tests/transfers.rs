@@ -17,7 +17,8 @@ use lautta_core::provider::{
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
     Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock, MoveListener, Store,
-    TransferEvent, TransferId, TransferOptions, TransferState, TransferSummary, Trasher, WaitReason,
+    TransferEvent, TransferId, TransferOptions, TransferState, TransferSummary, TrashWatch, Trasher,
+    WaitReason,
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
@@ -1564,7 +1565,7 @@ async fn deletes_children_first_and_can_use_the_trasher() {
     struct Recorder(Mutex<Vec<String>>);
     #[async_trait::async_trait]
     impl Trasher for Recorder {
-        async fn trash(&self, uri: &Uri) -> lautta_core::Result<bool> {
+        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
             self.0.lock().unwrap().push(uri.path.display());
             Ok(true)
         }
@@ -2373,7 +2374,8 @@ async fn pause_while_an_item_goes_to_the_trash_trashes_it_once() {
     struct PausingTrash(std::sync::OnceLock<Engine>, Mutex<u32>);
     #[async_trait::async_trait]
     impl Trasher for PausingTrash {
-        async fn trash(&self, _uri: &Uri) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+            assert!((how.commit)(true));
             *self.1.lock().unwrap() += 1;
             self.0.get().unwrap().pause(1).unwrap();
             Ok(true)
@@ -2492,7 +2494,7 @@ async fn a_delete_the_trash_declines_can_be_paused() {
     struct Declines;
     #[async_trait::async_trait]
     impl Trasher for Declines {
-        async fn trash(&self, _uri: &Uri) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
             Ok(false)
         }
     }
@@ -2524,7 +2526,7 @@ async fn trashing_an_item_already_gone_counts_as_done() {
     struct Gone(Mutex<Vec<String>>);
     #[async_trait::async_trait]
     impl Trasher for Gone {
-        async fn trash(&self, uri: &Uri) -> lautta_core::Result<bool> {
+        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
             self.0.lock().unwrap().push(uri.path.display());
             Err(Error::kind(ErrorKind::NotFound))
         }
@@ -2567,7 +2569,7 @@ async fn a_trash_that_loses_track_of_an_item_still_there_fails_it() {
     struct Gone;
     #[async_trait::async_trait]
     impl Trasher for Gone {
-        async fn trash(&self, _uri: &Uri) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
             Err(Error::kind(ErrorKind::NotFound))
         }
     }
@@ -2603,7 +2605,7 @@ async fn a_trash_that_fails_for_another_reason_still_fails_the_item() {
     struct Refuses;
     #[async_trait::async_trait]
     impl Trasher for Refuses {
-        async fn trash(&self, _uri: &Uri) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
             Err(Error::kind(ErrorKind::PermissionDenied))
         }
     }

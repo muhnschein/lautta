@@ -3,7 +3,7 @@
 use super::events;
 use crate::runtime::core;
 use lautta_core::app_transfers::ProgressBook;
-use lautta_core::app_transfers::{state_name, wait_reason_name, TransferRow};
+use lautta_core::app_transfers::{shown_state, wait_reason_name, TransferRow};
 use lautta_core::transfer::TransferEvent;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
@@ -118,7 +118,7 @@ pub(super) fn transfer_row(r: &TransferRow) -> RowData {
         date_group: r.date_group.name(),
         kind: r.kind_name(),
         title: s.title.clone(),
-        state: state_name(s.state).to_owned(),
+        state: shown_state(s).to_owned(),
         wait_reason: wait_reason_name(s.state),
         bytes_done: to_i64(r.bytes_done),
         bytes_total: to_i64(s.bytes_total),

@@ -6,6 +6,7 @@ use crate::runtime::{core, spawn_then};
 use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::{parse_choice, ConflictEntry, DeleteSummary, PendingPlans, StartOptions};
+use lautta_core::app_trash::Deleted;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::ops::{OperationKind, Plan};
 use lautta_core::password::{self, Password};
@@ -19,6 +20,7 @@ use std::sync::Arc;
 enum Launched {
     Transfer(i64),
     Summary(Box<Plan>, String),
+    Nothing,
 }
 
 #[derive(Default)]
@@ -42,7 +44,8 @@ pub struct Operations {
     resolveConflict: qt_method!(fn(&self, plan_id: i32, index: i32, choice: QString, apply_to_all: bool)),
     remove: qt_method!(fn(&self, uris_json: QString)),
     deletesPermanently: qt_method!(fn(&self, uris_json: QString) -> bool),
-    deleteSummary: qt_method!(fn(&self, uris_json: QString) -> QString),
+    deleteSummary: qt_method!(fn(&self, uris_json: QString, for_good: bool) -> QString),
+    removeForGood: qt_method!(fn(&self, uris_json: QString)),
     compress: qt_method!(
         fn(&self, uris_json: QString, dest_uri: QString, name: QString, kind: QString, password: QString)
     ),
@@ -60,7 +63,8 @@ pub struct Operations {
     needsSummary: qt_signal!(planId: i32, summaryJson: QString),
     started: qt_signal!(transferId: i64),
     failed: qt_signal!(kind: QString, message: QString, subject: QString),
-    removed: qt_signal!(trashedCount: i32, transferId: i64),
+    removed: qt_signal!(urisJson: QString, transferId: i64),
+    trashFull: qt_signal!(urisJson: QString),
     conflictResolved: qt_signal!(planId: i32, remaining: i32),
     archiveOpened: qt_signal!(uri: QString, rootUri: QString),
     archiveOpenFailed: qt_signal!(uri: QString),
@@ -78,6 +82,11 @@ fn plan_id(id: u64) -> i32 {
     i32::try_from(id).unwrap_or(i32::MAX)
 }
 
+fn uris_text(uris: &[Uri]) -> QString {
+    let uris: Vec<String> = uris.iter().map(Uri::to_string).collect();
+    QString::from(to_json(&uris).as_str())
+}
+
 async fn launch(core: &Core, started: Result<Started>) -> Result<Launched> {
     Ok(match started? {
         Started::Transfer(id) => Launched::Transfer(id),
@@ -85,6 +94,7 @@ async fn launch(core: &Core, started: Result<Started>) -> Result<Launched> {
             let summary = to_json(&core.plan_summary(&plan).await);
             Launched::Summary(plan, summary)
         }
+        Started::Nothing => Launched::Nothing,
     })
 }
 
@@ -139,6 +149,9 @@ pub(crate) fn local_path(text: &str) -> std::path::PathBuf {
 
 impl Operations {
     fn emit_failed(&self, e: &Error) {
+        if e.kind == ErrorKind::Canceled {
+            return;
+        }
         let (kind, message) = error_parts(e);
         let subject = e.subject.as_ref().map(Uri::to_string).unwrap_or_default();
         self.failed(kind, message, QString::from(subject.as_str()));
@@ -175,6 +188,7 @@ impl Operations {
                 let id = self.pending.insert(*plan);
                 self.needsSummary(plan_id(id), QString::from(summary.as_str()));
             }
+            Ok(Launched::Nothing) => {}
             Err(e) => self.emit_failed(&e),
         }
     }
@@ -262,26 +276,47 @@ impl Operations {
     }
 
     fn remove(&self, uris_json: QString) {
-        let (Some(core), Some(items)) = (core(), parse_uris(&uris_json)) else {
+        self.remove_items(&uris_json, false);
+    }
+
+    fn removeForGood(&self, uris_json: QString) {
+        self.remove_items(&uris_json, true);
+    }
+
+    fn remove_items(&self, uris_json: &QString, for_good: bool) {
+        let (Some(core), Some(items)) = (core(), parse_uris(uris_json)) else {
             return self.emit_failed(&bad_arguments());
         };
         let me = QPointer::from(self);
         spawn_then(
             async move {
-                let trashed = items.iter().filter(|u| core.deletes_to_trash(u)).count();
-                (core.delete(&items).await, trashed)
+                if for_good {
+                    core.delete_for_good(&items).await
+                } else {
+                    core.delete(&items).await
+                }
             },
-            move |(res, trashed)| {
+            move |res| {
                 let Some(p) = me.as_pinned() else { return };
                 let this = p.borrow();
                 match res {
-                    Ok(transfer) => {
-                        this.removed(i32::try_from(trashed).unwrap_or(i32::MAX), transfer.unwrap_or(-1))
-                    }
+                    Ok(deleted) => this.emit_deleted(&deleted),
                     Err(e) => this.emit_failed(&e),
                 }
             },
         );
+    }
+
+    fn emit_deleted(&self, deleted: &Deleted) {
+        if !deleted.gone.is_empty() {
+            self.removed(uris_text(&deleted.gone), deleted.transfer.unwrap_or(-1));
+        }
+        if !deleted.too_big.is_empty() {
+            self.trashFull(uris_text(&deleted.too_big));
+        }
+        if let Some(e) = &deleted.error {
+            self.emit_failed(e);
+        }
     }
 
     fn deletesPermanently(&self, uris_json: QString) -> bool {
@@ -291,9 +326,9 @@ impl Operations {
         }
     }
 
-    fn deleteSummary(&self, uris_json: QString) -> QString {
+    fn deleteSummary(&self, uris_json: QString, for_good: bool) -> QString {
         let summary = match (core(), parse_uris(&uris_json)) {
-            (Some(core), Some(items)) => core.delete_summary(&items),
+            (Some(core), Some(items)) => core.delete_summary(&items, for_good),
             _ => DeleteSummary::default(),
         };
         QString::from(to_json(&summary).as_str())

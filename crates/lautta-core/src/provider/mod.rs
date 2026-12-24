@@ -210,6 +210,10 @@ pub trait Provider: Send + Sync {
         self.capabilities()
     }
 
+    async fn reach(&self) -> Result<()> {
+        Ok(())
+    }
+
     fn left_out(&self) -> Vec<Vec<u8>> {
         Vec::new()
     }

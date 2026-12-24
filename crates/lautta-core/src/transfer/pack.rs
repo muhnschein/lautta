@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::exec::{
-    cleanup_temp, commit, keep_both, remove_if_exists, stat_dst, temp_path, ItemEnv, ItemJob, Outcome,
+    cleanup_temp, commit, keep_both, keeps_room, remove_if_exists, stat_dst, temp_path, ItemEnv, ItemJob,
+    Outcome,
 };
 use super::model::Packing;
 use crate::compress::{compress, CompressOptions};
@@ -51,7 +52,12 @@ async fn write(env: &ItemEnv, packing: &Packing, job: &ItemJob, part: &VPath) ->
         ..WriteOptions::default()
     };
     if let Some(fd) = env.dst.open_local_write(part, &wire).await? {
-        let packed = compress(&*env.resolver, &packing.sources, File::from(fd), &opts).await;
+        let (file, sources) = (File::from(fd), &packing.sources);
+        let packed = if keeps_room(env) {
+            compress(&*env.resolver, sources, env.room.guard(file, 0)?, &opts).await
+        } else {
+            compress(&*env.resolver, sources, file, &opts).await
+        };
         return packed.map(|_| ());
     }
     let (read_end, write_end) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;

@@ -49,6 +49,7 @@ struct State {
     deep_etags: bool,
     hides_links: bool,
     mounts: Vec<VPath>,
+    free: Option<u64>,
 }
 
 pub struct Hold {
@@ -212,6 +213,10 @@ impl MemoryProvider {
 
     pub fn answer_checksum(&self, path: &str, digest: &[u8]) {
         self.lock().checksums.insert(Self::vp(path), digest.to_vec());
+    }
+
+    pub fn set_free(&self, free: u64) {
+        self.lock().free = Some(free);
     }
 
     pub fn fail_next(&self, op: &str, path: &str, err: Error) {
@@ -489,6 +494,7 @@ impl Provider for MemoryProvider {
 
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
         self.enter("list", dir)?;
+        self.held("list", dir).await;
         let entries = {
             let st = self.lock();
             let dir = canonical(&st, dir, true);
@@ -862,8 +868,9 @@ impl Provider for MemoryProvider {
 
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo> {
         self.enter("space", dir)?;
-        let used: u64 = self
-            .lock()
+        let st = self.lock();
+        let free = st.free.unwrap_or(1 << 30);
+        let used: u64 = st
             .nodes
             .values()
             .map(|n| match n {
@@ -872,8 +879,8 @@ impl Provider for MemoryProvider {
             })
             .sum();
         Ok(SpaceInfo {
-            free: 1 << 30,
-            total: (1 << 30) + used,
+            free,
+            total: free + used,
             used,
         })
     }

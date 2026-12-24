@@ -400,6 +400,21 @@ async fn links_attributes_copies_checksums_and_space() {
 }
 
 #[tokio::test]
+async fn a_server_that_answers_nothing_is_given_up_at_the_first_question() {
+    let rig = Rig::ready().await;
+    let provider = rig.provider();
+    rig.fake.fail_next("Capabilities", "TimedOut", "no answer");
+    assert_eq!(provider.reach().await.unwrap_err().kind, ErrorKind::TimedOut);
+    rig.fake.fail_next("Capabilities", "Unsupported", "no idea");
+    provider.reach().await.unwrap();
+    provider.reach().await.unwrap();
+    assert!(provider.has_capabilities());
+    let asked = rig.fake.calls_of("Capabilities").len();
+    provider.reach().await.unwrap();
+    assert_eq!(rig.fake.calls_of("Capabilities").len(), asked, "asked once");
+}
+
+#[tokio::test]
 async fn read_handles_read_ranges_and_close_on_drop() {
     let rig = Rig::ready().await;
     rig.fake.put_file("account:1", b"v.bin", b"0123456789");

@@ -88,10 +88,11 @@ Page {
                 value: page.s ? TransferText.when(page.s.createdMs) : ""
             }
             DetailItem {
-                visible: page.s !== null
+                objectName: "checkedBy"
+                visible: page.s !== null && page.s.checkedBy.length > 0
                 //% "Verify"
                 label: qsTrId("lautta-xfr-verify")
-                value: page.s && page.s.verifyChecksums
+                value: page.s && page.s.checkedBy === "checksum"
                     //% "Checksum"
                     ? qsTrId("lautta-xfr-verify-checksum")
                     //% "Size"
@@ -156,7 +157,7 @@ Page {
                         visible: model.state === "failed"
                         height: visible ? implicitHeight : 0
                         text: ErrorText.message(errorKind, { "item": unreadable || name, "open": unreadable.length > 0,
-                                                              "location": page.s ? page.s.destName : "" })
+                                                              "location": errorPlace })
                         color: Theme.highlightColor
                         font.pixelSize: Theme.fontSizeSmall
                         wrapMode: Text.WordWrap
