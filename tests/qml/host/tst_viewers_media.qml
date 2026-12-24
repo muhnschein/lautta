@@ -50,11 +50,11 @@ Item {
         check(!idle.playing, "controls on an idle source are harmless")
         check(idle.playerErrorKind(0, 6) === "", "no error, no kind")
         check(idle.playerErrorKind(2, 8) === "NotPlayable", "unplayable file: " + idle.playerErrorKind(2, 8))
-        check(idle.playerErrorKind(2, 6) === "NoSound",
+        check(idle.playerErrorKind(2, 6) === "PartlyPlayable",
               "missing decoder while the rest plays: " + idle.playerErrorKind(2, 6))
         check(idle.playerErrorKind(4, 8) === "PermissionDenied", "access denied: " + idle.playerErrorKind(4, 8))
-        check(!ErrorText.stopsPlayback("") && !ErrorText.stopsPlayback("NoSound"),
-              "a video without its sound keeps playing its picture")
+        check(!ErrorText.stopsPlayback("") && !ErrorText.stopsPlayback("PartlyPlayable"),
+              "a video missing its sound or its picture keeps playing the rest")
         check(ErrorText.stopsPlayback("NotPlayable") && ErrorText.stopsPlayback("ConnectionLost"),
               "other errors stop the video")
 

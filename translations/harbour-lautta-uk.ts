@@ -2545,10 +2545,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Цей файл не є коректним UTF-8. Деякі символи замінено.</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Не вдається відтворити звукову доріжку</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>Вилучення</translation>
@@ -2917,6 +2913,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версії копіюються для вашого повідомлення.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Не вдається повністю відтворити цей файл.</translation>
     </message>
 </context>
 </TS>

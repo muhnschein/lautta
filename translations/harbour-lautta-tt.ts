@@ -2439,10 +2439,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Бу файл дөрес UTF-8 түгел. Кайбер символлар алыштырылды.</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Аудио юлны уйнатып булмый</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>Алына</translation>
@@ -2795,6 +2791,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версияләр сезнең хәбәрегез өчен күчерелә.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Бу файлны тулысынча уйнатып булмый.</translation>
     </message>
 </context>
 </TS>

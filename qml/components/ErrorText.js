@@ -99,9 +99,9 @@ function message(kind, context) {
                      qsTrId("lautta-err-not-playable"),
                      //% "Can't play this file."
                      qsTrId("lautta-err-not-playable-unnamed"))
-    case "NoSound":
-        //% "Cannot play the audio track"
-        return qsTrId("lautta-err-no-sound")
+    case "PartlyPlayable":
+        //% "Can't play all of this file."
+        return qsTrId("lautta-err-partly-playable")
     case "BridgeUnavailable":
         //% "Network locations are unavailable right now."
         return qsTrId("lautta-err-bridge-gone")
@@ -258,5 +258,5 @@ function actions(kind) {
 }
 
 function stopsPlayback(kind) {
-    return kind !== "" && kind !== "NoSound"
+    return kind !== "" && kind !== "PartlyPlayable"
 }

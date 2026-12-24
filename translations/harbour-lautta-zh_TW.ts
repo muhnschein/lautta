@@ -2439,10 +2439,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>此檔案不是有效的 UTF-8。部分字元已被取代。</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>無法播放音軌</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>正在移除</translation>
@@ -2795,6 +2791,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>版本資訊會被複製，供你回報時使用。</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>無法完整播放此檔案。</translation>
     </message>
 </context>
 </TS>

@@ -2492,10 +2492,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>இந்தக் கோப்பு சரியான UTF-8 அல்ல. சில எழுத்துகள் மாற்றப்பட்டுள்ளன.</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>ஆடியோ டிராக்கை இயக்க முடியவில்லை</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>நீக்கப்படுகிறது</translation>
@@ -2856,6 +2852,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>உங்கள் புகாருக்காகப் பதிப்புகள் நகலெடுக்கப்படுகின்றன.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>இந்தக் கோப்பை முழுமையாக இயக்க முடியவில்லை.</translation>
     </message>
 </context>
 </TS>

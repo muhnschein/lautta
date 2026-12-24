@@ -34,6 +34,9 @@ Item {
         check(gone === "lautta-err-location-gone", "a removed server never promises to come back: " + gone)
         var bridge = ErrorText.message("BridgeUnavailable", server)
         check(bridge === "lautta-err-bridge-gone", "stopped network service never promises to come back: " + bridge)
+        var part = ErrorText.message("PartlyPlayable", { "item": "a.mkv", "location": "NAS", "open": true })
+        check(part === "lautta-err-partly-playable", "a missing decoder blames neither the sound nor the picture: " + part)
+        check(!ErrorText.stopsPlayback("PartlyPlayable"), "the rest plays on")
         reachedEnd = true
     }
 }

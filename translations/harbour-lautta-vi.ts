@@ -2439,10 +2439,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Tệp này không phải UTF-8 hợp lệ. Một số ký tự đã bị thay thế.</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Không thể phát rãnh âm thanh</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>Đang xóa</translation>
@@ -2795,6 +2791,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Các phiên bản được sao chép cho báo cáo của bạn.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Không thể phát toàn bộ tệp này.</translation>
     </message>
 </context>
 </TS>

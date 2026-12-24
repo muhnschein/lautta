@@ -324,14 +324,14 @@ const FORMAT_ERROR: i32 = 2;
 const LOADING_MEDIA: i32 = 2;
 const MEDIA_IS_PLAYLIST: i32 = 6;
 
-fn plays_without_sound(code: i32, status: i32) -> bool {
+fn plays_in_part(code: i32, status: i32) -> bool {
     code == FORMAT_ERROR && (3..=7).contains(&status)
 }
 
 pub fn error_kind(code: i32, status: i32) -> &'static str {
     match code {
         0 => "",
-        _ if plays_without_sound(code, status) => "NoSound",
+        _ if plays_in_part(code, status) => "PartlyPlayable",
         FORMAT_ERROR if status == LOADING_MEDIA => "",
         1 | 2 | 5 | MEDIA_IS_PLAYLIST => "NotPlayable",
         3 => "ConnectionLost",
@@ -858,7 +858,7 @@ mod tests {
     fn a_missing_decoder_while_the_rest_plays_is_not_a_failure() {
         own_process!();
         for status in [3, 4, 5, 6, 7] {
-            assert_eq!(error_kind(2, status), "NoSound", "status {status}");
+            assert_eq!(error_kind(2, status), "PartlyPlayable", "status {status}");
         }
         for status in [0, 1, 8] {
             assert_eq!(error_kind(2, status), "NotPlayable", "status {status}");

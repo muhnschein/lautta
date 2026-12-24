@@ -2536,11 +2536,6 @@
         <source>Waiting for Wi-Fi</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <oldsource>This phone can&apos;t play the sound.</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation type="unfinished"></translation>
@@ -2900,6 +2895,10 @@
     </message>
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

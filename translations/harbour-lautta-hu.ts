@@ -2439,10 +2439,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Ez a fájl nem érvényes UTF-8. Egyes karakterek le vannak cserélve.</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>A hangsáv nem játszható le</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>Eltávolítás folyamatban</translation>
@@ -2795,6 +2791,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>A verziók a bejelentésedhez kimásolódnak.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Ez a fájl nem játszható le teljesen.</translation>
     </message>
 </context>
 </TS>

@@ -2598,10 +2598,6 @@
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Ta datoteka ni veljaven UTF-8. Nekateri znaki so zamenjani.</translation>
     </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Zvočnega posnetka ni mogoče predvajati</translation>
-    </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
         <translation>Odstranjevanje</translation>
@@ -2978,6 +2974,10 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Različice se kopirajo za tvojo prijavo.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Te datoteke ni mogoče predvajati v celoti.</translation>
     </message>
 </context>
 </TS>
