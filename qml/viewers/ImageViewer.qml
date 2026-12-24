@@ -174,6 +174,7 @@ FullscreenContentPage {
     GalleryListModel {
         id: images
         folderUri: page.folderUri
+        held: page.slideshow !== null && page.slideshow.moving
         onModelAboutToBeReset: page.rememberPlace()
         onLoadingChanged: {
             if (loading)

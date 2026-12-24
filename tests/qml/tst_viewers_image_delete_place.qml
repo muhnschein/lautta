@@ -99,6 +99,17 @@ ApplicationWindow {
         pageStack.pop(null, PageStackAction.Immediate)
     }
 
+    function aPhotoDeletedWhileTheViewSlidesToItLeavesTheScreen() {
+        expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p3.jpg"), "p3 again")
+        var viewer = open("p2.jpg", 4)
+        viewer.slideshow.moveDuration = 4000
+        goTo(viewer, "p3.jpg", 2)
+        expect(viewer.slideshow.moving, "the view slides to p3")
+        Operations.remove(JSON.stringify([folder + "p3.jpg"]))
+        nothingMovesTheViewer(viewer, "p5.jpg at 2 of 3", "after p3 went away mid-slide")
+        pageStack.pop(null, PageStackAction.Immediate)
+    }
+
     function aPhotoGoneElsewhereKeepsTheOneShown() {
         var viewer = open("p0.jpg", 3)
         goTo(viewer, "p2.jpg", 1)
@@ -145,6 +156,7 @@ ApplicationWindow {
             expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p" + i + ".jpg"), "fixture " + i)
         trashingShowsTheNextPhoto()
         deletingForGoodShowsTheNextPhoto()
+        aPhotoDeletedWhileTheViewSlidesToItLeavesTheScreen()
         aPhotoGoneElsewhereKeepsTheOneShown()
         aRenamedPhotoStaysOnScreen()
         App.setSetting("recently_deleted", JSON.stringify(true))
