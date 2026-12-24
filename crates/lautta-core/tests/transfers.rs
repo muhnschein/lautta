@@ -1970,6 +1970,7 @@ async fn a_delete_keeps_what_was_not_copied_until_it_is_asked_again() {
 }
 
 async fn a_delete_that_kept(r: &Rig, copied: Plan, deleted: Plan) -> (TransferId, TransferId) {
+    r.engine.set_remote_limit(REMOTE, 1);
     let first = copied.items[0].src.path.display().to_string();
     let hold = r.remote.hold_next("stat", &first);
     let copy = begin(r, copied).await;
@@ -2391,9 +2392,36 @@ async fn a_move_waits_for_a_copy_being_prepared_but_not_for_a_move_being_prepare
     let copying = r.engine.reading(OperationKind::Copy, &on_nas(&["p/1"]));
     let away = begin(&r, moving(REMOTE, &["1"])).await;
     assert_eq!(state(&r, away), COPYING);
-    drop(copying);
-    assert_eq!(settled(&r.engine, away).await.state, TransferState::Completed);
+    let hold = r.remote.hold_next("stat", "p/1");
+    let copy = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    copying.hand_over();
+    reached(hold.reached).await;
+    assert_eq!(state(&r, away), COPYING, "the copy itself came later");
+    hold.release.send(()).unwrap();
+    for id in [copy, away] {
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    }
     assert!(r.remote.exists("away-1"));
+}
+
+#[tokio::test]
+async fn deleting_a_file_that_is_still_being_uploaded_waits_its_turn_on_the_server() {
+    let r = rig();
+    r.engine.set_remote_limit(REMOTE, 1);
+    r.local.add_file("f", b"hello", 1);
+    r.remote.add_file("old", b"x", 1);
+    let hold = r.remote.hold_next("upload_from", &part_name("f", 1, 0));
+    let upload = begin(&r, copy_one("f")).await;
+    reached(hold.reached).await;
+    let delete = begin(&r, deleting(REMOTE, &["f"])).await;
+    let other = begin(&r, deleting(REMOTE, &["old"])).await;
+    assert_eq!(settled(&r.engine, other).await.state, TransferState::Completed);
+    assert_eq!(state(&r, delete), TransferState::Queued);
+    hold.release.send(()).unwrap();
+    for id in [upload, delete] {
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    }
+    assert!(!r.remote.exists("f"));
 }
 
 #[tokio::test]

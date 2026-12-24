@@ -160,15 +160,12 @@ ApplicationWindow {
         test.transferId = 0
         Transfers.queueCopy(JSON.stringify([source]), "lautta://user-downloads/")
         if (!waitFor(function () {
-            return test.transferId > 0 && JSON.parse(Transfers.questionsJson(test.transferId)).length === 1
-                   && !pageStack.busy
+            return !pageStack.busy && test.transferId > 0 && pageStack.currentPage.transferId === test.transferId
         }, "the copy to ask about " + name))
             return 0
         var copy = test.transferId
-        if (pageStack.depth > depth) {
-            pageStack.currentPage.reject()
-            waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
-        }
+        pageStack.currentPage.reject()
+        waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
         Operations.removeForGood(JSON.stringify([source]))
         if (!waitFor(function () { return test.transferId !== copy && stateOf(test.transferId) === "waiting" },
                      "the delete to wait for the copy"))
