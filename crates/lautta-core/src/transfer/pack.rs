@@ -59,30 +59,24 @@ async fn write(env: &ItemEnv, packing: &Packing, job: &ItemJob, part: &VPath) ->
         let packed = compress(&*env.resolver, &packing.sources, File::from(fd), &opts).await;
         return packed.map(|_| ());
     }
-    let packed = match packed_first(env, packing, job.plan.size.unwrap_or(0)).await? {
+    let packed = match packed_first(env, packing, job.plan.size.unwrap_or(0)).await {
         Some(file) => pack_then_upload(env, packing, &opts, part, wire, file).await?,
         None => upload_while_packing(env, packing, &opts, part, wire).await?,
     };
     arrived_whole(env, part, packed).await
 }
 
-async fn packed_first(env: &ItemEnv, packing: &Packing, need: u64) -> Result<Option<Guarded<File>>> {
+async fn packed_first(env: &ItemEnv, packing: &Packing, need: u64) -> Option<Guarded<File>> {
     let only_whole = packing.kind == ArchiveKind::SevenZ;
     if !only_whole && env.dst.known_capabilities().await.has(cap::RESUME_UPLOAD) {
-        return Ok(None);
+        return None;
     }
     let (dir, room) = (env.scratch_dir.clone(), env.room.clone());
-    let file = tokio::task::spawn_blocking(move || {
+    let file = tokio::task::spawn_blocking(move || -> Result<_> {
         std::fs::create_dir_all(&dir)?;
         room.guard(tempfile::tempfile_in(dir)?, if only_whole { 0 } else { need })
     });
-    match file
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
-    {
-        Err(e) if e.kind == ErrorKind::NoSpace && !only_whole => Ok(None),
-        file => file.map(Some),
-    }
+    file.await.ok()?.ok()
 }
 
 async fn pack_then_upload(
