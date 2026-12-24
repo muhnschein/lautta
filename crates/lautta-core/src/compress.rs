@@ -4,7 +4,7 @@ mod zipstream;
 
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
-use crate::ops::plan::{children, hides_links, listing_print, repeats, Print};
+use crate::ops::plan::{children, hides_links, listing_print, repeats, FoldersAbove, Print};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
@@ -379,6 +379,7 @@ struct Walker<'a> {
     opts: &'a CompressOptions,
     tx: mpsc::Sender<Msg>,
     stats: CompressStats,
+    folders_above: FoldersAbove,
 }
 
 struct Item {
@@ -406,6 +407,15 @@ fn writer_gone() -> Error {
     Error::new(ErrorKind::Io, WRITER_GONE)
 }
 
+fn print_before_writing(opts: &CompressOptions, listing: &[Entry]) -> Print {
+    let before: Vec<Entry> = listing
+        .iter()
+        .filter(|e| !opts.writing.contains(&e.name))
+        .cloned()
+        .collect();
+    listing_print(&before, true)
+}
+
 impl Walker<'_> {
     async fn send(&self, msg: Msg) -> Result<()> {
         self.tx.send(msg).await.map_err(|_| writer_gone())
@@ -418,11 +428,16 @@ impl Walker<'_> {
             .await
             .map_err(|e| e.about(uri))?;
         let hidden_links = hides_links(provider.as_ref()).await;
+        let opts = self.opts;
+        let above = self
+            .folders_above
+            .prints(provider.as_ref(), uri, entry.kind, |l| {
+                print_before_writing(opts, l)
+            })
+            .await;
         let mut loops = Loops {
             hidden_links,
-            above: self
-                .prints_above(provider.as_ref(), &uri.path, hidden_links)
-                .await,
+            above,
             path: Vec::new(),
         };
         let mut stack = vec![Item {
@@ -444,31 +459,6 @@ impl Walker<'_> {
         Ok(())
     }
 
-    fn print(&self, listing: &[Entry], hidden_links: bool) -> Print {
-        if !hidden_links {
-            return None;
-        }
-        let before: Vec<Entry> = listing
-            .iter()
-            .filter(|e| !self.opts.writing.contains(&e.name))
-            .cloned()
-            .collect();
-        listing_print(&before, true)
-    }
-
-    async fn prints_above(&self, provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
-        let mut out = Vec::new();
-        if !hidden_links {
-            return out;
-        }
-        for dir in path.ancestors() {
-            if let Ok(listing) = children(provider, &dir).await {
-                out.push(self.print(&listing, true));
-            }
-        }
-        out
-    }
-
     fn meta(item: &Item) -> EntryMeta {
         EntryMeta {
             path: item.name.clone(),
@@ -485,7 +475,10 @@ impl Walker<'_> {
         let children = children(item.provider.as_ref(), &item.path)
             .await
             .map_err(|e| e.about(&item.uri()))?;
-        let print = self.print(&children, loops.hidden_links);
+        let print = loops
+            .hidden_links
+            .then(|| print_before_writing(self.opts, &children))
+            .flatten();
         if repeats(print, &loops.path) || repeats(print, &loops.above) {
             self.stats.skipped += 1;
             return Ok(());
@@ -634,6 +627,7 @@ async fn walk(
         opts,
         tx,
         stats: CompressStats::default(),
+        folders_above: FoldersAbove::default(),
     };
     for (uri, name) in sources.iter().zip(names) {
         walker.add_source(uri, name).await?;

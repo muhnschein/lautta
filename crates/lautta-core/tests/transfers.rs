@@ -1640,6 +1640,47 @@ async fn reached(hold: tokio::sync::oneshot::Receiver<()>) {
         .unwrap();
 }
 
+#[tokio::test]
+async fn deleting_and_moving_on_a_server_do_not_wait_for_the_files_on_their_way_to_it() {
+    let r = rig();
+    let mut held = Vec::new();
+    for (id, name) in [(1, "f"), (2, "g")] {
+        r.local.add_file(name, b"hello", 1);
+        let hold = r.remote.hold_next("upload_from", &part_name(name, id, 0));
+        assert_eq!(begin(&r, copy_one(name)).await, id);
+        reached(hold.reached).await;
+        held.push(hold.release);
+    }
+    r.remote.add_file("old", b"x", 1);
+    r.remote.add_file("a/moved", b"y", 1);
+    r.remote.add_dir("b");
+    let old = item(REMOTE, "old", REMOTE, "old", Kind::File, 1);
+    let moved = item(REMOTE, "a/moved", REMOTE, "b/moved", Kind::File, 1);
+    let deletes = begin(&r, plan(OperationKind::Delete, REMOTE, vec![old])).await;
+    let moves = begin(&r, plan(OperationKind::Move, REMOTE, vec![moved])).await;
+    for id in [deletes, moves] {
+        assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    }
+    assert!(!r.remote.exists("old") && r.remote.exists("b/moved"));
+    assert!(!r.remote.exists("f") && !r.remote.exists("g"));
+}
+
+#[tokio::test]
+async fn a_move_from_the_phone_waits_its_turn_like_any_upload() {
+    let r = rig();
+    r.engine.set_remote_limit(REMOTE, 1);
+    r.local.add_file("f", b"hello", 1);
+    r.local.add_file("g", b"hello", 1);
+    let hold = r.remote.hold_next("upload_from", &part_name("f", 1, 0));
+    begin(&r, copy_one("f")).await;
+    reached(hold.reached).await;
+    let g = item(LOCAL, "g", REMOTE, "g", Kind::File, 5);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![g])).await;
+    assert_eq!(r.engine.get(id).unwrap().state, TransferState::Queued);
+    hold.release.send(()).unwrap();
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+}
+
 fn part_name(name: &str, id: TransferId, seq: u32) -> String {
     String::from_utf8(temp_name_for(name.as_bytes(), id, seq)).unwrap()
 }

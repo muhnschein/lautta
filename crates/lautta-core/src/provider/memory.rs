@@ -41,6 +41,7 @@ struct State {
     nodes: BTreeMap<VPath, Node>,
     failures: HashMap<(String, VPath), Vec<Error>>,
     calls: Vec<String>,
+    lanes: Vec<Lane>,
     checksums: HashMap<VPath, Vec<u8>>,
     holds: HashMap<(String, VPath), (oneshot::Sender<()>, oneshot::Receiver<()>)>,
     callbacks: HashMap<(String, VPath), Callback>,
@@ -267,6 +268,10 @@ impl MemoryProvider {
         self.lock().calls.clone()
     }
 
+    pub fn lanes(&self) -> Vec<Lane> {
+        self.lock().lanes.clone()
+    }
+
     fn enter(&self, op: &str, path: &VPath) -> Result<()> {
         let callback = self.lock().callbacks.remove(&(op.to_owned(), path.clone()));
         if let Some(f) = callback {
@@ -487,7 +492,8 @@ impl Provider for MemoryProvider {
             .collect())
     }
 
-    async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
+    async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
+        self.lock().lanes.push(lane);
         self.enter("list", dir)?;
         let entries = {
             let st = self.lock();
@@ -503,7 +509,8 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
-    async fn stat(&self, path: &VPath, follow: bool, _lane: Lane) -> Result<Entry> {
+    async fn stat(&self, path: &VPath, follow: bool, lane: Lane) -> Result<Entry> {
+        self.lock().lanes.push(lane);
         self.enter("stat", path)?;
         self.held("stat", path).await;
         let st = self.lock();

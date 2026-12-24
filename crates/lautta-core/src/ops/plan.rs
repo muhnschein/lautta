@@ -124,7 +124,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
 }
 
 pub(crate) async fn children(provider: &dyn Provider, dir: &VPath) -> Result<Vec<Entry>> {
-    let mut entries = list_all(provider, dir, Lane::Bulk).await?;
+    let mut entries = list_all(provider, dir, Lane::Interactive).await?;
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(entries)
 }
@@ -143,7 +143,7 @@ fn fails_one_entry(e: &Error) -> bool {
 }
 
 async fn link_gone(provider: &dyn Provider, path: &VPath) -> bool {
-    matches!(provider.stat(path, false, Lane::Bulk).await, Err(e) if e.kind == ErrorKind::NotFound)
+    matches!(provider.stat(path, false, Lane::Interactive).await, Err(e) if e.kind == ErrorKind::NotFound)
 }
 
 pub(crate) type Print = Option<u64>;
@@ -171,17 +171,36 @@ pub(crate) async fn hides_links(provider: &dyn Provider) -> bool {
     !provider.known_capabilities().await.has(cap::SYMLINKS)
 }
 
-async fn prints_above(provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
-    let mut out = Vec::new();
-    if !hidden_links {
-        return out;
-    }
-    for dir in path.ancestors() {
-        if let Ok(listing) = children(provider, &dir).await {
-            out.push(listing_print(&listing, true));
+#[derive(Default)]
+pub(crate) struct FoldersAbove(HashMap<Uri, Print>);
+
+impl FoldersAbove {
+    pub(crate) async fn prints(
+        &mut self,
+        provider: &dyn Provider,
+        item: &Uri,
+        kind: Kind,
+        print: impl Fn(&[Entry]) -> Print,
+    ) -> Vec<Print> {
+        let mut out = Vec::new();
+        if kind != Kind::Dir || !hides_links(provider).await {
+            return out;
         }
+        for dir in item.path.ancestors() {
+            let dir = Uri::new(item.location.clone(), dir);
+            let known = match self.0.get(&dir) {
+                Some(known) => *known,
+                None => {
+                    let listing = children(provider, &dir.path).await.unwrap_or_default();
+                    let found = print(&listing);
+                    self.0.insert(dir, found);
+                    found
+                }
+            };
+            out.push(known);
+        }
+        out
     }
-    out
 }
 
 fn item_from(src: Uri, dst: Uri, kind: Kind, entry: &Entry) -> PlanItem {
@@ -218,14 +237,17 @@ async fn plan_delete(
         progress,
         items: Vec::new(),
     };
+    let mut folders_above = FoldersAbove::default();
     for src in sources {
         let provider = resolver.provider(&src.location).map_err(|e| e.about(src))?;
         let entry = provider
-            .stat(&src.path, false, Lane::Bulk)
+            .stat(&src.path, false, Lane::Interactive)
             .await
             .map_err(|e| e.about(src))?;
         let hidden_links = hides_links(&*provider).await;
-        let above = prints_above(&*provider, &src.path, hidden_links).await;
+        let above = folders_above
+            .prints(&*provider, src, entry.kind, |l| listing_print(l, true))
+            .await;
         scan.walk(src.clone(), entry, hidden_links, above).await?;
     }
     Ok(scan.items)
@@ -310,7 +332,7 @@ async fn plan_transfer(
         return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
     }
     let dest_entry = dst
-        .stat(&destination.path, true, Lane::Bulk)
+        .stat(&destination.path, true, Lane::Interactive)
         .await
         .map_err(|e| e.about(destination))?;
     if !dest_entry.is_dir() {
@@ -333,6 +355,7 @@ async fn plan_transfer(
         root: VPath::root(),
         hidden_links: false,
         above: Vec::new(),
+        folders_above: FoldersAbove::default(),
     };
     for src in sources {
         scan.add_source(src, destination).await?;
@@ -367,8 +390,9 @@ pub(crate) async fn plan_contents(
         root: VPath::root(),
         hidden_links: false,
         above: Vec::new(),
+        folders_above: FoldersAbove::default(),
     };
-    scan.start_at(&folder.src, &parent).await?;
+    scan.start_at(&folder.src, Kind::Dir, &parent).await?;
     let entry = Entry::new(name, Kind::Dir);
     scan.add_node(Node::at(&folder.src, entry), parent, Frame::TOP)
         .await?;
@@ -455,6 +479,7 @@ struct Scan<'a> {
     root: VPath,
     hidden_links: bool,
     above: Vec<Print>,
+    folders_above: FoldersAbove,
 }
 
 impl Scan<'_> {
@@ -466,7 +491,7 @@ impl Scan<'_> {
             .to_vec();
         let provider = self.resolver.provider(&src.location).map_err(|e| e.about(src))?;
         let entry = provider
-            .stat(&src.path, false, Lane::Bulk)
+            .stat(&src.path, false, Lane::Interactive)
             .await
             .map_err(|e| e.about(src))?;
         let same_location = src.location == destination.location;
@@ -487,17 +512,20 @@ impl Scan<'_> {
             && !self
                 .crosses_device(&*provider, &src.path, &destination.path)
                 .await;
-        self.start_at(src, destination).await?;
+        self.start_at(src, entry.kind, destination).await?;
         let node = Node::at(src, Entry { name, ..entry });
         self.add_node(node, destination.clone(), Frame::TOP).await
     }
 
-    async fn start_at(&mut self, src: &Uri, destination: &Uri) -> Result<()> {
+    async fn start_at(&mut self, src: &Uri, kind: Kind, destination: &Uri) -> Result<()> {
         let provider = self.resolver.provider(&src.location)?;
         self.as_links = self.links_as_links(src, destination);
         self.root = src.path.clone();
         self.hidden_links = hides_links(&*provider).await;
-        self.above = prints_above(&*provider, &src.path, self.hidden_links).await;
+        self.above = self
+            .folders_above
+            .prints(&*provider, src, kind, |l| listing_print(l, true))
+            .await;
         Ok(())
     }
 
@@ -688,7 +716,7 @@ impl Scan<'_> {
             )?;
             return Ok(None);
         }
-        let target = match provider.stat(&node.src.path, true, Lane::Bulk).await {
+        let target = match provider.stat(&node.src.path, true, Lane::Interactive).await {
             Ok(e) => e,
             Err(e) if e.kind == ErrorKind::NotFound && link_gone(&*provider, &node.src.path).await => {
                 return Ok(None)
@@ -819,7 +847,7 @@ impl Scan<'_> {
     }
 
     async fn stat_dst(&self, dst: &Uri) -> Result<Option<Entry>> {
-        match self.dst.stat(&dst.path, false, Lane::Bulk).await {
+        match self.dst.stat(&dst.path, false, Lane::Interactive).await {
             Ok(e) => Ok(Some(e)),
             Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
             Err(e) if e.kind == ErrorKind::PermissionDenied && !self.dst_caps.readable() => Ok(None),
@@ -2376,6 +2404,39 @@ mod loop_above_tests {
         )
         .await
         .unwrap()
+    }
+
+    fn times_listed(server: &MemoryProvider, dir: &str) -> usize {
+        let listed = format!("list {dir}");
+        server.calls().iter().filter(|c| **c == listed).count()
+    }
+
+    #[tokio::test]
+    async fn picked_files_need_no_look_at_the_folders_above_them_and_picked_folders_need_one() {
+        for kind in [OperationKind::Delete, OperationKind::Copy, OperationKind::Move] {
+            let (src, r) = server();
+            for n in 0..5 {
+                src.add_file(&format!("s/file{n}"), b"1", 1);
+                src.add_file(&format!("s/dir{n}/x"), b"1", 1);
+            }
+            for (what, looks) in [("file", 0), ("dir", 1)] {
+                src.clear_calls();
+                let picked = (0..5).map(|n| uri(&format!("s/{what}{n}"))).collect();
+                let cancel = AtomicBool::new(false);
+                let dest = Uri::new("d", VPath::parse(b"d").unwrap());
+                Planner::plan(kind, picked, dest, &r, &PlanOptions::default(), &cancel, &|_| {})
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    times_listed(&src, "s"),
+                    looks,
+                    "{kind:?} {what} {:?}",
+                    src.calls()
+                );
+                assert_eq!(times_listed(&src, ""), looks);
+            }
+            assert!(src.lanes().iter().all(|l| *l == Lane::Interactive), "{kind:?}");
+        }
     }
 
     fn reaches_sibling(p: &Plan) -> bool {

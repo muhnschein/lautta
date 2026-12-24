@@ -956,6 +956,25 @@ async fn the_same_listing_in_a_sibling_is_compressed_in_full() {
     assert_eq!((stats.dirs, stats.files, stats.skipped), (4, 6, 0));
 }
 
+#[tokio::test]
+async fn compressing_many_picked_items_looks_at_the_folder_above_them_once() {
+    for (what, looks) in [("file", 0), ("dir", 1)] {
+        let mem = MemoryProvider::default().hiding_links();
+        for n in 0..5 {
+            mem.add_file(&format!("s/file{n}"), b"1", 0);
+            mem.add_file(&format!("s/dir{n}/x"), b"1", 0);
+        }
+        let resolver = StaticResolver::default().with("mem", Arc::new(mem.clone()));
+        let picked: Vec<Uri> = (0..5).map(|n| uri("mem", &format!("s/{what}{n}"))).collect();
+        let opts = CompressOptions::new(ArchiveKind::Zip);
+        compress(&resolver, &picked, SharedBuf::default(), &opts)
+            .await
+            .unwrap();
+        let looked = mem.calls().iter().filter(|c| *c == "list s").count();
+        assert_eq!(looked, looks, "{what}");
+    }
+}
+
 #[derive(Clone)]
 struct IntoServer {
     mem: MemoryProvider,

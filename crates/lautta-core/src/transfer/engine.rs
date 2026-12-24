@@ -225,6 +225,20 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
     }
 }
 
+fn queue_of(t: &Transfer) -> String {
+    let server = &t.dest.location;
+    let sends_no_bytes = match t.kind {
+        OperationKind::Delete => true,
+        OperationKind::Move => t.items.iter().all(|i| i.plan.src.location == *server),
+        _ => false,
+    };
+    if sends_no_bytes && is_bridge_location(server) {
+        format!("{server} in passing")
+    } else {
+        server.clone()
+    }
+}
+
 struct MovedDir {
     src: Uri,
     dst: Uri,
@@ -777,7 +791,7 @@ impl Inner {
         let live = Live::new(t, self.next_rev());
         let op = live.t.kind;
         st.sched
-            .add(live.t.id, &live.t.dest.location, live.pending_items(op));
+            .add(live.t.id, &queue_of(&live.t), live.pending_items(op));
         st.live.insert(live.t.id, live);
     }
 
@@ -1002,10 +1016,10 @@ impl Inner {
         }
         live.t.error = None;
         live.t.finished_ms = None;
-        let (op, loc) = (live.t.kind, live.t.dest.location.clone());
+        let (op, queue) = (live.t.kind, queue_of(&live.t));
         let pending = live.pending_items(op);
         self.set_state(st, id, TransferState::Queued)?;
-        st.sched.add(id, &loc, pending);
+        st.sched.add(id, &queue, pending);
         self.apply_gates(st);
         self.pump(st);
         self.maybe_finish(st, id);
