@@ -553,6 +553,22 @@ async fn a_folder_move_whose_rename_crosses_devices_moves_its_children_planned_o
     }
 }
 
+#[tokio::test]
+async fn a_folder_move_that_is_refused_fails_and_copies_nothing() {
+    let r = rig();
+    r.local.add_file("d/f1", b"11111", 1);
+    r.local.add_dir("target");
+    r.local
+        .fail_next("rename", "d", Error::kind(ErrorKind::PermissionDenied));
+    let folder = item(LOCAL, "d", LOCAL, "target/d", Kind::Dir, 0);
+    let id = begin(&r, plan(OperationKind::Move, LOCAL, vec![folder])).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Failed);
+    assert_eq!(errors(&r, id).len(), 1);
+    assert!(errors(&r, id)[0].starts_with("PermissionDenied"));
+    assert_eq!(r.local.read_file("d/f1").unwrap(), b"11111");
+    assert!(!r.local.exists("target/d"));
+}
+
 fn two_folders_for_another_disk(server: &MemoryProvider) -> Plan {
     server.add_file("films/a.mkv", b"aaaa", 1);
     server.add_file("films/old/b.mkv", b"bb", 1);
