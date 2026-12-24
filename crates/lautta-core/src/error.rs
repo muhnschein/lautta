@@ -41,12 +41,13 @@ pub enum ErrorKind {
     LinkLoop,
     LinkOutside,
     SourceChanged,
+    NotCopied,
     Io,
     Internal,
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 38] = [
+    pub const ALL: [ErrorKind; 39] = [
         ErrorKind::NotFound,
         ErrorKind::AlreadyExists,
         ErrorKind::PermissionDenied,
@@ -83,6 +84,7 @@ impl ErrorKind {
         ErrorKind::LinkLoop,
         ErrorKind::LinkOutside,
         ErrorKind::SourceChanged,
+        ErrorKind::NotCopied,
         ErrorKind::Io,
         ErrorKind::Internal,
     ];
@@ -125,6 +127,7 @@ impl ErrorKind {
             ErrorKind::LinkLoop => "LinkLoop",
             ErrorKind::LinkOutside => "LinkOutside",
             ErrorKind::SourceChanged => "SourceChanged",
+            ErrorKind::NotCopied => "NotCopied",
             ErrorKind::Io => "Io",
             ErrorKind::Internal => "Internal",
         }

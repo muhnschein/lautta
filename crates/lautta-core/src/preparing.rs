@@ -2,7 +2,7 @@
 
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::OperationKind;
-use crate::transfer::{TransferId, TransferOptions, TransferState, TransferSummary};
+use crate::transfer::{Reading, TransferId, TransferOptions, TransferState, TransferSummary};
 use crate::uri::Uri;
 use std::future::Future;
 use std::pin::pin;
@@ -111,6 +111,7 @@ impl Preparations {
             id,
             cancel,
             show_at: Instant::now() + SHOWN_AFTER,
+            reading: None,
         })
     }
 
@@ -142,9 +143,18 @@ pub struct Preparing {
     id: TransferId,
     cancel: Arc<Notify>,
     show_at: Instant,
+    reading: Option<Arc<Reading>>,
 }
 
 impl Preparing {
+    pub(crate) fn reads(&mut self, reading: Reading) {
+        self.reading = Some(Arc::new(reading));
+    }
+
+    pub(crate) fn reading(&self) -> Option<Arc<Reading>> {
+        self.reading.clone()
+    }
+
     pub async fn watch<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
         let mut work = pin!(work);
         tokio::select! {

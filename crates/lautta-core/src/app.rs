@@ -410,14 +410,20 @@ impl Core {
 
     pub(crate) fn prepare_request(&self, request: Request) -> Option<Preparing> {
         let title = request.sources.first().map(|s| self.display_title(s));
-        self.preparations.begin(request, title.unwrap_or_default())
+        let (kind, sources) = (request.kind, request.sources.clone());
+        let mut preparing = self.preparations.begin(request, title.unwrap_or_default())?;
+        if kind != OperationKind::Delete {
+            preparing.reads(self.engine.reading(&sources));
+        }
+        Some(preparing)
     }
 
     pub async fn copy_or_move(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Started> {
         let Some(preparing) = self.prepare(kind, &sources, &dest) else {
             return Ok(Started::Nothing);
         };
-        let plan = preparing.watch(self.plan(kind, sources, dest)).await?;
+        let mut plan = preparing.watch(self.plan(kind, sources, dest)).await?;
+        plan.hold.reading = preparing.reading();
         if plan.needs_summary {
             return Ok(Started::NeedsSummary(Box::new(plan)));
         }
@@ -447,6 +453,9 @@ impl Core {
         let title = self.plan_title(&plan);
         self.invalidate(&plan.destination);
         let id = self.engine.add(plan, &title, options).await;
+        if let (Ok(_), Some(reading)) = (&id, &hold.reading) {
+            reading.hand_over();
+        }
         drop(hold);
         id
     }

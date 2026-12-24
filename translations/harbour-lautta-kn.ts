@@ -2908,5 +2908,13 @@
         <source>Memory card or USB drive</source>
         <translation>ಮೆಮೊರಿ ಕಾರ್ಡ್ ಅಥವಾ USB ಡ್ರೈವ್</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>ಇದು ನಕಲಾಗಲಿಲ್ಲ, ಆದ್ದರಿಂದ Lautta ಇದನ್ನು ಉಳಿಸಿಕೊಂಡಿದೆ. ಆದರೂ ಅಳಿಸಲು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>ಈ ಫೈಲ್‌ಗಳು ನಕಲಾಗುವವರೆಗೆ ಕಾಯಲಾಗುತ್ತಿದೆ</translation>
+    </message>
 </context>
 </TS>

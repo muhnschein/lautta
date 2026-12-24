@@ -219,6 +219,163 @@ async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
     );
 }
 
+const COPYING: TransferState = TransferState::Waiting(WaitReason::Copying);
+
+fn memory_nas(h: &Home) -> Arc<MemoryProvider> {
+    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[cap::WRITE])));
+    let kind = LocationKind::Server {
+        provider: "sftp".into(),
+    };
+    h.core
+        .locations
+        .register(Location::remote("nas", kind, "NAS", None), mem.clone());
+    mem
+}
+
+async fn deleting(h: &Home, name: &str) -> TransferId {
+    let deleted = h.core.delete_for_good(&[uri(name)]).await.unwrap();
+    deleted.transfer.unwrap()
+}
+
+fn state(h: &Home, id: TransferId) -> TransferState {
+    h.core.engine.get(id).unwrap().state
+}
+
+#[tokio::test]
+async fn deleting_what_is_being_compressed_waits_for_the_archive() {
+    let h = home().await;
+    write(&h.root.join("Documents/album/a.txt"), b"a");
+    let mem = memory_nas(&h);
+    h.core.engine.volume_present("nas", false);
+    let sources = [uri("lautta://user-documents/album")];
+    let compress = h
+        .core
+        .compress(&sources, &uri("lautta://nas/"), "out", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let delete = deleting(&h, "lautta://user-documents/album/a.txt").await;
+    assert_eq!(state(&h, delete), COPYING);
+    h.core.engine.volume_present("nas", true);
+    for id in [compress, delete] {
+        assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    }
+    assert!(mem.exists("out.zip"));
+    assert!(!h.root.join("Documents/album/a.txt").exists());
+}
+
+#[tokio::test]
+async fn deleting_an_archive_waits_until_it_is_extracted() {
+    let h = home().await;
+    write(&h.root.join("Documents/one.txt"), b"one");
+    let local = [uri("lautta://user-documents/one.txt")];
+    let documents = uri("lautta://user-documents/");
+    compressed(&h.core, &local, &documents, "z", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let mem = memory_nas(&h);
+    mem.add_file(
+        "in/z.zip",
+        &std::fs::read(h.root.join("Documents/z.zip")).unwrap(),
+        1,
+    );
+    h.core.engine.volume_present("nas", false);
+    let extract = match h.core.extract(&uri("lautta://nas/in/z.zip"), None).await.unwrap() {
+        Started::Transfer(id) => id,
+        other => panic!("{other:?}"),
+    };
+    let delete = deleting(&h, "lautta://nas/in/z.zip").await;
+    h.core.engine.volume_present("nas", true);
+    assert_eq!(state(&h, delete), COPYING);
+    for id in [extract, delete] {
+        assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    }
+    assert!(mem.exists("in/one.txt") && !mem.exists("in/z.zip"));
+}
+
+#[tokio::test]
+async fn deleting_an_archive_waits_for_a_copy_out_of_it_that_is_still_being_prepared() {
+    let h = home().await;
+    write(&h.root.join("Documents/one.txt"), b"one");
+    let local = [uri("lautta://user-documents/one.txt")];
+    let documents = uri("lautta://user-documents/");
+    let zip = compressed(&h.core, &local, &documents, "z", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let inside = Uri::root(location).join(b"one.txt").unwrap();
+    let reading = h.core.engine.reading(&[inside]);
+    let delete = deleting(&h, "lautta://user-documents/z.zip").await;
+    assert_eq!(state(&h, delete), COPYING);
+    reading.hand_over();
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn deleting_waits_while_the_summary_of_a_big_copy_is_open() {
+    for goes_on in [true, false] {
+        let h = home().await;
+        h.core.apply_settings(Settings {
+            large_op_items: 1,
+            ..h.core.settings()
+        });
+        let mem = memory_nas(&h);
+        mem.add_file("p/1", b"1", 1);
+        let copy = h.core.copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://nas/p")],
+            uri("lautta://user-documents/"),
+        );
+        let Started::NeedsSummary(plan) = copy.await.unwrap() else {
+            panic!("a summary comes first");
+        };
+        let delete = deleting(&h, "lautta://nas/p/1").await;
+        assert_eq!(state(&h, delete), COPYING);
+        if goes_on {
+            let id = h.core.start_plan(*plan).await.unwrap();
+            assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+            assert!(h.root.join("Documents/p/1").exists());
+        } else {
+            drop(plan);
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+        }
+        assert_eq!(mem.exists("p/1"), !goes_on);
+    }
+}
+
+#[tokio::test]
+async fn deleting_what_a_copy_still_counts_waits_for_that_copy() {
+    for copy_fails in [false, true] {
+        let h = home().await;
+        let mem = memory_nas(&h);
+        mem.add_file("p/1", b"1", 1);
+        let hold = mem.hold_next("list", "p");
+        let core = h.core.clone();
+        let copy = tokio::spawn(async move {
+            let to = uri("lautta://user-documents/");
+            core.copy_or_move(OperationKind::Copy, vec![uri("lautta://nas/p")], to)
+                .await
+        });
+        hold.reached.await.unwrap();
+        let delete = deleting(&h, "lautta://nas/p/1").await;
+        assert_eq!(state(&h, delete), COPYING);
+        if copy_fails {
+            copy.abort();
+            assert!(copy.await.unwrap_err().is_cancelled());
+        } else {
+            hold.release.send(()).unwrap();
+            finish(&h, copy.await.unwrap().unwrap()).await;
+        }
+        let end = ended(&h.core, delete).await.state;
+        if copy_fails {
+            assert_eq!((end, mem.exists("p/1")), (TransferState::Failed, true));
+        } else {
+            assert_eq!((end, mem.exists("p/1")), (TransferState::Completed, false));
+            assert_eq!(std::fs::read(h.root.join("Documents/p/1")).unwrap(), b"1");
+        }
+    }
+}
+
 #[tokio::test]
 async fn compress_to_a_remote_destination_goes_through_a_pipe() {
     let h = home().await;

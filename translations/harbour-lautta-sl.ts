@@ -3030,5 +3030,13 @@
         <source>Memory card or USB drive</source>
         <translation>Pomnilniška kartica ali pogon USB</translation>
     </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>To ni bilo kopirano, zato je Lautta to obdržala. Poskusite znova, če želite to vseeno izbrisati.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Čakanje, da se te datoteke kopirajo</translation>
+    </message>
 </context>
 </TS>

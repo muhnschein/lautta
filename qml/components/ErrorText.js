@@ -159,6 +159,9 @@ function message(kind, context) {
                      qsTrId("lautta-err-source-changed"),
                      //% "The file changed while Lautta was copying it. Try again when no other app is changing it."
                      qsTrId("lautta-err-source-changed-unnamed"))
+    case "NotCopied":
+        //% "This wasn't copied, so Lautta kept it. Try again to delete it anyway."
+        return qsTrId("lautta-err-not-copied")
     case "Sandbox":
         //% "Lautta isn't allowed to read this file."
         return qsTrId("lautta-err-sandbox")
