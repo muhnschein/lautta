@@ -2849,11 +2849,21 @@
     </message>
     <message id="lautta-err-not-copied">
         <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
-        <translation>Bu kopyalanmadı, bu yüzden Lautta onu sakladı. Yine de silmek için yeniden deneyin.</translation>
+        <translation>Bu kopyalanmadı, bu yüzden Lautta onu sakladı. Yine de silmek için yeniden dene.</translation>
     </message>
     <message id="lautta-xfr-wait-copying">
         <source>Waiting until these files are copied</source>
         <translation>Bu dosyaların kopyalanması bekleniyor</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Kopyalanmayan %n öğe saklandı.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Ayrıntılar için dokun.</translation>
     </message>
 </context>
 </TS>

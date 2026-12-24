@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components"
+import "../../qml/components/DeleteText.js" as DeleteText
 import "wait.js" as Wait
 
 ApplicationWindow {
@@ -30,6 +31,11 @@ ApplicationWindow {
             if (!ok)
                 test.failedIds = test.failedIds.concat(id)
         }
+    }
+
+    Connections {
+        target: Operations
+        onRemoved: test.transferId = transferId
     }
 
     function expect(ok, what) {
@@ -119,6 +125,135 @@ ApplicationWindow {
         backToStart(depth)
     }
 
+    function find(item, pred, seen) {
+        seen = seen || []
+        if (!item || seen.indexOf(item) >= 0)
+            return null
+        seen.push(item)
+        if (pred(item))
+            return item
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i) {
+            var found = find(kids[i], pred, seen)
+            if (found)
+                return found
+        }
+        return item.contentItem ? find(item.contentItem, pred, seen) : null
+    }
+
+    function stateOf(id) {
+        var text = Transfers.summaryJson(id)
+        return text === "" ? "" : JSON.parse(text).state
+    }
+
+    function onTop(name) {
+        return !pageStack.busy && pageStack.currentPage.objectName === name
+    }
+
+    function keptDelete(name) {
+        var source = "lautta://user-documents/" + name
+        if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), source)
+                    && tools.installFixture(Qt.resolvedUrl("host/fixtures/line.md"), "lautta://user-downloads/" + name),
+                    "fixtures"))
+            return 0
+        var depth = pageStack.depth
+        test.transferId = 0
+        Transfers.queueCopy(JSON.stringify([source]), "lautta://user-downloads/")
+        if (!waitFor(function () {
+            return test.transferId > 0 && JSON.parse(Transfers.questionsJson(test.transferId)).length === 1
+                   && !pageStack.busy
+        }, "the copy to ask about " + name))
+            return 0
+        var copy = test.transferId
+        if (pageStack.depth > depth) {
+            pageStack.currentPage.reject()
+            waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
+        }
+        Operations.removeForGood(JSON.stringify([source]))
+        if (!waitFor(function () { return test.transferId !== copy && stateOf(test.transferId) === "waiting" },
+                     "the delete to wait for the copy"))
+            return 0
+        Transfers.cancel(copy)
+        waitFor(function () { return stateOf(test.transferId) === "failed" }, "the delete to keep " + name)
+        expect(Transfers.keptFiles(test.transferId) === JSON.stringify([source]),
+               "the file is kept: " + Transfers.keptFiles(test.transferId))
+        return test.transferId
+    }
+
+    function checkAsksBeforeDeleting(id, retry, what) {
+        var page = pageStack.currentPage
+        retry()
+        if (!waitFor(function () { return !pageStack.busy && pageStack.currentPage.notCopied === true },
+                     what + " to ask before deleting"))
+            return
+        var said = pageStack.currentPage.message()
+        expect(said.indexOf(DeleteText.notCopied(1)) === 0, what + " says the file was not copied: " + said)
+        expect(stateOf(id) === "failed", what + " deletes nothing while it asks")
+        pageStack.currentPage.reject()
+        waitFor(function () { return !pageStack.busy && pageStack.currentPage === page }, "the question to close")
+        expect(stateOf(id) === "failed" && JSON.parse(Transfers.keptFiles(id)).length === 1, what + " keeps the file on Cancel")
+    }
+
+    function menuItem(root, id) {
+        return find(root, function (x) { return x.hasOwnProperty("__silica_menuitem") && x.text === qsTrId(id) })
+    }
+
+    function checkTapsOnADeleteThatKeptAFile() {
+        var depth = pageStack.depth
+        var id = keptDelete("tap-kept.md")
+        if (id === 0)
+            return
+        var taps = ["retry", "details"]
+        for (var i = 0; i < taps.length; ++i) {
+            if (!tap(taps[i], id))
+                return
+            waitFor(function () { return onTop("transferDetailsPage") && pageStack.currentPage.transferId === id },
+                    "the details after a tap on " + taps[i])
+            tap(taps[i], id)
+            expect(pageStack.depth === depth + 1, "a second tap opens nothing more")
+            expect(stateOf(id) === "failed", "the tap on " + taps[i] + " deletes nothing")
+            backToStart(depth)
+        }
+
+        tap("details", id)
+        waitFor(function () { return onTop("transferDetailsPage") }, "the details")
+        var details = pageStack.currentPage
+        var label
+        waitFor(function () {
+            label = find(details, function (x) { return x.text === qsTrId("lautta-xfr-item-retry") && x.visible && x.height > 0 })
+            return label !== null
+        }, "Retry below the kept file")
+        checkAsksBeforeDeleting(id, function () { label.children[0].clicked(null) }, "Retry below the file")
+        checkAsksBeforeDeleting(id, function () { menuItem(details, "lautta-xfr-menu-retry").clicked() }, "Retry in the pulley")
+        backToStart(depth)
+
+        tap("transfers", 0)
+        waitFor(function () { return onTop("transfersPage") }, "Activity")
+        var row
+        waitFor(function () {
+            row = find(pageStack.currentPage, function (x) {
+                return x.openMenu !== undefined && x.titleParts !== undefined && x.row.transferId === id
+            })
+            return row !== null
+        }, "the delete in Activity")
+        var menu = row.openMenu()
+        checkAsksBeforeDeleting(id, function () { menuItem(menu, "lautta-xfr-menu-retry").clicked() }, "Retry in the menu")
+
+        menuItem(menu, "lautta-xfr-menu-retry").clicked()
+        waitFor(function () { return !pageStack.busy && pageStack.currentPage.notCopied === true }, "the question")
+        pageStack.currentPage.accept()
+        waitFor(function () { return stateOf(id) === "completed" }, "the file to go after a yes")
+        waitFor(function () { return onTop("transfersPage") }, "Activity again")
+        backToStart(depth)
+    }
+
+    function checkTapOnAForgottenTask() {
+        var depth = pageStack.depth
+        tap("details", 987654)
+        waitFor(function () { return onTop("transfersPage") }, "Activity for a task that is gone")
+        backToStart(depth)
+    }
+
     function checkStaleNotes() {
         var closed = []
         notes.closeStale(function (category) {
@@ -134,6 +269,8 @@ ApplicationWindow {
         checkTransfersTap()
         checkConflictTap()
         checkRetryTap()
+        checkTapsOnADeleteThatKeptAFile()
+        checkTapOnAForgottenTask()
         reachedEnd = true
     }
 }

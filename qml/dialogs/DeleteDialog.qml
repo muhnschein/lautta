@@ -9,11 +9,14 @@ Dialog {
 
     property var uris: []
     property bool trashFull
+    property bool notCopied
 
     readonly property int count: uris ? uris.length : 0
 
     function message() {
-        var lost = DeleteText.message(JSON.parse(Operations.deleteSummary(JSON.stringify(uris), trashFull)))
+        var lost = DeleteText.message(JSON.parse(Operations.deleteSummary(JSON.stringify(uris), trashFull || notCopied)))
+        if (notCopied)
+            return DeleteText.notCopied(count) + " " + lost
         return trashFull ? DeleteText.trashFull(count) + " " + lost : lost
     }
 

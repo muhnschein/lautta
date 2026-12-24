@@ -2916,5 +2916,16 @@
         <source>Waiting until these files are copied</source>
         <translation>இந்தக் கோப்புகள் நகலெடுக்கப்படும் வரை காத்திருக்கிறது</translation>
     </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>நகலெடுக்கப்படாத %n உருப்படி வைத்திருக்கப்பட்டது.</numerusform>
+            <numerusform>நகலெடுக்கப்படாத %n உருப்படிகள் வைத்திருக்கப்பட்டன.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>விவரங்களுக்குத் தட்டுங்கள்.</translation>
+    </message>
 </context>
 </TS>

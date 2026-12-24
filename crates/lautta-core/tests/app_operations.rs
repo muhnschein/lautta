@@ -303,7 +303,7 @@ async fn deleting_an_archive_waits_for_a_copy_out_of_it_that_is_still_being_prep
         .unwrap();
     let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
     let inside = Uri::root(location).join(b"one.txt").unwrap();
-    let reading = h.core.engine.reading(&[inside]);
+    let reading = h.core.engine.reading(OperationKind::Copy, &[inside]);
     let delete = deleting(&h, "lautta://user-documents/z.zip").await;
     assert_eq!(state(&h, delete), COPYING);
     reading.hand_over();
@@ -1587,7 +1587,7 @@ async fn a_hold_prints_and_compares_without_its_archive() {
     assert_eq!(held, none, "plans compare equal whatever they hold");
     let whole = |archive: ArchiveHold| PlanHold {
         archive,
-        reading: Some(Arc::new(h.core.engine.reading(&[]))),
+        reading: Some(Arc::new(h.core.engine.reading(OperationKind::Copy, &[]))),
     };
     assert_eq!(format!("{:?}", whole(held.clone())), "ArchiveHold(held)");
     assert_eq!(whole(held), PlanHold::default());

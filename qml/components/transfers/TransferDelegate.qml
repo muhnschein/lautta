@@ -5,6 +5,7 @@ import Lautta 1.0
 import ".."
 import "TransferText.js" as TransferText
 import "CancelUndo.js" as CancelUndo
+import "Retry.js" as Retry
 
 ListItem {
     id: item
@@ -78,7 +79,7 @@ ListItem {
                 //% "Retry failed"
                 text: qsTrId("lautta-xfr-menu-retry")
                 visible: item.finished && row.state === "failed"
-                onClicked: Transfers.retryFailed(row.transferId)
+                onClicked: Retry.start(row.transferId, Transfers, pageStack, Qt.resolvedUrl("../../dialogs/DeleteDialog.qml"))
             }
             MenuItem {
                 //% "Show in folder"
