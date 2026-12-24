@@ -19,8 +19,8 @@ use async_trait::async_trait;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges};
 pub use model::{
-    ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState, TransferSummary,
-    WaitReason,
+    Check, ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState,
+    TransferSummary, WaitReason,
 };
 pub use scheduler::Scheduler;
 pub use store::Store;

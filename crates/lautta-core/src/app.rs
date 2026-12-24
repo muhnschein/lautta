@@ -400,12 +400,16 @@ impl Core {
     }
 
     pub(crate) fn prepare(&self, kind: OperationKind, sources: &[Uri], dest: &Uri) -> Option<Preparing> {
-        let title = sources.first().map(|s| self.display_title(s));
-        let request = Request {
+        self.prepare_request(Request {
             kind,
             sources: sources.to_vec(),
             dest: dest.clone(),
-        };
+            trash: false,
+        })
+    }
+
+    pub(crate) fn prepare_request(&self, request: Request) -> Option<Preparing> {
+        let title = request.sources.first().map(|s| self.display_title(s));
         self.preparations.begin(request, title.unwrap_or_default())
     }
 

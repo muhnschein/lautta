@@ -24,6 +24,7 @@ pub struct Request {
     pub kind: OperationKind,
     pub sources: Vec<Uri>,
     pub dest: Uri,
+    pub trash: bool,
 }
 
 struct Entry {
@@ -53,7 +54,10 @@ impl Entry {
             items_failed: 0,
             items_skipped: 0,
             error: None,
-            options: TransferOptions::default(),
+            options: TransferOptions {
+                trash: self.request.trash,
+                ..TransferOptions::default()
+            },
         }
     }
 }
@@ -144,13 +148,15 @@ impl Preparing {
     pub async fn watch<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
         let mut work = pin!(work);
         tokio::select! {
-            res = &mut work => return res,
+            biased;
             () = self.cancel.notified() => return Err(Error::kind(ErrorKind::Canceled)),
+            res = &mut work => return res,
             () = tokio::time::sleep_until(self.show_at) => self.show(),
         }
         tokio::select! {
-            res = work => res,
+            biased;
             () = self.cancel.notified() => Err(Error::kind(ErrorKind::Canceled)),
+            res = work => res,
         }
     }
 
@@ -188,6 +194,7 @@ mod tests {
             kind: OperationKind::Copy,
             sources: vec![Uri::parse(&format!("lautta://nv-nas/{name}")).unwrap()],
             dest: Uri::parse("lautta://user-downloads/").unwrap(),
+            trash: false,
         }
     }
 

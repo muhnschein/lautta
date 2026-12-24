@@ -4,10 +4,13 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::provider::local::copy::{copy_fd, Stop};
 use crate::provider::{no_progress, ProgressSink};
 use crate::sys;
+use std::collections::HashMap;
 use std::fs::{DirBuilder, File, OpenOptions, Permissions};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 pub struct Watch {
     pub progress: ProgressSink,
@@ -29,36 +32,67 @@ pub struct Weight {
     pub items: u64,
 }
 
-pub fn weigh(path: &Path) -> Weight {
-    let Ok(top) = sys::stat(path, false) else {
-        return Weight::default();
-    };
-    let mut total = Weight {
-        bytes: if top.is_dir() { 0 } else { top.size },
-        items: 1,
-    };
-    let mut stack = if top.is_dir() {
-        vec![path.to_path_buf()]
-    } else {
-        Vec::new()
-    };
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(st) = sys::stat(&entry.path(), false) else {
-                continue;
-            };
-            total.items += 1;
-            if st.is_dir() {
-                stack.push(entry.path());
-            } else {
-                total.bytes = total.bytes.saturating_add(st.size);
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Mark {
+    ino: u64,
+    written: Option<(u64, SystemTime)>,
+}
+
+#[derive(Default)]
+struct Survey {
+    weight: Weight,
+    marks: HashMap<PathBuf, Mark>,
+    missed: Option<Error>,
+}
+
+impl Survey {
+    fn see(&mut self, path: PathBuf, waiting: &mut Vec<PathBuf>) -> io::Result<()> {
+        let st = sys::stat(&path, false)?;
+        let inside = st.is_dir().then(|| std::fs::read_dir(&path));
+        let written = (!st.is_dir()).then_some((st.size, st.mtime));
+        self.weight.items += 1;
+        self.weight.bytes = self.weight.bytes.saturating_add(written.map_or(0, |w| w.0));
+        self.marks.insert(path, Mark { ino: st.ino, written });
+        if let Some(entries) = inside {
+            for entry in entries? {
+                waiting.push(entry?.path());
             }
         }
+        Ok(())
     }
-    total
+}
+
+fn survey(path: &Path, stop: &Stop) -> Result<Survey> {
+    let mut all = Survey::default();
+    let mut waiting = vec![path.to_owned()];
+    while let Some(path) = waiting.pop() {
+        stop.check()?;
+        if let Err(e) = all.see(path, &mut waiting) {
+            all.missed.get_or_insert(e.into());
+        }
+    }
+    Ok(all)
+}
+
+pub fn weigh(path: &Path, stop: &Stop) -> Result<Weight> {
+    survey(path, stop).map(|all| all.weight)
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Look {
+    marks: HashMap<PathBuf, Mark>,
+    pub bytes: u64,
+}
+
+pub(super) fn look(path: &Path, stop: &Stop) -> Result<Look> {
+    let all = survey(path, stop)?;
+    match all.missed {
+        Some(e) => Err(e),
+        None => Ok(Look {
+            marks: all.marks,
+            bytes: all.weight.bytes,
+        }),
+    }
 }
 
 pub fn copy_tree(from: &Path, to: &Path, total: u64, watch: &Watch) -> Result<()> {

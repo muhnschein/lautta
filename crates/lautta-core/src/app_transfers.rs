@@ -8,7 +8,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
 use crate::ops::{Conflict, ConflictChoice, OperationKind};
 use crate::preparing::is_preparing;
-use crate::transfer::exec::{common_algorithm, keep_both_guess};
+use crate::transfer::exec::keep_both_guess;
 use crate::transfer::model::operation_name;
 use crate::transfer::scheduler::is_bridge_location;
 use crate::transfer::{TransferId, TransferItem, TransferState, TransferSummary, WaitReason};
@@ -472,27 +472,6 @@ impl Core {
             },
             Some(ErrorKind::NoSpace) if ends == (true, true) => String::new(),
             _ => self.display_title(dest),
-        }
-    }
-
-    pub fn checked_by(&self, s: &TransferSummary, from: &Uri) -> &'static str {
-        let stays = s.kind == OperationKind::Move && from.location == s.dest.location;
-        if stays
-            || !matches!(
-                s.kind,
-                OperationKind::Copy | OperationKind::Move | OperationKind::Extract
-            )
-        {
-            return "";
-        }
-        let (Ok(src), Ok(dst)) = (self.provider(&from.location), self.provider(&s.dest.location)) else {
-            return "";
-        };
-        let wanted = s.options.verify_checksums || s.kind == OperationKind::Move;
-        if wanted && common_algorithm(&src.capabilities(), &dst.capabilities()).is_some() {
-            "checksum"
-        } else {
-            "size"
         }
     }
 

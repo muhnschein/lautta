@@ -2,7 +2,7 @@
 
 use super::clock::{Clock, SystemClock};
 use super::exec::{self, ItemEnv, ItemJob, Outcome, ServerCopies};
-use super::model::{ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
+use super::model::{Check, ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
 use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
@@ -538,6 +538,13 @@ impl Engine {
             let kind = i.error.as_deref()?.split(':').next()?;
             (kind == refused).then(|| i.plan.clone())
         })
+    }
+
+    pub fn weakest_check(&self, id: TransferId) -> Option<Check> {
+        let st = self.inner.lock();
+        let items = &st.live.get(&id)?.t.items;
+        let done = items.iter().filter(|i| i.state == ItemState::Done);
+        done.filter_map(|i| i.check).min()
     }
 
     pub fn questions(&self, id: TransferId) -> Result<Vec<(u32, Conflict)>> {
@@ -1708,6 +1715,14 @@ impl Inner {
         self.write_item(live, pick.seq);
     }
 
+    fn mark_checked(&self, pick: ItemRef, check: Option<Check>) {
+        let mut st = self.lock();
+        let live = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq));
+        if let Some(item) = live.and_then(|l| l.t.items.get_mut(pick.seq as usize)) {
+            item.check = check;
+        }
+    }
+
     fn note_unreadable(&self, pick: ItemRef, e: &Error) {
         let mut st = self.lock();
         let Some(live) = st.live.get_mut(&pick.transfer) else {
@@ -1774,6 +1789,8 @@ impl Inner {
         let commit = Arc::new(move |on| inner.commit(pick, on));
         let inner = self.clone();
         let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
+        let inner = self.clone();
+        let checked = Arc::new(move |check| inner.mark_checked(pick, check));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
@@ -1787,6 +1804,7 @@ impl Inner {
             progress,
             commit,
             placed: mark_placed,
+            checked,
             server_copies: self.server_copies.clone(),
         };
         Some(Prepared {

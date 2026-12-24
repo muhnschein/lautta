@@ -5,10 +5,11 @@ use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
 use crate::ops::{OperationKind, Plan, PlanItem, PlanTotals};
+use crate::preparing::{Preparing, Request};
 use crate::provider::local::copy::{Stop, StopOnDrop};
 use crate::provider::{Lane, ProviderResolver};
 use crate::transfer::{TransferId, TransferOptions, TrashWatch, Trasher};
-use crate::trash::{Moved, Trash, Watch, Weight};
+use crate::trash::{weigh, Moved, Trash, TrashItem, Watch, Weight};
 use crate::uri::Uri;
 use async_trait::async_trait;
 use std::collections::{HashMap, HashSet};
@@ -70,8 +71,9 @@ impl Trasher for LocalTrasher {
             return Ok(false);
         }
         let path = path_of(&self.locations, uri)?;
+        let size = weighed(&path).await?.bytes;
         how.commit(true)?;
-        if let Moved::Done(_) = move_in(&self.trash, &path, uri).await? {
+        if let Moved::Done(_) = move_in(&self.trash, &path, uri, size).await? {
             return Ok(true);
         }
         how.commit(false)?;
@@ -105,24 +107,46 @@ fn path_of(locations: &LocationRegistry, uri: &Uri) -> Result<PathBuf> {
         .ok_or_else(|| Error::new(ErrorKind::Unsupported, "not a local item"))
 }
 
-async fn move_in(trash: &Trash, path: &Path, uri: &Uri) -> Result<Moved<crate::trash::TrashItem>> {
-    let (trash, path, uri) = (trash.clone(), path.to_owned(), uri.clone());
-    blocking(move || trash.move_in(&path, &uri)).await
+async fn stoppable<T: Send + 'static>(work: impl FnOnce(&Stop) -> Result<T> + Send + 'static) -> Result<T> {
+    let stop = Arc::new(Stop::default());
+    let _stop = StopOnDrop(stop.clone());
+    blocking(move || work(&stop)).await
 }
 
-async fn move_now(trash: &Trash, path: &Path, uri: &Uri, out: &mut Outcome) -> Option<Weight> {
-    match move_in(trash, path, uri).await {
-        Ok(Moved::Done(_)) => out.trashed(uri),
-        Ok(Moved::NeedsCopy(weight)) => match trash.has_room(weight.bytes) {
-            Ok(true) => return Some(weight),
-            Ok(false) => out.too_big.push(uri.clone()),
-            Err(e) => out.failed(uri.clone(), e),
+async fn weighed(path: &Path) -> Result<Weight> {
+    let path = path.to_owned();
+    stoppable(move |stop| weigh(&path, stop)).await
+}
+
+async fn move_in(trash: &Trash, path: &Path, uri: &Uri, size: u64) -> Result<Moved<TrashItem>> {
+    let (trash, path, uri) = (trash.clone(), path.to_owned(), uri.clone());
+    blocking(move || trash.move_in(&path, &uri, size)).await
+}
+
+enum Way {
+    Gone,
+    Later(Option<Weight>),
+    TooBig,
+}
+
+async fn way_in(trash: &Trash, preparing: &Preparing, path: &Path, uri: &Uri, many: bool) -> Result<Way> {
+    let (asked, from) = (trash.clone(), path.to_owned());
+    let looking = stoppable(move |stop| {
+        let copied = asked.needs_copy(&from)?;
+        if many && !copied {
+            return Ok((copied, None));
+        }
+        Ok((copied, Some(weigh(&from, stop)?)))
+    });
+    match preparing.watch(looking).await? {
+        (_, None) => Ok(Way::Later(None)),
+        (true, Some(weight)) if !trash.has_room(weight.bytes)? => Ok(Way::TooBig),
+        (true, weight) => Ok(Way::Later(weight)),
+        (false, Some(weight)) => match move_in(trash, path, uri, weight.bytes).await? {
+            Moved::Done(_) => Ok(Way::Gone),
+            Moved::NeedsCopy => Ok(Way::Later(Some(weight))),
         },
-        Err(e) if e.kind == ErrorKind::Locked => out.left.push(uri.clone()),
-        Err(_) if is_gone(path).await => out.vanished(uri),
-        Err(e) => out.failed(uri.clone(), e),
     }
-    None
 }
 
 async fn copy_now(trash: &Trash, path: PathBuf, uri: Uri, out: &mut Outcome) {
@@ -165,6 +189,15 @@ struct Outcome {
 }
 
 impl Outcome {
+    fn is_canceled(&self) -> bool {
+        self.error.as_ref().is_some_and(|e| e.kind == ErrorKind::Canceled)
+    }
+
+    fn canceled(&mut self, items: impl Iterator<Item = Uri>) {
+        self.error = Some(Error::kind(ErrorKind::Canceled));
+        self.left.extend(items);
+    }
+
     fn trashed(&mut self, uri: &Uri) {
         self.done += 1;
         self.trashed.push(uri.clone());
@@ -208,13 +241,10 @@ impl Core {
 
     async fn remove(&self, asked: &[Uri], to_trash: Vec<Uri>, permanent: Vec<Uri>) -> Result<Deleted> {
         let mut out = Outcome::default();
-        if to_trash.len() as u64 >= self.settings().large_op_items {
-            self.trash_in_background(to_trash, &HashMap::new(), &mut out)
-                .await;
-        } else {
-            self.trash_now(to_trash, &mut out).await;
-        }
-        if !permanent.is_empty() {
+        self.move_to_trash(to_trash, &mut out).await;
+        if out.is_canceled() {
+            out.left.extend(permanent);
+        } else if !permanent.is_empty() {
             self.remove_for_good(permanent, &mut out).await;
         }
         for uri in &out.trashed {
@@ -249,27 +279,51 @@ impl Core {
         }
     }
 
-    async fn trash_now(&self, items: Vec<Uri>, out: &mut Outcome) {
-        let mut to_copy: Vec<(Uri, PathBuf, Weight)> = Vec::new();
-        for uri in items {
-            match path_of(&self.locations, &uri) {
-                Ok(path) => {
-                    if let Some(weight) = move_now(&self.trash, &path, &uri, out).await {
-                        to_copy.push((uri, path, weight));
-                    }
+    async fn move_to_trash(&self, items: Vec<Uri>, out: &mut Outcome) {
+        let Some(first) = items.first() else { return };
+        let many = items.len() as u64 >= self.settings().large_op_items;
+        let request = Request {
+            kind: OperationKind::Delete,
+            sources: items.clone(),
+            dest: first.parent().unwrap_or_else(|| first.clone()),
+            trash: true,
+        };
+        let Some(preparing) = self.prepare_request(request) else {
+            return out.left.extend(items);
+        };
+        let mut left = items.into_iter();
+        let mut later: Vec<(Uri, PathBuf, Option<Weight>)> = Vec::new();
+        while let Some(uri) = left.next() {
+            let path = match path_of(&self.locations, &uri) {
+                Ok(path) => path,
+                Err(e) => {
+                    out.failed(uri, e);
+                    continue;
                 }
+            };
+            match way_in(&self.trash, &preparing, &path, &uri, many).await {
+                Ok(Way::Gone) => out.trashed(&uri),
+                Ok(Way::Later(weight)) => later.push((uri, path, weight)),
+                Ok(Way::TooBig) => out.too_big.push(uri),
+                Err(e) if e.kind == ErrorKind::Canceled => {
+                    let later = later.into_iter().map(|(uri, ..)| uri);
+                    return out.canceled(later.chain([uri]).chain(left));
+                }
+                Err(e) if e.kind == ErrorKind::Locked => out.left.push(uri),
+                Err(_) if is_gone(&path).await => out.vanished(&uri),
                 Err(e) => out.failed(uri, e),
             }
         }
-        if self.worth_a_task(to_copy.iter().map(|(.., weight)| *weight)) {
-            let sizes = to_copy
+        if many || self.worth_a_task(later.iter().filter_map(|(.., weight)| *weight)) {
+            let sizes = later
                 .iter()
-                .map(|(uri, _, weight)| (uri.clone(), weight.bytes))
+                .filter_map(|(uri, _, weight)| Some((uri.clone(), weight.as_ref()?.bytes)))
                 .collect();
-            let uris = to_copy.into_iter().map(|(uri, ..)| uri).collect();
-            return self.trash_in_background(uris, &sizes, out).await;
+            let uris = later.into_iter().map(|(uri, ..)| uri).collect();
+            return self.trash_in_background(&preparing, uris, &sizes, out).await;
         }
-        for (uri, path, _) in to_copy {
+        drop(preparing);
+        for (uri, path, _) in later {
             copy_now(&self.trash, path, uri, out).await;
         }
     }
@@ -310,8 +364,15 @@ impl Core {
         }
     }
 
-    async fn trash_in_background(&self, items: Vec<Uri>, sizes: &HashMap<Uri, u64>, out: &mut Outcome) {
-        let plan = match self.trash_plan(&items, sizes, out).await {
+    async fn trash_in_background(
+        &self,
+        preparing: &Preparing,
+        items: Vec<Uri>,
+        sizes: &HashMap<Uri, u64>,
+        out: &mut Outcome,
+    ) {
+        let planned = preparing.watch(self.trash_plan(&items, sizes, out)).await;
+        let plan = match planned {
             Ok(Some(plan)) => plan,
             Ok(None) => return,
             Err(e) => return out.started(items, Err(e)),
@@ -387,16 +448,18 @@ impl Core {
             return Ok(transfer);
         }
         let item = self.trash.get(id)?;
+        let stored = item.stored_path();
         let uri = item.original_uri;
         let (trash, locations) = (self.trash.clone(), self.locations.clone());
         let moved = blocking(move || trash.move_back(id, &|uri| locations.to_local_path(uri))).await?;
         let put = match moved {
             Moved::Done(put) => put,
-            Moved::NeedsCopy(weight) if self.worth_a_task(std::iter::once(weight)) => {
-                let kind = if item.is_dir { Kind::Dir } else { Kind::File };
-                return self.restore_in_background(id, uri, kind, weight).await;
-            }
-            Moved::NeedsCopy(_) => {
+            Moved::NeedsCopy => {
+                let weight = weighed(&stored).await?;
+                if self.worth_a_task(std::iter::once(weight)) {
+                    let kind = if item.is_dir { Kind::Dir } else { Kind::File };
+                    return self.restore_in_background(id, uri, kind, weight).await;
+                }
                 let (trash, locations) = (self.trash.clone(), self.locations.clone());
                 blocking(move || {
                     trash
@@ -477,6 +540,7 @@ mod tests {
     use crate::db::Db;
     use crate::paths::AppPaths;
     use crate::provider::no_progress;
+    use crate::wait;
     use std::sync::Mutex;
 
     struct Env {
@@ -555,26 +619,6 @@ mod tests {
         std::fs::write(path("a.txt"), b"data").unwrap();
 
         let mut out = Outcome::default();
-        let weight = move_now(trash, &path("a.txt"), &uri("a.txt"), &mut out).await;
-        assert_eq!(weight.map(|w| w.bytes), Some(4), "still to be copied");
-        assert_eq!(move_now(trash, &path("gone"), &uri("gone"), &mut out).await, None);
-        assert!(out.vanished.is_some() && out.left.is_empty());
-        let own = trash.dir().to_path_buf();
-        std::fs::create_dir_all(&own).unwrap();
-        assert_eq!(move_now(trash, &own, &uri("own"), &mut out).await, None);
-        assert_eq!(out.left, [uri("own")], "there, but it can't go");
-
-        let mut out = Outcome::default();
-        let leaving = trash.copy_in(&path("a.txt"), &uri("a.txt"), &Watch::default());
-        assert_eq!(
-            move_now(trash, &path("a.txt"), &uri("a.txt"), &mut out).await,
-            None
-        );
-        assert_eq!(out.left, [uri("a.txt")], "deleted a second time");
-        assert!(out.error.is_none());
-        drop(leaving);
-
-        let mut out = Outcome::default();
         copy_now(
             &trash.clone().with_free(0, &Arc::default()),
             path("a.txt"),
@@ -583,6 +627,8 @@ mod tests {
         )
         .await;
         assert_eq!((&out.too_big[..], out.done), (&[uri("a.txt")][..], 0));
+        let own = trash.dir().to_path_buf();
+        std::fs::create_dir_all(&own).unwrap();
         copy_now(trash, path("gone"), uri("gone"), &mut out).await;
         assert!(out.vanished.is_some() && out.left.is_empty());
         copy_now(trash, own, uri("own"), &mut out).await;
@@ -590,6 +636,109 @@ mod tests {
         copy_now(trash, path("a.txt"), uri("a.txt"), &mut out).await;
         assert_eq!((out.done, out.too_big.len()), (1, 1));
         assert!(!path("a.txt").exists());
+    }
+
+    async fn core_in(home: &Path) -> Arc<Core> {
+        std::fs::create_dir_all(home.join("Documents")).unwrap();
+        let paths = AppPaths::new(home);
+        let registry = LocationRegistry::with_media_root(paths.clone(), home.join("media"));
+        Core::open_with(paths, registry).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_copy_into_the_trash_that_is_given_up_says_so() {
+        let e = on_another_mount(0);
+        let path = e.documents.path().join("a.txt");
+        std::fs::write(&path, b"data").unwrap();
+        let trash = &e.trasher.trash;
+        let _leaving = trash.copy_in(&path, &doc(), &Watch::default()).unwrap();
+        let mut out = Outcome::default();
+        copy_now(trash, path, doc(), &mut out).await;
+        assert_eq!(out.left, [doc()]);
+        assert_eq!(out.error.map(|e| e.kind), Some(ErrorKind::Locked));
+    }
+
+    #[tokio::test]
+    async fn an_item_the_trash_refuses_is_left_and_says_why() {
+        let home = tempfile::tempdir().unwrap();
+        let core = core_in(home.path()).await;
+        std::fs::write(home.path().join("Documents/a.txt"), b"data").unwrap();
+        let folder = core.trash.dir().to_owned();
+        std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+        std::fs::write(&folder, b"in the way").unwrap();
+        let refused = core.delete(&[doc()]).await.unwrap_err();
+        assert!(!matches!(refused.kind, ErrorKind::Locked | ErrorKind::NotFound));
+        assert!(home.path().join("Documents/a.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn a_cancel_right_before_the_task_starts_still_counts() {
+        let home = tempfile::tempdir().unwrap();
+        let core = core_in(home.path()).await;
+        std::fs::write(home.path().join("Documents/a.txt"), b"data").unwrap();
+        let folder = doc().parent().unwrap();
+        let preparing = core.prepare(OperationKind::Delete, &[doc()], &folder).unwrap();
+        core.preparations.cancel(-1);
+        let mut out = Outcome::default();
+        core.trash_in_background(&preparing, vec![doc()], &HashMap::new(), &mut out)
+            .await;
+        assert!(out.is_canceled());
+        assert_eq!((out.left, out.transfer), (vec![doc()], None));
+        assert_eq!(core.engine.list(), []);
+    }
+
+    #[tokio::test]
+    async fn an_item_already_on_its_way_to_the_trash_is_left_without_an_error() {
+        let home = tempfile::tempdir().unwrap();
+        let core = core_in(home.path()).await;
+        let path = home.path().join("Documents/a.txt");
+        std::fs::write(&path, b"data").unwrap();
+        let leaving = core.trash.copy_in(&path, &doc(), &Watch::default());
+        let deleted = core.delete(&[doc()]).await.unwrap();
+        assert!(deleted.gone.is_empty() && deleted.error.is_none());
+        assert!(path.exists());
+        drop(leaving);
+        assert_eq!(core.delete(&[doc()]).await.unwrap().gone, [doc()]);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_slow_look_over_a_folder_shows_in_activity_and_can_be_stopped() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let home = tempfile::tempdir().unwrap();
+            let core = core_in(home.path()).await;
+            std::fs::write(home.path().join("Documents/a.txt"), b"data").unwrap();
+            let on_the_card = home.path().join("media/CARD/b");
+            std::fs::create_dir_all(on_the_card.parent().unwrap()).unwrap();
+            std::fs::write(&on_the_card, b"data").unwrap();
+            core.locations.refresh();
+            let card = Uri::parse("lautta://vol-CARD/b").unwrap();
+            let (slow_disk, still_reading) = std::sync::mpsc::channel::<()>();
+            let reading = tokio::task::spawn_blocking(move || still_reading.recv().is_err());
+            let deleting = tokio::spawn({
+                let core = core.clone();
+                async move { core.delete(&[doc(), card]).await }
+            });
+            wait::eventually("the look over the items shows", || !core.tasks().is_empty()).await;
+            let row = core.tasks().remove(0);
+            assert_eq!(crate::app_transfers::shown_state(&row), "preparing");
+            assert_eq!(crate::app_transfers::shown_kind(&row), "trash");
+            core.preparations.cancel(row.id);
+            let ended = deleting.await.unwrap().unwrap_err();
+            assert_eq!(ended.kind, ErrorKind::Canceled);
+            assert_eq!(core.tasks(), [], "nothing is deleted for good either");
+            drop(slow_disk);
+            assert!(reading.await.unwrap());
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
+            assert!(home.path().join("Documents/a.txt").exists() && on_the_card.exists());
+            assert!(core.trash.list().unwrap().is_empty());
+        });
     }
 
     #[tokio::test]
