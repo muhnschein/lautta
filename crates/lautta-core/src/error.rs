@@ -139,6 +139,13 @@ impl ErrorKind {
             .unwrap_or(ErrorKind::ProtocolError)
     }
 
+    pub fn is_unreachable(self) -> bool {
+        matches!(
+            self,
+            ErrorKind::TimedOut | ErrorKind::NetworkUnreachable | ErrorKind::ConnectionLost
+        )
+    }
+
     pub fn is_transient(self) -> bool {
         matches!(
             self,

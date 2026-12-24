@@ -230,6 +230,16 @@ impl Provider for NetvfsProvider {
         self.capabilities()
     }
 
+    async fn reach(&self) -> Result<()> {
+        if self.has_capabilities() {
+            return Ok(());
+        }
+        match self.refresh_capabilities().await {
+            Err(e) if e.kind.is_unreachable() => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     async fn check_folders(
         &self,
         folders: &[KnownFolder],

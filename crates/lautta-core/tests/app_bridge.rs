@@ -5,6 +5,7 @@ mod bridge_support;
 
 use bridge_support::{config, eventually};
 use lautta_core::app::{Core, Started};
+use lautta_core::app_directory::ListEvent;
 use lautta_core::bridge::Level;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::error::ErrorKind;
@@ -296,6 +297,27 @@ async fn a_conflict_where_items_stay_offers_no_replace() {
     let questions = core.question_list(id).unwrap();
     assert_eq!(questions[0]["add_only"], true);
     assert_eq!(questions[0]["choices"], serde_json::json!(["KeepBoth", "Skip"]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opening_a_folder_waits_only_once_for_a_server_that_does_not_answer() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let photos = Uri::parse("lautta://nv-account:1/photos").unwrap();
+    fake.fail_next("Capabilities", "TimedOut", "no answer");
+    let open = || async {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        core.list_stream(&photos, false, tx).await;
+        loop {
+            match rx.recv().await.expect("a listing always ends") {
+                ListEvent::Done(result) => return result,
+                ListEvent::Batch(_) | ListEvent::Cached { .. } => {}
+            }
+        }
+    };
+    assert_eq!(open().await.unwrap_err().kind, ErrorKind::TimedOut);
+    open().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
