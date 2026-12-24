@@ -234,14 +234,12 @@ ApplicationWindow {
         view.model.selectAll()
         view.moreSelection()
         var ids = moreIds(view)
-        expect(ids.length > 0 && ids.indexOf("moveToNewFolder") < 0 && ids.indexOf("compress") < 0,
-               "no Move to new folder or Compress for a selection in an archive: " + JSON.stringify(ids))
+        expect(JSON.stringify(ids) === "[]", "nothing more for a folder selected in an archive: " + JSON.stringify(ids))
         pageStack.pop(archivePage, PageStackAction.Immediate)
         view.endSelection()
-        view.moreActions({ "uri": view.model.uriAt(0), "isDir": true })
+        view.moreActions({ "uri": view.model.uriAt(0), "isDir": false })
         ids = moreIds(view)
-        expect(ids.length > 0 && ids.indexOf("moveToNewFolder") < 0 && ids.indexOf("compress") < 0,
-               "no Move to new folder or Compress for an item in an archive: " + JSON.stringify(ids))
+        expect(JSON.stringify(ids) === "[\"checksums\"]", "only Checksums for a file in an archive: " + JSON.stringify(ids))
         pageStack.pop(folderPage, PageStackAction.Immediate)
     }
 
