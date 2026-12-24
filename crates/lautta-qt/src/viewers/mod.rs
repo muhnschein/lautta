@@ -13,6 +13,7 @@ use crate::runtime::spawn_then;
 use lautta_core::{Result, Uri};
 use qmetaobject::{QObject, QPointer, QString};
 use std::future::Future;
+use tokio::task::AbortHandle;
 
 pub fn register() {
     audio::register();
@@ -33,7 +34,7 @@ pub(crate) fn qstr(s: &str) -> QString {
     QString::from(s)
 }
 
-pub(crate) fn run_then<O, T, F>(me: &O, fut: F, done: impl FnOnce(&mut O, Result<T>) + 'static)
+pub(crate) fn run_then<O, T, F>(me: &O, fut: F, done: impl FnOnce(&mut O, Result<T>) + 'static) -> AbortHandle
 where
     O: QObject + 'static,
     T: Send + 'static,
@@ -44,5 +45,5 @@ where
         if let Some(pinned) = ptr.as_pinned() {
             done(&mut pinned.borrow_mut(), res);
         }
-    });
+    })
 }
