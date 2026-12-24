@@ -136,7 +136,8 @@ fn check_password<R: Read + Seek>(reader: &mut ArchiveReader<R>) -> Result<()> {
                 Ok(n) => got += n,
             }
         }
-        failed = got < want;
+        let whole = want as u64 == entry.size();
+        failed = got < want || (whole && data.read(&mut [0u8; 1]).is_err());
         Ok(false)
     });
     if failed || res.is_err() {
