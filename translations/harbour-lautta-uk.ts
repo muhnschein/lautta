@@ -2469,10 +2469,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Показано перший 1 МБ</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Завантаження з %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Потокове відтворення з %1</translation>
@@ -2484,10 +2480,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Доріжка %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Отримання файлу перед відтворенням</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

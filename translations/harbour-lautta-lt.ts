@@ -2469,10 +2469,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Rodomas pirmas 1 MB</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Atsisiunčiama iš %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Srautu leidžiama iš %1</translation>
@@ -2484,10 +2480,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>%1 takelis</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Prieš paleidžiant gaunamas failas</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

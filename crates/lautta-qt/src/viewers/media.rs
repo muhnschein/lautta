@@ -7,8 +7,7 @@ use lautta_core::app_viewers::ReadAhead;
 use lautta_core::error::{Error, Result};
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::boxes::nested_too_deeply;
-use lautta_core::provider::local::read_file;
-use lautta_core::provider::{ProgressSink, ReadHandle};
+use lautta_core::provider::ReadHandle;
 use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, QPointer};
 use std::mem::ManuallyDrop;
@@ -384,16 +383,6 @@ fn keeps_polling(busy: bool, state: &str, waits_to_play: bool, polls_left: u32) 
     busy || state == "playing" || waits_to_play || polls_left > 0
 }
 
-fn fallback_applies(local: bool, code: i32, status: i32) -> bool {
-    !local && matches!(code, 1 | 2) && error_kind(code, status) == "NotPlayable"
-}
-
-#[derive(Default)]
-struct Progress {
-    done: AtomicU64,
-    total: AtomicU64,
-}
-
 struct PlayerReading {
     state: i32,
     position: i64,
@@ -414,11 +403,7 @@ pub struct MediaSource {
     position: qt_property!(f64; NOTIFY changed),
     duration: qt_property!(f64; NOTIFY changed),
     loading: qt_property!(bool; NOTIFY changed),
-    mode: qt_property!(QString; NOTIFY changed),
     local: qt_property!(bool; NOTIFY changed),
-    preferDownload: qt_property!(bool; WRITE setPreferDownload NOTIFY changed),
-    downloading: qt_property!(bool; NOTIFY changed),
-    downloadProgress: qt_property!(f64; NOTIFY changed),
     errorKind: qt_property!(QString; NOTIFY changed),
     errorMessage: qt_property!(QString; NOTIFY changed),
     changed: qt_signal!(),
@@ -431,7 +416,6 @@ pub struct MediaSource {
 
     media: usize,
     want_play: bool,
-    fell_back: bool,
     opened: bool,
     seek_once_playing: Option<i64>,
     player_position: i64,
@@ -440,7 +424,6 @@ pub struct MediaSource {
     polling: bool,
     polls_left: u32,
     generation: u64,
-    progress: Arc<Progress>,
 }
 
 impl MediaSource {
@@ -496,7 +479,7 @@ impl MediaSource {
     }
 
     fn should_poll(&self) -> bool {
-        let busy = self.loading || self.downloading || self.seek_once_playing.is_some();
+        let busy = self.loading || self.seek_once_playing.is_some();
         let waits_to_play = self.want_play && !self.opened && self.errorKind.is_empty();
         self.media != 0 && keeps_polling(busy, &self.state.to_string(), waits_to_play, self.polls_left)
     }
@@ -559,9 +542,6 @@ impl MediaSource {
         } else if gives_up_after(self.stuck_polls) && self.errorKind.is_empty() {
             changed |= self.never_started();
         }
-        if self.downloading {
-            changed |= self.update_progress();
-        }
         if changed {
             self.changed();
         }
@@ -574,26 +554,7 @@ impl MediaSource {
         true
     }
 
-    fn update_progress(&mut self) -> bool {
-        let done = self.progress.done.load(Ordering::Relaxed) as f64;
-        let total = self.progress.total.load(Ordering::Relaxed) as f64;
-        let value = if total > 0.0 {
-            (done / total).min(1.0)
-        } else {
-            -1.0
-        };
-        let changed = value != self.downloadProgress;
-        self.downloadProgress = value;
-        changed
-    }
-
     fn player_failed(&mut self, code: i32, status: i32) -> bool {
-        if self.mode.to_string() == "stream" && !self.fell_back && fallback_applies(self.local, code, status)
-        {
-            self.fell_back = true;
-            self.start_download();
-            return true;
-        }
         let kind = qstr(error_kind(code, status));
         if kind == self.errorKind {
             return false;
@@ -643,7 +604,6 @@ impl MediaSource {
         self.uri = value;
         self.uriChanged();
         self.generation += 1;
-        self.fell_back = false;
         self.opened = false;
         self.seek_once_playing = None;
         self.position = 0.0;
@@ -651,8 +611,7 @@ impl MediaSource {
         self.local = false;
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
-        self.downloading = false;
-        self.downloadProgress = 0.0;
+        self.loading = false;
         if parse_uri(&self.uri).is_none() {
             self.changed();
             return;
@@ -662,29 +621,12 @@ impl MediaSource {
         self.wake();
     }
 
-    fn setPreferDownload(&mut self, on: bool) {
-        if self.preferDownload == on {
-            return;
-        }
-        self.preferDownload = on;
-        if on && self.opened && self.mode.to_string() == "stream" {
-            self.fell_back = true;
-            self.start_download();
-        }
-        self.changed();
-    }
-
     fn open(&mut self) {
         let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {
             return;
         };
         self.local = core.locations.to_local_path(&uri).is_some();
-        if self.preferDownload {
-            self.start_download();
-            return;
-        }
         self.loading = true;
-        self.mode = qstr("stream");
         self.changed();
         let gen = self.generation;
         run_then(
@@ -717,44 +659,6 @@ impl MediaSource {
             self.play();
         }
         self.wake();
-    }
-
-    fn start_download(&mut self) {
-        let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {
-            return;
-        };
-        self.mode = qstr("download");
-        self.downloading = true;
-        self.loading = false;
-        self.downloadProgress = -1.0;
-        self.errorKind = QString::default();
-        self.progress = Arc::new(Progress::default());
-        let progress = Arc::clone(&self.progress);
-        let sink: ProgressSink = Arc::new(move |done, total| {
-            progress.done.store(done, Ordering::Relaxed);
-            progress.total.store(total.unwrap_or(0), Ordering::Relaxed);
-        });
-        self.wake();
-        let gen = self.generation;
-        run_then(
-            self,
-            async move {
-                core.note_viewed(&uri, RecentKind::Previewed);
-                let path = core.download_for_playback(&uri, sink).await?;
-                playable(Arc::from(read_file(path).await?)).await
-            },
-            move |me, res| {
-                if me.generation != gen {
-                    return;
-                }
-                me.downloading = false;
-                if res.as_ref().is_ok_and(Option::is_some) {
-                    me.downloadProgress = 1.0;
-                }
-                me.opened_with(res);
-                me.changed();
-            },
-        );
     }
 
     fn opened_with(&mut self, res: Result<Option<Arc<ReadAhead>>>) {
@@ -918,7 +822,7 @@ mod tests {
         assert!(keeps_polling(false, "playing", false, 0));
         assert!(
             keeps_polling(true, "stopped", false, 0),
-            "loading, downloading or a seek waits"
+            "loading or a seek waits"
         );
         assert!(
             keeps_polling(false, "stopped", true, 0),
@@ -988,11 +892,10 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_taken_for_a_playlist_is_not_playable_and_not_downloaded() {
+    fn a_stream_taken_for_a_playlist_is_not_playable() {
         own_process!();
         for status in [1, 2, 3, 6, 8] {
             assert_eq!(error_kind(6, status), "NotPlayable", "status {status}");
-            assert!(!fallback_applies(false, 6, status), "status {status}");
         }
     }
 
@@ -1136,33 +1039,6 @@ mod tests {
         assert_eq!(state_name(1), "playing");
         assert_eq!(state_name(2), "paused");
         assert_eq!(state_name(7), "stopped");
-    }
-
-    #[test]
-    fn only_device_failures_fall_back_to_a_download() {
-        own_process!();
-        assert!(fallback_applies(false, 1, 8) && fallback_applies(false, 2, 8));
-        assert!(
-            !fallback_applies(false, 3, 8)
-                && !fallback_applies(false, 4, 8)
-                && !fallback_applies(false, 5, 8)
-        );
-    }
-
-    #[test]
-    fn a_stream_without_sound_or_still_loading_is_not_downloaded() {
-        own_process!();
-        assert!(
-            !fallback_applies(false, 2, 6),
-            "a download lacks the same decoder"
-        );
-        assert!(!fallback_applies(false, 2, 2), "wait for loading to decide");
-    }
-
-    #[test]
-    fn a_device_file_is_never_copied_to_play_it() {
-        own_process!();
-        assert!(!fallback_applies(true, 1, 8) && !fallback_applies(true, 2, 8));
     }
 
     #[test]
@@ -1650,29 +1526,16 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_the_player_cannot_open_falls_back_to_a_download_once() {
+    fn a_server_stream_the_player_refuses_is_said_at_once() {
         own_process!();
         app();
-        let mut source = MediaSource::default();
-        source.ensure_player();
-        source.opened = true;
-        source.mode = qstr("stream");
-        source.apply_poll(&reading(0, 0, 0, 1, 0));
-        assert!(source.fell_back, "the stream falls back");
-        assert_eq!(source.errorKind.to_string(), "", "and shows no error");
-        source.apply_poll(&reading(0, 0, 0, 1, 0));
-        assert_eq!(
-            source.errorKind.to_string(),
-            "NotPlayable",
-            "a second failure shows"
-        );
-        let mut copy = MediaSource::default();
-        copy.ensure_player();
-        copy.opened = true;
-        copy.mode = qstr("download");
-        copy.apply_poll(&reading(0, 0, 0, 1, 0));
-        assert!(!copy.fell_back, "a downloaded copy has nothing to fall back to");
-        assert_eq!(copy.errorKind.to_string(), "NotPlayable");
+        for code in [1, 2] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.opened = true;
+            source.apply_poll(&reading(0, 0, 0, code, 0));
+            assert_eq!(source.errorKind.to_string(), "NotPlayable", "code {code}");
+        }
     }
 
     #[test]
@@ -1730,28 +1593,6 @@ mod tests {
     }
 
     #[test]
-    fn a_download_shows_its_share_done_or_minus_one_without_a_size() {
-        own_process!();
-        app();
-        let boxed = QObjectBox::new(MediaSource::default());
-        let source = boxed.pinned();
-        let listener = listen_for_changes(source.get_or_create_cpp_object());
-        source.borrow_mut().ensure_player();
-        source.borrow_mut().downloading = true;
-        let poll = |done: u64, total: u64| {
-            let progress = &source.borrow().progress;
-            progress.done.store(done, Ordering::Relaxed);
-            progress.total.store(total, Ordering::Relaxed);
-            source.borrow_mut().apply_poll(&quiet());
-            (source.borrow().downloadProgress, heard(listener))
-        };
-        assert_eq!(poll(50, 200), (0.25, 1));
-        assert_eq!(poll(50, 200), (0.25, 1), "the same share is no news");
-        assert_eq!(poll(300, 200), (1.0, 2), "never more than all");
-        assert_eq!(poll(10, 0), (-1.0, 3), "no size yet");
-    }
-
-    #[test]
     fn the_player_is_polled_while_it_loads_seeks_or_waits_to_play() {
         own_process!();
         app();
@@ -1770,10 +1611,6 @@ mod tests {
         s.ensure_player();
         s.loading = true;
         assert!(s.should_poll(), "loading");
-        let mut s = fresh();
-        s.ensure_player();
-        s.downloading = true;
-        assert!(s.should_poll(), "downloading");
         let mut s = fresh();
         s.ensure_player();
         s.seek_once_playing = Some(10);

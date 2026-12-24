@@ -632,16 +632,8 @@
         <oldsource>Showing the first 1 MiB</oldsource>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-viewers-read-only">

@@ -733,34 +733,6 @@ async fn cancelling_the_last_waiter_cancels_the_job() {
 }
 
 #[tokio::test]
-async fn playback_copies_report_progress() {
-    let h = home().await;
-    h.nas.add_file("m/song.mp3", &vec![7u8; 4096], 0);
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let s2 = seen.clone();
-    let sink: lautta_core::provider::ProgressSink = Arc::new(move |d, t| s2.lock().unwrap().push((d, t)));
-    let path = h
-        .core
-        .download_for_playback(&uri("lautta://nv-nas/m/song.mp3"), sink)
-        .await
-        .unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 4096]);
-    assert_eq!(seen.lock().unwrap().last(), Some(&(4096, Some(4096))));
-    h.core.clear_playback_cache();
-    assert!(!path.exists());
-
-    let err = h
-        .core
-        .download_for_playback(
-            &uri("lautta://nv-nas/m/none.mp3"),
-            lautta_core::provider::no_progress(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.kind, ErrorKind::NotFound);
-}
-
-#[tokio::test]
 async fn viewing_is_noted_in_recents() {
     let h = home().await;
     let u = uri("lautta://nv-nas/docs/a.txt");

@@ -2416,10 +2416,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Viser første 1 MB</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Henter fra %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Streamer fra %1</translation>
@@ -2431,10 +2427,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Nummer %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Henter filen før afspilning</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

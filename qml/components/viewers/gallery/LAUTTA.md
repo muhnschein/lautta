@@ -21,8 +21,8 @@ They are copied, not imported: `Sailfish.Gallery`, `com.jolla.gallery` and
 - A video shows its poster (system thumbnailer frame, asked with the
   file's type as the Gallery does; none on a server)
   and a play button; nothing plays until tapped. Its player is lautta's
-  `../MediaPlayback.qml` (device file, or server stream or download through
-  the bridge) in the slot, instead of the Gallery's one player per view: made
+  `../MediaPlayback.qml` (device file, or server stream through the
+  bridge) in the slot, instead of the Gallery's one player per view: made
   at the first tap on play, gone once the video is no longer current. The
   overlay carries the position slider with elapsed and total time; details
   are for images only. As there, a playing video without its controls holds

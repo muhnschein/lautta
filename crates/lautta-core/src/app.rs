@@ -130,6 +130,15 @@ impl MoveListener for FollowChanges {
     }
 }
 
+fn clear_playback_copies(paths: &AppPaths) {
+    let copies = paths.cache_dir().join("media");
+    tokio::task::spawn_blocking(move || {
+        if let Err(e) = crate::trash::remove_tree(&copies) {
+            log::warn!("old playback copies not removed: {e}");
+        }
+    });
+}
+
 async fn trash_one(locations: &LocationRegistry, trash: &Trash, uri: &Uri) -> Result<()> {
     locations.provider(&uri.location)?;
     let path = locations
@@ -168,6 +177,7 @@ impl Core {
         let db = tokio::task::spawn_blocking(move || Db::open(&db_path))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
+        clear_playback_copies(&paths);
         locations.refresh();
         let volume_watch = watch_volumes(&locations);
         let trash = Trash::new(paths.trash_dir(), db.clone());

@@ -2416,10 +2416,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Affichage du premier Mo</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Téléchargement depuis %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Lecture en continu depuis %1</translation>
@@ -2431,10 +2427,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Piste %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Récupération du fichier avant la lecture</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

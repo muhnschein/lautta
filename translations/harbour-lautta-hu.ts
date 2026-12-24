@@ -2363,10 +2363,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Az első 1 MB látható</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Letöltés innen: %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Streamelés innen: %1</translation>
@@ -2378,10 +2374,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>%1. szám</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Fájl lekérése lejátszás előtt</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

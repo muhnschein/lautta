@@ -2522,10 +2522,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Prikazan je prvi 1 MB</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Prenašanje iz %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Pretakanje iz %1</translation>
@@ -2537,10 +2533,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Skladba %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Pridobivanje datoteke pred predvajanjem</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

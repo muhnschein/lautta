@@ -2363,10 +2363,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Đang hiện 1 MB đầu tiên</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Đang tải xuống từ %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Đang phát trực tuyến từ %1</translation>
@@ -2378,10 +2374,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Bản nhạc %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Đang lấy tệp trước khi phát</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

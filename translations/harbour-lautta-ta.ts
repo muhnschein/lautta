@@ -2416,10 +2416,6 @@
         <source>Showing the first 1 MB</source>
         <translation>முதல் 1 MB காட்டப்படுகிறது</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>%1 இலிருந்து பதிவிறக்குகிறது</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>%1 இலிருந்து ஸ்ட்ரீம் செய்கிறது</translation>
@@ -2431,10 +2427,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>டிராக் %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>இயக்கும் முன் கோப்பு பெறப்படுகிறது</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>

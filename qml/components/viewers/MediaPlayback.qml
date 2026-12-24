@@ -17,14 +17,9 @@ Item {
     readonly property string errorKind: player.errorKind
     readonly property bool failed: ErrorText.stopsPlayback(errorKind)
     readonly property bool loading: player.loading
-    readonly property bool downloading: player.downloading
-    readonly property real downloadProgress: player.downloadProgress
     readonly property string statusText: {
         if (errorKind !== "")
             return ErrorText.message(errorKind, { "item": App.nameOf(uri), "location": App.locationName(uri), "open": true })
-        if (player.downloading)
-            //% "Downloading from %1"
-            return qsTrId("lautta-viewers-media-downloading").arg(App.locationName(uri))
         if (!local)
             //% "Streaming from %1"
             return qsTrId("lautta-viewers-media-streaming").arg(App.locationName(uri))

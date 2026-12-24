@@ -10,7 +10,7 @@ use crate::preview::exif::{self, ExifInfo};
 use crate::preview::highlight::{self, ColourJob, ColouredText};
 use crate::preview::markdown;
 use crate::preview::text::{self as ptext, TextDoc};
-use crate::provider::{list_all, read_all, Lane, ProgressSink, Provider, ReadHandle, ReadOptions};
+use crate::provider::{list_all, read_all, Lane, Provider, ReadHandle};
 use crate::sort::sort_permutation;
 use crate::thumbs::{
     is_svg, remote_thumb, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
@@ -23,7 +23,6 @@ use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::{HashMap, VecDeque};
-use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -1213,35 +1212,6 @@ impl Core {
         });
         list.push((dir, Arc::clone(&previews)));
         Ok(previews)
-    }
-
-    pub async fn download_for_playback(&self, uri: &Uri, progress: ProgressSink) -> Result<PathBuf> {
-        let provider = self.provider(&uri.location)?;
-        let dir = self.paths.cache_dir().join("media");
-        let name = display(uri);
-        let key = thumb_key(&uri.to_string(), 0, None, None);
-        let target = dir.join(&key[..16]).join(&name);
-        let parent = target.parent().map(PathBuf::from).unwrap_or_default();
-        let file = tokio::task::spawn_blocking({
-            let (parent, target) = (parent.clone(), target.clone());
-            move || {
-                std::fs::create_dir_all(&parent)?;
-                std::fs::File::create(&target).map_err(Error::from)
-            }
-        })
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
-        let done = provider
-            .download_into(&uri.path, OwnedFd::from(file), ReadOptions::default(), progress)
-            .await;
-        if done.is_err() {
-            let _ = tokio::fs::remove_file(&target).await;
-        }
-        done.map(|()| target)
-    }
-
-    pub fn clear_playback_cache(&self) {
-        let _ = std::fs::remove_dir_all(self.paths.cache_dir().join("media"));
     }
 }
 
