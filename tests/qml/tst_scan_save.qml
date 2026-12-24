@@ -371,12 +371,27 @@ ApplicationWindow {
                     break
                 if (win.dialog.parentUri !== win.folder || named(win.dialog, "folderButton").value !== App.nameOf(win.folder))
                     return win.fail("folder chosen: " + win.dialog.parentUri)
+                win.dialog.addPage()
+                win.next()
+                break
+            case 21:
+                if (!win.onTop("photoTaken"))
+                    break
+                win.camera.dismiss()
+                win.next()
+                break
+            case 22:
+                win.dialog = win.onTop("addPage")
+                if (!win.dialog)
+                    break
+                if (win.dialog.parentUri !== win.folder)
+                    return win.fail("back from the camera with the folder chosen: " + win.dialog.parentUri)
                 if (!win.dialog.acceptDestinationInstance || !win.dialog.canAccept)
                     break
                 win.dialog.accept()
                 win.next()
                 break
-            case 21:
+            case 23:
                 if (pageStack.busy || pageStack.depth !== 1 || win.scan !== null)
                     break
                 if (win.ended.length !== 2 || win.ended[1] !== win.folder + "Lost.pdf")

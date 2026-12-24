@@ -46,7 +46,10 @@ Dialog {
         }
         shown = true
     }
-    onRejected: camera.name = nameField.text
+    onRejected: {
+        camera.name = nameField.text
+        camera.parentUri = parentUri
+    }
     onAccepted: {
         var next = acceptDestinationInstance
         next.parentUri = parentUri
