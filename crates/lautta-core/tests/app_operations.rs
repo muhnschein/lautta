@@ -1169,6 +1169,38 @@ async fn extract_follows_the_macos_rule() {
 }
 
 #[tokio::test]
+async fn extract_leaves_out_what_a_mac_adds_to_a_zip() {
+    let h = home().await;
+    write(&h.root.join("Downloads/Photos/a.jpg"), b"jpeg");
+    write(&h.root.join("Downloads/__MACOSX/Photos/._a.jpg"), b"junk");
+    let docs = uri("lautta://user-documents/");
+    let (photos, junk) = (
+        uri("lautta://user-downloads/Photos"),
+        uri("lautta://user-downloads/__MACOSX"),
+    );
+    let both = [photos, junk.clone()];
+    let mac = compressed(&h.core, &both, &docs, "mac", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    finish(&h, h.core.extract(&mac, None).await.unwrap()).await;
+    assert_eq!(
+        std::fs::read(h.root.join("Documents/Photos/a.jpg")).unwrap(),
+        b"jpeg"
+    );
+    assert!(!h.root.join("Documents/mac").exists());
+    assert!(!h.root.join("Documents/__MACOSX").exists());
+
+    let only = compressed(&h.core, &[junk], &docs, "only", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    finish(&h, h.core.extract(&only, None).await.unwrap()).await;
+    assert!(
+        h.root.join("Documents/__MACOSX/Photos/._a.jpg").is_file(),
+        "a zip with nothing else still extracts"
+    );
+}
+
+#[tokio::test]
 async fn single_compressed_file_extracts_and_browses_as_its_one_file() {
     use std::io::Write;
     let h = home().await;

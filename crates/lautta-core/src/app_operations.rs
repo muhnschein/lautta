@@ -32,6 +32,7 @@ use std::sync::Mutex;
 
 const CRUMB: &str = " › ";
 const SUMMARY_RENAMES: usize = 50;
+const MAC_LEFTOVERS: &[u8] = b"__MACOSX";
 const SECS_PER_DAY: i64 = 86_400;
 
 fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -605,7 +606,10 @@ impl Core {
         let (location, hold) = self.open_archive(archive, password).await?;
         let root = Uri::root(location.clone());
         let source = self.provider(&location)?;
-        let children = list_all(source.as_ref(), &root.path, Lane::Interactive).await?;
+        let mut children = list_all(source.as_ref(), &root.path, Lane::Interactive).await?;
+        if children.iter().any(|e| e.name != MAC_LEFTOVERS) {
+            children.retain(|e| e.name != MAC_LEFTOVERS);
+        }
         let (sources, dest, made) = match children.as_slice() {
             [] => return Err(Error::new(ErrorKind::InvalidArgument, "the archive is empty")),
             [only] => (vec![root.join(&only.name)?], folder.clone(), false),
