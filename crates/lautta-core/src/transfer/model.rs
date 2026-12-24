@@ -140,6 +140,10 @@ pub enum ItemState {
 }
 
 impl ItemState {
+    pub fn is_settled(self) -> bool {
+        matches!(self, ItemState::Done | ItemState::Skipped | ItemState::Failed)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             ItemState::Pending => "pending",

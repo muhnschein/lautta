@@ -91,7 +91,7 @@ async fn the_list_groups_questions_and_history() {
     assert_eq!(questions.len(), 1);
     assert_eq!(questions[0]["name"], "a.txt");
     assert_eq!(questions[0]["kind"], "copy");
-    assert_eq!(questions[0]["open"], 1);
+    assert_eq!(questions[0]["more"], false);
     assert_eq!(questions[0]["src_size"], 11);
     assert_eq!(questions[0]["dst_size"], 3);
 
@@ -252,7 +252,7 @@ async fn questions_carry_what_the_conflict_screen_shows() {
         .find(|q| q["name"] == "b.jpg")
         .expect("b.jpg is asked about");
     assert_eq!(image["kind"], "move");
-    assert_eq!(image["open"], 2);
+    assert_eq!(image["more"], true);
     assert_eq!(image["source"], "lautta://user-documents/b.jpg");
     assert_eq!(image["destination"], "lautta://user-downloads/b.jpg");
     assert_eq!(image["source_look"]["category"], "image");
@@ -266,6 +266,64 @@ async fn questions_carry_what_the_conflict_screen_shows() {
         dst.starts_with("file://") && dst.ends_with("/Downloads/b.jpg"),
         "{dst}"
     );
+}
+
+#[tokio::test]
+async fn every_question_but_the_last_offers_to_answer_the_further_ones() {
+    let h = home().await;
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        write(&h.root.join("Documents").join(name), b"new");
+        write(&h.root.join("Downloads").join(name), b"old");
+    }
+    let sources = ["a.txt", "b.txt", "c.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            sources.to_vec(),
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copies start at once")
+    };
+    let mut offered = Vec::new();
+    for _ in 0..3 {
+        let core = h.core.clone();
+        let asks = move |_: &_| core.engine.questions(id).is_ok_and(|q| !q.is_empty());
+        h.core.engine.wait_for(id, asks).await.unwrap();
+        let first = &h.core.question_list(id).unwrap()[0];
+        offered.push(first["more"].as_bool().unwrap());
+        let item = u32::try_from(first["item"].as_u64().unwrap()).unwrap();
+        h.core.answer_question(id, item, "Skip", false).unwrap();
+    }
+    assert_eq!(offered, [true, true, false]);
+}
+
+#[tokio::test]
+async fn an_album_folder_offers_to_answer_for_what_is_inside_it() {
+    let h = home().await;
+    write(&h.root.join("Documents/Album/a.jpg"), b"new");
+    write(&h.root.join("Downloads/Album/a.jpg"), b"old");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://user-documents/Album")],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copies start at once")
+    };
+    h.core
+        .engine
+        .wait_for(id, |s| s.state == TransferState::Waiting(WaitReason::Question))
+        .await
+        .unwrap();
+    assert_eq!(h.core.question_list(id).unwrap()[0]["more"], true);
 }
 
 #[tokio::test]

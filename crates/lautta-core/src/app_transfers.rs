@@ -130,7 +130,7 @@ pub fn parse_choice(name: &str) -> Option<ConflictChoice> {
 pub struct QuestionAbout {
     pub name: String,
     pub kind: &'static str,
-    pub open: usize,
+    pub more: bool,
     pub source: String,
     pub destination: String,
     pub source_look: RecentLook,
@@ -144,7 +144,7 @@ pub fn conflict_json(id: TransferId, item: u32, about: &QuestionAbout, c: &Confl
         "item": item,
         "name": about.name,
         "kind": about.kind,
-        "open": about.open,
+        "more": about.more,
         "source": about.source,
         "destination": about.destination,
         "source_look": about.source_look,
@@ -396,7 +396,8 @@ impl Core {
             .map(|(seq, c)| {
                 let mut about = QuestionAbout {
                     kind,
-                    open: questions.len(),
+                    more: (c.src_is_dir && c.dst_is_dir)
+                        || items.iter().any(|i| i.seq != *seq && !i.state.is_settled()),
                     ..QuestionAbout::default()
                 };
                 if let Some(plan) = items.get(*seq as usize).map(|i| &i.plan) {
@@ -701,7 +702,7 @@ mod tests {
         let about = QuestionAbout {
             name: "a.txt".into(),
             kind: "move",
-            open: 3,
+            more: true,
             keep_both_name: "a 2.txt".into(),
             ..QuestionAbout::default()
         };
@@ -711,7 +712,7 @@ mod tests {
         assert_eq!(j["name"], "a.txt");
         assert_eq!(j["keep_both_name"], "a 2.txt");
         assert_eq!(j["kind"], "move");
-        assert_eq!(j["open"], 3);
+        assert_eq!(j["more"], true);
         assert_eq!(j["source_look"]["thumbnailSource"], "");
         assert_eq!(j["dst_size"], 4);
         assert!(j["dst_mtime_ms"].is_null());
