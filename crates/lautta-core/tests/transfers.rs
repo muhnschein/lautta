@@ -1641,6 +1641,25 @@ async fn reached(hold: tokio::sync::oneshot::Receiver<()>) {
 }
 
 #[tokio::test]
+async fn a_server_that_deletes_whole_folders_is_asked_once() {
+    let remote = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::TREE_DELETE]));
+    remote.add_file("album/2025/a.jpg", b"1", 1);
+    remote.add_file("album.txt", b"1", 1);
+    let r = rig_on(Db::open_in_memory().unwrap(), MemoryProvider::default(), remote);
+    let album = item(REMOTE, "album", REMOTE, "album", Kind::Dir, 0);
+    let id = begin(&r, plan(OperationKind::Delete, REMOTE, vec![album])).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    assert!(!r.remote.exists("album") && r.remote.exists("album.txt"));
+    let removals = r
+        .remote
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("remove"))
+        .count();
+    assert_eq!(removals, 1);
+}
+
+#[tokio::test]
 async fn deleting_and_moving_on_a_server_do_not_wait_for_the_files_on_their_way_to_it() {
     let r = rig();
     let mut held = Vec::new();

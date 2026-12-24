@@ -154,6 +154,7 @@ pub mod cap {
     pub const NO_READ: &str = "NoRead";
     pub const DEEP_ETAGS: &str = "DeepETags";
     pub const SEARCH: &str = "Search";
+    pub const TREE_DELETE: &str = "TreeDelete";
 }
 
 impl Capabilities {

@@ -1009,10 +1009,12 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         }
         return Ok(Outcome::Subtree);
     }
-    let removed = if plan.kind == Kind::Dir {
-        env.src.remove_dir(&plan.src.path).await
-    } else {
-        env.src.remove_file(&plan.src.path).await
+    let removed = match plan.kind {
+        Kind::Dir if env.src.capabilities().has(cap::TREE_DELETE) => {
+            env.src.remove_tree(&plan.src.path).await
+        }
+        Kind::Dir => env.src.remove_dir(&plan.src.path).await,
+        _ => env.src.remove_file(&plan.src.path).await,
     };
     match removed {
         Err(e) if e.kind != ErrorKind::NotFound => Err(e),

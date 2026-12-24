@@ -244,6 +244,10 @@ async fn plan_delete(
             .stat(&src.path, false, Lane::Interactive)
             .await
             .map_err(|e| e.about(src))?;
+        if provider.known_capabilities().await.has(cap::TREE_DELETE) {
+            scan.emit(src.clone(), &entry, None);
+            continue;
+        }
         let hidden_links = hides_links(&*provider).await;
         let above = folders_above
             .prints(&*provider, src, entry.kind, |l| listing_print(l, true))
@@ -1241,6 +1245,22 @@ mod tests {
         assert_eq!(p.totals.files, 3);
         assert_eq!(p.totals.dirs, 2);
         assert_eq!(p.totals.bytes, 6);
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_server_deletes_in_one_go_is_one_item() {
+        for (flags, items) in [
+            (&[cap::WRITE][..], vec!["a/f", "a/sub/g", "a/sub", "a", "x"]),
+            (&[cap::WRITE, cap::TREE_DELETE], vec!["a", "x"]),
+        ] {
+            let mem = MemoryProvider::new(Capabilities::with(flags));
+            for f in ["a/f", "a/sub/g", "x"] {
+                mem.add_file(f, b"1", 1);
+            }
+            let r = StaticResolver::default().with("m", Arc::new(mem));
+            let p = plan(OperationKind::Delete, &["a", "x"], "", &r).await.unwrap();
+            assert_eq!(srcs(&p), items);
+        }
     }
 
     #[tokio::test]

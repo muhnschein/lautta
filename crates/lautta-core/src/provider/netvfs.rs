@@ -5,7 +5,7 @@ use super::{
     Lane, ProgressSink, Provider, ReadHandle, ReadOptions, RenameMode, SpaceInfo, WriteOptions,
 };
 use crate::bridge::convert::{capabilities_from_wire, entry_from_wire, finished_error};
-use crate::bridge::link::{rpc, JobOutcome, Link};
+use crate::bridge::link::{rpc, Link};
 use crate::bridge::{bridge_id, location_id, BridgeClient, Level};
 use crate::bridge::{FEATURE_CHECK, FEATURE_SEARCH};
 use crate::entry::{cap, system_time_to_ms, Capabilities, Entry};
@@ -75,13 +75,6 @@ impl NetvfsProvider {
         } else {
             path.as_bytes().to_vec()
         }
-    }
-
-    pub async fn remove_tree(&self, path: &VPath, progress: ProgressSink) -> Result<JobOutcome> {
-        let link = self.link()?;
-        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(path));
-        link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &progress)
-            .await
     }
 }
 
@@ -453,6 +446,15 @@ impl Provider for NetvfsProvider {
             Ok(sum) => Ok(sum),
             Err(e) => Err(self.special_is_not_a_file(path, Lane::Interactive, e).await),
         }
+    }
+
+    async fn remove_tree(&self, path: &VPath) -> Result<()> {
+        let link = self.link()?;
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(path));
+        let uncounted: ProgressSink = Arc::new(|_, _| {});
+        link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &uncounted)
+            .await?;
+        Ok(())
     }
 
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo> {

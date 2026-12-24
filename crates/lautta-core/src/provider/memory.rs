@@ -606,6 +606,15 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
+    async fn remove_tree(&self, path: &VPath) -> Result<()> {
+        self.enter("remove_tree", path)?;
+        self.require_write()?;
+        let mut st = self.lock();
+        Self::get_dir(&st, path)?;
+        st.nodes.retain(|p, _| !p.starts_with(path));
+        Ok(())
+    }
+
     async fn file_id(&self, path: &VPath) -> Option<FileId> {
         let st = self.lock();
         if st.mounts.is_empty() || !st.nodes.contains_key(path) {
