@@ -8,6 +8,7 @@ use crate::provider::{list_all, no_progress, Disposition, Lane, ProgressSink, Re
 use crate::uri::Uri;
 use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
 use std::io::{Seek, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
@@ -29,6 +30,22 @@ pub fn pdf_file_name(name: &str) -> String {
     }
 }
 
+fn opened(path: &Path) -> Result<File> {
+    Ok(File::open(path)?)
+}
+
+fn spooled(path: &Path, text: &str) -> Result<File> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    std::fs::remove_file(path)?;
+    file.write_all(text.as_bytes())?;
+    file.rewind()?;
+    Ok(file)
+}
+
 impl Core {
     pub async fn save_scan(
         &self,
@@ -38,8 +55,7 @@ impl Core {
         progress: ProgressSink,
     ) -> Result<Uri> {
         let source = pdf.to_path_buf();
-        let open = move || Ok(std::fs::File::open(source)?);
-        self.save_new(open, dest_dir, &pdf_file_name(name), progress)
+        self.save_new(move || opened(&source), dest_dir, &pdf_file_name(name), progress)
             .await
     }
 
@@ -48,19 +64,13 @@ impl Core {
             .paths
             .cache_dir()
             .join(OsStr::from_bytes(&scan_part_name(b"shared")));
-        let open = move || {
-            let mut file = std::fs::OpenOptions::new() // NOSONAR
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .open(&spool)?;
-            std::fs::remove_file(spool)?; // NOSONAR
-            file.write_all(text.as_bytes())?;
-            file.rewind()?;
-            Ok(file)
-        };
         let saved = self
-            .save_new(open, dest_dir, &name.replace('/', "-"), no_progress())
+            .save_new(
+                move || spooled(&spool, &text),
+                dest_dir,
+                &name.replace('/', "-"),
+                no_progress(),
+            )
             .await?;
         self.note_viewed(&saved, RecentKind::Transferred);
         Ok(saved)
@@ -68,7 +78,7 @@ impl Core {
 
     async fn save_new(
         &self,
-        open: impl FnOnce() -> Result<std::fs::File> + Send + 'static,
+        open: impl FnOnce() -> Result<File> + Send + 'static,
         dest_dir: &Uri,
         file_name: &str,
         progress: ProgressSink,
@@ -85,7 +95,7 @@ impl Core {
             .collect();
         let final_name = free_name(file_name.as_bytes(), &taken);
         let part = dest_dir.join(&scan_part_name(&final_name))?;
-        let (file, size) = tokio::task::spawn_blocking(move || -> Result<(std::fs::File, u64)> {
+        let (file, size) = tokio::task::spawn_blocking(move || -> Result<(File, u64)> {
             let file = open()?;
             let size = file.metadata()?.len();
             Ok((file, size))
