@@ -299,3 +299,48 @@ async fn a_scan_is_written_once_and_numbered_past_a_name_taken_meanwhile() {
     let count = |op: &str| mem.calls().iter().filter(|c| c.starts_with(op)).count();
     assert_eq!((count("make_file "), count("upload_from ")), (0, 1));
 }
+
+#[tokio::test]
+async fn a_shared_text_becomes_a_file_of_its_name() {
+    let h = home().await;
+    let dest = uri("lautta://user-documents/Letters");
+    let save = |text: &str| {
+        let (core, dest, text) = (h.core.clone(), dest.clone(), text.to_owned());
+        async move { core.save_shared_text(text, &dest, "milk/eggs.txt").await }
+    };
+    let saved = save("Käse, 5 €\n").await.unwrap();
+    assert_eq!(saved, uri("lautta://user-documents/Letters/milk-eggs.txt"));
+    let folder = h.root.join("Documents/Letters");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("milk-eggs.txt")).unwrap(),
+        "Käse, 5 €\n"
+    );
+    let recent = h
+        .core
+        .recents
+        .list(&lautta_core::org::RecentsFilter::default())
+        .unwrap();
+    assert_eq!(recent.iter().map(|r| r.uri.clone()).collect::<Vec<_>>(), [saved]);
+    save("another").await.unwrap();
+    assert_eq!(
+        names(&folder).len(),
+        2,
+        "a second note of that name replaces nothing"
+    );
+    let cache = AppPaths::new(&h.root).cache_dir();
+    assert!(
+        names(&cache).iter().all(|n| !n.contains("shared")),
+        "{:?}",
+        names(&cache)
+    );
+}
+
+#[tokio::test]
+async fn a_shared_text_reaches_a_server() {
+    let h = home().await;
+    let mem = server(&h, &[cap::WRITE]);
+    let text = "note".to_owned();
+    let dest = uri("lautta://nas/scans");
+    h.core.save_shared_text(text, &dest, "note.txt").await.unwrap();
+    assert_eq!(mem.read_file("scans/note.txt").as_deref(), Some(&b"note"[..]));
+}

@@ -11,6 +11,7 @@ FolderDialog {
     property var resources: []
     property var entries: []
 
+    readonly property var texts: Share.texts(resources)
     readonly property var readable: Share.readable(entries)
     readonly property int readableCount: readable.length
     readonly property int skippedCount: entries.length - readableCount
@@ -30,15 +31,19 @@ FolderDialog {
     }
 
     function load() {
-        var shared = Share.paths(resources)
-        entries = Share.probed(shared, JSON.parse(Operations.probeShared(JSON.stringify(shared))))
+        var shared = Share.paths(Share.files(resources))
+        entries = Share.probed(shared, JSON.parse(Operations.probeShared(JSON.stringify(shared)))).concat(texts)
         folderUri = JSON.parse(Operations.sharePlacesJson()).start
     }
 
     files: readableCount
 
     onAccepted: {
-        Operations.copyTo(JSON.stringify(Share.uris(readable)), folderUri)
+        var files = Share.uris(readable)
+        if (files.length > 0)
+            Operations.copyTo(JSON.stringify(files), folderUri)
+        if (texts.length > 0)
+            Operations.saveTexts(JSON.stringify(texts), folderUri)
         App.setSetting("share_folders", JSON.stringify(Share.remembered(folderUri, JSON.parse(App.settingsJson).share_folders)))
     }
 

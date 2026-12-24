@@ -242,6 +242,23 @@ ApplicationWindow {
         leave()
     }
 
+    function checkNote() {
+        var page = share([{ "name": "Milk.txt", "data": "Milk, eggs", "type": "text/plain", "status": "Milk, eggs" }])
+        same([page.readableCount, page.skippedCount], [1, 0], "a note is something to save")
+        same(page.saveText, "lautta-share-one", "by its name")
+        page.folderUri = inner
+        waitFor(listed(named(page, "shareView"), inner), "the folder for the note")
+        expect(page.canAccept, "the folder takes it")
+        page.accept()
+        waitFor(function () { return pageStack.currentPage !== page && !pageStack.busy }, "the page to close")
+        landed.uri = inner
+        waitFor(function () {
+            if (!landed.loading && landed.indexOf(inner + "/Milk.txt") < 0)
+                landed.refresh()
+            return landed.indexOf(inner + "/Milk.txt") >= 0
+        }, "the note to land in the folder")
+    }
+
     function checkFirstTime() {
         var page = share([App.localUrl(shared), "/nowhere/gone.pdf"])
         var view = named(page, "shareView")
@@ -460,6 +477,7 @@ ApplicationWindow {
         checkPlaceStatus()
         checkBandWidths()
         checkReadOnly()
+        checkNote()
         reachedEnd = true
     }
 }
