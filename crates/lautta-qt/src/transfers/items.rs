@@ -306,7 +306,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "destName": core.display_title(&s.dest),
         "sourceAddress": source_dir.as_ref().map(|u| core.locations.display_address(u)),
         "sourceName": source_dir.as_ref().map(loc_name),
-        "verifyChecksums": s.options.verify_checksums,
+        "checkedBy": source_dir.as_ref().map_or("", |from| core.checked_by(&s, from)),
         "preserveMtime": s.options.preserve_mtime,
         "refusedLevel": refused_level,
         "refusedName": refused_name,
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(v["eta"], -1);
         assert_eq!(v["destination"], "Downloads");
         assert_eq!(v["sourceAddress"], "Documents");
-        assert_eq!(v["verifyChecksums"], false);
+        assert_eq!(v["checkedBy"], "size");
     }
     #[test]
     fn summary_names_the_archive_a_finished_extract_read_from() {

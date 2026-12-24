@@ -58,7 +58,7 @@ Page {
             SettingSwitch {
                 //% "Verify with checksums"
                 text: qsTrId("lautta-settings-verify")
-                //% "Always on for moves"
+                //% "Works between phone and SD card, where it's always on for moves. Files on servers are checked by size."
                 description: qsTrId("lautta-settings-verify-hint")
                 settingKey: "verify_checksums"
             }

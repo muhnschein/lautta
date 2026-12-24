@@ -344,6 +344,39 @@ async fn moving_something_to_where_it_is_starts_nothing() {
 }
 
 #[tokio::test]
+async fn the_details_say_how_copies_were_checked() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"text");
+    let documents = uri("lautta://user-documents/");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://user-documents/a.txt")],
+            uri("lautta://user-downloads/"),
+        )
+        .await
+        .unwrap();
+    let Started::Transfer(id) = started else {
+        panic!("small copies start at once")
+    };
+    let mut s = h.core.engine.get(id).unwrap();
+    assert_eq!(h.core.checked_by(&s, &documents), "size");
+    s.options.verify_checksums = true;
+    assert_eq!(h.core.checked_by(&s, &documents), "checksum");
+    assert_eq!(h.core.checked_by(&s, &uri("lautta://unplugged/")), "");
+    s.options.verify_checksums = false;
+    s.kind = OperationKind::Move;
+    assert_eq!(h.core.checked_by(&s, &documents), "checksum", "always for moves");
+    let within = uri("lautta://user-downloads/sub");
+    assert_eq!(h.core.checked_by(&s, &within), "", "nothing was copied");
+    for kind in [OperationKind::Delete, OperationKind::Compress] {
+        s.kind = kind;
+        assert_eq!(h.core.checked_by(&s, &documents), "");
+    }
+}
+
+#[tokio::test]
 async fn unfinished_transfers_come_back_paused_or_resumed() {
     let h = home().await;
     assert_eq!(h.core.pending_at_close(), 0, "nothing to finish yet");

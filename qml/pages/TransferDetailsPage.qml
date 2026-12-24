@@ -88,10 +88,11 @@ Page {
                 value: page.s ? TransferText.when(page.s.createdMs) : ""
             }
             DetailItem {
-                visible: page.s !== null
+                objectName: "checkedBy"
+                visible: page.s !== null && page.s.checkedBy.length > 0
                 //% "Verify"
                 label: qsTrId("lautta-xfr-verify")
-                value: page.s && page.s.verifyChecksums
+                value: page.s && page.s.checkedBy === "checksum"
                     //% "Checksum"
                     ? qsTrId("lautta-xfr-verify-checksum")
                     //% "Size"

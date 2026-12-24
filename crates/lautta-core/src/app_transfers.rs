@@ -7,7 +7,7 @@ use crate::date_group::DateGroup;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
 use crate::ops::{Conflict, ConflictChoice, OperationKind};
-use crate::transfer::exec::keep_both_guess;
+use crate::transfer::exec::{common_algorithm, keep_both_guess};
 use crate::transfer::model::operation_name;
 use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
 use crate::uri::Uri;
@@ -415,6 +415,27 @@ impl Core {
                 conflict_json(id, *seq, &about, c)
             })
             .collect())
+    }
+
+    pub fn checked_by(&self, s: &TransferSummary, from: &Uri) -> &'static str {
+        let stays = s.kind == OperationKind::Move && from.location == s.dest.location;
+        if stays
+            || !matches!(
+                s.kind,
+                OperationKind::Copy | OperationKind::Move | OperationKind::Extract
+            )
+        {
+            return "";
+        }
+        let (Ok(src), Ok(dst)) = (self.provider(&from.location), self.provider(&s.dest.location)) else {
+            return "";
+        };
+        let wanted = s.options.verify_checksums || s.kind == OperationKind::Move;
+        if wanted && common_algorithm(&src.capabilities(), &dst.capabilities()).is_some() {
+            "checksum"
+        } else {
+            "size"
+        }
     }
 
     pub fn answer_question(&self, id: TransferId, item: u32, choice: &str, apply_all: bool) -> Result<()> {
