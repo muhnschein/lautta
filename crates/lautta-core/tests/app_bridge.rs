@@ -396,6 +396,20 @@ async fn attention_reaches_the_location() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_that_signs_in_after_all_needs_no_attention_while_it_is_connected() {
+    let fake = fake_with_files().await;
+    let (_home, core, _l) = core_with(&fake, true).await;
+    let shows = |status| core.location(SERVER).is_some_and(|l| l.status == status);
+    fake.set_attention("account:1", Some("auth-failed")).await;
+    eventually("attention", || shows(LocationStatus::NeedsAttention)).await;
+    fake.set_state("account:1", "connected", None).await;
+    eventually("the connected server", || shows(LocationStatus::Ready)).await;
+    assert_eq!(core.location(SERVER).unwrap().attention, None);
+    fake.set_state("account:1", "disconnected", None).await;
+    eventually("attention again", || shows(LocationStatus::NeedsAttention)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_changed_server_identity_needs_attention() {
     let fake = fake_with_files().await;
     let (_home, core, _l) = core_with(&fake, true).await;

@@ -553,7 +553,7 @@ fn remote_entries(
             let (status, attention) = match (status, r.attention) {
                 (BridgeStatus::Reconnecting, _) => (LocationStatus::Connecting, None),
                 (BridgeStatus::Unavailable, _) => (LocationStatus::Offline, None),
-                (_, Attention::AuthFailed) => {
+                (_, Attention::AuthFailed) if r.connection != ConnectionState::Connected => {
                     (LocationStatus::NeedsAttention, Some("auth-failed".to_owned()))
                 }
                 (_, Attention::ServerIdentityChanged) => (
