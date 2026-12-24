@@ -4,7 +4,8 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
 import "../../qml/pages"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -16,69 +17,43 @@ ApplicationWindow {
     ViewerTools { id: tools }
     DirectoryModel { id: documents; uri: "lautta://user-documents/" }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function setUp() {
         documents.createFolder("MenuRoomForBars")
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             if (!documents.loading && documents.nameKind("MenuRoomForBars") !== "folder")
                 documents.refresh()
             return !documents.loading && documents.nameKind("MenuRoomForBars") === "folder"
         }, "the test folder")
-        expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + "doc.md"), "a file in it")
+        Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + "doc.md"), "a file in it")
     }
 
     function openMenu(page, what, wanted) {
         var row = null
-        waitFor(function () {
-            var lists = findAll(page, function (x) { return x.positionViewAtEnd !== undefined && x.cacheBuffer !== undefined }, [])
+        Check.waitFor(tools.pump, function () {
+            var lists = Find.all(page, function (x) { return x.positionViewAtEnd !== undefined && x.cacheBuffer !== undefined })
             lists.forEach(function (x) { x.forceLayout() })
-            row = findAll(page, function (x) { return x.openMenu !== undefined && x.menu && wanted(x) }, [])[0] || null
+            row = Find.all(page, function (x) { return x.openMenu !== undefined && x.menu && wanted(x) })[0] || null
             return row !== null
         }, what + ": a row with a menu")
         var menu = row.openMenu()
-        waitFor(function () { return menu._expanded }, what + ": the menu to open")
+        Check.waitFor(tools.pump, function () { return menu._expanded }, what + ": the menu to open")
         return menu
     }
 
     function checkRoom(menu, expected, what) {
-        waitFor(function () { return menu.VerticalAutoScroll.bottomMargin === expected },
+        Check.waitFor(tools.pump, function () { return menu.VerticalAutoScroll.bottomMargin === expected },
                 what + ": the open menu to keep " + expected + " free below it, now " + menu.VerticalAutoScroll.bottomMargin)
     }
 
     function closeMenu(menu, what) {
         menu.close()
-        waitFor(function () { return !menu.parent }, what + ": the menu to close")
+        Check.waitFor(tools.pump, function () { return !menu.parent }, what + ": the menu to close")
     }
 
     function checkFolder(page) {
         var menu = openMenu(page, "folder", function (x) { return true })
         checkRoom(menu, 0, "folder without a bar")
-        expect(App.copy(JSON.stringify([base + "doc.md"])), "copy")
+        Check.that(App.copy(JSON.stringify([base + "doc.md"])), "copy")
         checkRoom(menu, Theme.itemSizeLarge, "folder with the clipboard bar")
         App.clearClipboard()
         checkRoom(menu, 0, "folder once the clipboard is empty")
@@ -101,15 +76,15 @@ ApplicationWindow {
 
     function leaveACopyAsking() {
         var file = "menu-room-for-bars.md"
-        expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/" + file)
+        Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/" + file)
                && tools.installFixture(Qt.resolvedUrl("host/fixtures/line.md"), "lautta://user-downloads/" + file), "fixtures")
         Transfers.queueCopy(JSON.stringify(["lautta://user-documents/" + file]), "lautta://user-downloads/")
-        waitFor(function () { return Transfers.barMode === "question" }, "the activity bar")
+        Check.waitFor(tools.pump, function () { return Transfers.barMode === "question" }, "the activity bar")
     }
 
     function endTheCopy() {
         Transfers.cancel(Transfers.barTransferId)
-        waitFor(function () { return Transfers.barMode === "hidden" }, "the activity bar to go")
+        Check.waitFor(tools.pump, function () { return Transfers.barMode === "hidden" }, "the activity bar to go")
     }
 
     Component.onCompleted: {

@@ -3,6 +3,7 @@ import QtQuick 2.6
 import QtQml 2.2
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -57,23 +58,8 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function rowOf(title) {
-        var names = findAll(page, function(x) { return x.text === title && x.truncationMode !== undefined }, [])
+        var names = Find.all(page, function(x) { return x.text === title && x.truncationMode !== undefined })
         var row = names.length === 1 ? names[0] : undefined
         while (row && row.openMenu === undefined)
             row = row.parent
@@ -82,8 +68,8 @@ ApplicationWindow {
 
     function iconsOf(row) {
         return {
-            "thumbnail": findAll(row, function(x) { return x.thumbnailSource !== undefined && x.thumbnailReady !== undefined }, [])[0],
-            "glyph": findAll(row, function(x) { return x.themed !== undefined && x.category !== undefined }, [])[0]
+            "thumbnail": Find.all(row, function(x) { return x.thumbnailSource !== undefined && x.thumbnailReady !== undefined })[0],
+            "glyph": Find.all(row, function(x) { return x.themed !== undefined && x.category !== undefined })[0]
         }
     }
 
@@ -117,7 +103,7 @@ ApplicationWindow {
                 win.next()
                 break
             case 2:
-                var views = win.findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+                var views = Find.lists(win.page)
                 if (views.length !== 1 || !views[0].model.loaded || views[0].model.busy)
                     break
                 views[0].cacheBuffer = 100000
@@ -148,11 +134,11 @@ ApplicationWindow {
                 break
             case 3:
                 var asked = win.iconsOf(win.rowOf(win.paper)).thumbnail
-                var system = win.findAll(asked, function(x) { return x.priority !== undefined && x.mimeType !== undefined }, [])[0]
+                var system = Find.all(asked, function(x) { return x.priority !== undefined && x.mimeType !== undefined })[0]
                 if (!system || String(system.source) !== asked.thumbnailSource || system.mimeType !== "application/pdf")
                     return win.fail("the system thumbnailer is asked for the stored copy as a PDF: "
                                     + (system ? system.source + " " + system.mimeType : "none"))
-                var lists = win.findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+                var lists = Find.lists(win.page)
                 if (lists.length !== 1)
                     return win.fail("the Trash page has one list")
                 App.setSetting("thumbnails_local", JSON.stringify(false))
@@ -160,7 +146,7 @@ ApplicationWindow {
                 win.next()
                 break
             case 4:
-                var shownList = win.findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])[0]
+                var shownList = Find.lists(win.page)[0]
                 shownList.contentY += 1
                 shownList.contentY -= 1
                 shownList.forceLayout()

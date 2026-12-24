@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/FileIcons.js" as FileIcons
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -30,41 +31,26 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function typeOf(item, name) {
         return String(item).indexOf(name) === 0
     }
 
     function favouriteRow(name) {
-        var views = findAll(win.contentItem, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(win.contentItem)
         for (var i = 0; i < views.length; ++i)
             views[i].forceLayout()
-        var rows = findAll(win.contentItem, function(x) {
+        var rows = Find.all(win.contentItem, function(x) {
             return x.kind === "favourite" && x.openMenu !== undefined && x.subtitle !== undefined
-        }, [])
+        })
         for (var j = 0; j < rows.length; ++j) {
-            if (findAll(rows[j], function(x) { return x.text === name && x.truncationMode !== undefined }, []).length > 0)
+            if (Find.all(rows[j], function(x) { return x.text === name && x.truncationMode !== undefined }).length > 0)
                 return rows[j]
         }
         return null
     }
 
     function rowIcon(row) {
-        var icons = findAll(row, function(x) { return x.highlightColor !== undefined && x.source !== undefined }, [])
+        var icons = Find.all(row, function(x) { return x.highlightColor !== undefined && x.source !== undefined })
         return icons.length > 0 ? String(icons[0].source) + " " + String(icons[0].color) : "none"
     }
 
@@ -81,7 +67,7 @@ ApplicationWindow {
     }
 
     function iconCells() {
-        return findAll(page, function(x) { return x.chosen !== undefined && x.name !== undefined && x.pressed !== undefined }, [])
+        return Find.all(page, function(x) { return x.chosen !== undefined && x.name !== undefined && x.pressed !== undefined })
     }
 
     function iconCell(name) {
@@ -94,8 +80,8 @@ ApplicationWindow {
     }
 
     function colourCell(colour) {
-        var pickers = findAll(page, function(x) { return x.colours !== undefined && x.allowNone !== undefined }, [])
-        var cells = pickers.length > 0 ? findAll(pickers[0], function(x) { return x.pressed !== undefined }, []) : []
+        var pickers = Find.all(page, function(x) { return x.colours !== undefined && x.allowNone !== undefined })
+        var cells = pickers.length > 0 ? Find.all(pickers[0], function(x) { return x.pressed !== undefined }) : []
         for (var i = 0; i < cells.length; ++i) {
             if (String(cells[i].children[0].color) === colour)
                 return cells[i]
@@ -104,18 +90,18 @@ ApplicationWindow {
     }
 
     function labelField() {
-        var fields = findAll(page, function(x) { return x.placeholderText !== undefined && x.echoMode !== undefined }, [])
+        var fields = Find.all(page, function(x) { return x.placeholderText !== undefined && x.echoMode !== undefined })
         return fields.length > 0 ? fields[0] : null
     }
 
     function checkShape() {
         if (page.accept !== undefined || page.canAccept !== undefined)
             return fail("the favourite is a dialog: " + page)
-        var menus = findAll(page, function(x) { return typeOf(x, "PullDownMenu") || typeOf(x, "PushUpMenu") }, [])
+        var menus = Find.all(page, function(x) { return typeOf(x, "PullDownMenu") || typeOf(x, "PushUpMenu") })
         if (menus.length > 0)
             return fail("the page has a pulley: " + menus[0])
         var texts = []
-        findAll(page, function(x) { return x.text !== undefined && x.visible }, []).forEach(function(x) {
+        Find.all(page, function(x) { return x.text !== undefined && x.visible }).forEach(function(x) {
             var text = String(x.text)
             if (text.indexOf("lautta-favourite-") === 0 && texts.indexOf(text) < 0)
                 texts.push(text.replace("lautta-favourite-", ""))
@@ -151,9 +137,9 @@ ApplicationWindow {
                 if (win.rowIcon(row).indexOf("image://theme/icon-m-favorite ") !== 0)
                     return win.fail("a favourite's default icon is the star: " + win.rowIcon(row))
                 var menu = row.openMenu()
-                var edit = win.findAll(menu, function(x) {
+                var edit = Find.all(menu, function(x) {
                     return x.text === "lautta-home-edit-favourite" || x.text === "Edit favourite"
-                }, [])
+                })
                 if (edit.length === 0)
                     break
                 edit[0].clicked(null)
@@ -224,11 +210,11 @@ ApplicationWindow {
                 var first = win.iconCells()[0]
                 if (!first || first.name !== "" || !first.chosen || win.iconCells().length !== favs.iconChoices().length + 1)
                     return win.fail("a file offers its own icon first, chosen")
-                var image = win.findAll(first, function(x) { return x.source !== undefined }, [])
+                var image = Find.all(first, function(x) { return x.source !== undefined })
                 var document = FileIcons.source(FileIcons.glyph("markdown", false, Theme.iconSizeMedium), Theme.pixelRatio)
                 if (image.length === 0 || String(image[0].source) !== document)
                     return win.fail("the file's own icon: " + (image.length > 0 ? image[0].source : "none"))
-                var folderImage = win.findAll(win.iconCell("file-folder"), function(x) { return x.source !== undefined }, [])
+                var folderImage = Find.all(win.iconCell("file-folder"), function(x) { return x.source !== undefined })
                 var folderGlyph = FileIcons.source(FileIcons.sized("file-folder", Theme.iconSizeMedium), Theme.pixelRatio)
                 if (folderImage.length === 0 || String(folderImage[0].source) !== folderGlyph)
                     return win.fail("the folder to choose: " + (folderImage.length > 0 ? folderImage[0].source : "none"))

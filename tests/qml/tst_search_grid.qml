@@ -3,6 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -23,29 +25,13 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-    }
-
     function next() {
         step++
         waited = 0
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        return out
-    }
-
     function named(name) {
-        return findAll(page, function (x) { return x.objectName === name }, [])[0]
+        return Find.named(page, name)[0]
     }
 
     function numbered(n) {
@@ -57,17 +43,17 @@ ApplicationWindow {
     }
 
     function tilesInOrder() {
-        var rows = findAll(list.contentItem, function (x) { return x.objectName === "searchGridRow" }, [])
+        var rows = Find.named(list.contentItem, "searchGridRow")
         var seen = 0
         for (var r = 0; r < rows.length; ++r) {
-            var tiles = findAll(rows[r], function (x) { return x.objectName === "searchGridTile" }, [])
+            var tiles = Find.named(rows[r], "searchGridTile")
             for (var i = 0; i < tiles.length; ++i) {
                 var tile = tiles[i]
                 var index = rows[r].first + Math.round(tile.x / page.cellWidth)
-                var name = findAll(tile, function (x) { return x.nameLines !== undefined }, [])[0].name
+                var name = Find.all(tile, function (x) { return x.nameLines !== undefined })[0].name
                 if (name !== numbered(index))
                     return "tile " + index + " shows " + name
-                var label = findAll(tile, function (x) { return x.objectName === "gridName" }, [])[0]
+                var label = Find.named(tile, "gridName")[0]
                 if (plain(label.text).indexOf("zq") !== 0)
                     return "tile " + index + " is labelled " + plain(label.text)
                 seen++
@@ -104,7 +90,7 @@ ApplicationWindow {
                 win.list = win.named("searchList")
                 if (!win.field || !win.list)
                     return win.fail("field and list are found")
-                win.expect(win.page.gridMode, "the page shows tiles")
+                Check.that(win.page.gridMode, "the page shows tiles")
                 win.field.forceActiveFocus()
                 win.field.text = "zq"
                 win.next()
@@ -119,9 +105,9 @@ ApplicationWindow {
                 break
             case 2:
                 win.list.forceLayout()
-                win.expect(win.list.count === Math.ceil(win.files / win.page.columns),
+                Check.that(win.list.count === Math.ceil(win.files / win.page.columns),
                            "every result has its place in a row of tiles: " + win.list.count)
-                win.expect(win.tilesInOrder() === "", "tiles stand in rank order, each in its place: " + win.tilesInOrder())
+                Check.that(win.tilesInOrder() === "", "tiles stand in rank order, each in its place: " + win.tilesInOrder())
                 win.field.text = "'zq00"
                 win.next()
                 break

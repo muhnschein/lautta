@@ -2,12 +2,11 @@
 
 use super::{cell_data, error_parts, role_names, store_changed, Cell};
 use crate::rows::{update_rows, KeyedRows};
-use crate::runtime::{blocking_then, core};
+use crate::runtime::{core, work_then};
 use lautta_core::app::Core;
 use lautta_core::app_home::RecentRow;
 use lautta_core::org::RecentsFilter;
 use qmetaobject::prelude::*;
-use qmetaobject::QPointer;
 use std::collections::HashMap;
 
 const COLUMNS: [&str; 13] = [
@@ -68,23 +67,21 @@ impl RecentsModel {
         let Some(core) = core() else { return };
         self.generation += 1;
         let generation = self.generation;
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || {
                 (
                     core.recent_rows(&RecentsFilter::default()),
                     core.recents.is_enabled(),
                 )
             },
-            move |(res, enabled)| {
-                let Some(model) = me.as_pinned() else { return };
-                let mut model = model.borrow_mut();
+            move |model, (res, enabled)| {
                 if model.generation != generation {
                     return;
                 }
                 match res {
                     Ok(rows) => {
-                        update_rows(&mut **model, rows.into_iter().map(cells).collect());
+                        update_rows(model, rows.into_iter().map(cells).collect());
                         model.count = model.rows.len() as i32;
                     }
                     Err(e) => {
@@ -101,12 +98,10 @@ impl RecentsModel {
 
     fn change(&mut self, work: impl FnOnce(&Core) -> lautta_core::Result<()> + Send + 'static) {
         let Some(core) = core() else { return };
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || work(&core),
-            move |res| {
-                let Some(model) = me.as_pinned() else { return };
-                let mut model = model.borrow_mut();
+            move |model, res| {
                 if let Err(e) = res {
                     let (kind, message) = error_parts(&e);
                     model.failed(kind, message);

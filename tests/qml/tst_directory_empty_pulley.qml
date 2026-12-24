@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -36,21 +37,6 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function isAncestor(ancestor, item) {
         for (var p = item; p; p = p.parent) {
             if (p === ancestor)
@@ -63,12 +49,12 @@ ApplicationWindow {
         var page = pageStack.currentPage
         if (!page || pageStack.busy || page.status !== PageStatus.Active)
             return null
-        var views = findAll(page, function(x) { return x.placeholderKind !== undefined && x.runAction !== undefined }, [])
+        var views = Find.all(page, function(x) { return x.placeholderKind !== undefined && x.runAction !== undefined })
         return views.length === 1 ? views[0] : null
     }
 
     function named(view, name) {
-        var all = findAll(view, function(x) { return x.objectName === name }, [])
+        var all = Find.named(view, name)
         return all.length === 1 ? all[0] : null
     }
 
@@ -79,8 +65,8 @@ ApplicationWindow {
     function checkPull(view, kind, by) {
         if (view.placeholderKind() !== kind)
             return false
-        var flicks = findAll(view, function(x) { return x.cacheBuffer !== undefined && x.visible }, [])
-        var holders = findAll(view, function(x) { return x.buttons !== undefined && x.hint !== undefined && x.visible }, [])
+        var flicks = Find.all(view, function(x) { return x.cacheBuffer !== undefined && x.visible })
+        var holders = Find.all(view, function(x) { return x.buttons !== undefined && x.hint !== undefined && x.visible })
         var host = named(view, "folderPulleyHost")
         var header = named(view, "folderHeader")
         if (flicks.length !== 1 || holders.length !== 1 || !host || !header)

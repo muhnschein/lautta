@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::directory::cancel_text;
-use crate::runtime::{core, handle, spawn_then};
+use crate::runtime::{core, handle, run_then};
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::QPointer;
 
 #[derive(QObject, Default)]
 pub struct TextThumb {
@@ -38,12 +37,11 @@ impl TextThumb {
         let ticket = previews.request_text(core, uri);
         let key = ticket.key.clone();
         self.pending = Some(ticket.key);
-        let me = QPointer::from(&*self);
-        spawn_then(async move { ticket.rx.await.ok().flatten() }, move |text| {
-            if let Some(thumb) = me.as_pinned() {
-                thumb.borrow_mut().made(&key, text);
-            }
-        });
+        run_then(
+            self,
+            async move { ticket.rx.await.ok().flatten() },
+            move |thumb, text| thumb.made(&key, text),
+        );
     }
 
     fn made(&mut self, key: &str, text: Option<String>) {

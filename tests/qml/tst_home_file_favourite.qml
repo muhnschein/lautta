@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/FileIcons.js" as FileIcons
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -36,30 +37,15 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function favouriteRow(name) {
-        var views = findAll(win.contentItem, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(win.contentItem)
         for (var i = 0; i < views.length; ++i)
             views[i].forceLayout()
-        var rows = findAll(win.contentItem, function(x) {
+        var rows = Find.all(win.contentItem, function(x) {
             return x.kind === "favourite" && x.openMenu !== undefined && x.subtitle !== undefined
-        }, [])
+        })
         for (var j = 0; j < rows.length; ++j) {
-            var labels = findAll(rows[j], function(x) { return x.text === name && x.truncationMode !== undefined }, [])
+            var labels = Find.all(rows[j], function(x) { return x.text === name && x.truncationMode !== undefined })
             if (labels.length > 0)
                 return rows[j]
         }
@@ -71,7 +57,7 @@ ApplicationWindow {
     }
 
     function icons(row) {
-        return findAll(row, function(x) { return x.highlightColor !== undefined && x.source !== undefined }, [])
+        return Find.all(row, function(x) { return x.highlightColor !== undefined && x.source !== undefined })
     }
 
     function next() {

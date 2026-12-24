@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{error_parts, Guard};
-use crate::runtime::queued_callback;
-use crate::runtime::{core, handle, spawn_then};
+use crate::runtime::{core, follow, handle, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
 use lautta_core::sys::InstalledBuild;
@@ -128,12 +127,7 @@ impl Bridge {
         let Some(client) = core.bridge.clone() else {
             return;
         };
-        let me = QPointer::from(&*self);
-        let notify = queued_callback(move |core: Arc<Core>| {
-            if let Some(b) = me.as_pinned() {
-                b.borrow_mut().publish_status(&core);
-            }
-        });
+        let notify = follow(self, move |b, core: Arc<Core>| b.publish_status(&core));
         let mut stop = self.guard.subscribe();
         handle().spawn(async move {
             let mut status = client.watch_status();

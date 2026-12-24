@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -55,30 +56,12 @@ ApplicationWindow {
         }
     }
 
-    function findAll(item, pred, out) {
-        if (out === undefined) {
-            out = []
-            out.seen = []
-        }
-        if (!item || out.seen.indexOf(item) >= 0)
-            return out
-        out.seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function one(name) {
-        return findAll(win.page, function(x) { return x.objectName === name })[0]
+        return Find.named(win.page, name)[0]
     }
 
     function view() {
-        return findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })[0]
+        return Find.lists(win.page)[0]
     }
 
     function inside(ancestor, item) {
@@ -100,7 +83,7 @@ ApplicationWindow {
 
     function sections() {
         layout()
-        var found = findAll(win.page, function(x) { return x.objectName === "dateSection" && x.visible })
+        var found = Find.all(win.page, function(x) { return x.objectName === "dateSection" && x.visible })
         found.sort(function(a, b) { return a.mapToItem(win.page, 0, 0).y - b.mapToItem(win.page, 0, 0).y })
         return found.map(function(x) { return x.text })
     }
@@ -130,7 +113,7 @@ ApplicationWindow {
         var host = one("trashPulleyHost")
         var header = one("trashHeader")
         var v = view()
-        var menus = findAll(win.page, function(x) { return x._isPullDownMenu === true })
+        var menus = Find.pulleys(win.page)
         if (!host || !header || !v)
             return fail("the page has a pulley host, a header and a list")
         if (inside(v.contentItem, header))
@@ -172,7 +155,7 @@ ApplicationWindow {
     function checkSoon(what) {
         layout()
         var warn = Theme.presenceColor(Theme.PresenceAway)
-        var named = function(name) { return findAll(win.page, function(x) { return x.objectName === name }) }
+        var named = function(name) { return Find.named(win.page, name) }
         var colour = function(x) { return x.color }
         if (checkColoured(what + ", days left", named("trashDaysLeft"), colour, warn) !== true)
             return false
@@ -181,7 +164,7 @@ ApplicationWindow {
         var glyphs = []
         var tiles = named("trashGridTile")
         for (var t = 0; t < tiles.length; ++t)
-            glyphs = glyphs.concat(findAll(tiles[t], function(x) { return x.glyphColor !== undefined }))
+            glyphs = glyphs.concat(Find.all(tiles[t], function(x) { return x.glyphColor !== undefined }))
         return checkColoured(what + ", glyph", glyphs, function(x) { return x.glyphColor }, warn)
                 && checkColoured(what + ", tile", named("trashTileBackground"), colour,
                                  Theme.rgba(warn, Theme.highlightBackgroundOpacity / 3))
@@ -189,15 +172,15 @@ ApplicationWindow {
 
     function checkNote() {
         var v = layout()
-        var headers = findAll(win.page, function(x) { return x.title !== undefined && x.description !== undefined && x._titleItem !== undefined })
+        var headers = Find.all(win.page, function(x) { return x.title !== undefined && x.description !== undefined && x._titleItem !== undefined })
         if (headers.length !== 1 || headers[0].description !== "")
             return fail("the title has no subtitle: " + (headers.length ? headers[0].description : "no header"))
-        var notes = findAll(one("trashNote"), function(x) { return x.wrapMode !== undefined })
+        var notes = Find.all(one("trashNote"), function(x) { return x.wrapMode !== undefined })
         if (notes.length !== 1 || (notes[0].text !== "lautta-trash-note-kept" && notes[0].text.indexOf("kept here for 30 days") < 0))
             return fail("the note says how long Trash keeps files: " + (notes.length ? notes[0].text : "no note"))
         var note = notes[0]
         var above = note.mapToItem(v, 0, 0).y
-        var sections = findAll(win.page, function(x) { return x.objectName === "dateSection" && x.visible })
+        var sections = Find.all(win.page, function(x) { return x.objectName === "dateSection" && x.visible })
         sections.sort(function(a, b) { return a.mapToItem(v, 0, 0).y - b.mapToItem(v, 0, 0).y })
         var first = sections[0]
         var textTop = first.mapToItem(v, 0, 0).y + first.topPadding + (first.height - first.topPadding - first.contentHeight) / 2
@@ -210,8 +193,8 @@ ApplicationWindow {
     }
 
     function checkGrid() {
-        var tiles = findAll(win.page, function(x) { return x.objectName === "trashGridTile" })
-        var listRows = findAll(win.page, function(x) { return x.objectName === "trashRow" })
+        var tiles = Find.named(win.page, "trashGridTile")
+        var listRows = Find.named(win.page, "trashRow")
         if (tiles.length !== seed.length || listRows.length !== 0)
             return fail(tiles.length + " tiles and " + listRows.length + " list rows for " + seed.length + " items")
         var columns = page.columns

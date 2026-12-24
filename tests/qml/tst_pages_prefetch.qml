@@ -4,7 +4,8 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/viewers/ViewerImage.js" as ViewerImage
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -39,35 +40,11 @@ ApplicationWindow {
         ListElement { section: "favourites"; uri: "lautta://user-pictures/PagesPrefetch/album.jpg"; name: "album.jpg"; kind: "favourite"; isFile: false; icon: "image://theme/icon-m-favorite"; status: "ready"; attention: ""; colour: ""; itemId: "2"; place: "Pictures"; provider: ""; host: ""; free: -1; total: -1; fs: "" }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function row(page, name) {
-        findAll(page, function (x) { return x.forceLayout !== undefined }, []).forEach(function (v) { v.forceLayout() })
-        var labels = findAll(page, function (x) {
+        Find.all(page, function (x) { return x.forceLayout !== undefined }).forEach(function (v) { v.forceLayout() })
+        var labels = Find.all(page, function (x) {
             return typeof x.text === "string" && x.text.replace(/<[^>]*>/g, "") === name && x.visible
-        }, [])
+        })
         for (var p = labels.length > 0 ? labels[0] : null; p; p = p.parent) {
             if (p.openMenu !== undefined && p.contentHeight !== undefined)
                 return p
@@ -77,7 +54,7 @@ ApplicationWindow {
 
     function down(page, name) {
         var r = row(page, name)
-        if (!expect(r !== null, name + " row found"))
+        if (!Check.that(r !== null, name + " row found"))
             return null
         var list = r.parent
         while (list && list.positionViewAtIndex === undefined)
@@ -93,12 +70,12 @@ ApplicationWindow {
         if (!at)
             return
         tools.mouse(at.row, "release", at.row.width / 2, at.row.height + at.list.height)
-        expect(pageStack.currentPage === page && !pageStack.busy, name + ": letting go off the row opens nothing")
+        Check.that(pageStack.currentPage === page && !pageStack.busy, name + ": letting go off the row opens nothing")
     }
 
     function starts(page, name, what) {
         press(page, name)
-        expect(log.length === 2 && log[0].source === ViewerImage.source(folder + name)
+        Check.that(log.length === 2 && log[0].source === ViewerImage.source(folder + name)
                && log[1].source === "" && log[1].status !== Image.Ready,
                what + ": finger down starts its decode, let go off the row drops it: " + JSON.stringify(log))
     }
@@ -110,7 +87,7 @@ ApplicationWindow {
     function back() {
         var below = pageStack.previousPage()
         pageStack.pop(null, PageStackAction.Immediate)
-        waitFor(function () { return shown(below) }, "the page below")
+        Check.waitFor(tools.pump, function () { return shown(below) }, "the page below")
     }
 
     function holdDrops(page, name, what) {
@@ -118,7 +95,7 @@ ApplicationWindow {
         if (!at)
             return
         at.row.pressAndHold(null)
-        expect(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
+        Check.that(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
                what + ": hold drops it: " + JSON.stringify(log))
         tools.mouse(at.row, "release", at.row.width / 2, at.row.height * 4)
         if (at.row.menuOpen)
@@ -127,24 +104,24 @@ ApplicationWindow {
 
     function startsNone(page, name, what) {
         press(page, name)
-        expect(log.length === 0, what + ": no decode: " + JSON.stringify(log))
+        Check.that(log.length === 0, what + ": no decode: " + JSON.stringify(log))
     }
 
     function open(url, props) {
         var page = pageStack.push(url, props, PageStackAction.Immediate)
-        waitFor(function () { return shown(page) }, url + " shown")
-        prefetch = findAll(page, function (x) { return x.objectName === "viewerPrefetch" }, [])[0] || null
-        expect(prefetch !== null, url + ": the page has a prefetch")
+        Check.waitFor(tools.pump, function () { return shown(page) }, url + " shown")
+        prefetch = Find.named(page, "viewerPrefetch")[0] || null
+        Check.that(prefetch !== null, url + ": the page has a prefetch")
         return page
     }
 
     function checkSearch() {
         var page = open(Qt.resolvedUrl("../../qml/pages/SearchPage.qml"), { "rootUri": folder.slice(0, -1) })
-        var field = findAll(page, function (x) { return x.objectName === "searchField" }, [])[0]
-        var list = findAll(page, function (x) { return x.objectName === "searchList" }, [])[0]
-        var panel = findAll(page, function (x) { return x.dock === Dock.Bottom && x.visibleSize !== undefined }, [])[0]
+        var field = Find.named(page, "searchField")[0]
+        var list = Find.named(page, "searchList")[0]
+        var panel = Find.all(page, function (x) { return x.dock === Dock.Bottom && x.visibleSize !== undefined })[0]
         field.text = "a"
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             return !list.model.running && !panel.expanded
                    && row(page, "search.jpg") !== null && row(page, "album.jpg") !== null
         }, "search results, the progress panel closed")
@@ -171,18 +148,18 @@ ApplicationWindow {
 
     Component.onCompleted: {
         pictures.createFolder("PagesPrefetch")
-        waitFor(function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
+        Check.waitFor(tools.pump, function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
         inner.uri = folder
         inner.createFolder("album.jpg")
-        waitFor(function () { return inner.indexOf(folder + "album.jpg") >= 0 }, "the subfolder")
+        Check.waitFor(tools.pump, function () { return inner.indexOf(folder + "album.jpg") >= 0 }, "the subfolder")
         var names = ["search.jpg", "recent.jpg", "sent.jpg", "fav.jpg"]
         var installed = true
         for (var i = 0; i < names.length; ++i)
             installed = tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + names[i]) && installed
-        if (!expect(installed, "fixtures installed"))
+        if (!Check.that(installed, "fixtures installed"))
             return
         var root = pageStack.push(rootComponent, {}, PageStackAction.Immediate)
-        if (!waitFor(function () { return shown(root) }, "the root page"))
+        if (!Check.waitFor(tools.pump, function () { return shown(root) }, "the root page"))
             return
         checkSearch()
         checkRecents()

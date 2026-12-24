@@ -3,7 +3,7 @@
 use super::{cell_data, role_names, watch_sources, Cell, Guard};
 use crate::json::to_json;
 use crate::rows::{update_rows, KeyedRows};
-use crate::runtime::{core, spawn_then};
+use crate::runtime::{core, run_then};
 use lautta_core::app_home::Row;
 use lautta_core::provider::SpaceInfo;
 use qmetaobject::prelude::*;
@@ -99,16 +99,13 @@ impl LocationsModel {
         }
         self.generation += 1;
         let generation = self.generation;
-        let me = QPointer::from(&*self);
-        spawn_then(
+        run_then(
+            self,
             async move { (core.home_rows().await, core.device_space().await) },
-            move |(rows, space)| {
-                if let Some(model) = me.as_pinned() {
-                    let mut model = model.borrow_mut();
-                    if model.generation == generation {
-                        model.apply(rows);
-                        model.apply_space(space);
-                    }
+            move |model, (rows, space)| {
+                if model.generation == generation {
+                    model.apply(rows);
+                    model.apply_space(space);
                 }
             },
         );

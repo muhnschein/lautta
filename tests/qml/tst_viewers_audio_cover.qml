@@ -3,20 +3,13 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
     property bool reachedEnd
 
     ViewerTools { id: tools }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
 
     function check(cond, what) {
         if (!cond)
@@ -54,7 +47,7 @@ ApplicationWindow {
         var title = find(page, "trackTitle"), artist = find(page, "trackArtist")
         var album = find(page, "trackAlbum"), number = find(page, "trackNumber")
         check(cover && glow && title && artist && album && number, "page parts")
-        waitFor(function () { return cover.status === Image.Ready && glow.status === Image.Ready }, "cover and glow")
+        Check.waitFor(tools.pump, function () { return cover.status === Image.Ready && glow.status === Image.Ready }, "cover and glow")
         check(title.text === "Harbour Lights" && artist.text === "The Ferry Pilots", "title, artist: " + title.text)
         check(album.text === "Crossings · 2024", "album and year: " + album.text)
         check(number.text === "Track 3 of 11" || number.text === "lautta-viewers-media-track-of", "track: " + number.text)
@@ -72,7 +65,7 @@ ApplicationWindow {
         title = find(page, "trackTitle")
         cover = find(page, "coverImage")
         var info2 = infoOf(page)
-        waitFor(function () { return info2 && !info2.loading }, "tags read")
+        Check.waitFor(tools.pump, function () { return info2 && !info2.loading }, "tags read")
         check(title.text === "bare-tune", "file name as title: " + title.text)
         check(cover.source.toString() === "" && cover.status !== Image.Ready, "no cover anywhere, note shows")
         check(!find(page, "trackArtist").visible && !find(page, "trackNumber").visible, "missing tags take no room")

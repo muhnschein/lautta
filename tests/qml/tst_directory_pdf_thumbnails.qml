@@ -7,6 +7,7 @@ import "../../qml/components"
 import "../../qml/components/directory"
 import "../../qml/components/FileIcons.js" as FileIcons
 import "wait.js" as Wait
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -44,34 +45,21 @@ ApplicationWindow {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item || out.indexOf(item) >= 0)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function layOut(view) {
-        var flicks = findAll(view, function (x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var flicks = Find.lists(view)
         for (var i = 0; i < flicks.length; ++i)
             flicks[i].forceLayout()
     }
 
     function iconOf(view, category, name) {
         layOut(view)
-        var icons = findAll(view, function (x) { return x.thumbnailFailed !== undefined && x.category === category }, [])
+        var icons = Find.all(view, function (x) { return x.thumbnailFailed !== undefined && x.category === category })
         var own = icons.filter(function (x) { return x.thumbnailSource.indexOf("/" + name) > 0 })
         return own.length === 1 ? own[0] : null
     }
 
     function systemThumbnailOf(icon) {
-        return findAll(icon, function (x) { return x.priority !== undefined && x.mimeType !== undefined }, [])[0]
+        return Find.all(icon, function (x) { return x.priority !== undefined && x.mimeType !== undefined })[0]
     }
 
     function until(done) {
@@ -223,7 +211,7 @@ ApplicationWindow {
         checkArchive()
 
         App.setSetting("thumbnails_local", JSON.stringify(false))
-        expect(until(function () { return findAll(view, function (x) { return x.thumbnailFailed !== undefined && x.category === "pdf" && x.thumbnailSource.length > 0 }, []).length === 0 }),
+        expect(until(function () { return Find.all(view, function (x) { return x.thumbnailFailed !== undefined && x.category === "pdf" && x.thumbnailSource.length > 0 }).length === 0 }),
                "without thumbnails no PDF asks for one")
 
         App.setSetting("thumbnails_local", JSON.stringify(true))

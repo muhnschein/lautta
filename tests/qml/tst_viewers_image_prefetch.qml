@@ -5,7 +5,7 @@ import Lautta 1.0
 import "../../qml/components/viewers"
 import "../../qml/components/viewers/gallery"
 import "../../qml/components/viewers/ViewerImage.js" as ViewerImage
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -32,17 +32,6 @@ ApplicationWindow {
         GalleryImage { width: 540; height: 960 }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
     function named(item, name) {
         if (!item)
             return null
@@ -63,20 +52,20 @@ ApplicationWindow {
 
     function checkOtherFilesNotFetched() {
         prefetch.start(folder + "notes.md", "text/markdown")
-        expect(String(prefetch.source) === "" && log.length === 0, "a text file starts no decode: " + JSON.stringify(log))
+        Check.that(String(prefetch.source) === "" && log.length === 0, "a text file starts no decode: " + JSON.stringify(log))
     }
 
     function checkPrefetchFeedsViewer() {
         log = []
         prefetch.start(folder + "a.jpg", "image/jpeg")
-        expect(String(prefetch.source) === ViewerImage.source(folder + "a.jpg"), "an image starts the viewer's request: " + prefetch.source)
-        waitFor(function () { return String(prefetch.source) === "" }, "the decode let go")
-        expect(log.length === 2 && log[1].status === Image.Ready, "let go once decoded: " + JSON.stringify(log))
+        Check.that(String(prefetch.source) === ViewerImage.source(folder + "a.jpg"), "an image starts the viewer's request: " + prefetch.source)
+        Check.waitFor(tools.pump, function () { return String(prefetch.source) === "" }, "the decode let go")
+        Check.that(log.length === 2 && log[1].status === Image.Ready, "let go once decoded: " + JSON.stringify(log))
         var shown = gallery({ "source": ViewerImage.source(folder + "a.jpg") })
-        expect(shown.photo.status === Image.Ready, "viewer's photo ready at once, status " + shown.photo.status)
+        Check.that(shown.photo.status === Image.Ready, "viewer's photo ready at once, status " + shown.photo.status)
         var cold = gallery({ "source": ViewerImage.source(folder + "b.jpg") })
-        expect(cold.photo.status === Image.Loading, "photo not fetched first decodes, status " + cold.photo.status)
-        waitFor(function () { return cold.photo.status === Image.Ready }, "the photo not fetched first")
+        Check.that(cold.photo.status === Image.Loading, "photo not fetched first decodes, status " + cold.photo.status)
+        Check.waitFor(tools.pump, function () { return cold.photo.status === Image.Ready }, "the photo not fetched first")
         shown.destroy()
         cold.destroy()
     }
@@ -85,7 +74,7 @@ ApplicationWindow {
         log = []
         prefetch.start(folder + "c.jpg", "image/jpeg")
         prefetch.stop()
-        expect(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
+        Check.that(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
                "stop drops a running decode: " + JSON.stringify(log))
     }
 
@@ -94,11 +83,11 @@ ApplicationWindow {
         var plain = gallery({ "placeholder": ViewerImage.placeholder(App, folder + "a.jpg") })
         var camThumb = named(cam, "placeholderImage")
         var plainThumb = named(plain, "placeholderImage")
-        waitFor(function () { return camThumb.status === Image.Ready }, "the camera's thumbnail")
-        expect(camThumb.implicitWidth === 80 && camThumb.implicitHeight === 60,
+        Check.waitFor(tools.pump, function () { return camThumb.status === Image.Ready }, "the camera's thumbnail")
+        Check.that(camThumb.implicitWidth === 80 && camThumb.implicitHeight === 60,
                "placeholder is the camera's thumbnail: " + camThumb.implicitWidth + "x" + camThumb.implicitHeight)
-        waitFor(function () { return plainThumb.status === Image.Ready }, "the plain photo's shape")
-        expect(plainThumb.implicitWidth === 32 && plainThumb.implicitHeight === 64,
+        Check.waitFor(tools.pump, function () { return plainThumb.status === Image.Ready }, "the plain photo's shape")
+        Check.that(plainThumb.implicitWidth === 32 && plainThumb.implicitHeight === 64,
                "plain photo: clear image of its upright shape, " + plainThumb.implicitWidth + "x" + plainThumb.implicitHeight)
         cam.destroy()
         plain.destroy()
@@ -106,8 +95,8 @@ ApplicationWindow {
 
     Component.onCompleted: {
         pictures.createFolder("ViewerPrefetch")
-        waitFor(function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
-        if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a.jpg")
+        Check.waitFor(tools.pump, function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
+        if (!Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a.jpg")
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "b.jpg")
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/large-photo.jpg"), folder + "c.jpg")
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/camera.jpg"), folder + "cam.jpg")

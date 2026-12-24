@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
 import "../../qml/components/directory/DirFormat.js" as DirFormat
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -46,15 +46,6 @@ ApplicationWindow {
     function expect(ok, what) {
         if (!ok)
             console.error(what)
-    }
-
-    function same(a, b, what) {
-        expect(JSON.stringify(a) === JSON.stringify(b), what + ": " + JSON.stringify(a) + " != " + JSON.stringify(b))
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        expect(done(), "timed out waiting for " + what)
     }
 
     function install(name, folder) {
@@ -108,38 +99,38 @@ ApplicationWindow {
     function push(uri) {
         pageStack.push(pageComponent, { "folderUri": uri }, PageStackAction.Immediate)
         var view = pageStack.currentPage.view
-        waitFor(function () { return !view.model.loading && view.model.count > 0 && cells(view).length === view.model.count },
+        Check.waitFor(tools.pump, function () { return !view.model.loading && view.model.count > 0 && cells(view).length === view.model.count },
                 "the folder " + uri)
         return view
     }
 
     function makeFolders() {
         downloads.createFolder("GridCaptions")
-        waitFor(function () { return downloads.indexOf("lautta://user-downloads/GridCaptions") >= 0 }, "the folder")
+        Check.waitFor(tools.pump, function () { return downloads.indexOf("lautta://user-downloads/GridCaptions") >= 0 }, "the folder")
         top.uri = base
         top.createFolder("Inner")
         top.createFolder("Empty")
-        waitFor(function () { return top.count === 2 }, "its folders")
+        Check.waitFor(tools.pump, function () { return top.count === 2 }, "its folders")
         inner.uri = base + "Inner/"
         inner.createFolder("deeper")
-        waitFor(function () { return inner.count === 1 }, "the folder inside")
+        Check.waitFor(tools.pump, function () { return inner.count === 1 }, "the folder inside")
         install("a.txt", base + "Inner/")
         install("b.txt", base + "Inner/")
         install(".hidden", base + "Inner/")
         install("notes.txt")
         install(longName)
         top.refresh()
-        waitFor(function () { return top.count === 4 }, "the files")
+        Check.waitFor(tools.pump, function () { return top.count === 4 }, "the files")
     }
 
     function checkFileCell(view) {
         var notes = cellNamed(view, "notes.txt")
-        same(notes.captions.length, 2, "a file has two caption lines")
-        same(textOf(notes, "gridName"), metrics.nameLines("notes.txt", notes.width - 2 * notes.gap).join("\n"),
+        Check.same(notes.captions.length, 2, "a file has two caption lines")
+        Check.same(textOf(notes, "gridName"), metrics.nameLines("notes.txt", notes.width - 2 * notes.gap).join("\n"),
              "the name is cut as GridName.js cuts it")
-        same(textOf(notes, "gridCaption0"), notes.captions[0], "the first line is the modified time")
+        Check.same(textOf(notes, "gridCaption0"), notes.captions[0], "the first line is the modified time")
         expect(notes.captions[0].length > 0, "and says something")
-        same(textOf(notes, "gridCaption1"), Format.formatFileSize(20), "the second line is the size")
+        Check.same(textOf(notes, "gridCaption1"), Format.formatFileSize(20), "the second line is the size")
         var name = find(notes, "gridName")
         expect(name.font.pixelSize === Theme.fontSizeExtraSmall && name.horizontalAlignment === Text.AlignHCenter
                && String(name.color) === String(Theme.primaryColor), "the name is small, centred, in the text colour")
@@ -155,37 +146,37 @@ ApplicationWindow {
     function checkFolderCells(view) {
         var folder = cellNamed(view, "Inner")
         expect(folder.counting, "a folder here is counted")
-        waitFor(function () { return folder.items === 3 }, "the count of Inner")
-        same(folder.captions, [qsTrId("lautta-dir-grid-items", 3)], "a folder here has its item count, no hidden file")
-        same(textOf(folder, "gridCaption0"), folder.captions[0], "shown on the first line")
+        Check.waitFor(tools.pump, function () { return folder.items === 3 }, "the count of Inner")
+        Check.same(folder.captions, [qsTrId("lautta-dir-grid-items", 3)], "a folder here has its item count, no hidden file")
+        Check.same(textOf(folder, "gridCaption0"), folder.captions[0], "shown on the first line")
         expect(find(folder, "gridCaption1") === null, "and no second line kept for it")
         var empty = cellNamed(view, "Empty")
-        waitFor(function () { return empty.items === 0 }, "the count of Empty")
-        same(empty.captions, [qsTrId("lautta-dir-grid-items", 0)], "an empty folder has a count too")
+        Check.waitFor(tools.pump, function () { return empty.items === 0 }, "the count of Empty")
+        Check.same(empty.captions, [qsTrId("lautta-dir-grid-items", 0)], "an empty folder has a count too")
     }
 
     function checkHiddenCount(view) {
         var folder = cellNamed(view, "Inner")
         App.setSetting("show_hidden", JSON.stringify(true))
-        waitFor(function () { return folder.items === 4 }, "the count with the hidden file")
+        Check.waitFor(tools.pump, function () { return folder.items === 4 }, "the count with the hidden file")
         App.setSetting("show_hidden", JSON.stringify(false))
-        waitFor(function () { return folder.items === 3 }, "the count without it")
+        Check.waitFor(tools.pump, function () { return folder.items === 3 }, "the count without it")
     }
 
     function checkHugeFolder() {
         var huge = "lautta://user-downloads/GridCaptionsHuge/"
         downloads.createFolder("GridCaptionsHuge")
-        waitFor(function () { return downloads.indexOf("lautta://user-downloads/GridCaptionsHuge") >= 0 }, "the huge folder")
+        Check.waitFor(tools.pump, function () { return downloads.indexOf("lautta://user-downloads/GridCaptionsHuge") >= 0 }, "the huge folder")
         top.uri = huge
         top.createFolder("Many")
-        waitFor(function () { return top.count === 1 }, "the folder of many")
+        Check.waitFor(tools.pump, function () { return top.count === 1 }, "the folder of many")
         for (var i = 0; i <= 1000; ++i)
             install(String(i), huge + "Many/")
         var view = push(huge)
         var many = cellNamed(view, "Many")
-        waitFor(function () { return many.items === 1000 }, "the capped count")
-        same(many.captions, [qsTrId("lautta-dir-grid-items-more", 1000)], "a huge folder has more than its count")
-        same(textOf(many, "gridCaption0"), many.captions[0], "shown on the first line")
+        Check.waitFor(tools.pump, function () { return many.items === 1000 }, "the capped count")
+        Check.same(many.captions, [qsTrId("lautta-dir-grid-items-more", 1000)], "a huge folder has more than its count")
+        Check.same(textOf(many, "gridCaption0"), many.captions[0], "shown on the first line")
         pageStack.pop(null, PageStackAction.Immediate)
     }
 
@@ -206,29 +197,29 @@ ApplicationWindow {
     function checkPdfThumbnails() {
         var pdfs = "lautta://user-downloads/GridCaptionsPdf/"
         downloads.createFolder("GridCaptionsPdf")
-        waitFor(function () { return downloads.indexOf("lautta://user-downloads/GridCaptionsPdf") >= 0 }, "the PDF folder")
+        Check.waitFor(tools.pump, function () { return downloads.indexOf("lautta://user-downloads/GridCaptionsPdf") >= 0 }, "the PDF folder")
         expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/two-pages.pdf"), pdfs + "readable.pdf"), "readable PDF")
         expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/secret.pdf"), pdfs + "secret.pdf"), "encrypted PDF")
         App.setSetting("thumbnails_local", JSON.stringify(true))
         window.archiveRoot = ""
         Operations.compress(JSON.stringify([pdfs + "readable.pdf", pdfs + "secret.pdf"]), "lautta://user-downloads/",
                             "grid-captions-pdf", "zip", "")
-        waitFor(function () { return window.archiveRoot.length > 0 }, "the archive of PDFs")
+        Check.waitFor(tools.pump, function () { return window.archiveRoot.length > 0 }, "the archive of PDFs")
         var view = push(window.archiveRoot)
         window.archiveRoot = ""
-        waitFor(function () { return cells(view).length === 2 }, "both PDFs")
+        Check.waitFor(tools.pump, function () { return cells(view).length === 2 }, "both PDFs")
         var good = cellNamed(view, "readable.pdf")
         var locked = cellNamed(view, "secret.pdf")
-        waitFor(function () { return iconIn(good).thumbnailReady }, "the first page of the readable PDF")
-        waitFor(function () { return iconIn(locked).thumbnailFailed }, "the encrypted PDF to fail")
+        Check.waitFor(tools.pump, function () { return iconIn(good).thumbnailReady }, "the first page of the readable PDF")
+        Check.waitFor(tools.pump, function () { return iconIn(locked).thumbnailFailed }, "the encrypted PDF to fail")
         var both = [good, locked]
         for (var i = 0; i < both.length; ++i) {
             var cell = both[i]
             var label = find(cell, "gridName")
             expect(label.visible && label.text === metrics.nameLines(cell.itemName, cell.width - 2 * cell.gap).join("\n"),
                    "the name of " + cell.itemName + " is under its tile: " + label.text)
-            same(cell.captions.length, 2, "and two lines under " + cell.itemName)
-            same(textOf(cell, "gridCaption1"), cell.captions[1], "shown")
+            Check.same(cell.captions.length, 2, "and two lines under " + cell.itemName)
+            Check.same(textOf(cell, "gridCaption1"), cell.captions[1], "shown")
         }
         pageStack.pop(null, PageStackAction.Immediate)
         App.setSetting("thumbnails_local", JSON.stringify(false))
@@ -238,19 +229,19 @@ ApplicationWindow {
         var folder = cellNamed(view, "Inner")
         install("c.txt", base + "Inner/")
         view.model.refresh()
-        waitFor(function () { return folder.items === 4 }, "the count after a file was added")
-        same(folder.captions, [qsTrId("lautta-dir-grid-items", 4)], "and says so")
+        Check.waitFor(tools.pump, function () { return folder.items === 4 }, "the count after a file was added")
+        Check.same(folder.captions, [qsTrId("lautta-dir-grid-items", 4)], "and says so")
     }
 
     function checkNames() {
         var caption = captionComponent.createObject(window.contentItem,
                                                     { "width": 16 * letter.advanceWidth("m"), "metrics": metrics })
         caption.name = "notes.txt"
-        same(find(caption, "gridName").text, "notes.txt", "a short name is whole")
+        Check.same(find(caption, "gridName").text, "notes.txt", "a short name is whole")
         caption.name = longName
         var label = find(caption, "gridName")
         var lines = label.text.split("\n")
-        same(lines.length, 2, "a long name takes two lines")
+        Check.same(lines.length, 2, "a long name takes two lines")
         expect(lines[0].indexOf("Minutes") === 0, "it starts on the first: " + lines[0])
         expect(lines[1].indexOf("\u2026") > 0 && lines[1].lastIndexOf(".pdf") === lines[1].length - 4,
                "and ends on the second behind an ellipsis: " + lines[1])
@@ -293,15 +284,15 @@ ApplicationWindow {
 
     function checkArchive() {
         Operations.compress(JSON.stringify([base + "Inner"]), "lautta://user-downloads/", "grid-captions", "zip", "")
-        waitFor(function () { return window.archiveRoot.length > 0 }, "the archive")
+        Check.waitFor(tools.pump, function () { return window.archiveRoot.length > 0 }, "the archive")
         var view = push(window.archiveRoot)
         expect(!view.model.folderCounts, "an archive has no item counts")
         var folder = cellNamed(view, "Inner")
-        same(folder.items, -1, "its folder has no count")
-        same(folder.captions.length, 1, "but a line")
+        Check.same(folder.items, -1, "its folder has no count")
+        Check.same(folder.captions.length, 1, "but a line")
         expect(folder.captions[0].length > 0 && folder.captions[0] !== qsTrId("lautta-dir-grid-items", 0),
                "which is its modified time: " + folder.captions[0])
-        same(textOf(folder, "gridCaption0"), folder.captions[0], "shown under the name")
+        Check.same(textOf(folder, "gridCaption0"), folder.captions[0], "shown under the name")
         pageStack.pop(null, PageStackAction.Immediate)
     }
 
@@ -310,27 +301,27 @@ ApplicationWindow {
         var yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 21, 40).getTime()
         var older = new Date(now.getFullYear() - 1, 9, 12, 10, 2).getTime()
         var time = function (ms) { return Format.formatDate(new Date(ms), Formatter.TimeValue) }
-        same(DirFormat.modifiedWithTime(older),
+        Check.same(DirFormat.modifiedWithTime(older),
              qsTrId("lautta-dir-date-time").arg(DirFormat.modified(older)).arg(time(older)), "a date and its time")
-        same(DirFormat.modifiedWithTime(yesterday),
+        Check.same(DirFormat.modifiedWithTime(yesterday),
              qsTrId("lautta-dir-date-time").arg(DirFormat.modified(yesterday)).arg(time(yesterday)),
              "yesterday and its time")
-        same(DirFormat.modifiedWithTime(now.getTime()), DirFormat.modified(now.getTime()), "today as the list says it")
-        same(DirFormat.modifiedWithTime(-1), "", "no time known")
-        same(DirFormat.items(-1, false), "", "no count")
-        same(DirFormat.items(1, false), qsTrId("lautta-dir-grid-items", 1), "one item goes through the plural string")
+        Check.same(DirFormat.modifiedWithTime(now.getTime()), DirFormat.modified(now.getTime()), "today as the list says it")
+        Check.same(DirFormat.modifiedWithTime(-1), "", "no time known")
+        Check.same(DirFormat.items(-1, false), "", "no count")
+        Check.same(DirFormat.items(1, false), qsTrId("lautta-dir-grid-items", 1), "one item goes through the plural string")
         expect(DirFormat.items(14, false) === qsTrId("lautta-dir-grid-items", 14)
                && DirFormat.items(1000, true) === qsTrId("lautta-dir-grid-items-more", 1000)
                && DirFormat.items(14, false) !== DirFormat.items(14, true), "a capped count says more than")
-        same(DirFormat.gridCaptions(false, 2400000, older, true, -1, false),
+        Check.same(DirFormat.gridCaptions(false, 2400000, older, true, -1, false),
              [DirFormat.modifiedWithTime(older), Format.formatFileSize(2400000)], "a file: time and size")
-        same(DirFormat.gridCaptions(false, -1, -1, true, -1, false), [], "a file of unknown time and size")
-        same(DirFormat.gridCaptions(true, -1, older, true, 14, false), [DirFormat.items(14, false)],
+        Check.same(DirFormat.gridCaptions(false, -1, -1, true, -1, false), [], "a file of unknown time and size")
+        Check.same(DirFormat.gridCaptions(true, -1, older, true, 14, false), [DirFormat.items(14, false)],
              "a counted folder: its items")
-        same(DirFormat.gridCaptions(true, -1, older, true, -1, false), [], "a folder not counted yet, or unreadable")
-        same(DirFormat.gridCaptions(true, -1, older, false, -1, false), [DirFormat.modifiedWithTime(older)],
+        Check.same(DirFormat.gridCaptions(true, -1, older, true, -1, false), [], "a folder not counted yet, or unreadable")
+        Check.same(DirFormat.gridCaptions(true, -1, older, false, -1, false), [DirFormat.modifiedWithTime(older)],
              "a folder that is not counted: its time")
-        same(DirFormat.gridCaptions(true, -1, -1, false, -1, false), [], "and none if that is unknown")
+        Check.same(DirFormat.gridCaptions(true, -1, -1, false, -1, false), [], "and none if that is unknown")
     }
 
     Component.onCompleted: {
@@ -339,7 +330,7 @@ ApplicationWindow {
             App.setSetting(key, JSON.stringify(settings[key]))
         makeFolders()
         var view = push(base)
-        waitFor(function () { return cells(view).length === 4 }, "the cells")
+        Check.waitFor(tools.pump, function () { return cells(view).length === 4 }, "the cells")
         checkFileCell(view)
         checkFolderCells(view)
         checkHiddenCount(view)

@@ -202,12 +202,7 @@ impl TransfersModel {
             }
             None => false,
         });
-        let me = QPointer::from(self);
-        crate::timer::single_shot(std::time::Duration::from_millis(0), move || {
-            if let Some(p) = me.as_pinned() {
-                p.borrow_mut().refresh();
-            }
-        });
+        crate::timer::after(self, std::time::Duration::from_millis(0), move |p| p.refresh());
     }
 
     fn on_event(&mut self, ev: &TransferEvent) {

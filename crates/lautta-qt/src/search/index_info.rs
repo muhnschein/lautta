@@ -2,9 +2,8 @@
 
 use crate::home::Guard;
 use crate::json::to_json;
-use crate::runtime::{blocking_then, core, handle, queued_callback};
+use crate::runtime::{core, follow, handle, work_then};
 use qmetaobject::prelude::*;
-use qmetaobject::QPointer;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -127,8 +126,8 @@ impl IndexInfo {
             return;
         }
         self.asking = true;
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || {
                 let running = core
                     .index
@@ -136,11 +135,7 @@ impl IndexInfo {
                     .is_some_and(|i| i.running().is_some() || i.servers_running());
                 (to_json(&lines(&core)), running)
             },
-            move |(status, running)| {
-                if let Some(info) = me.as_pinned() {
-                    info.borrow_mut().show(&status, running);
-                }
-            },
+            move |info, (status, running)| info.show(&status, running),
         );
     }
 
@@ -159,12 +154,7 @@ impl IndexInfo {
         let Some(index) = &core.index else { return };
         let mut changes = index.subscribe();
         let mut stop = self.guard.subscribe();
-        let me = QPointer::from(&*self);
-        let post = queued_callback(move |()| {
-            if let Some(info) = me.as_pinned() {
-                info.borrow_mut().refresh();
-            }
-        });
+        let post = follow(self, move |info, ()| info.refresh());
         handle().spawn(async move {
             loop {
                 tokio::select! {
@@ -187,17 +177,13 @@ impl IndexInfo {
         if core.location_prefs.set(&prefs).is_err() {
             return self.refresh();
         }
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || {
                 core.index_forget_unwanted();
                 core.index_restart();
             },
-            move |()| {
-                if let Some(info) = me.as_pinned() {
-                    info.borrow_mut().refresh();
-                }
-            },
+            move |info, ()| info.refresh(),
         );
     }
 }

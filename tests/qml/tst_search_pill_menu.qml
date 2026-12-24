@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import "../../qml/components/search"
+import "check.js" as Check
 
 ApplicationWindow {
     id: win
@@ -17,11 +18,6 @@ ApplicationWindow {
     function fail(what) {
         console.error("FAILED: " + what)
         scenarioRunning = false
-    }
-
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
     }
 
     function next() {
@@ -114,7 +110,7 @@ ApplicationWindow {
             case 3:
                 if (win.menu._open || win.menu.parent !== null)
                     break
-                win.expect(win.current === "today", "picking Today chooses it: " + win.current)
+                Check.that(win.current === "today", "picking Today chooses it: " + win.current)
                 win.menu.open(win.anchorItem)
                 win.next()
                 break

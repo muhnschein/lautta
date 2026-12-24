@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
 import "../../qml/components/viewers/ViewerImage.js" as ViewerImage
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -26,17 +26,6 @@ ApplicationWindow {
     Connections {
         target: window.prefetch
         onSourceChanged: window.log.push({ "source": String(window.prefetch.source), "status": window.prefetch.status })
-    }
-
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
     }
 
     function named(item, name) {
@@ -81,7 +70,7 @@ ApplicationWindow {
     function press(name) {
         view.showIndex(view.model.indexOf(folder + name))
         var c = cell(name)
-        if (!expect(c !== null, name + " on screen"))
+        if (!Check.that(c !== null, name + " on screen"))
             return null
         log = []
         tools.mouse(c, "press", c.width / 2, c.height / 2)
@@ -99,34 +88,34 @@ ApplicationWindow {
     function check(mode) {
         var c = press("notes.md")
         releaseOff(c)
-        expect(log.length === 0, mode + ": a text file starts no decode: " + JSON.stringify(log))
+        Check.that(log.length === 0, mode + ": a text file starts no decode: " + JSON.stringify(log))
         c = press("album.jpg")
         releaseOff(c)
-        expect(log.length === 0, mode + ": a folder named like an image starts no decode: " + JSON.stringify(log))
+        Check.that(log.length === 0, mode + ": a folder named like an image starts no decode: " + JSON.stringify(log))
 
         var name = photo()
         c = press(name)
-        expect(log.length === 1 && log[0].source === ViewerImage.source(folder + name),
+        Check.that(log.length === 1 && log[0].source === ViewerImage.source(folder + name),
                mode + ": finger down on an image starts its decode: " + JSON.stringify(log))
         releaseOff(c)
-        expect(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
+        Check.that(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
                mode + ": let go off the item drops it: " + JSON.stringify(log))
 
         name = photo()
         c = press(name)
         for (var i = 1; i <= 15; ++i)
             tools.mouse(c, "move", c.width / 2, c.height / 2 - 10 * i)
-        expect(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
+        Check.that(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
                mode + ": scroll drops it: " + JSON.stringify(log))
         tools.mouse(c, "release", c.width / 2, c.height / 2 - 150)
         view.flickable.cancelFlick()
         view.flickable.positionViewAtBeginning()
-        expect(pageStack.depth === 1, mode + ": no viewer opened")
+        Check.that(pageStack.depth === 1, mode + ": no viewer opened")
 
         if (mode === "list") {
             c = press(photo())
             c.pressAndHold(null)
-            expect(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
+            Check.that(log.length === 2 && log[1].source === "" && log[1].status !== Image.Ready,
                    mode + ": hold drops it: " + JSON.stringify(log))
             releaseOff(c)
             if (c.menuOpen)
@@ -134,10 +123,10 @@ ApplicationWindow {
         }
 
         view.startSelection()
-        expect(view.selecting, mode + ": selecting")
+        Check.that(view.selecting, mode + ": selecting")
         c = press(photo())
         releaseOff(c)
-        expect(log.length === 0, mode + ": no decode while selecting: " + JSON.stringify(log))
+        Check.that(log.length === 0, mode + ": no decode while selecting: " + JSON.stringify(log))
         view.endSelection()
     }
 
@@ -163,9 +152,9 @@ ApplicationWindow {
 
     function freshPage(mode) {
         pageStack.replace(pageComponent, {}, PageStackAction.Immediate)
-        waitFor(function () { return !view.model.loading && view.model.count === 42 }, mode + ": the folder again")
+        Check.waitFor(tools.pump, function () { return !view.model.loading && view.model.count === 42 }, mode + ": the folder again")
         view.model.setViewPrefs(JSON.stringify({ "viewMode": mode }))
-        waitFor(function () { return cell("notes.md") !== null && view.gridMode === (mode === "grid") }, "the " + mode + " again")
+        Check.waitFor(tools.pump, function () { return cell("notes.md") !== null && view.gridMode === (mode === "grid") }, "the " + mode + " again")
     }
 
     function checkOpen(mode, shown) {
@@ -178,28 +167,28 @@ ApplicationWindow {
                 break
             }
         }
-        waitFor(function () { return icon.thumbnailReady === shown }, mode + ": thumbnail shown " + shown)
+        Check.waitFor(tools.pump, function () { return icon.thumbnailReady === shown }, mode + ": thumbnail shown " + shown)
         var c = press(name)
         tools.mouse(c, "release", c.width / 2, c.height / 2)
-        waitFor(function () { return pageStack.depth === 2 && !pageStack.busy }, mode + ": the viewer")
+        Check.waitFor(tools.pump, function () { return pageStack.depth === 2 && !pageStack.busy }, mode + ": the viewer")
         var want = shown ? Math.round(icon.size) : 0
-        expect(icon.size > 0 && pageStack.currentPage.tileSize === want,
+        Check.that(icon.size > 0 && pageStack.currentPage.tileSize === want,
                mode + ": viewer gets size " + want + " (thumbnail shown " + shown + "): " + pageStack.currentPage.tileSize)
         pageStack.pop(undefined, PageStackAction.Immediate)
-        waitFor(function () { return pageStack.depth === 1 && pageStack.currentPage.status === PageStatus.Active },
+        Check.waitFor(tools.pump, function () { return pageStack.depth === 1 && pageStack.currentPage.status === PageStatus.Active },
                 mode + ": back in the folder")
     }
 
     Component.onCompleted: {
         pictures.createFolder("DirPrefetch")
-        waitFor(function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
+        Check.waitFor(tools.pump, function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
         inner.uri = folder
         inner.createFolder("album.jpg")
-        waitFor(function () { return inner.indexOf(folder + "album.jpg") >= 0 }, "the image-named folder")
+        Check.waitFor(tools.pump, function () { return inner.indexOf(folder + "album.jpg") >= 0 }, "the image-named folder")
         var installed = tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), folder + "notes.md")
         for (var i = 0; i < 40; ++i)
             installed = tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p" + i + ".jpg") && installed
-        if (!expect(installed, "fixtures installed"))
+        if (!Check.that(installed, "fixtures installed"))
             return
         for (var m = 0; m < 2; ++m) {
             var mode = m === 0 ? "list" : "grid"
@@ -207,10 +196,10 @@ ApplicationWindow {
                 pageStack.push(pageComponent, {}, PageStackAction.Immediate)
             else
                 pageStack.replace(pageComponent, {}, PageStackAction.Immediate)
-            waitFor(function () { return !view.model.loading && view.model.count === 42 }, "the folder")
+            Check.waitFor(tools.pump, function () { return !view.model.loading && view.model.count === 42 }, "the folder")
             view.model.setViewPrefs(JSON.stringify({ "viewMode": mode }))
-            waitFor(function () { return cell("notes.md") !== null }, "the " + mode)
-            if (!expect(prefetch !== null && view.gridMode === (mode === "grid"), mode + ": the view has a prefetch"))
+            Check.waitFor(tools.pump, function () { return cell("notes.md") !== null }, "the " + mode)
+            if (!Check.that(prefetch !== null && view.gridMode === (mode === "grid"), mode + ": the view has a prefetch"))
                 return
             check(mode)
         }

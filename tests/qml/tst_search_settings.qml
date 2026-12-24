@@ -3,7 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -33,26 +34,13 @@ ApplicationWindow {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item || out.indexOf(item) >= 0)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function find(item, name) {
-        var found = findAll(item, function (x) { return x.objectName === name }, [])
+        var found = Find.named(item, name)
         return found.length === 1 ? found[0] : null
     }
 
     function controls(page) {
-        return findAll(page, function (x) { return typeof x.settingKey === "string" }, [])
+        return Find.all(page, function (x) { return typeof x.settingKey === "string" })
     }
 
     function keysOf(page) {
@@ -99,17 +87,12 @@ ApplicationWindow {
         App.setSetting(key, JSON.stringify(before))
     }
 
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
     function open(settings, entry) {
         var row = find(settings, entry)
         if (!expect(row !== null, "Settings has the entry " + entry))
             return null
         row.clicked(null)
-        waitFor(function () { return !pageStack.busy && pageStack.currentPage !== settings }, entry + "'s page")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.currentPage !== settings }, entry + "'s page")
         return pageStack.currentPage
     }
 

@@ -2,7 +2,8 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 Item {
     id: root
@@ -19,33 +20,13 @@ Item {
             console.error(what)
     }
 
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        expect(done(), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function tagged(item) {
-        var views = findAll(item, function (x) { return typeof x.forceLayout === "function" }, [])
+        var views = Find.all(item, function (x) { return typeof x.forceLayout === "function" })
         for (var i = 0; i < views.length; ++i)
             views[i].forceLayout()
-        return findAll(item, function (x) {
+        return Find.all(item, function (x) {
             return x.textFormat !== undefined && typeof x.text === "string" && /<(b|i|u|img)\b/.test(x.text)
-        }, [])
+        })
     }
 
     function shows(items, text) {
@@ -64,7 +45,7 @@ Item {
 
     function makeFolder() {
         documents.createFolder("<b>Bold")
-        waitFor(function () { return documents.indexOf(folderUri) >= 0 }, "the folder")
+        Check.waitFor(tools.pump, function () { return documents.indexOf(folderUri) >= 0 }, "the folder")
         expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/notes-crlf.txt"), folderUri + "/%3Ci%3EItalic.txt"),
                "the file in it")
     }
@@ -73,14 +54,14 @@ Item {
         var component = Qt.createComponent(Qt.resolvedUrl("../../qml/harbour-lautta.qml"))
         expect(component.status === Component.Ready, "the app's window: " + component.errorString())
         win = component.createObject(null)
-        waitFor(function () { return win && win.pageStack.currentPage && !win.pageStack.busy }, "Home")
+        Check.waitFor(tools.pump, function () { return win && win.pageStack.currentPage && !win.pageStack.busy }, "Home")
     }
 
     function checkFolder() {
         win.pageStack.push(Qt.resolvedUrl("../../qml/pages/DirectoryPage.qml"), { "uri": folderUri + "/" },
                            PageStackAction.Immediate)
         var page = win.pageStack.currentPage
-        waitFor(function () { var t = tagged(page); return shows(t, "<b>Bold") && shows(t, "<i>Italic.txt") },
+        Check.waitFor(tools.pump, function () { var t = tagged(page); return shows(t, "<b>Bold") && shows(t, "<i>Italic.txt") },
                 "the folder's name and its file's name")
         expectPlain(tagged(page), "folder page")
     }

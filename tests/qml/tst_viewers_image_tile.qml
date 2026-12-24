@@ -7,7 +7,7 @@ import "../../qml/viewers"
 import "../../qml/components/viewers"
 import "../../qml/components/viewers/gallery"
 import "../../qml/components/viewers/ViewerImage.js" as ViewerImage
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -29,17 +29,6 @@ ApplicationWindow {
     Component {
         id: viewerMaker
         ImageViewer {}
-    }
-
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
     }
 
     function named(item, name) {
@@ -70,38 +59,38 @@ ApplicationWindow {
 
     function checkTileUrl() {
         var local = App.localUrl(folder + "a%20b%23c.jpg")
-        expect(local.indexOf("/a%20b%23c.jpg") > 0, "local URL percent-encoded: " + local)
-        expect(ViewerImage.tile(App, folder + "a%20b%23c.jpg", 170)
+        Check.that(local.indexOf("/a%20b%23c.jpg") > 0, "local URL percent-encoded: " + local)
+        Check.that(ViewerImage.tile(App, folder + "a%20b%23c.jpg", 170)
                === "image://nemoThumbnail/" + local,
                "tile URL percent-encoded: " + ViewerImage.tile(App, folder + "a%20b%23c.jpg", 170))
-        expect(ViewerImage.tile(App, folder + "a.jpg", 0) === "", "no tile size: no tile")
-        expect(ViewerImage.tile(App, "lautta://nosuch/a.jpg", 170) === "", "image not on the device: no tile")
+        Check.that(ViewerImage.tile(App, folder + "a.jpg", 0) === "", "no tile size: no tile")
+        Check.that(ViewerImage.tile(App, "lautta://nosuch/a.jpg", 170) === "", "image not on the device: no tile")
     }
 
     function checkPortrait() {
         var g = gallery("a%20b%23c.jpg", 170)
         var shape = named(g, "placeholderImage")
         var tile = named(g, "tileImage")
-        expect(tile.status === Image.Loading, "tile loads off the GUI thread: status " + tile.status)
-        waitFor(function () { return shape.status === Image.Ready && tile.status === Image.Ready }, "the portrait's tile")
-        expect(shape.implicitWidth === 32 && shape.implicitHeight === 64,
+        Check.that(tile.status === Image.Loading, "tile loads off the GUI thread: status " + tile.status)
+        Check.waitFor(tools.pump, function () { return shape.status === Image.Ready && tile.status === Image.Ready }, "the portrait's tile")
+        Check.that(shape.implicitWidth === 32 && shape.implicitHeight === 64,
                "placeholder: the upright shape, " + shape.implicitWidth + "x" + shape.implicitHeight)
-        expect(tile.sourceSize.width === 170 && tile.sourceSize.height === 170,
+        Check.that(tile.sourceSize.width === 170 && tile.sourceSize.height === 170,
                "tile asked at the grid's size: " + tile.sourceSize.width + "x" + tile.sourceSize.height)
-        expect(tile.visible && tile.x === 30 && tile.y === 240 && tile.width === 480 && tile.height === 480,
+        Check.that(tile.visible && tile.x === 30 && tile.y === 240 && tile.width === 480 && tile.height === 480,
                "portrait's tile: its middle, " + describe(tile))
         var fill = named(g, "tileFill")
-        expect(fill.visible && fill.x === 30 && fill.y === 0 && fill.width === 480 && fill.height === 960,
+        Check.that(fill.visible && fill.x === 30 && fill.y === 0 && fill.width === 480 && fill.height === 960,
                "portrait's tile fill: the whole shape, " + describe(fill))
-        expect(fill.extent.width === 1 && fill.extent.height === 2 && fill.pixels === 480,
+        Check.that(fill.extent.width === 1 && fill.extent.height === 2 && fill.pixels === 480,
                "portrait's tile fill: shape two tiles high, " + fill.extent + " of " + fill.pixels + " px")
-        expect(fill.source.sourceItem === tile && fill.source.hideSource,
+        Check.that(fill.source.sourceItem === tile && fill.source.hideSource,
                "tile drawn by its fill only: " + fill.source.sourceItem + " hidden " + fill.source.hideSource)
-        expect(fill.source.mipmap && fill.source.textureSize.width === 256 && fill.source.textureSize.height === 256,
+        Check.that(fill.source.mipmap && fill.source.textureSize.width === 256 && fill.source.textureSize.height === 256,
                "tile fill blurs from mipmaps: " + fill.source.mipmap + " " + fill.source.textureSize)
         g.source = ViewerImage.source(folder + "a%20b%23c.jpg")
-        waitFor(function () { return g.photo.status === Image.Ready && g.photo.opacity === 1 }, "the photo")
-        expect(!tile.visible && !fill.visible && !shape.visible, "photo shown: tile and its fill go, " + describe(fill))
+        Check.waitFor(tools.pump, function () { return g.photo.status === Image.Ready && g.photo.opacity === 1 }, "the photo")
+        Check.that(!tile.visible && !fill.visible && !shape.visible, "photo shown: tile and its fill go, " + describe(fill))
         g.destroy()
     }
 
@@ -109,14 +98,14 @@ ApplicationWindow {
         var g = gallery("wide.jpg", 340)
         var shape = named(g, "placeholderImage")
         var tile = named(g, "tileImage")
-        waitFor(function () { return shape.status === Image.Ready && tile.status === Image.Ready }, "the landscape's tile")
-        expect(tile.visible && Math.abs(tile.x - 67.5) <= 0.5 && Math.abs(tile.y - 277.5) <= 0.5
+        Check.waitFor(tools.pump, function () { return shape.status === Image.Ready && tile.status === Image.Ready }, "the landscape's tile")
+        Check.that(tile.visible && Math.abs(tile.x - 67.5) <= 0.5 && Math.abs(tile.y - 277.5) <= 0.5
                && tile.width === 405 && tile.height === 405,
                "landscape's tile: its middle, " + describe(tile))
         var fill = named(g, "tileFill")
-        expect(fill.visible && fill.x === 0 && Math.abs(fill.y - 277.5) <= 0.5 && fill.width === 540 && fill.height === 405,
+        Check.that(fill.visible && fill.x === 0 && Math.abs(fill.y - 277.5) <= 0.5 && fill.width === 540 && fill.height === 405,
                "landscape's tile fill: the whole shape, " + describe(fill))
-        expect(Math.abs(fill.extent.width - 4 / 3) < 0.001 && fill.extent.height === 1 && fill.pixels === 405,
+        Check.that(Math.abs(fill.extent.width - 4 / 3) < 0.001 && fill.extent.height === 1 && fill.pixels === 405,
                "landscape's tile fill: shape 4/3 tiles wide, " + fill.extent + " of " + fill.pixels + " px")
         g.destroy()
     }
@@ -125,9 +114,9 @@ ApplicationWindow {
         var g = gallery("cam.jpg", 170)
         var thumb = named(g, "placeholderImage")
         var tile = named(g, "tileImage")
-        waitFor(function () { return thumb.status === Image.Ready && tile.status === Image.Ready }, "the camera photo's tile")
+        Check.waitFor(tools.pump, function () { return thumb.status === Image.Ready && tile.status === Image.Ready }, "the camera photo's tile")
         var fill = named(g, "tileFill")
-        expect(thumb.implicitWidth === 80 && tile.z < thumb.z && fill.z < thumb.z,
+        Check.that(thumb.implicitWidth === 80 && tile.z < thumb.z && fill.z < thumb.z,
                "camera thumbnail over the tile and its fill: z " + tile.z + ", " + fill.z + " under " + thumb.z)
         g.destroy()
     }
@@ -153,22 +142,22 @@ ApplicationWindow {
         var viewer = pageStack.push(viewerMaker, { "uri": folder + "a.jpg", "folderUri": folder, "tileSize": 170 },
                                     PageStackAction.Immediate)
         var tile = shownTile(viewer)
-        expect(!viewer.inFolder && tile !== null && String(tile.source) === want && tile.sourceSize.width === 170,
+        Check.that(!viewer.inFolder && tile !== null && String(tile.source) === want && tile.sourceSize.width === 170,
                "photo alone: the opener's tile, " + (tile ? tile.source + " at " + tile.sourceSize.width : "none"))
-        waitFor(function () { return viewer.inFolder }, "the folder's listing")
-        waitFor(function () { tile = shownTile(viewer); return tile !== null && tile.status === Image.Ready }, "the folder view's tile")
-        expect(String(tile.source) === want && tile.sourceSize.width === 170,
+        Check.waitFor(tools.pump, function () { return viewer.inFolder }, "the folder's listing")
+        Check.waitFor(tools.pump, function () { tile = shownTile(viewer); return tile !== null && tile.status === Image.Ready }, "the folder view's tile")
+        Check.that(String(tile.source) === want && tile.sourceSize.width === 170,
                "folder's view: the opener's tile, " + tile.source + " at " + tile.sourceSize.width)
         var asked = allTiles(viewer.slideshow, []).filter(function (t) { return String(t.source) !== "" })
-        expect(allTiles(viewer.slideshow, []).length > 1 && asked.length === 1,
+        Check.that(allTiles(viewer.slideshow, []).length > 1 && asked.length === 1,
                "neighbours ask no tile: " + asked.map(function (t) { return t.source }).join(" "))
         pageStack.pop(undefined, PageStackAction.Immediate)
     }
 
     Component.onCompleted: {
         pictures.createFolder("ViewerTile")
-        waitFor(function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
-        if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a.jpg")
+        Check.waitFor(tools.pump, function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
+        if (!Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a.jpg")
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "a%20b%23c.jpg")
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/large-photo.jpg"), folder + "wide.jpg")
                     && tools.installFixture(Qt.resolvedUrl("host/fixtures/camera.jpg"), folder + "cam.jpg"),

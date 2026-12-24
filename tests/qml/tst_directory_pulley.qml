@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -24,30 +25,15 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function folderView() {
-        var views = findAll(win.folderPage, function(x) { return x.runAction !== undefined && x.startSelection !== undefined }, [])
+        var views = Find.all(win.folderPage, function(x) { return x.runAction !== undefined && x.startSelection !== undefined })
         return views.length === 1 ? views[0] : null
     }
 
     function entries() {
-        var menus = findAll(win.folderPage, function(x) {
+        var menus = Find.all(win.folderPage, function(x) {
             return x._isPullDownMenu === true && x.flickable && x.flickable.visible
-        }, [])
+        })
         if (menus.length !== 1)
             return []
         var menu = menus[0]

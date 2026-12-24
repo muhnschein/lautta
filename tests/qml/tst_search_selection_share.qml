@@ -3,6 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -23,38 +25,18 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-    }
-
     function next() {
         step++
         waited = 0
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function named(name) {
-        var found = findAll(page, function (x) { return x.objectName === name }, [])
+        var found = Find.named(page, name)
         return found.length > 0 ? found[0] : null
     }
 
     function results() {
-        return findAll(page, function (x) { return x.heldAt !== undefined && x.model !== undefined }, [])[0].model
+        return Find.all(page, function (x) { return x.heldAt !== undefined && x.model !== undefined })[0].model
     }
 
     function buttons() {
@@ -101,7 +83,7 @@ ApplicationWindow {
                 win.why = "buttons " + win.buttons()
                 if (win.buttons() === "done")
                     break
-                win.expect(win.buttons() === "copy,cut,delete,more,done", "a found folder picked: no Share: " + win.buttons())
+                Check.that(win.buttons() === "copy,cut,delete,more,done", "a found folder picked: no Share: " + win.buttons())
                 win.results().toggle(win.base + "memo_one.txt")
                 win.next()
                 break
@@ -109,7 +91,7 @@ ApplicationWindow {
                 win.why = "picked " + win.results().selectedCount
                 if (win.results().selectedCount !== 2)
                     break
-                win.expect(win.buttons().indexOf("share") < 0, "a file and a folder: no Share: " + win.buttons())
+                Check.that(win.buttons().indexOf("share") < 0, "a file and a folder: no Share: " + win.buttons())
                 win.results().toggle(win.base + "memo_box")
                 win.next()
                 break

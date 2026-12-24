@@ -3,7 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -38,32 +39,8 @@ ApplicationWindow {
         }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function layOut(page) {
-        findAll(page, function (x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, []).forEach(function (v) {
+        Find.lists(page).forEach(function (v) {
             v.cacheBuffer = 100000
             v.contentY += 1
             v.contentY -= 1
@@ -73,11 +50,11 @@ ApplicationWindow {
 
     function named(page, name) {
         layOut(page)
-        return findAll(page, function (x) { return x.objectName === name }, [])
+        return Find.named(page, name)
     }
 
     function fileIcon(item) {
-        return findAll(item, function (x) { return x.thumbnailSource !== undefined && x.thumbnailReady !== undefined }, [])[0] || null
+        return Find.all(item, function (x) { return x.thumbnailSource !== undefined && x.thumbnailReady !== undefined })[0] || null
     }
 
     function showThumbnail(icon, shown) {
@@ -106,20 +83,20 @@ ApplicationWindow {
     function openFrom(what, push, find, shown) {
         var page = push()
         var cell = null
-        waitFor(function () { cell = find(page); return cell !== null && fileIcon(cell) !== null }, what + ": the photo")
+        Check.waitFor(tools.pump, function () { cell = find(page); return cell !== null && fileIcon(cell) !== null }, what + ": the photo")
         if (!cell)
             return
         var icon = fileIcon(cell)
         showThumbnail(icon, shown)
-        waitFor(function () { return icon.thumbnailReady === shown }, what + ": thumbnail shown " + shown)
+        Check.waitFor(tools.pump, function () { return icon.thumbnailReady === shown }, what + ": thumbnail shown " + shown)
         var want = shown ? Math.round(icon.width) : 0
         cell.clicked(null)
-        waitFor(function () { return pageStack.depth === 3 && !pageStack.busy }, what + ": the viewer")
+        Check.waitFor(tools.pump, function () { return pageStack.depth === 3 && !pageStack.busy }, what + ": the viewer")
         var viewer = pageStack.currentPage
-        expect(icon.width > 0 && viewer.uri === photo && viewer.tileSize === want,
+        Check.that(icon.width > 0 && viewer.uri === photo && viewer.tileSize === want,
                what + ": viewer of " + viewer.uri + " gets size " + want + " (thumbnail shown " + shown + "): " + viewer.tileSize)
         pageStack.pop(root, PageStackAction.Immediate)
-        waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, what + ": back at the start")
+        Check.waitFor(tools.pump, function () { return pageStack.depth === 1 && !pageStack.busy }, what + ": back at the start")
     }
 
     function pushHome() {
@@ -160,8 +137,8 @@ ApplicationWindow {
 
     Component.onCompleted: {
         pictures.createFolder("RecentsTileSize")
-        waitFor(function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
-        if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), photo), "fixture installed"))
+        Check.waitFor(tools.pump, function () { return pictures.indexOf(folder.slice(0, -1)) >= 0 }, "the folder")
+        if (!Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), photo), "fixture installed"))
             return
         recentRows.append(recentRow())
         root = pageStack.push(rootComponent, {}, PageStackAction.Immediate)

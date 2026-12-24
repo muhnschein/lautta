@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::runtime::{blocking_then, core};
+use crate::runtime::{core, work_then, work_then_shared};
 use qmetaobject::prelude::*;
-use qmetaobject::QPointer;
 
 #[derive(QObject, Default)]
 pub struct CacheInfo {
@@ -30,18 +29,15 @@ fn err(e: lautta_core::Error) -> (String, String) {
 impl CacheInfo {
     fn refresh(&mut self) {
         let Some(core) = core() else { return };
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || core.cache_sizes(),
-            move |sizes| {
-                if let Some(model) = me.as_pinned() {
-                    let mut m = model.borrow_mut();
-                    m.thumbnailBytes = sizes.thumbnails as i64;
-                    m.listingBytes = sizes.listings as i64;
-                    m.archiveBytes = sizes.archives as i64;
-                    m.cacheBytes = sizes.total() as i64;
-                    m.changed();
-                }
+            move |m, sizes| {
+                m.thumbnailBytes = sizes.thumbnails as i64;
+                m.listingBytes = sizes.listings as i64;
+                m.archiveBytes = sizes.archives as i64;
+                m.cacheBytes = sizes.total() as i64;
+                m.changed();
             },
         );
     }
@@ -49,12 +45,10 @@ impl CacheInfo {
     fn clearCache(&mut self) {
         let Some(core) = core() else { return };
         self.set_busy(true);
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || core.clear_cache().map_err(err),
-            move |res| {
-                let Some(model) = me.as_pinned() else { return };
-                let mut m = model.borrow_mut();
+            move |m, res| {
                 m.set_busy(false);
                 match res {
                     Ok(freed) => {
@@ -69,16 +63,12 @@ impl CacheInfo {
 
     fn clearRecents(&mut self) {
         let Some(core) = core() else { return };
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then_shared(
+            self,
             move || core.recents.clear().map_err(err),
-            move |res| {
-                let Some(model) = me.as_pinned() else { return };
-                let m = model.borrow();
-                match res {
-                    Ok(_) => m.recentsCleared(),
-                    Err((k, msg)) => m.failed(QString::from(k.as_str()), QString::from(msg.as_str())),
-                }
+            move |m, res| match res {
+                Ok(_) => m.recentsCleared(),
+                Err((k, msg)) => m.failed(QString::from(k.as_str()), QString::from(msg.as_str())),
             },
         );
     }

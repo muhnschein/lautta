@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -51,37 +52,19 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out) {
-        if (out === undefined) {
-            out = []
-            out.seen = []
-        }
-        if (!item || out.seen.indexOf(item) >= 0)
-            return out
-        out.seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function rowFor(index) {
-        var view = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })[0]
+        var view = Find.lists(win.page)[0]
         view.positionViewAtIndex(index, ListView.Contain)
         view.forceLayout()
         var id = rows.get(index).transferId
-        var found = findAll(win.page, function(x) {
+        var found = Find.all(win.page, function(x) {
             return x.openMenu !== undefined && x.titleParts !== undefined && x.row.transferId === id
         })
         return found.length === 1 ? found[0] : null
     }
 
     function shownItems(menu) {
-        var items = findAll(menu, function(x) { return x.hasOwnProperty("__silica_menuitem") && x.visible })
+        var items = Find.all(menu, function(x) { return x.hasOwnProperty("__silica_menuitem") && x.visible })
         items.sort(function(a, b) { return a.y - b.y })
         return items
     }
@@ -124,7 +107,7 @@ ApplicationWindow {
                 if (!done)
                     return
                 var menu = done.openMenu()
-                var show = win.findAll(menu, function(x) {
+                var show = Find.all(menu, function(x) {
                     return x.hasOwnProperty("__silica_menuitem") && x.text === qsTrId("lautta-xfr-menu-show-folder")
                 })
                 if (show.length !== 1)

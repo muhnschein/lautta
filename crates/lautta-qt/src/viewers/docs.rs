@@ -112,8 +112,8 @@ impl TextDocument {
 
     fn colour_later(&mut self, job: ColourJob) {
         let gen = self.generation;
-        run_then(self, async move { Ok(job.finish().await) }, move |me, res| {
-            if let (true, Ok(Some(lines))) = (me.generation == gen, res) {
+        run_then(self, job.finish(), move |me, lines| {
+            if let (true, Some(lines)) = (me.generation == gen, lines) {
                 if lines.coloured_lines() > 0 {
                     me.set_lines(lines);
                 }

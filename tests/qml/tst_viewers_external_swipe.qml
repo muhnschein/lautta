@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -13,13 +13,6 @@ ApplicationWindow {
     readonly property string second: "lautta://nv-nas/photos/two.jpg"
 
     ViewerTools { id: tools }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
 
     ExternalActions {
         id: external
@@ -44,7 +37,7 @@ ApplicationWindow {
             console.error("FAILED: Share on the next photo starts its own get")
             return
         }
-        if (!waitFor(function () { return !external.busy }, "the next photo's get to end"))
+        if (!Check.waitFor(tools.pump, function () { return !external.busy }, "the next photo's get to end"))
             return
         if (window.failures.length !== 1) {
             console.error("FAILED: only the next photo's get reports: " + JSON.stringify(window.failures))

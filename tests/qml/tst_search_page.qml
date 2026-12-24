@@ -3,6 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -25,31 +27,13 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-    }
-
     function next() {
         step++
         waited = 0
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function named(name) {
-        var found = findAll(page, function (x) { return x.objectName === name }, [])
+        var found = Find.named(page, name)
         return found.length > 0 ? found[0] : null
     }
 
@@ -67,55 +51,55 @@ ApplicationWindow {
     }
 
     function checkFieldKept(text, what) {
-        expect(list.currentIndex === -1 && list.currentItem === null,
+        Check.that(list.currentIndex === -1 && list.currentItem === null,
                what + ": the list has no current row: " + list.currentIndex)
-        expect(field.text === text, what + ": the field keeps its text: " + field.text)
-        expect(field.focus, what + ": the field keeps the focus")
-        expect(field.mapToItem(page, 0, 0).y === fieldY, what + ": the field stays put")
+        Check.that(field.text === text, what + ": the field keeps its text: " + field.text)
+        Check.that(field.focus, what + ": the field keeps the focus")
+        Check.that(field.mapToItem(page, 0, 0).y === fieldY, what + ": the field stays put")
     }
 
     function checkLayout(what) {
         list.forceLayout()
         var bottom = heading.mapToItem(page, 0, heading.height).y
-        expect(heading.width === page.width, what + ": the heading is as wide as the page")
-        expect(list.width === page.width, what + ": the list is as wide as the page")
-        expect(Math.abs(list.mapToItem(page, 0, 0).y - bottom) < 1, what + ": the list starts at the heading's bottom")
-        var rows = findAll(list.contentItem, function (x) {
+        Check.that(heading.width === page.width, what + ": the heading is as wide as the page")
+        Check.that(list.width === page.width, what + ": the list is as wide as the page")
+        Check.that(Math.abs(list.mapToItem(page, 0, 0).y - bottom) < 1, what + ": the list starts at the heading's bottom")
+        var rows = Find.all(list.contentItem, function (x) {
             return x.openMenu !== undefined && x.contentHeight !== undefined
-        }, [])
-        expect(rows.length > 0, what + ": result rows are made")
+        })
+        Check.that(rows.length > 0, what + ": result rows are made")
         for (var i = 0; i < rows.length; ++i)
-            expect(rows[i].mapToItem(page, 0, 0).y >= bottom, what + ": a row lies under the heading")
+            Check.that(rows[i].mapToItem(page, 0, 0).y >= bottom, what + ": a row lies under the heading")
     }
 
     function checkStructure() {
-        var pulleys = findAll(page, function (x) { return x._isPullDownMenu === true }, []).filter(function (x, i, all) {
+        var pulleys = Find.pulleys(page).filter(function (x, i, all) {
             return all.indexOf(x) === i
         })
-        expect(pulleys.length === 1, "the page has one pulley menu: " + pulleys.length)
-        expect(!list.pullDownMenu, "the pulley belongs to the page, not to the result list")
-        expect(named("searchSettingsItem") === null, "the pulley has no search settings entry")
-        expect(named("clearRecentSearches") !== null, "the pulley can clear recent searches")
-        expect(pulleys.length === 1 && !pulleys[0].visible, "without recent searches the pulley is hidden")
-        expect(!within(field, list), "the search field is not inside the list")
-        expect(list.headerItem === null, "the list has no header")
-        expect(within(field, heading) && within(pills, heading), "field and pills are in the heading")
-        expect(page.allowedOrientations === Orientation.All, "the page turns to landscape")
+        Check.that(pulleys.length === 1, "the page has one pulley menu: " + pulleys.length)
+        Check.that(!list.pullDownMenu, "the pulley belongs to the page, not to the result list")
+        Check.that(named("searchSettingsItem") === null, "the pulley has no search settings entry")
+        Check.that(named("clearRecentSearches") !== null, "the pulley can clear recent searches")
+        Check.that(pulleys.length === 1 && !pulleys[0].visible, "without recent searches the pulley is hidden")
+        Check.that(!within(field, list), "the search field is not inside the list")
+        Check.that(list.headerItem === null, "the list has no header")
+        Check.that(within(field, heading) && within(pills, heading), "field and pills are in the heading")
+        Check.that(page.allowedOrientations === Orientation.All, "the page turns to landscape")
     }
 
     function pill(name) {
-        return findAll(pills, function (x) { return x.objectName === name }, [])[0]
+        return Find.named(pills, name)[0]
     }
 
     function touch(name) {
-        return findAll(pill(name), function (x) { return x.preventStealing !== undefined }, [])[0]
+        return Find.all(pill(name), function (x) { return x.preventStealing !== undefined })[0]
     }
 
     function choice(menuName, value) {
         var menu = named(menuName)
         if (!menu)
             return null
-        return findAll(menu, function (x) { return x.objectName === "pillChoice" && x.value === value }, [])[0]
+        return Find.all(menu, function (x) { return x.objectName === "pillChoice" && x.value === value })[0]
     }
 
     function pick(menuName, value) {
@@ -128,7 +112,7 @@ ApplicationWindow {
     }
 
     function marksShown() {
-        var names = findAll(list.contentItem, function (x) { return x.objectName === "searchResultName" }, [])
+        var names = Find.named(list.contentItem, "searchResultName")
         return names.length > 0 && names.every(function (n) {
             return n.textFormat === Text.StyledText && n.text.indexOf("<b><font") >= 0
         })
@@ -167,9 +151,9 @@ ApplicationWindow {
                 if (!win.heading || !win.field || !win.list || !win.pills)
                     return win.fail("heading, field, list and pills are found")
                 win.checkStructure()
-                win.expect(!win.named("searchPlaceholder").enabled, "an empty search page shows no notice")
-                win.expect(win.field.focus, "the field has the focus as the page opens")
-                win.expect(win.page.scope === "folder", "a folder's search starts in the folder: " + win.page.scope)
+                Check.that(!win.named("searchPlaceholder").enabled, "an empty search page shows no notice")
+                Check.that(win.field.focus, "the field has the focus as the page opens")
+                Check.that(win.page.scope === "folder", "a folder's search starts in the folder: " + win.page.scope)
                 win.field.forceActiveFocus()
                 win.fieldY = win.field.mapToItem(win.page, 0, 0).y
                 win.field.text = "thesis"
@@ -179,7 +163,7 @@ ApplicationWindow {
                 if (win.rowCount() !== 15)
                     break
                 win.checkFieldKept("thesis", "first search")
-                win.expect(!win.named("searchPlaceholder").enabled, "no notice over results")
+                Check.that(!win.named("searchPlaceholder").enabled, "no notice over results")
                 win.checkLayout("portrait")
                 win.field.text = "thesis_1"
                 win.next()
@@ -194,9 +178,9 @@ ApplicationWindow {
             case 3:
                 if (win.rowCount() !== 15)
                     break
-                win.expect(win.marksShown(), "every result marks the match in bold highlight")
-                var pulley = win.findAll(win.page, function (x) { return x._isPullDownMenu === true }, [])[0]
-                win.expect(pulley.flickable === win.named("searchPulleyHost"),
+                Check.that(win.marksShown(), "every result marks the match in bold highlight")
+                var pulley = Find.pulleys(win.page)[0]
+                Check.that(pulley.flickable === win.named("searchPulleyHost"),
                            "the pulley pulls the whole page, from the top")
                 win.touch("typePill").clicked(null)
                 win.next()
@@ -204,8 +188,8 @@ ApplicationWindow {
             case 4:
                 if (!win.named("typeMenu") || !win.named("typeMenu")._expanded)
                     break
-                win.expect(win.named("searchPillHost").height > win.pills.height, "the type menu opens under the pills")
-                win.expect(win.pill("typePill").open, "the Type pill shows its menu is open")
+                Check.that(win.named("searchPillHost").height > win.pills.height, "the type menu opens under the pills")
+                Check.that(win.pill("typePill").open, "the Type pill shows its menu is open")
                 if (!win.pick("typeMenu", "text"))
                     return win.fail("the type menu offers Text")
                 win.next()
@@ -214,7 +198,7 @@ ApplicationWindow {
                 if (win.rowCount() !== 3)
                     break
                 win.checkFieldKept("thesis", "type menu")
-                win.expect(win.pill("typePill").checked, "a chosen type lights the Type pill")
+                Check.that(win.pill("typePill").checked, "a chosen type lights the Type pill")
                 win.touch("typePill").clicked(null)
                 win.touch("datePill").pressAndHold(null)
                 win.next()
@@ -223,7 +207,7 @@ ApplicationWindow {
                 if (!win.named("dateMenu") || !win.named("dateMenu")._expanded)
                     break
                 var typeMenu = win.named("typeMenu")
-                win.expect(!typeMenu || !typeMenu.active, "one menu at a time")
+                Check.that(!typeMenu || !typeMenu.active, "one menu at a time")
                 win.checkLayout("menu open")
                 if (!win.pick("dateMenu", "today"))
                     return win.fail("the date menu offers Today")
@@ -232,7 +216,7 @@ ApplicationWindow {
             case 7:
                 if (win.waited < 8 || win.rowCount() !== 3 || win.named("dateMenu") !== null)
                     break
-                win.expect(win.pill("datePill").checked, "a chosen date lights its pill")
+                Check.that(win.pill("datePill").checked, "a chosen date lights its pill")
                 win.touch("typePill").clicked(null)
                 win.next()
                 break
@@ -244,7 +228,7 @@ ApplicationWindow {
             case 9:
                 if (win.rowCount() !== 15)
                     break
-                win.expect(!win.pill("typePill").checked, "any type dims the Type pill")
+                Check.that(!win.pill("typePill").checked, "any type dims the Type pill")
                 win.touch("scopePill").clicked(null)
                 win.next()
                 break
@@ -260,11 +244,11 @@ ApplicationWindow {
             case 11:
                 if (win.rowCount() < 15 || win.named("searchGroupName") === null)
                     break
-                win.expect(win.page.scope === "device" && win.page.wide, "the device scope is wide")
-                win.expect(win.named("searchGroupName").text.length > 0, "the device section is named")
-                win.expect(win.page.recentSearches.length === 0, "searching as you type remembers nothing")
+                Check.that(win.page.scope === "device" && win.page.wide, "the device scope is wide")
+                Check.that(win.named("searchGroupName").text.length > 0, "the device section is named")
+                Check.that(win.page.recentSearches.length === 0, "searching as you type remembers nothing")
                 win.page.submit()
-                win.expect(win.page.recentSearches.length === 1 && win.page.recentSearches[0] === "thesis",
+                Check.that(win.page.recentSearches.length === 1 && win.page.recentSearches[0] === "thesis",
                            "Enter remembers the search: " + JSON.stringify(win.page.recentSearches))
                 win.touch("typePill").clicked(null)
                 win.next()
@@ -280,9 +264,9 @@ ApplicationWindow {
                 if (win.named("typeMenu") !== null)
                     break
                 var host = win.named("searchPulleyHost")
-                win.expect(Math.abs(host.contentY - host.originY) < 1,
+                Check.that(Math.abs(host.contentY - host.originY) < 1,
                            "closing a menu by its pill leaves the page at its top: " + host.contentY)
-                win.expect(Math.abs(win.named("searchPillHost").height - win.pills.height) < 1,
+                Check.that(Math.abs(win.named("searchPillHost").height - win.pills.height) < 1,
                            "a closed menu leaves no room under the pills")
                 win.page.datePreset = "any"
                 win.field.text = ""
@@ -291,8 +275,8 @@ ApplicationWindow {
             case 14:
                 if (!win.named("searchRecents").visible)
                     break
-                var shown = win.findAll(win.page, function (x) { return x._isPullDownMenu === true }, [])[0]
-                win.expect(shown.visible, "with the field empty, remembered searches bring the pulley")
+                var shown = Find.pulleys(win.page)[0]
+                Check.that(shown.visible, "with the field empty, remembered searches bring the pulley")
                 win.field.text = "thesis"
                 win.next()
                 break
@@ -306,9 +290,9 @@ ApplicationWindow {
             case 16:
                 if (!win.page.isLandscape || win.page.orientationTransitionRunning)
                     break
-                win.expect(win.page.width > win.page.height, "landscape page is wide: " + win.page.width + "x" + win.page.height)
+                Check.that(win.page.width > win.page.height, "landscape page is wide: " + win.page.width + "x" + win.page.height)
                 win.checkLayout("landscape")
-                win.expect(win.field.focus, "the field keeps the focus in landscape")
+                Check.that(win.field.focus, "the field keeps the focus in landscape")
                 win.reachedEnd = true
                 win.scenarioRunning = false
                 break

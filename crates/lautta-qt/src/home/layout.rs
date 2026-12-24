@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{cell_data, error_parts, role_names, store_changed, watch_sources, Cell, Guard};
-use crate::runtime::{core, spawn_then};
+use crate::runtime::{core, run_then, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::app_home::{LayoutRow, SECTION_KIND};
 use lautta_core::error::{Error, ErrorKind};
@@ -228,15 +228,15 @@ impl HomeLayoutModel {
                 Self::reload_when_stored,
             );
         }
-        let me = QPointer::from(&*self);
-        spawn_then(async move { core.home_layout_rows().await }, move |rows| {
-            if let Some(model) = me.as_pinned() {
-                let mut model = model.borrow_mut();
+        run_then(
+            self,
+            async move { core.home_layout_rows().await },
+            move |model, rows| {
                 if model.generation == generation {
                     model.show(cells(&rows));
                 }
-            }
-        });
+            },
+        );
     }
 
     fn reload_when_stored(&mut self) {

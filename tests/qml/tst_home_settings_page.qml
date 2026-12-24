@@ -7,6 +7,7 @@ import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/home"
 import "wait.js" as Wait
+import "find.js" as Find
 
 QtQuick.Window {
     id: window
@@ -38,19 +39,6 @@ QtQuick.Window {
         if (!ok)
             fail(what)
         return ok
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
     }
 
     function shownRows(layout) {
@@ -106,7 +94,7 @@ QtQuick.Window {
     function delegates() {
         page.listView.cacheBuffer = 100000
         page.listView.forceLayout()
-        return findAll(page.listView.contentItem, function(x) { return x.layoutItem !== undefined }, [])
+        return Find.all(page.listView.contentItem, function(x) { return x.layoutItem !== undefined })
     }
 
     function delegateOf(item) {
@@ -151,7 +139,7 @@ QtQuick.Window {
         var at = function(row) { return named(row, "layoutSwitch").mapToItem(row, 0, 0).x }
         expect(at(nested) - at(flat) === 2 * Theme.paddingLarge,
                "a nested row's switch stands in by " + (at(nested) - at(flat)) + ", not " + 2 * Theme.paddingLarge)
-        var label = function(row) { return findAll(row, function(x) { return x.text === row.title }, [])[0].mapToItem(row, 0, 0).x }
+        var label = function(row) { return Find.all(row, function(x) { return x.text === row.title })[0].mapToItem(row, 0, 0).x }
         expect(label(nested) - label(flat) === 2 * Theme.paddingLarge, "and so does its name")
         flat.destroy()
         nested.destroy()
@@ -166,7 +154,7 @@ QtQuick.Window {
     }
 
     function named(row, name) {
-        var found = findAll(row, function(x) { return x.objectName === name }, [])
+        var found = Find.named(row, name)
         return found.length > 0 ? found[0] : null
     }
 
@@ -310,7 +298,7 @@ QtQuick.Window {
             case 8:
                 if (!window.switchOf("volumes") || !window.switchOf("volumes").layoutHidden)
                     return
-                var restore = window.findAll(window.page, function(c) {
+                var restore = Find.all(window.page, function(c) {
                     return c.text === qsTrId("lautta-home-layout-restore") && typeof c.clicked === "function"
                 }, [])
                 if (!window.expect(restore.length === 1, "the pulley has one Restore defaults: " + restore.length))

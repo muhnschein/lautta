@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -30,21 +31,6 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function next() {
         step++
         waited = 0
@@ -60,7 +46,7 @@ ApplicationWindow {
                 return win.fail("step " + win.step + " timed out")
             switch (win.step) {
             case 0:
-                var views = findAll(win.contentItem, function(x) { return x.newFolder !== undefined }, [])
+                var views = Find.all(win.contentItem, function(x) { return x.newFolder !== undefined })
                 if (views.length === 0)
                     break
                 if (views[0].newItem !== undefined)
@@ -72,16 +58,16 @@ ApplicationWindow {
                 win.dialog = pageStack.currentPage
                 if (!win.dialog || win.dialog.itemName === undefined || win.waited < 5)
                     break
-                var header = findAll(win.dialog, function(x) { return x.defaultAcceptText !== undefined }, [])
+                var header = Find.all(win.dialog, function(x) { return x.defaultAcceptText !== undefined })
                 var title = header.length === 1 ? header[0].title : ""
                 if (title !== "New folder" && title !== "lautta-dir-new-folder-title")
                     return win.fail("titled New folder: " + title)
-                var combos = findAll(win.dialog, function(x) { return x.currentIndex !== undefined && x.menu !== undefined }, [])
+                var combos = Find.all(win.dialog, function(x) { return x.currentIndex !== undefined && x.menu !== undefined })
                 if (combos.length > 0)
                     return win.fail("a type to pick")
                 if (win.dialog.isFolder !== undefined || win.dialog.foldersOnly !== undefined)
                     return win.fail("folder or file is still a choice")
-                var fields = findAll(win.dialog, function(x) { return x.errorHighlight !== undefined && x.visible }, [])
+                var fields = Find.all(win.dialog, function(x) { return x.errorHighlight !== undefined && x.visible })
                 if (fields.length !== 1)
                     return win.fail("one name field: " + fields.length)
                 fields[0].text = "Plans"

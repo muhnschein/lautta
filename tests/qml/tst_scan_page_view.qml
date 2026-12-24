@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -37,23 +38,8 @@ ApplicationWindow {
         finish(what)
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function named(root, name) {
-        var found = findAll(root, function(x) { return x.objectName === name }, [])
+        var found = Find.named(root, name)
         return found.length === 1 ? found[0] : null
     }
 
@@ -63,7 +49,7 @@ ApplicationWindow {
     }
 
     function remorse() {
-        var found = findAll(win.contentItem, function(x) { return x.execute !== undefined && x.pending !== undefined }, [])
+        var found = Find.all(win.contentItem, function(x) { return x.execute !== undefined && x.pending !== undefined })
         return found.length > 0 ? found[0] : null
     }
 

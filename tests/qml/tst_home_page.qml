@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -61,25 +62,12 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function isMenuItem(x) {
         return x.__silica_menuitem !== undefined
     }
 
     function homeList() {
-        var views = findAll(pageStack.currentPage, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(pageStack.currentPage)
         if (views.length > 0)
             views[0].forceLayout()
         return views.length > 0 ? views[0] : null
@@ -102,7 +90,7 @@ ApplicationWindow {
     }
 
     function checkPulley(list) {
-        var pulley = texts(findAll(list, isMenuItem, []))
+        var pulley = texts(Find.all(list, isMenuItem))
         if (pulley !== "settings,add-server,transfers,search")
             fail("the pulley has " + pulley)
     }
@@ -112,18 +100,18 @@ ApplicationWindow {
         if (!row)
             return fail("no row " + spec.name)
         var menu = row.openMenu()
-        var shown = texts(findAll(menu, function(x) { return isMenuItem(x) && x.visible }, []))
+        var shown = texts(Find.all(menu, function(x) { return isMenuItem(x) && x.visible }))
         if (shown !== spec.items.join(","))
             fail("the menu of " + spec.name + " has " + shown)
         row.closeMenu()
     }
 
     function dimmed(row) {
-        return findAll(row, function(x) { return x.opacity === Theme.opacityHigh }, []).length
+        return Find.all(row, function(x) { return x.opacity === Theme.opacityHigh }).length
     }
 
     function statusIcons(row) {
-        return findAll(row, function(x) { return x.visible && x.objectName === "statusDot" }, [])
+        return Find.all(row, function(x) { return x.visible && x.objectName === "statusDot" })
             .map(function(dot) { return String(dot.color) }).join(",")
     }
 
@@ -155,7 +143,7 @@ ApplicationWindow {
         var row = rowOf(list, "VAULT")
         if (!row || !row.locked || row.unmounted)
             return fail("VAULT is not shown as locked")
-        var locks = findAll(row, function(x) { return x.visible && x.objectName === "statusLock" }, [])
+        var locks = Find.all(row, function(x) { return x.visible && x.objectName === "statusLock" })
         if (locks.length !== 1 || statusIcons(row) !== "")
             return fail("VAULT shows " + locks.length + " padlocks and dots [" + statusIcons(row) + "]")
         if (dimmed(row) < dimmed(rowOf(list, "CARD")) + 2)
@@ -179,10 +167,10 @@ ApplicationWindow {
 
     function checkAllRecents(list) {
         var row = rowOf(list, "", "recent-strip")
-        var all = row ? findAll(row, function(x) { return x.objectName === "allRecents" }, []) : []
+        var all = row ? Find.named(row, "allRecents") : []
         if (all.length !== 1)
             return fail("the Recents tiles have " + all.length + " All recents tiles")
-        var named = findAll(list, function(x) { return x.visible && x.text === "lautta-home-recents" }, [])
+        var named = Find.all(list, function(x) { return x.visible && x.text === "lautta-home-recents" })
         if (named.length !== 1)
             return fail("Recents is named by its section alone: " + named.length)
         all[0].clicked(null)
@@ -201,11 +189,11 @@ ApplicationWindow {
         var dialog = pageStack.currentPage
         if (dialog.provider !== "sftp")
             return fail("the nearby dialog has provider " + dialog.provider)
-        var shown = findAll(dialog, function(x) { return x.visible && String(x.text).indexOf("lautta-nearby-") === 0 }, [])
+        var shown = Find.all(dialog, function(x) { return x.visible && String(x.text).indexOf("lautta-nearby-") === 0 })
             .map(function(x) { return x.text })
         if (shown.indexOf("lautta-nearby-set-up") < 0 || shown.indexOf("lautta-nearby-set-up-hint") < 0)
             return fail("the nearby dialog reads " + shown.join(","))
-        var fields = findAll(dialog, function(x) { return x.echoMode !== undefined }, [])
+        var fields = Find.all(dialog, function(x) { return x.echoMode !== undefined })
         if (fields.length !== 0)
             return fail("the nearby dialog has " + fields.length + " text fields")
         pageStack.pop(undefined, PageStackAction.Immediate)
@@ -216,7 +204,7 @@ ApplicationWindow {
         if (!row)
             return fail("no access row")
         var shown = []
-        findAll(row, function(x) { return x.visible && String(x.text).indexOf("lautta-home-") === 0 }, [])
+        Find.all(row, function(x) { return x.visible && String(x.text).indexOf("lautta-home-") === 0 })
             .forEach(function(x) { if (shown.indexOf(x.text) < 0) shown.push(x.text) })
         if (shown.join(",") !== "lautta-home-consent-needed,lautta-home-ask-again")
             fail("the access row reads " + shown.join(","))

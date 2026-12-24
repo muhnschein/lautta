@@ -9,11 +9,9 @@ pub mod pdf;
 pub mod server_wait;
 pub mod tools;
 
-use crate::runtime::spawn_then;
-use lautta_core::{Result, Uri};
-use qmetaobject::{QObject, QPointer, QString};
-use std::future::Future;
-use tokio::task::AbortHandle;
+pub(crate) use crate::runtime::run_then;
+use lautta_core::Uri;
+use qmetaobject::QString;
 
 pub fn register() {
     audio::register();
@@ -32,18 +30,4 @@ pub(crate) fn parse_uri(s: &QString) -> Option<Uri> {
 
 pub(crate) fn qstr(s: &str) -> QString {
     QString::from(s)
-}
-
-pub(crate) fn run_then<O, T, F>(me: &O, fut: F, done: impl FnOnce(&mut O, Result<T>) + 'static) -> AbortHandle
-where
-    O: QObject + 'static,
-    T: Send + 'static,
-    F: Future<Output = Result<T>> + Send + 'static,
-{
-    let ptr = QPointer::from(me);
-    spawn_then(fut, move |res| {
-        if let Some(pinned) = ptr.as_pinned() {
-            done(&mut pinned.borrow_mut(), res);
-        }
-    })
 }

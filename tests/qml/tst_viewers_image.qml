@@ -7,6 +7,7 @@ import Lautta 1.0
 import "../../qml/viewers"
 import "../../qml/components/FileIcons.js" as FileIcons
 import "wait.js" as Wait
+import "find.js" as Find
 
 QtQuick.Window {
     id: window
@@ -46,21 +47,8 @@ QtQuick.Window {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function named(root, name) {
-        var found = findAll(root, function(x) { return x.objectName === name && x.visible }, [])
+        var found = Find.all(root, function(x) { return x.objectName === name && x.visible })
         return found.length > 0 ? found[0] : null
     }
 

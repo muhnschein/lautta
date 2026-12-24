@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -11,18 +11,11 @@ ApplicationWindow {
 
     ViewerTools { id: tools }
 
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
-
     Component.onCompleted: {
         if (!tools.installLink("/dev/zero", "lautta://user-documents/zero.mp3"))
             console.error("FAILED: link to a device")
         var page = pageStack.push(pageComponent, {}, PageStackAction.Immediate)
-        waitFor(function () { return page.errorKind !== "" }, "an error for a link to a device")
+        Check.waitFor(tools.pump, function () { return page.errorKind !== "" }, "an error for a link to a device")
         if (page.errorKind !== "NotAFile" || page.statusText.length === 0 || page.playing)
             console.error("FAILED: a link to a device is refused, not played: '" + page.errorKind + "' '"
                           + page.statusText + "'")

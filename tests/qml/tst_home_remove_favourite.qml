@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -30,24 +31,11 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function favouriteRow() {
-        var views = findAll(win.contentItem, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(win.contentItem)
         for (var i = 0; i < views.length; ++i)
             views[i].forceLayout()
-        var rows = findAll(win.contentItem, function(x) { return x.kind === "favourite" && x.openMenu !== undefined }, [])
+        var rows = Find.all(win.contentItem, function(x) { return x.kind === "favourite" && x.openMenu !== undefined })
         return rows.length > 0 ? rows[0] : null
     }
 
@@ -74,9 +62,9 @@ ApplicationWindow {
                 }
                 break
             case 2:
-                var items = findAll(win.row._menuItem, function(x) {
+                var items = Find.all(win.row._menuItem, function(x) {
                     return x.text === "lautta-home-remove-favourite" || x.text === "Remove from favourites"
-                }, [])
+                })
                 if (items.length === 0)
                     break
                 items[0].clicked(null)

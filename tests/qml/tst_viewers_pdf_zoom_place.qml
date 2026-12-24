@@ -4,6 +4,8 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
 import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -14,37 +16,15 @@ ApplicationWindow {
     ViewerTools { id: tools }
     PdfDocument { id: probe }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        return out
-    }
-
     function pagesOf(viewer) {
-        var found = findAll(viewer, function (x) { return x.objectName === "pdfPages" }, [])
-        expect(found.length === 1, "one list of pages: " + found.length)
+        var found = Find.named(viewer, "pdfPages")
+        Check.that(found.length === 1, "one list of pages: " + found.length)
         return found[0]
     }
 
     function open(uri) {
         var viewer = pageStack.push(viewerComponent, { "uri": uri }, PageStackAction.Immediate)
-        waitFor(function () { return viewer.document.loaded && !pageStack.busy }, "the PDF")
+        Check.waitFor(tools.pump, function () { return viewer.document.loaded && !pageStack.busy }, "the PDF")
         pagesOf(viewer).forceLayout()
         return viewer
     }
@@ -61,11 +41,11 @@ ApplicationWindow {
     }
 
     function redrawn(viewer, view) {
-        waitFor(function () { return viewer.renderZoom === viewer.zoom && !view.moving && !view.movingVertically }, "the sharp page")
+        Check.waitFor(tools.pump, function () { return viewer.renderZoom === viewer.zoom && !view.moving && !view.movingVertically }, "the sharp page")
     }
 
     function stacked(viewer, view, index) {
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             var sheet = viewer.sheetOf(index)
             var above = viewer.sheetOf(index - 1)
             return sheet && above && Math.abs(above.y + above.height + view.spacing - sheet.y) < 0.5
@@ -74,7 +54,7 @@ ApplicationWindow {
 
     function samePlace(view, y, before, what) {
         var now = placeAt(view, y)
-        expect(before >= 0 && Math.abs(now - before) < 0.02, what + ": " + before + " before, " + now + " after")
+        Check.that(before >= 0 && Math.abs(now - before) < 0.02, what + ": " + before + " before, " + now + " after")
     }
 
     function zoomKeepsWhatIsUnderTheFinger(viewer, view) {
@@ -112,25 +92,25 @@ ApplicationWindow {
     function zoomEndsWithAPageOnScreen(viewer, view) {
         view.positionViewAtEnd()
         viewer.zoomTo(4, view.width / 2, view.height - 1)
-        expect(placeAt(view, 1) >= 0 && placeAt(view, view.height - 2) >= 0, "zoomed in at the end, pages fill the screen")
+        Check.that(placeAt(view, 1) >= 0 && placeAt(view, view.height - 2) >= 0, "zoomed in at the end, pages fill the screen")
         viewer.zoomTo(1, view.width / 2, 1)
-        expect(Math.floor(placeAt(view, view.height - 2)) === 11, "zoomed out at the end, the last page ends the screen: " + placeAt(view, view.height - 2))
-        expect(placeAt(view, 1) >= 0 && placeAt(view, view.height - 2) >= 0, "zoomed out at the end, pages fill the screen")
+        Check.that(Math.floor(placeAt(view, view.height - 2)) === 11, "zoomed out at the end, the last page ends the screen: " + placeAt(view, view.height - 2))
+        Check.that(placeAt(view, 1) >= 0 && placeAt(view, view.height - 2) >= 0, "zoomed out at the end, pages fill the screen")
         goTo(view, 0, 0)
         viewer.zoomTo(4, view.width / 2, 1)
         viewer.zoomTo(1, view.width / 2, view.height - 1)
-        expect(Math.floor(placeAt(view, 1)) === 0, "zoomed out at the start, the first page starts the screen: " + placeAt(view, 1))
+        Check.that(Math.floor(placeAt(view, 1)) === 0, "zoomed out at the start, the first page starts the screen: " + placeAt(view, 1))
     }
 
     function aShortPageStaysAtTheTop() {
         var viewer = open(strip)
         var view = pagesOf(viewer)
-        if (!expect(viewer.document.heightFor(0, view.width) < view.height / 2, "a page shorter than the screen"))
+        if (!Check.that(viewer.document.heightFor(0, view.width) < view.height / 2, "a page shorter than the screen"))
             return
         for (var zoom = 1; zoom < 4; zoom += 0.5) {
             viewer.zoomTo(zoom, view.width / 2, view.height / 4)
             viewer.zoomTo(1, view.width / 2, view.height * 0.8)
-            expect(Math.abs(view.contentY - viewer.sheetOf(0).y) < 1, "back from " + zoom + ", the page starts the screen: "
+            Check.that(Math.abs(view.contentY - viewer.sheetOf(0).y) < 1, "back from " + zoom + ", the page starts the screen: "
                    + view.contentY + " vs " + viewer.sheetOf(0).y)
         }
         pageStack.pop(null, PageStackAction.Immediate)
@@ -139,20 +119,20 @@ ApplicationWindow {
     function turningKeepsTheLine(viewer, view, index) {
         goTo(view, index - 2, 0.3)
         view.contentY += 2 * viewer.step(index)
-        waitFor(function () { return viewer.sheetOf(index + 1) !== undefined }, "the pages below")
-        expect(viewer.sheetOf(index - 2) !== undefined, "the pages above are still there")
+        Check.waitFor(tools.pump, function () { return viewer.sheetOf(index + 1) !== undefined }, "the pages below")
+        Check.that(viewer.sheetOf(index - 2) !== undefined, "the pages above are still there")
         var before = placeAt(view, 1)
         var upright = viewer.width
         window.deviceOrientation = Orientation.Landscape
-        waitFor(function () { return viewer.width !== upright && !viewer.orientationTransitionRunning }, "landscape")
+        Check.waitFor(tools.pump, function () { return viewer.width !== upright && !viewer.orientationTransitionRunning }, "landscape")
         stacked(viewer, view, index)
         samePlace(view, 1, before, "page " + (index + 1) + " turned to landscape")
         viewer.zoomTo(2, view.width / 2, 1)
         redrawn(viewer, view)
         samePlace(view, 1, before, "page " + (index + 1) + " zoomed in landscape")
         window.deviceOrientation = Orientation.Portrait
-        waitFor(function () { return viewer.width === upright && !viewer.orientationTransitionRunning }, "portrait")
-        expect(viewer.zoom === 1, "turning fits the page again: " + viewer.zoom)
+        Check.waitFor(tools.pump, function () { return viewer.width === upright && !viewer.orientationTransitionRunning }, "portrait")
+        Check.that(viewer.zoom === 1, "turning fits the page again: " + viewer.zoom)
         stacked(viewer, view, index)
         samePlace(view, 1, before, "page " + (index + 1) + " turned back")
     }
@@ -161,10 +141,10 @@ ApplicationWindow {
         goTo(view, 4, 0.2)
         viewer.zoomTo(2, view.width / 2, 1)
         viewer.zoomTo(1, view.width / 2, 1)
-        expect(viewer.topPage === 4, "page 5 at the top: " + (viewer.topPage + 1))
-        expect(viewer.currentPage === Math.floor(placeAt(view, view.height / 2)) + 1, "page named: " + viewer.currentPage)
+        Check.that(viewer.topPage === 4, "page 5 at the top: " + (viewer.topPage + 1))
+        Check.that(viewer.currentPage === Math.floor(placeAt(view, view.height / 2)) + 1, "page named: " + viewer.currentPage)
         probe.uri = file
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             probe.reload()
             Wait.until(tools.pump, function () { return !probe.loading })
             return probe.lastPage === 4

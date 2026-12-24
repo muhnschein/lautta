@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -20,19 +21,6 @@ ApplicationWindow {
     function fail(what) {
         console.error("FAILED: " + what)
         scenarioRunning = false
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
     }
 
     function indexIn(items, item) {
@@ -80,8 +68,8 @@ ApplicationWindow {
         onTriggered: {
             if (++window.waited > 100)
                 return window.fail("timed out")
-            var view = window.findAll(window.page, function(x) { return x.forceLayout !== undefined }, [])[0]
-            var backdrops = window.findAll(window.page, function(x) { return x.objectName === "textBackdrop" }, [])
+            var view = Find.all(window.page, function(x) { return x.forceLayout !== undefined }, [])[0]
+            var backdrops = Find.all(window.page, function(x) { return x.objectName === "textBackdrop" }, [])
             if (!view || backdrops.length === 0)
                 return window.waited > 50 ? window.fail("the page has a list and a backdrop") : undefined
             var backdrop = backdrops[0]

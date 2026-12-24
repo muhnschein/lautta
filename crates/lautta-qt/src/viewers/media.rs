@@ -9,7 +9,7 @@ use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::boxes::nested_too_deeply;
 use lautta_core::provider::ReadHandle;
 use qmetaobject::prelude::*;
-use qmetaobject::{qml_register_type, QPointer};
+use qmetaobject::qml_register_type;
 use std::mem::ManuallyDrop;
 use std::os::raw::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -578,16 +578,12 @@ impl MediaSource {
     }
 
     fn schedule_poll(&self) {
-        let ptr = QPointer::from(self);
-        crate::timer::single_shot(POLL, move || {
-            if let Some(me) = ptr.as_pinned() {
-                let mut me = me.borrow_mut();
-                me.poll();
-                if me.should_poll() {
-                    me.schedule_poll();
-                } else {
-                    me.polling = false;
-                }
+        crate::timer::after(self, POLL, move |me| {
+            me.poll();
+            if me.should_poll() {
+                me.schedule_poll();
+            } else {
+                me.polling = false;
             }
         });
     }

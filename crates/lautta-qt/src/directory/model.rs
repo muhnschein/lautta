@@ -2,8 +2,7 @@
 
 use crate::home::Guard;
 use crate::json::from_json;
-use crate::runtime::queued_callback;
-use crate::runtime::{self, core, spawn_then};
+use crate::runtime::{self, core, follow, run_then};
 use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::app_directory::{file_url, forward_coalesced, ListEvent};
@@ -23,7 +22,7 @@ use lautta_core::viewprefs::{suggest_grid, ViewMode, ViewPrefs};
 use lautta_core::watch::DirWatch;
 use lautta_core::{Error, Uri};
 use qmetaobject::prelude::*;
-use qmetaobject::{QByteArray, QPointer, QVariantList};
+use qmetaobject::{QByteArray, QVariantList};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -349,15 +348,10 @@ impl DirectoryModel {
         let (Some(core), Some(dir)) = (core(), self.dir.clone()) else {
             return;
         };
-        let me = QPointer::from(&*self);
         let generation = self.generation;
         let listing = self.next_listing();
         self.listing_started = Some(std::time::Instant::now());
-        let cb = queued_callback(move |ev: ListEvent| {
-            if let Some(m) = me.as_pinned() {
-                m.borrow_mut().on_event(generation, listing, ev);
-            }
-        });
+        let cb = follow(self, move |m, ev: ListEvent| m.on_event(generation, listing, ev));
         let task = runtime::handle().spawn(async move {
             let (tx, rx) = unbounded_channel();
             let forward = forward_coalesced(rx, BATCH_EVERY, cb);
@@ -386,13 +380,8 @@ impl DirectoryModel {
                 return;
             }
         };
-        let me = QPointer::from(&*self);
         let generation = self.generation;
-        let cb = queued_callback(move |()| {
-            if let Some(m) = me.as_pinned() {
-                m.borrow_mut().on_watch(generation);
-            }
-        });
+        let cb = follow(self, move |m, ()| m.on_watch(generation));
         runtime::handle().spawn(async move {
             while rx.recv().await.is_some() {
                 cb(());
@@ -411,16 +400,10 @@ impl DirectoryModel {
         network.borrow_and_update();
         let guard = Guard::default();
         let mut stop = guard.subscribe();
-        let me = QPointer::from(&*self);
-        let cb = queued_callback(move |change: BridgeChange| {
-            if let Some(m) = me.as_pinned() {
-                let mut m = m.borrow_mut();
-                match change {
-                    BridgeChange::Ready => m.on_bridge_ready(),
-                    BridgeChange::Locations => m.follow_location(),
-                    BridgeChange::Online => m.list_again_if_unreachable(),
-                }
-            }
+        let cb = follow(self, move |m, change: BridgeChange| match change {
+            BridgeChange::Ready => m.on_bridge_ready(),
+            BridgeChange::Locations => m.follow_location(),
+            BridgeChange::Online => m.list_again_if_unreachable(),
         });
         runtime::handle().spawn(async move {
             loop {
@@ -497,12 +480,7 @@ impl DirectoryModel {
         let guard = Guard::default();
         let mut stop = guard.subscribe();
         let mut changes = core.watch_settings();
-        let me = QPointer::from(&*self);
-        let cb = queued_callback(move |()| {
-            if let Some(m) = me.as_pinned() {
-                m.borrow_mut().follow_settings();
-            }
-        });
+        let cb = follow(self, move |m, ()| m.follow_settings());
         runtime::handle().spawn(async move {
             loop {
                 tokio::select! {
@@ -537,12 +515,7 @@ impl DirectoryModel {
         if self.refresh_queued.replace(generation) == Some(generation) {
             return;
         }
-        let me = QPointer::from(&*self);
-        crate::timer::single_shot(wait, move || {
-            if let Some(m) = me.as_pinned() {
-                m.borrow_mut().quiet_over(generation);
-            }
-        });
+        crate::timer::after(self, wait, move |m| m.quiet_over(generation));
     }
 
     fn quiet_over(&mut self, generation: u64) {
@@ -570,12 +543,8 @@ impl DirectoryModel {
             return;
         };
         self.making_way = true;
-        let (me, listing) = (QPointer::from(&*self), self.listing);
-        crate::timer::single_shot(running.rest(), move || {
-            if let Some(m) = me.as_pinned() {
-                m.borrow_mut().make_way(listing);
-            }
-        });
+        let listing = self.listing;
+        crate::timer::after(self, running.rest(), move |m| m.make_way(listing));
     }
 
     fn stops_unseen(&self) -> bool {
@@ -1100,15 +1069,11 @@ impl DirectoryModel {
         };
         self.counts
             .insert(name.clone(), CountSlot { stamp, result: None });
-        let me = QPointer::from(&*self);
         let generation = self.generation;
-        spawn_then(
+        run_then(
+            self,
             async move { core.count_folder(&folder, stamp.show_hidden).await },
-            move |result| {
-                if let Some(m) = me.as_pinned() {
-                    m.borrow_mut().counted(generation, &name, stamp, result);
-                }
-            },
+            move |m, result| m.counted(generation, &name, stamp, result),
         );
     }
 
@@ -1155,12 +1120,11 @@ impl DirectoryModel {
                 text: None,
             },
         );
-        let me = QPointer::from(&*self);
-        spawn_then(async move { ticket.rx.await.ok().flatten() }, move |text| {
-            if let Some(m) = me.as_pinned() {
-                m.borrow_mut().previewed(&key, &name, text);
-            }
-        });
+        run_then(
+            self,
+            async move { ticket.rx.await.ok().flatten() },
+            move |m, text| m.previewed(&key, &name, text),
+        );
     }
 
     fn previewed(&mut self, key: &str, name: &[u8], text: Option<String>) {
@@ -1211,20 +1175,16 @@ impl DirectoryModel {
         let (Some(core), Ok(u)) = (core(), Uri::parse(&uri.to_string())) else {
             return;
         };
-        let me = QPointer::from(&*self);
         let new_name = name.to_string();
-        spawn_then(
+        run_then(
+            self,
             async move { core.rename(&u, new_name.as_bytes()).await },
-            move |res| {
-                let Some(m) = me.as_pinned() else { return };
-                let mut m = m.borrow_mut();
-                match res {
-                    Ok(new) => {
-                        m.renamed(uri, qs(&new.to_string()));
-                        m.refresh();
-                    }
-                    Err(e) => m.renameFailed(uri, qs(e.kind.name()), qs(&e.message)),
+            move |m, res| match res {
+                Ok(new) => {
+                    m.renamed(uri, qs(&new.to_string()));
+                    m.refresh();
                 }
+                Err(e) => m.renameFailed(uri, qs(e.kind.name()), qs(&e.message)),
             },
         );
     }
@@ -1233,20 +1193,16 @@ impl DirectoryModel {
         let (Some(core), Some(dir)) = (core(), self.dir.clone()) else {
             return;
         };
-        let me = QPointer::from(&*self);
         let new_name = name.to_string();
-        spawn_then(
+        run_then(
+            self,
             async move { core.make_folder(&dir, new_name.as_bytes()).await },
-            move |res| {
-                let Some(m) = me.as_pinned() else { return };
-                let mut m = m.borrow_mut();
-                match res {
-                    Ok(new) => {
-                        m.created(qs(&new.to_string()));
-                        m.refresh();
-                    }
-                    Err(e) => m.createFailed(qs(e.kind.name()), qs(&e.message)),
+            move |m, res| match res {
+                Ok(new) => {
+                    m.created(qs(&new.to_string()));
+                    m.refresh();
                 }
+                Err(e) => m.createFailed(qs(e.kind.name()), qs(&e.message)),
             },
         );
     }

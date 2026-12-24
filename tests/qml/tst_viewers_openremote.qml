@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/dialogs"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -13,13 +13,6 @@ ApplicationWindow {
     readonly property string secondFile: "lautta://user-documents/clip-2.md"
 
     ViewerTools { id: tools }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
 
     function nothingIsPoppedWhileCovered(cover) {
         tools.pump(500)
@@ -31,7 +24,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         var page = pageStack.push(pageComponent, { "uri": "lautta://nv-nas/docs/notes.md" }, PageStackAction.Immediate)
-        if (!waitFor(function () { return !page.working && page.errorKind !== "" }, "an unknown server's error"))
+        if (!Check.waitFor(tools.pump, function () { return !page.working && page.errorKind !== "" }, "an unknown server's error"))
             return
 
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), localFile)
@@ -41,7 +34,7 @@ ApplicationWindow {
         }
         page = pageStack.push(pageComponent, { "uris": [localFile, secondFile], "share": true }, PageStackAction.Immediate)
         page.fetched.connect(function (fileUrls) { window.fetchedUrls = fileUrls })
-        if (!waitFor(function () { return window.fetchedUrls.length > 0 }, "the shared files"))
+        if (!Check.waitFor(tools.pump, function () { return window.fetchedUrls.length > 0 }, "the shared files"))
             return
         var ends = function (url, tail) { return url.indexOf("file://") === 0 && url.slice(-tail.length) === tail }
         if (fetchedUrls.length !== 2 || !ends(fetchedUrls[0], "/Documents/clip.md")
@@ -49,27 +42,27 @@ ApplicationWindow {
             console.error("FAILED: every shared file is got, in order: " + JSON.stringify(fetchedUrls))
             return
         }
-        if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after share"))
+        if (!Check.waitFor(tools.pump, function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after share"))
             return
 
         window.fetchedUrls = []
         page = pageStack.push(pageComponent, { "uris": [localFile], "share": true })
         page.fetched.connect(function (fileUrls) { window.fetchedUrls = fileUrls })
-        if (!waitFor(function () { return window.fetchedUrls.length === 1 }, "a file got while the page slides in"))
+        if (!Check.waitFor(tools.pump, function () { return window.fetchedUrls.length === 1 }, "a file got while the page slides in"))
             return
-        if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after its slide-in"))
+        if (!Check.waitFor(tools.pump, function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close after its slide-in"))
             return
 
         window.fetchedUrls = []
         page = pageStack.push(pageComponent, { "uris": [localFile], "share": true }, PageStackAction.Immediate)
         page.fetched.connect(function (fileUrls) { window.fetchedUrls = fileUrls })
         var cover = pageStack.push(coverComponent, {}, PageStackAction.Immediate)
-        if (!waitFor(function () { return window.fetchedUrls.length === 1 }, "a file got under a page pushed on top"))
+        if (!Check.waitFor(tools.pump, function () { return window.fetchedUrls.length === 1 }, "a file got under a page pushed on top"))
             return
         if (!nothingIsPoppedWhileCovered(cover))
             return
         pageStack.pop(page, PageStackAction.Immediate)
-        if (!waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close once back on top"))
+        if (!Check.waitFor(tools.pump, function () { return pageStack.depth === 1 && !pageStack.busy }, "Getting page to close once back on top"))
             return
         reachedEnd = true
     }

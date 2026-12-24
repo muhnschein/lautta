@@ -4,7 +4,7 @@ import QtMultimedia 5.6 as MM
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -14,17 +14,10 @@ ApplicationWindow {
 
     ViewerTools { id: tools }
 
-    function waitFor(done, what) {
-        var ok = Wait.until(tools.pump, done)
-        if (!ok)
-            console.error("FAILED: timed out waiting for " + what)
-        return ok
-    }
-
     function plays() {
         film.active = true
         var playback = film.item.playback
-        return waitFor(function () { return playback.playing && playback.position > 0 && playback.duration > 0 },
+        return Check.waitFor(tools.pump, function () { return playback.playing && playback.position > 0 && playback.duration > 0 },
                        "the film to play: '" + playback.errorKind + "'")
     }
 
@@ -39,10 +32,10 @@ ApplicationWindow {
         var mediaInvalid = 8
         film.active = true
         var source = film.item.playback.videoSource
-        if (!waitFor(function () { return !source.loading }, "the film to open"))
+        if (!Check.waitFor(tools.pump, function () { return !source.loading }, "the film to open"))
             return
         source.stop()
-        if (waitFor(function () { return source.mediaObject.mediaStatus === mediaInvalid },
+        if (Check.waitFor(tools.pump, function () { return source.mediaObject.mediaStatus === mediaInvalid },
                     "the player to report the film that stopped half way"))
             source.pause()
         film.active = false
@@ -61,7 +54,7 @@ ApplicationWindow {
                 })
         }
         film.active = true
-        if (waitFor(function () { return !film.item.playback.loading }, "the film to open"))
+        if (Check.waitFor(tools.pump, function () { return !film.item.playback.loading }, "the film to open"))
             closeAfter(function () { })
         for (var opened = 0; opened < 8; ++opened)
             pauseAfterTheStreamIsGone()

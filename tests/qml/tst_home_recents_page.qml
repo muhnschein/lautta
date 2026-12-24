@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -52,37 +53,19 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out) {
-        if (out === undefined) {
-            out = []
-            out.seen = []
-        }
-        if (!item || out.seen.indexOf(item) >= 0)
-            return out
-        out.seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function texts(id, english) {
-        return findAll(win.page, function(x) { return x.text === id || x.text === english })
+        return Find.all(win.page, function(x) { return x.text === id || x.text === english })
     }
 
     function sections() {
-        var views = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })
+        var views = Find.lists(win.page)
         for (var i = 0; i < views.length; ++i) {
             views[i].cacheBuffer = 100000
             views[i].contentY += 1
             views[i].contentY -= 1
             views[i].forceLayout()
         }
-        var found = findAll(win.page, function(x) { return x.objectName === "dateSection" })
+        var found = Find.named(win.page, "dateSection")
         found.sort(function(a, b) { return a.y - b.y })
         return found.map(function(x) { return x.text })
     }
@@ -96,10 +79,10 @@ ApplicationWindow {
     }
 
     function checkHeaderPinned() {
-        var host = findAll(win.page, function(x) { return x.objectName === "recentsPulleyHost" })[0]
-        var header = findAll(win.page, function(x) { return x.objectName === "recentsHeader" })[0]
-        var view = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })[0]
-        var menus = findAll(win.page, function(x) { return x._isPullDownMenu === true })
+        var host = Find.named(win.page, "recentsPulleyHost")[0]
+        var header = Find.named(win.page, "recentsHeader")[0]
+        var view = Find.lists(win.page)[0]
+        var menus = Find.pulleys(win.page)
         if (!host || !header || !view)
             return fail("the page has a pulley host, a header and a list")
         if (view.headerItem !== null || inside(view.contentItem, header))
@@ -162,8 +145,8 @@ ApplicationWindow {
     }
 
     function checkDateBar(grid) {
-        var bar = findAll(win.page, function(x) { return x.objectName === "scrollDateBar" })[0]
-        var view = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })[0]
+        var bar = Find.named(win.page, "scrollDateBar")[0]
+        var view = Find.lists(win.page)[0]
         if (!bar || bar.flickable !== view)
             return fail("the date bar follows the list")
         if (bar.visible || bar.active)
@@ -189,7 +172,7 @@ ApplicationWindow {
     }
 
     function hint() {
-        var placeholders = findAll(win.page, function(x) { return x.hintText !== undefined && x.text !== undefined })
+        var placeholders = Find.all(win.page, function(x) { return x.hintText !== undefined && x.text !== undefined })
         return placeholders.length === 1 ? placeholders[0].hintText : "(" + placeholders.length + " placeholders)"
     }
 
@@ -201,12 +184,12 @@ ApplicationWindow {
             return fail("the pulley's entries are not where the test looks")
         if (texts("lautta-recents-turn-off", "Turn off recents").length + texts("lautta-recents-turn-on", "Turn on recents").length !== 0)
             return fail("the pulley does not switch recents off or on")
-        var boxes = findAll(win.page, function(x) { return String(x).indexOf("ComboBox") === 0 })
+        var boxes = Find.all(win.page, function(x) { return String(x).indexOf("ComboBox") === 0 })
         if (boxes.length !== 0)
             return fail("Recents have no Show filter")
         if (!checkPlaces())
             return false
-        return checkIcons(findAll(win.page, function(x) { return x.objectName === "recentIcon" }), "list")
+        return checkIcons(Find.named(win.page, "recentIcon"), "list")
     }
 
     function checkIcons(icons, view) {
@@ -233,9 +216,9 @@ ApplicationWindow {
         var got = sections()
         if (!matches(got))
             return waited > 100 ? fail("grid keeps the date groups, got " + JSON.stringify(got)) : false
-        var headers = findAll(win.page, function(x) { return x.objectName === "dateSection" })
+        var headers = Find.named(win.page, "dateSection")
         headers.sort(function(a, b) { return top(a) - top(b) })
-        var tiles = findAll(win.page, function(x) { return x.objectName === "recentGridTile" })
+        var tiles = Find.named(win.page, "recentGridTile")
         if (tiles.length !== rows.count)
             return fail(tiles.length + " tiles for " + rows.count + " recents")
         var columns = win.page.columns
@@ -258,29 +241,29 @@ ApplicationWindow {
             if (Math.abs(tiles[i].mapToItem(win.page, 0, 0).x - column * win.page.cellWidth) > 1)
                 return fail(name + " is not in column " + column)
         }
-        var places = findAll(win.page, function(x) { return x.iconShown !== undefined })
+        var places = Find.all(win.page, function(x) { return x.iconShown !== undefined })
         for (var p = 0; p < places.length; ++p) {
             if (places[p].text !== "" && places[p].horizontalAlignment !== Text.AlignHCenter)
                 return fail("a tile's place is not centred under its name")
         }
         if (!checkPlaces())
             return false
-        var lines = findAll(win.page, function(x) { return x.objectName === "textPreview" })
+        var lines = Find.named(win.page, "textPreview")
         if (lines.length !== 1 || lines[0].text !== "line one\nline two")
             return waited > 100 ? fail("only notes.txt's tile shows its first lines: "
                                        + JSON.stringify(lines.map(function(x) { return x.text }))) : false
         var icons = []
         for (var t = 0; t < tiles.length; ++t)
-            icons = icons.concat(findAll(tiles[t], function(x) { return x.thumbnailReady !== undefined }))
+            icons = icons.concat(Find.all(tiles[t], function(x) { return x.thumbnailReady !== undefined }))
         return checkIcons(icons, "grid")
     }
 
     function pdfThumbnail() {
         sections()
-        var tiles = findAll(win.page, function(x) { return x.objectName === "recentGridTile" && x.itemName === "letter.pdf" })
+        var tiles = Find.all(win.page, function(x) { return x.objectName === "recentGridTile" && x.itemName === "letter.pdf" })
         if (tiles.length !== 1)
             return null
-        return findAll(tiles[0], function(x) { return x.priority !== undefined && x.mimeType === "application/pdf" })[0] || null
+        return Find.all(tiles[0], function(x) { return x.priority !== undefined && x.mimeType === "application/pdf" })[0] || null
     }
 
     readonly property var places: ({
@@ -290,12 +273,12 @@ ApplicationWindow {
     })
 
     function checkPlaces() {
-        var used = findAll(win.page, function(x) {
+        var used = Find.all(win.page, function(x) {
             return typeof x.text === "string" && /lautta-recents-(opened|previewed|transferred)|Opened|Previewed|Transferred/.test(x.text)
         })
         if (used.length > 0)
             return fail("a line says how the file was used: " + used[0].text)
-        var lines = findAll(win.page, function(x) { return x.iconShown !== undefined })
+        var lines = Find.all(win.page, function(x) { return x.iconShown !== undefined })
         if (lines.length !== rows.count)
             return fail(lines.length + " place lines for " + rows.count + " rows")
         for (var i = 0; i < lines.length; ++i) {
@@ -373,7 +356,7 @@ ApplicationWindow {
                 }
                 break
             case 4:
-                if (win.findAll(win.page, function(x) { return x.objectName === "recentGridTile" }).length === rows.count
+                if (Find.named(win.page, "recentGridTile").length === rows.count
                         && win.checkGrid() === true) {
                     App.setSetting("view_mode", JSON.stringify("list"))
                     App.setSetting("recents_enabled", JSON.stringify(false))

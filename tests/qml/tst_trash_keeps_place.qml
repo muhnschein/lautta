@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "wait.js" as Wait
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -30,23 +31,8 @@ ApplicationWindow {
         return check(Wait.until(tools.pump, cond), "timed out waiting for " + what)
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function texts(item) {
-        return findAll(item, function (x) { return /^kept-\d\d\.md$/.test(x.text || "") }, [])
+        return Find.all(item, function (x) { return /^kept-\d\d\.md$/.test(x.text || "") })
     }
 
     function top(list) {
@@ -65,16 +51,16 @@ ApplicationWindow {
         var page = pageStack.push(Qt.resolvedUrl("../../qml/pages/TrashPage.qml"), {}, PageStackAction.Immediate)
         if (!until(function () { return page.listModel.count === amount }, "the Trash lists them"))
             return
-        var list = findAll(page, function (x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])[0]
+        var list = Find.lists(page)[0]
         list.positionViewAtIndex(25, ListView.Beginning)
         var row = top(list)
         var before = texts(row)[0].text
         var next = list.itemAt(list.width / 2, list.contentY + list.height / 4 + row.height)
         var menu = next._menuItem || next.openMenu()
         until(function () { return next.menuOpen && menu._expanded === true }, "the menu is open")
-        var restore = findAll(menu, function (x) {
+        var restore = Find.all(menu, function (x) {
             return x.hasOwnProperty("__silica_menuitem") && (x.text === "Restore" || x.text === "lautta-trash-restore")
-        }, [])
+        })
         if (!check(restore.length === 1, "one Restore in the menu"))
             return
         menu._activatedMenuItem(restore[0])

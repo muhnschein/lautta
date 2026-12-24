@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/ErrorText.js" as ErrorText
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: test
@@ -36,11 +36,6 @@ ApplicationWindow {
         onFinished: test.ended = true
     }
 
-    function waitFor(done, what) {
-        if (!Wait.until(tools.pump, done))
-            console.error("FAILED: timed out waiting for " + what)
-    }
-
     function texts(item) {
         var found = item.text !== undefined && item.visible ? [item.text] : []
         for (var i = 0; i < item.children.length; ++i)
@@ -50,10 +45,10 @@ ApplicationWindow {
 
     function checkAFailedCompressNamesTheFileItCouldNotRead() {
         Operations.compress(JSON.stringify(["lautta://user-documents/gone.txt"]), "lautta://user-documents/", "packed", "zip", "")
-        waitFor(function () { return test.ended }, "the compress to fail")
+        Check.waitFor(tools.pump, function () { return test.ended }, "the compress to fail")
         var page = pageStack.push(details, { "transferId": test.task }, PageStackAction.Immediate)
         var message = ErrorText.message("NotFound", { "item": "gone.txt", "open": true })
-        waitFor(function () { return texts(page).indexOf(message) >= 0 }, message + " among " + JSON.stringify(texts(page)))
+        Check.waitFor(tools.pump, function () { return texts(page).indexOf(message) >= 0 }, message + " among " + JSON.stringify(texts(page)))
     }
 
     Component.onCompleted: {

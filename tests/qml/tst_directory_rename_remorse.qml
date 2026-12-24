@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -58,23 +59,8 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function layOut() {
-        var views = findAll(win.contentItem, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(win.contentItem)
         for (var i = 0; i < views.length; ++i)
             views[i].forceLayout()
     }
@@ -112,7 +98,7 @@ ApplicationWindow {
 
     function shownView() {
         layOut()
-        var views = findAll(win.view, function(x) { return x.cacheBuffer !== undefined && x.visible }, [])
+        var views = Find.all(win.view, function(x) { return x.cacheBuffer !== undefined && x.visible })
         return views.length === 1 ? views[0] : null
     }
 
@@ -133,7 +119,7 @@ ApplicationWindow {
         var dialog = pageStack.currentPage
         if (!dialog || dialog.newName === undefined || pageStack.busy)
             return false
-        var field = findAll(dialog, function(x) { return x.errorHighlight !== undefined && x.visible }, [])
+        var field = Find.all(dialog, function(x) { return x.errorHighlight !== undefined && x.visible })
         if (field.length !== 1)
             return false
         field[0].text = name
@@ -207,7 +193,7 @@ ApplicationWindow {
                 win.next()
                 break
             case 3:
-                var views = findAll(win.contentItem, function(x) { return x.renameDone !== undefined && x.runAction !== undefined }, [])
+                var views = Find.all(win.contentItem, function(x) { return x.renameDone !== undefined && x.runAction !== undefined })
                 if (views.length !== 1)
                     break
                 win.view = views[0]

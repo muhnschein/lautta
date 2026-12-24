@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::json::{from_json, to_json};
-use crate::runtime::queued_callback;
-use crate::runtime::{core, handle};
+use crate::runtime::{core, follow, handle};
 use lautta_core::app::Core;
 use lautta_core::app_search::{
     section_label, ScopeEvent, SearchGroup, SearchRequest, SearchScope, LOCATION_SCOPE_PREFIX,
@@ -15,7 +14,7 @@ use lautta_core::search::{MatchMode, NameMatcher, Relevance, SearchHit, SearchSu
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::{QPointer, QVariantList, USER_ROLE};
+use qmetaobject::{QVariantList, USER_ROLE};
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -461,11 +460,8 @@ impl SearchModel {
         if self.following.is_some() {
             return;
         }
-        let me = QPointer::from(&*self);
-        let post = queued_callback(move |left: Vec<Departure>| {
-            if let Some(model) = me.as_pinned() {
-                model.borrow_mut().drop_departed(&left);
-            }
+        let post = follow(self, move |model, left: Vec<Departure>| {
+            model.drop_departed(&left)
         });
         let mut departures = core.departures.follow();
         let following = handle().spawn(async move {
@@ -562,12 +558,7 @@ impl SearchModel {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel_flag = Some(cancel.clone());
         let generation = self.generation;
-        let me = QPointer::from(&*self);
-        let post = queued_callback(move |event: Event| {
-            if let Some(model) = me.as_pinned() {
-                model.borrow_mut().apply(generation, event);
-            }
-        });
+        let post = follow(self, move |model, event: Event| model.apply(generation, event));
         let mut maker = RowMaker::new(groups.clone(), &request, settings);
         handle().spawn(async move {
             let (tx, mut rx) = tokio::sync::mpsc::channel(8);

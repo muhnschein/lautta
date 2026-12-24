@@ -3,7 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/dialogs"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -12,38 +13,8 @@ ApplicationWindow {
 
     ViewerTools { id: tools }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
-    function named(item, name) {
-        return findAll(item, function (x) { return x.objectName === name }, [])
-    }
-
     function either(text, english, id) {
         return text === english || text === id
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
     }
 
     function settled(page) {
@@ -58,26 +29,26 @@ ApplicationWindow {
 
     function checkIntro() {
         var dialog = pageStack.push(introComponent, { "returnTo": base }, PageStackAction.Immediate)
-        var header = findAll(dialog, function (x) { return x.defaultAcceptText !== undefined }, [])
-        if (!expect(header.length === 1, "the introduction has one dialog header"))
+        var header = Find.all(dialog, function (x) { return x.defaultAcceptText !== undefined })
+        if (!Check.that(header.length === 1, "the introduction has one dialog header"))
             return
-        expect(either(header[0].acceptText, "Next", "lautta-add-next"), "accept leads on: " + header[0].acceptText)
-        expect(either(header[0].cancelText, "Not now", "lautta-server-search-not-now"),
+        Check.that(either(header[0].acceptText, "Next", "lautta-add-next"), "accept leads on: " + header[0].acceptText)
+        Check.that(either(header[0].cancelText, "Not now", "lautta-server-search-not-now"),
                "cancel puts it off: " + header[0].cancelText)
-        var title = named(dialog, "serverSearchTitle")
-        expect(title.length === 1 && either(title[0].text, "Lautta can search your servers faster, too.",
+        var title = Find.named(dialog, "serverSearchTitle")
+        Check.that(title.length === 1 && either(title[0].text, "Lautta can search your servers faster, too.",
                                             "lautta-server-search-title"), "the title says what it offers")
-        var points = named(dialog, "serverSearchPoint")
-        expect(points.length === 4, "four points explain it: " + points.length)
-        var glyphs = findAll(dialog, function (x) {
+        var points = Find.named(dialog, "serverSearchPoint")
+        Check.that(points.length === 4, "four points explain it: " + points.length)
+        var glyphs = Find.all(dialog, function (x) {
             return x.source !== undefined && String(x.source).indexOf("image://lautta-icon/") === 0
-        }, []).map(function (x) { return String(x.source).replace(/.*\/([a-z-]+)\.svg\?.*/, "$1") })
-        expect(JSON.stringify(glyphs) === JSON.stringify(["search-servers", "gauge", "shield", "bricks", "leaf"]),
+        }).map(function (x) { return String(x.source).replace(/.*\/([a-z-]+)\.svg\?.*/, "$1") })
+        Check.that(JSON.stringify(glyphs) === JSON.stringify(["search-servers", "gauge", "shield", "bricks", "leaf"]),
                "a glyph on top and one per point: " + glyphs)
-        expect(App.setting("search_servers_asked") !== true, "showing it asks nothing yet")
+        Check.that(App.setting("search_servers_asked") !== true, "showing it asks nothing yet")
         dialog.reject()
-        waitFor(settled(base), "the search page again")
-        expect(App.setting("search_servers_asked") === true, "Not now counts as asked: it is not shown again")
+        Check.waitFor(tools.pump, settled(base), "the search page again")
+        Check.that(App.setting("search_servers_asked") === true, "Not now counts as asked: it is not shown again")
         reset()
     }
 
@@ -90,27 +61,27 @@ ApplicationWindow {
     function checkYes() {
         var dialog = setup([{ "kind": "server", "location": "nv-a", "name": "A", "wanted": false },
                             { "kind": "server", "location": "nv-b", "name": "B", "wanted": false }])
-        var rows = named(dialog, "serverSearchServer")
-        expect(rows.length === 2 && rows.every(function (r) { return r.checked && r.enabled }),
+        var rows = Find.named(dialog, "serverSearchServer")
+        Check.that(rows.length === 2 && rows.every(function (r) { return r.checked && r.enabled }),
                "every server is picked at first")
         rows[1].clicked(null)
-        expect(JSON.stringify(dialog.picked) === JSON.stringify(["nv-a"]) && !rows[1].checked,
+        Check.that(JSON.stringify(dialog.picked) === JSON.stringify(["nv-a"]) && !rows[1].checked,
                "a tap leaves a server out: " + JSON.stringify(dialog.picked))
         rows[1].clicked(null)
-        expect(dialog.picked.length === 2 && rows[1].checked, "and a second tap takes it back")
+        Check.that(dialog.picked.length === 2 && rows[1].checked, "and a second tap takes it back")
         rows[0].clicked(null)
         dialog.servers = dialog.servers.slice()
-        expect(JSON.stringify(dialog.picked) === JSON.stringify(["nv-b"]),
+        Check.that(JSON.stringify(dialog.picked) === JSON.stringify(["nv-b"]),
                "a fresh server list keeps what was picked: " + JSON.stringify(dialog.picked))
-        var charger = named(dialog, "serverSearchCharger")[0]
-        var mobile = named(dialog, "serverSearchMobile")[0]
-        expect(!charger.checked && !mobile.checked, "updates start as Settings has them")
+        var charger = Find.named(dialog, "serverSearchCharger")[0]
+        var mobile = Find.named(dialog, "serverSearchMobile")[0]
+        Check.that(!charger.checked && !mobile.checked, "updates start as Settings has them")
         charger.clicked(null)
-        expect(charger.checked && App.setting("index_on_charger") !== true, "a switch here waits for Done")
+        Check.that(charger.checked && App.setting("index_on_charger") !== true, "a switch here waits for Done")
         dialog.accept()
-        waitFor(settled(base), "Done to return to the search page")
-        expect(App.setting("search_servers_asked") === true, "Done counts as asked")
-        expect(App.setting("index_on_charger") === true && App.setting("index_on_mobile") === false,
+        Check.waitFor(tools.pump, settled(base), "Done to return to the search page")
+        Check.that(App.setting("search_servers_asked") === true, "Done counts as asked")
+        Check.that(App.setting("index_on_charger") === true && App.setting("index_on_mobile") === false,
                "Done stores the update switches")
         reset()
     }
@@ -118,21 +89,21 @@ ApplicationWindow {
     function checkNo() {
         App.setSetting("index_on_mobile", "true")
         var dialog = setup([{ "kind": "server", "location": "nv-a", "name": "A", "wanted": false }])
-        var yes = named(dialog, "serverSearchYes")[0]
-        var no = named(dialog, "serverSearchNo")[0]
-        expect(yes.checked && !no.checked, "Yes is the choice at first")
-        expect(named(dialog, "serverSearchMobile")[0].checked, "a stored switch shows on")
+        var yes = Find.named(dialog, "serverSearchYes")[0]
+        var no = Find.named(dialog, "serverSearchNo")[0]
+        Check.that(yes.checked && !no.checked, "Yes is the choice at first")
+        Check.that(Find.named(dialog, "serverSearchMobile")[0].checked, "a stored switch shows on")
         no.clicked(null)
-        expect(!yes.checked && no.checked, "No replaces Yes")
-        var dimmed = named(dialog, "serverSearchServer").concat(named(dialog, "serverSearchCharger"),
-                                                                named(dialog, "serverSearchMobile"))
-        expect(dimmed.length === 3 && dimmed.every(function (x) { return !x.enabled }),
+        Check.that(!yes.checked && no.checked, "No replaces Yes")
+        var dimmed = Find.named(dialog, "serverSearchServer").concat(Find.named(dialog, "serverSearchCharger"),
+                                                                Find.named(dialog, "serverSearchMobile"))
+        Check.that(dimmed.length === 3 && dimmed.every(function (x) { return !x.enabled }),
                "with No, servers and updates can't be changed")
-        named(dialog, "serverSearchCharger")[0].clicked(null)
+        Find.named(dialog, "serverSearchCharger")[0].clicked(null)
         dialog.accept()
-        waitFor(settled(base), "Done to return to the search page")
-        expect(App.setting("search_servers_asked") === true, "No is an answer too")
-        expect(App.setting("index_on_charger") === false && App.setting("index_on_mobile") === true,
+        Check.waitFor(tools.pump, settled(base), "Done to return to the search page")
+        Check.that(App.setting("search_servers_asked") === true, "No is an answer too")
+        Check.that(App.setting("index_on_charger") === false && App.setting("index_on_mobile") === true,
                "No changes no update setting")
         reset()
     }

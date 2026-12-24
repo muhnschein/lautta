@@ -6,6 +6,7 @@ import "../../qml/components/ErrorText.js" as ErrorText
 import "../../qml/components/viewers/ViewerImage.js" as ViewerImage
 import "../../qml/components/viewers/gallery"
 import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -23,12 +24,6 @@ ApplicationWindow {
     Component {
         id: pageComponent
         Page {}
-    }
-
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
     }
 
     function busySigns(item) {
@@ -53,14 +48,14 @@ ApplicationWindow {
                                               { "uri": uri, "source": ViewerImage.source(uri) })
         var label = child(shown, "waitLabel")
         Wait.until(tools.pump, function () { return shown.waitsForServer })
-        expect(shown.waitsForServer && label.visible, "a photo of a server that is away waits for it")
-        expect(label.text !== ""
+        Check.that(shown.waitsForServer && label.visible, "a photo of a server that is away waits for it")
+        Check.that(label.text !== ""
                && label.text === ErrorText.message("LocationGone", { "location": App.locationName(uri), "open": true }),
                "and says why: " + label.text)
-        expect(!shown.error, "it did not fail")
-        expect(busySigns(shown) === 0, "no busy sign while nothing loads")
+        Check.that(!shown.error, "it did not fail")
+        Check.that(busySigns(shown) === 0, "no busy sign while nothing loads")
         shown.uri = "lautta://user-pictures/a.jpg"
-        expect(!label.visible, "only the photo that waits says so")
+        Check.that(!label.visible, "only the photo that waits says so")
         shown.destroy()
         reachedEnd = true
     }

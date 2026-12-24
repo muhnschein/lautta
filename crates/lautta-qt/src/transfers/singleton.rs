@@ -3,7 +3,7 @@
 use super::events;
 use crate::json::to_json;
 use crate::operations::parse_uris;
-use crate::runtime::{core, spawn_then};
+use crate::runtime::{core, run_then, spawn_then};
 use lautta_core::activity::{ActivityBar, BarMode, BarView, Task};
 use lautta_core::app::Started;
 use lautta_core::app_transfers::{Aggregate, ProgressBook, StartReport};
@@ -91,12 +91,7 @@ impl QSingletonInit for Transfers {
         });
         self.barMode = QString::from(BarMode::Hidden.name());
         self.recompute();
-        let me = QPointer::from(&*self);
-        crate::timer::single_shot(Duration::from_millis(0), move || {
-            if let Some(p) = me.as_pinned() {
-                p.borrow_mut().start();
-            }
-        });
+        crate::timer::after(self, Duration::from_millis(0), move |p| p.start());
     }
 }
 
@@ -172,14 +167,10 @@ impl Transfers {
             return;
         }
         self.flash_timer = true;
-        let me = QPointer::from(&*self);
         let wait = Duration::from_millis(u64::try_from(ms).unwrap_or(0) + 50);
-        crate::timer::single_shot(wait, move || {
-            if let Some(p) = me.as_pinned() {
-                let mut t = p.borrow_mut();
-                t.flash_timer = false;
-                t.recompute();
-            }
+        crate::timer::after(self, wait, move |t| {
+            t.flash_timer = false;
+            t.recompute();
         });
     }
 
@@ -291,12 +282,11 @@ impl Transfers {
         let Some(core) = core() else { return };
         self.started = true;
         let auto = core.settings().auto_resume;
-        let me = QPointer::from(&*self);
-        spawn_then(async move { core.start_transfers(auto).await }, move |res| {
-            if let Some(p) = me.as_pinned() {
-                p.borrow_mut().after_start(res);
-            }
-        });
+        run_then(
+            self,
+            async move { core.start_transfers(auto).await },
+            move |p, res| p.after_start(res),
+        );
     }
 
     fn after_start(&mut self, res: Result<StartReport>) {

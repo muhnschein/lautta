@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use cpp::cpp;
+use qmetaobject::QObject;
 use std::ffi::c_void;
 use std::time::Duration;
 
@@ -20,6 +21,11 @@ pub fn single_shot(after: Duration, func: impl FnOnce() + 'static) {
             rust!(Lautta_timer_fire [raw: *mut c_void as "void*"] { fire_once(raw); });
         });
     });
+}
+
+pub fn after<O: QObject + 'static>(me: &O, wait: Duration, func: impl FnOnce(&mut O) + 'static) {
+    let done = crate::runtime::answer_mut(me, |me, ()| func(me));
+    single_shot(wait, move || done(()));
 }
 
 fn fire_once(raw: *mut c_void) {

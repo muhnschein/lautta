@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
 import "wait.js" as Wait
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -24,42 +25,29 @@ ApplicationWindow {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item || out.indexOf(item) >= 0)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function named(item, name) {
-        return findAll(item, function (x) { return x.objectName === name }, [])[0]
+        return Find.named(item, name)[0]
     }
 
     function layOut(view) {
-        var flicks = findAll(view, function (x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var flicks = Find.lists(view)
         for (var i = 0; i < flicks.length; ++i)
             flicks[i].forceLayout()
     }
 
     function iconsOf(view, category) {
         layOut(view)
-        return findAll(view, function (x) { return x.previewShown !== undefined && x.category === category }, [])
+        return Find.all(view, function (x) { return x.previewShown !== undefined && x.category === category })
     }
 
     function shownIcons(view) {
         layOut(view)
-        return findAll(view, function (x) { return x.previewShown === true }, [])
+        return Find.all(view, function (x) { return x.previewShown === true })
     }
 
     function asking(view) {
         layOut(view)
-        return findAll(view, function (x) { return x.previewAsked !== undefined && x.previewAsked !== "" }, [])
+        return Find.all(view, function (x) { return x.previewAsked !== undefined && x.previewAsked !== "" })
             .map(function (x) { return x.itemName }).sort()
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -46,41 +47,23 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out) {
-        if (out === undefined) {
-            out = []
-            out.seen = []
-        }
-        if (!item || out.seen.indexOf(item) >= 0)
-            return out
-        out.seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function texts(id, english) {
-        return findAll(win.page, function(x) { return x.text === id || x.text === english })
+        return Find.all(win.page, function(x) { return x.text === id || x.text === english })
     }
 
     function sections() {
-        var views = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })
+        var views = Find.lists(win.page)
         for (var i = 0; i < views.length; ++i) {
             views[i].cacheBuffer = 100000
             views[i].forceLayout()
         }
-        var found = findAll(win.page, function(x) { return x.objectName === "dateSection" })
+        var found = Find.named(win.page, "dateSection")
         found.sort(function(a, b) { return a.y - b.y })
         return found.map(function(x) { return x.text })
     }
 
     function checkTitles() {
-        var rowsOf = findAll(win.page, function(x) { return x.toServer !== undefined && x.titleParts !== undefined })
+        var rowsOf = Find.all(win.page, function(x) { return x.toServer !== undefined && x.titleParts !== undefined })
         if (rowsOf.length !== rows.count)
             return fail(rowsOf.length + " task rows for " + rows.count + " tasks")
         for (var i = 0; i < rowsOf.length; ++i) {
@@ -88,7 +71,7 @@ ApplicationWindow {
             var up = d.row.direction === "upload"
             if (d.toServer !== up)
                 fail("task " + d.row.transferId + " (" + d.row.direction + ") goes to a server: " + d.toServer)
-            var lines = findAll(d, function(x) { return x.iconShown !== undefined })
+            var lines = Find.all(d, function(x) { return x.iconShown !== undefined })
             if (lines.length !== 1 || (!up && lines[0].iconShown))
                 fail("task " + d.row.transferId + "'s title marks a server it does not go to")
         }
@@ -103,10 +86,10 @@ ApplicationWindow {
     }
 
     function checkHeaderPinned() {
-        var host = findAll(win.page, function(x) { return x.objectName === "transfersPulleyHost" })[0]
-        var header = findAll(win.page, function(x) { return x.objectName === "transfersHeader" })[0]
-        var view = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })[0]
-        var menus = findAll(win.page, function(x) { return x._isPullDownMenu === true })
+        var host = Find.named(win.page, "transfersPulleyHost")[0]
+        var header = Find.named(win.page, "transfersHeader")[0]
+        var view = Find.lists(win.page)[0]
+        var menus = Find.pulleys(win.page)
         if (!host || !header || !view)
             return fail("the page has a pulley host, a header and a list")
         if (view.headerItem !== null || inside(view.contentItem, header))
@@ -169,8 +152,8 @@ ApplicationWindow {
     }
 
     function checkDateBar() {
-        var bar = findAll(win.page, function(x) { return x.objectName === "scrollDateBar" })[0]
-        var view = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined })[0]
+        var bar = Find.named(win.page, "scrollDateBar")[0]
+        var view = Find.lists(win.page)[0]
         if (!bar || bar.flickable !== view)
             return fail("the date bar follows the list")
         if (bar.visible || bar.active)

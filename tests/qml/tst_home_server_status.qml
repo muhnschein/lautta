@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -48,26 +49,13 @@ ApplicationWindow {
         console.error("FAILED: " + what)
     }
 
-    function findAll(item, pred, out) {
-        if (!item || out.indexOf(item) >= 0)
-            return out
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function serverRows() {
-        var views = findAll(win.contentItem, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(win.contentItem)
         for (var i = 0; i < views.length; ++i) {
             views[i].cacheBuffer = 100000
             views[i].forceLayout()
         }
-        var rows = findAll(win.contentItem, function(x) { return x.statusIndicator !== undefined && x.openMenu !== undefined }, [])
+        var rows = Find.all(win.contentItem, function(x) { return x.statusIndicator !== undefined && x.openMenu !== undefined })
         for (var r = 0; r < rows.length; ++r) {
             for (var p = rows[r].parent; p; p = p.parent) {
                 if (!p.visible)
@@ -86,7 +74,7 @@ ApplicationWindow {
     }
 
     function icons(row) {
-        return findAll(row, function(x) { return x.visible && x.objectName === "statusDot" }, [])
+        return Find.all(row, function(x) { return x.visible && x.objectName === "statusDot" })
     }
 
     function appearance(icon) {
@@ -105,7 +93,7 @@ ApplicationWindow {
     }
 
     function texts(row) {
-        return findAll(row, function(x) { return x.visible && x.font !== undefined && typeof x.text === "string" && x.text.length > 0 }, [])
+        return Find.all(row, function(x) { return x.visible && x.font !== undefined && typeof x.text === "string" && x.text.length > 0 })
             .map(function(label) { return label.text })
     }
 
@@ -114,7 +102,7 @@ ApplicationWindow {
     }
 
     function checkPlace(name, row) {
-        var slot = findAll(row, function(x) { return x.indicator !== undefined && x.dotSize !== undefined }, [])[0]
+        var slot = Find.all(row, function(x) { return x.indicator !== undefined && x.dotSize !== undefined })[0]
         var edge = Math.round(row.width - Theme.horizontalPageMargin)
         if (rightEdge(slot, row, slot.width) !== edge)
             fail(name + "'s icon ends at " + rightEdge(slot, row, slot.width) + ", the margin is at " + edge)
@@ -125,7 +113,7 @@ ApplicationWindow {
         var middle = icon.mapToItem(row, 0, icon.height / 2).y
         if (Math.abs(middle - row.contentHeight / 2) > 1)
             fail(name + "'s icon is at " + middle + ", the middle of the row is " + row.contentHeight / 2)
-        var label = findAll(row, function(x) { return x.visible && x.font !== undefined && x.text === name }, [])[0]
+        var label = Find.all(row, function(x) { return x.visible && x.font !== undefined && x.text === name })[0]
         if (!label || rightEdge(label, row, label.width) > slot.mapToItem(row, 0, 0).x)
             fail(name + "'s name does not end before its icon")
     }
@@ -177,7 +165,7 @@ ApplicationWindow {
     }
 
     function slotOf(row) {
-        return findAll(row, function(x) { return x.indicator !== undefined && x.dotSize !== undefined }, [])[0]
+        return Find.all(row, function(x) { return x.indicator !== undefined && x.dotSize !== undefined })[0]
     }
 
     function pulsingOf(row) {

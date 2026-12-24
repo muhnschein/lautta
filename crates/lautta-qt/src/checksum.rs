@@ -2,14 +2,13 @@
 
 use crate::json::to_json;
 use crate::operations::{error_parts, parse_uri};
-use crate::runtime::queued_callback;
-use crate::runtime::{core, handle};
+use crate::runtime::{core, follow, handle};
 use lautta_core::app_checksum::{verdict, ItemState, Verdict, VerifyEvent};
 use lautta_core::checksum::{list, to_hex, Algorithm, Cancel};
 use lautta_core::provider::ProgressSink;
 use lautta_core::{Error, Result};
 use qmetaobject::prelude::*;
-use qmetaobject::{qml_register_type, QPointer, USER_ROLE};
+use qmetaobject::{qml_register_type, USER_ROLE};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -100,12 +99,7 @@ impl ChecksumModel {
         self.generation += 1;
         let generation = self.generation;
         self.reset(algorithm);
-        let me = QPointer::from(&*self);
-        let post = queued_callback(move |step: Step| {
-            if let Some(model) = me.as_pinned() {
-                model.borrow_mut().apply(generation, step);
-            }
-        });
+        let post = follow(self, move |model, step: Step| model.apply(generation, step));
         let tick = post.clone();
         let progress: ProgressSink = Arc::new(move |done, total| tick(Step::Progress(done, total)));
         handle().spawn(async move {
@@ -345,12 +339,7 @@ impl VerifyModel {
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
         self.changed();
-        let me = QPointer::from(&*self);
-        let post = queued_callback(move |step: VerifyStep| {
-            if let Some(model) = me.as_pinned() {
-                model.borrow_mut().apply(generation, step);
-            }
-        });
+        let post = follow(self, move |model, step: VerifyStep| model.apply(generation, step));
         let events = post.clone();
         let sink: Arc<dyn Fn(VerifyEvent) + Send + Sync> = Arc::new(move |e| events(VerifyStep::Event(e)));
         handle().spawn(async move {

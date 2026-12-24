@@ -4,7 +4,8 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/directory/ContextActions.js" as Actions
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -40,40 +41,15 @@ ApplicationWindow {
         DirectoryPage { }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        return expect(Wait.until(tools.pump, done), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function named(root, name) {
-        var all = findAll(root, function (x) { return x.objectName === name }, [])
-        return expect(all.length === 1, "one item called " + name + ": " + all.length) ? all[0] : null
+        var all = Find.named(root, name)
+        return Check.that(all.length === 1, "one item called " + name + ": " + all.length) ? all[0] : null
     }
 
     function listed(model, name, kind) {
         var looks = 0
         model.refresh()
-        return waitFor(function () {
+        return Check.waitFor(tools.pump, function () {
             if (++looks % 40 === 0)
                 model.refresh()
             return !model.loading && model.nameKind(name) === kind
@@ -81,8 +57,8 @@ ApplicationWindow {
     }
 
     function pulleyEntry(page, name) {
-        var menus = findAll(page, function (x) { return x._isPullDownMenu === true }, [])
-        if (!expect(menus.length === 1, "one pulley: " + menus.length))
+        var menus = Find.pulleys(page)
+        if (!Check.that(menus.length === 1, "one pulley: " + menus.length))
             return null
         var menu = menus[0]
         menu.active = true
@@ -97,13 +73,13 @@ ApplicationWindow {
     }
 
     function viewOf(page) {
-        var views = findAll(page, function (x) { return x.runSelectionAction !== undefined }, [])
+        var views = Find.all(page, function (x) { return x.runSelectionAction !== undefined })
         return views.length === 1 ? views[0] : null
     }
 
     function open(uri) {
         var page = pageStack.push(pageComponent, { "uri": uri }, PageStackAction.Immediate)
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             var view = viewOf(page)
             return view && !view.model.loading && view.model.count > 0
         }, "the folder " + uri)
@@ -116,46 +92,46 @@ ApplicationWindow {
         here.uri = base
         here.createFolder("Inner")
         listed(here, "Inner", "folder")
-        expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + "Inner/a.md"), "fixture a.md")
+        Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + "Inner/a.md"), "fixture a.md")
         Operations.compress(JSON.stringify([base + "Inner"]), base, "pack", "zip", "")
-        waitFor(function () { return window.archiveRoot.length > 0 }, "the compressed file")
+        Check.waitFor(tools.pump, function () { return window.archiveRoot.length > 0 }, "the compressed file")
     }
 
     function checkPlainFolder() {
         var page = open(base)
-        expect(named(page, "folderPageHeader").description === "", "no read-only line outside a compressed file")
+        Check.that(named(page, "folderPageHeader").description === "", "no read-only line outside a compressed file")
         var extract = pulleyEntry(page, "folderMenuExtract")
-        expect(extract && !extract.shown, "no Extract in the pulley outside a compressed file")
+        Check.that(extract && !extract.shown, "no Extract in the pulley outside a compressed file")
         var view = viewOf(page)
         view.moreActions({ "uri": base + "pack.zip", "isDir": false, "mimeType": "" })
-        waitFor(function () { return pageStack.currentPage === view.moreActionsPage && !pageStack.busy }, "More actions")
+        Check.waitFor(tools.pump, function () { return pageStack.currentPage === view.moreActionsPage && !pageStack.busy }, "More actions")
         var ids = view.moreActionsPage.actions.map(function (a) { return a.id })
-        expect(JSON.stringify(ids) === JSON.stringify(["favourite", "extract", "compress", "checksums", "moveToNewFolder", "copyPath"]),
+        Check.that(JSON.stringify(ids) === JSON.stringify(["favourite", "extract", "compress", "checksums", "moveToNewFolder", "copyPath"]),
                "a compressed file offers Extract: " + JSON.stringify(ids))
         pageStack.pop(page, PageStackAction.Immediate)
         view.moreActions({ "uri": base + "Inner", "isDir": true, "mimeType": "" })
-        waitFor(function () { return pageStack.currentPage === view.moreActionsPage && !pageStack.busy }, "More actions")
+        Check.waitFor(tools.pump, function () { return pageStack.currentPage === view.moreActionsPage && !pageStack.busy }, "More actions")
         ids = view.moreActionsPage.actions.map(function (a) { return a.id })
-        expect(ids.indexOf("extract") < 0, "a folder offers no Extract: " + JSON.stringify(ids))
+        Check.that(ids.indexOf("extract") < 0, "a folder offers no Extract: " + JSON.stringify(ids))
         pageStack.pop(page, PageStackAction.Immediate)
     }
 
     function checkArchive() {
         var page = open(window.archiveRoot)
         var header = named(page, "folderPageHeader")
-        expect(header.description === qsTrId("lautta-dir-compressed-readonly"),
+        Check.that(header.description === qsTrId("lautta-dir-compressed-readonly"),
                "the read-only line: " + header.description)
         var sub = open(viewOf(page).model.uriAt(0))
-        expect(named(sub, "folderPageHeader").description === header.description, "the line shows in its folders too")
+        Check.that(named(sub, "folderPageHeader").description === header.description, "the line shows in its folders too")
         var extract = pulleyEntry(sub, "folderMenuExtract")
-        if (!expect(extract && extract.shown, "Extract in the pulley inside a compressed file"))
+        if (!Check.that(extract && extract.shown, "Extract in the pulley inside a compressed file"))
             return
-        expect(extract.item.text === Actions.text("extract"), "the entry says Extract: " + extract.item.text)
+        Check.that(extract.item.text === Actions.text("extract"), "the entry says Extract: " + extract.item.text)
         extract.item.clicked()
         listed(here, "Inner 2", "folder")
         inside.uri = base + "Inner 2/"
         listed(inside, "a.md", "file")
-        expect(pageStack.currentPage === sub, "Extract opens no page")
+        Check.that(pageStack.currentPage === sub, "Extract opens no page")
     }
 
     Component.onCompleted: {

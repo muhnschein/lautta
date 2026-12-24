@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -48,28 +49,10 @@ ApplicationWindow {
         return s ? JSON.parse(s).state : ""
     }
 
-    function findAll(item, pred, out) {
-        if (out === undefined) {
-            out = []
-            out.seen = []
-        }
-        if (!item || out.seen.indexOf(item) >= 0)
-            return out
-        out.seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function rowOf(id) {
-        findAll(win.page, function(x) { return x.section !== undefined && x.forceLayout !== undefined })
+        Find.all(win.page, function(x) { return x.section !== undefined && x.forceLayout !== undefined })
             .forEach(function(list) { list.forceLayout() })
-        var found = findAll(win.page, function(x) {
+        var found = Find.all(win.page, function(x) {
             return x.openMenu !== undefined && x.titleParts !== undefined && x.row.transferId === id
         })
         return found.length === 1 ? found[0] : null
@@ -113,7 +96,7 @@ ApplicationWindow {
             case 3:
                 if (!win.menu._expanded)
                     break
-                var items = win.findAll(win.menu, function(x) {
+                var items = Find.all(win.menu, function(x) {
                     return x.hasOwnProperty("__silica_menuitem") && x.text === qsTrId("lautta-xfr-menu-remove")
                 })
                 if (items.length !== 1)

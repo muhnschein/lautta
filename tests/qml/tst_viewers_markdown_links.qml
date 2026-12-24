@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -12,13 +12,6 @@ ApplicationWindow {
     readonly property string other: "lautta://user-documents/other.md"
 
     ViewerTools { id: tools }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
 
     function named(item, name, out) {
         if (!item)
@@ -45,7 +38,7 @@ ApplicationWindow {
         }
         var page = pageStack.push(pageComponent, { "uri": doc }, PageStackAction.Immediate)
         var view = named(page, "readingView", [])[0]
-        if (!waitFor(function () { return view.count > 60 }, "the document"))
+        if (!Check.waitFor(tools.pump, function () { return view.count > 60 }, "the document"))
             return
         var top = view.contentY
         page.follow("#details")
@@ -61,7 +54,7 @@ ApplicationWindow {
             return
         }
         page.follow("other.md")
-        if (!waitFor(function () { return settled() && pageStack.depth === 2 }, "the nearby file to open"))
+        if (!Check.waitFor(tools.pump, function () { return settled() && pageStack.depth === 2 }, "the nearby file to open"))
             return
         if (pageStack.currentPage.uri !== other) {
             console.error("FAILED: the nearby file opens in Lautta: " + pageStack.currentPage.uri)
@@ -69,7 +62,7 @@ ApplicationWindow {
         }
         pageStack.pop(page, PageStackAction.Immediate)
         page.follow("backup.rar")
-        if (!waitFor(function () { return settled() && pageStack.depth === 2 }, "the folder of a file Lautta can't show"))
+        if (!Check.waitFor(tools.pump, function () { return settled() && pageStack.depth === 2 }, "the folder of a file Lautta can't show"))
             return
         if (pageStack.currentPage.uri !== App.parentUri("lautta://user-documents/backup.rar")) {
             console.error("FAILED: a file Lautta can't show opens its folder, not another app: " + pageStack.currentPage.uri)
@@ -77,7 +70,7 @@ ApplicationWindow {
         }
         pageStack.pop(page, PageStackAction.Immediate)
         page.follow("https://example.org/phish?id=1")
-        if (!waitFor(function () { return settled() && pageStack.depth === 2 }, "the web link's question"))
+        if (!Check.waitFor(tools.pump, function () { return settled() && pageStack.depth === 2 }, "the web link's question"))
             return
         if (pageStack.currentPage.url !== "https://example.org/phish?id=1") {
             console.error("FAILED: a web link asks first, showing its address: " + pageStack.currentPage.url)

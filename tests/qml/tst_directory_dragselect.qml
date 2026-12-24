@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components/directory"
 import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: win
@@ -20,28 +21,17 @@ ApplicationWindow {
         uri: "lautta://user-documents/"
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
     function nameOf(i) {
         return "f" + (i < 10 ? "00" : (i < 100 ? "0" : "")) + i + ".md"
     }
 
     function makeFolder() {
         documents.createFolder("DragSelect")
-        waitFor(function () { return documents.indexOf(base.replace(/\/$/, "")) >= 0 }, "the folder")
+        Check.waitFor(tools.pump, function () { return documents.indexOf(base.replace(/\/$/, "")) >= 0 }, "the folder")
         var installed = 0
         for (var i = 0; i < files; ++i)
             installed += tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + nameOf(i)) ? 1 : 0
-        expect(installed === files, "fixtures installed: " + installed)
+        Check.that(installed === files, "fixtures installed: " + installed)
     }
 
     function child(pred) {
@@ -101,10 +91,6 @@ ApplicationWindow {
         return out
     }
 
-    function same(a, b, what) {
-        return expect(JSON.stringify(a) === JSON.stringify(b), what + ": " + JSON.stringify(a) + " != " + JSON.stringify(b))
-    }
-
     function press(index) {
         var c = cell(index)
         tools.mouse(c, "press", c.width / 2, c.height / 2)
@@ -112,7 +98,7 @@ ApplicationWindow {
 
     function moveTo(index) {
         var c = cell(index)
-        if (!expect(c !== null, "item " + index + " is on screen"))
+        if (!Check.that(c !== null, "item " + index + " is on screen"))
             return
         tools.mouse(c, "move", c.width / 2 - 4, c.height / 2 - 4)
         tools.mouse(c, "move", c.width / 2, c.height / 2)
@@ -124,35 +110,35 @@ ApplicationWindow {
 
     function hold(index) {
         press(index)
-        return waitFor(function () { var c = cell(index); return c && c.parent.holding === true }, "item " + index + " held")
+        return Check.waitFor(tools.pump, function () { var c = cell(index); return c && c.parent.holding === true }, "item " + index + " held")
     }
 
     function checkHoldAndDrag() {
         var grid = flick()
-        expect(view.gridMode && grid.columns === 3, "a grid of 3 per row")
-        expect(!view.selecting, "not selecting at first")
+        Check.that(view.gridMode && grid.columns === 3, "a grid of 3 per row")
+        Check.that(!view.selecting, "not selecting at first")
         press(2)
-        waitFor(function () { return view.selecting }, "holding an item to start selection")
-        same(selected(), [2], "holding an item selects it")
+        Check.waitFor(tools.pump, function () { return view.selecting }, "holding an item to start selection")
+        Check.same(selected(), [2], "holding an item selects it")
         moveTo(3)
-        same(selected(), [2, 3], "moving on selects the next item")
+        Check.same(selected(), [2, 3], "moving on selects the next item")
         moveTo(5)
-        same(selected(), range(2, 5), "the range follows the finger in reading order, into the next row")
+        Check.same(selected(), range(2, 5), "the range follows the finger in reading order, into the next row")
         moveTo(3)
-        same(selected(), [2, 3], "moving back shrinks the range")
+        Check.same(selected(), [2, 3], "moving back shrinks the range")
         moveTo(0)
-        same(selected(), [0, 1, 2], "passing the held item turns the range round")
+        Check.same(selected(), [0, 1, 2], "passing the held item turns the range round")
         release()
-        same(selected(), [0, 1, 2], "letting go keeps the range")
-        expect(view.selecting, "still selecting")
+        Check.same(selected(), [0, 1, 2], "letting go keeps the range")
+        Check.that(view.selecting, "still selecting")
         hold(9)
         moveTo(10)
         release()
-        same(selected(), [0, 1, 2, 9, 10], "a second range adds to the selection")
+        Check.same(selected(), [0, 1, 2, 9, 10], "a second range adds to the selection")
         hold(1)
         moveTo(0)
         release()
-        same(selected(), [2, 9, 10], "a drag started on a selected item deselects")
+        Check.same(selected(), [2, 9, 10], "a drag started on a selected item deselects")
         view.endSelection()
     }
 
@@ -169,15 +155,15 @@ ApplicationWindow {
         var top = grid.contentY
         var gone = function () { return bottomOf(grid, anchor) < grid.contentY - grid.cacheBuffer }
         Wait.until(tools.pump, gone)
-        expect(grid.contentY > top + anchor.height * 2, "holding near the bottom scrolls: " + top + " -> " + grid.contentY)
+        Check.that(grid.contentY > top + anchor.height * 2, "holding near the bottom scrolls: " + top + " -> " + grid.contentY)
         var picked = selected()
-        expect(picked.length > 8 && picked[0] === held && picked[picked.length - 1] === picked.length + held - 1,
+        Check.that(picked.length > 8 && picked[0] === held && picked[picked.length - 1] === picked.length + held - 1,
                "the range follows the scrolling: " + JSON.stringify(picked))
-        expect(gone(), "scrolled past the cache: " + bottomOf(grid, anchor) + " " + grid.contentY + " " + grid.cacheBuffer)
+        Check.that(gone(), "scrolled past the cache: " + bottomOf(grid, anchor) + " " + grid.contentY + " " + grid.cacheBuffer)
         var middle = grid.itemIndexAt(grid.width / 2, grid.contentY + grid.height / 3)
         p = anchor.mapFromItem(grid, grid.width / 2, grid.height / 3)
         tools.mouse(anchor, "move", p.x, p.y)
-        waitFor(function () { return String(selected()) === String(range(held, middle)) },
+        Check.waitFor(tools.pump, function () { return String(selected()) === String(range(held, middle)) },
                 "the held item to follow the finger: " + JSON.stringify(selected()) + " for " + held + "-" + middle)
         release()
         view.endSelection()
@@ -192,26 +178,26 @@ ApplicationWindow {
         view.revealRenamed()
         var c = cell(index)
         var top = c ? c.mapToItem(grid, 0, 0).y : -1
-        expect(c !== null && top >= 0 && top + c.height <= grid.height, "the renamed item is in view: " + top)
+        Check.that(c !== null && top >= 0 && top + c.height <= grid.height, "the renamed item is in view: " + top)
         view.renamed = null
         grid.contentY = grid.originY
     }
 
     function checkList() {
         App.setSetting("view_mode", JSON.stringify("list"))
-        waitFor(function () { return !view.gridMode }, "list view")
+        Check.waitFor(tools.pump, function () { return !view.gridMode }, "list view")
         press(1)
-        waitFor(function () { return cell(1).menuOpen }, "holding a row to open its menu")
+        Check.waitFor(tools.pump, function () { return cell(1).menuOpen }, "holding a row to open its menu")
         release()
-        expect(!view.selecting && selected().length === 0, "outside selection holding a row selects nothing")
-        expect(cell(1).menuOpen, "it opens the row's menu")
+        Check.that(!view.selecting && selected().length === 0, "outside selection holding a row selects nothing")
+        Check.that(cell(1).menuOpen, "it opens the row's menu")
         cell(1).closeMenu()
-        waitFor(function () { return !cell(1).menuOpen }, "the menu to close")
+        Check.waitFor(tools.pump, function () { return !cell(1).menuOpen }, "the menu to close")
         view.startSelection()
         press(1)
-        waitFor(function () { return String(selected()) === "1" }, "while selecting, holding a row to select it")
+        Check.waitFor(tools.pump, function () { return String(selected()) === "1" }, "while selecting, holding a row to select it")
         moveTo(3)
-        same(selected(), [1, 2, 3], "and a drag selects the rows on")
+        Check.same(selected(), [1, 2, 3], "and a drag selects the rows on")
         release()
         view.endSelection()
     }
@@ -220,7 +206,7 @@ ApplicationWindow {
         makeFolder()
         App.setSetting("view_mode", JSON.stringify("grid"))
         pageStack.push(pageComponent, {}, PageStackAction.Immediate)
-        if (waitFor(function () { return view && !view.model.loading && view.model.count === files }, "the folder's files")) {
+        if (Check.waitFor(tools.pump, function () { return view && !view.model.loading && view.model.count === files }, "the folder's files")) {
             checkHoldAndDrag()
             checkEdgeScroll()
             checkReveal()

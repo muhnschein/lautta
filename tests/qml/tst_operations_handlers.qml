@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -33,37 +33,26 @@ ApplicationWindow {
         Dialog { }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
     function checkSummaryWhileDialogCloses() {
         var depth = pageStack.depth
         var dialog = pageStack.push(plainDialog)
-        if (!waitFor(function () { return !pageStack.busy }, "the dialog to open"))
+        if (!Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the dialog to open"))
             return
         dialog.accept()
-        if (!expect(pageStack.busy, "the dialog closes"))
+        if (!Check.that(pageStack.busy, "the dialog closes"))
             return
         Operations.needsSummary(7, JSON.stringify({ "kind": "copy", "files": 1500 }))
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.planId === 7
         }, "the plan summary to open, current page: " + pageStack.currentPage)
-        expect(pageStack.depth === depth + 1, "summary once: depth " + pageStack.depth)
+        Check.that(pageStack.depth === depth + 1, "summary once: depth " + pageStack.depth)
     }
 
     function checkSummaryWhenIdle() {
-        if (!expect(!pageStack.busy, "the stack is idle"))
+        if (!Check.that(!pageStack.busy, "the stack is idle"))
             return
         Operations.needsSummary(8, JSON.stringify({ "kind": "copy", "files": 1500 }))
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.planId === 8
         }, "the plan summary to open on an idle stack")
     }
@@ -71,39 +60,39 @@ ApplicationWindow {
     function checkShareWhileDialogCloses() {
         var depth = pageStack.depth
         var dialog = pageStack.push(plainDialog)
-        if (!waitFor(function () { return !pageStack.busy }, "the dialog to open"))
+        if (!Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the dialog to open"))
             return
         dialog.accept()
-        if (!expect(pageStack.busy, "the dialog closes"))
+        if (!Check.that(pageStack.busy, "the dialog closes"))
             return
         handlers.receiveShare([ "file:///home/user/Downloads/shared.jpg" ])
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.resources !== undefined
         }, "the share target to open, current page: " + pageStack.currentPage)
-        expect(pageStack.depth === depth + 1 && pageStack.currentPage.resources.length === 1,
+        Check.that(pageStack.depth === depth + 1 && pageStack.currentPage.resources.length === 1,
                "share target once: depth " + pageStack.depth)
     }
 
     function checkFailureNamesTheItemNotItsPath() {
         var c = handlers.context("lautta://user-documents/t505/deep/inside/four.txt")
-        expect(c.item === "four.txt", "a failure names the item, not the folders above it: " + c.item)
+        Check.that(c.item === "four.txt", "a failure names the item, not the folders above it: " + c.item)
     }
 
     function checkLockedWhileDialogCloses() {
         var depth = pageStack.depth
         var dialog = pageStack.push(plainDialog)
-        if (!waitFor(function () { return !pageStack.busy }, "the dialog to open"))
+        if (!Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the dialog to open"))
             return
         dialog.accept()
-        if (!expect(pageStack.busy, "the dialog closes"))
+        if (!Check.that(pageStack.busy, "the dialog closes"))
             return
         Operations.locked("lautta://user-documents/missing.zip", "extract", true)
-        if (!waitFor(function () {
+        if (!Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.wrong !== undefined
         }, "the Locked file page to open, current page: " + pageStack.currentPage))
             return
         var locked = pageStack.currentPage
-        expect(pageStack.depth === depth + 1 && locked.wrong, "asked once, saying the last one was wrong")
+        Check.that(pageStack.depth === depth + 1 && locked.wrong, "asked once, saying the last one was wrong")
         var failed = ""
         var record = function (kind) { failed = kind }
         Operations.failed.connect(record)
@@ -123,33 +112,33 @@ ApplicationWindow {
         find(locked)
         fields[0].text = "secret"
         locked.accept()
-        expect(locked.password === "", "accepted: the page forgets the password")
-        waitFor(function () { return failed.length > 0 }, "the open to be tried")
+        Check.that(locked.password === "", "accepted: the page forgets the password")
+        Check.waitFor(tools.pump, function () { return failed.length > 0 }, "the open to be tried")
         Operations.failed.disconnect(record)
-        expect(failed === "NotFound", "tried with the password: " + failed)
-        waitFor(function () { return !pageStack.busy }, "the page to close")
+        Check.that(failed === "NotFound", "tried with the password: " + failed)
+        Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the page to close")
     }
 
     function checkAFullTrashOffersToDeleteForGood() {
         var folder = "lautta://user-documents/"
         var film = folder + "too-big.md"
-        if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), film), "the file"))
+        if (!Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), film), "the file"))
             return
         var gone = ""
         var record = function (uris) { gone = uris }
         Operations.removed.connect(record)
         Operations.trashFull(JSON.stringify([film]))
-        if (!waitFor(function () {
+        if (!Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.trashFull === true
         }, "the question to open, current page: " + pageStack.currentPage))
             return
-        expect(pageStack.currentPage.uris.length === 1 && pageStack.currentPage.uris[0] === film, "it is about the file")
-        expect(gone === "", "nothing is deleted before the answer")
+        Check.that(pageStack.currentPage.uris.length === 1 && pageStack.currentPage.uris[0] === film, "it is about the file")
+        Check.that(gone === "", "nothing is deleted before the answer")
         pageStack.currentPage.accept()
-        waitFor(function () { return gone.length > 0 }, "the file to be deleted for good")
-        expect(gone === JSON.stringify([film]), "only that file: " + gone)
+        Check.waitFor(tools.pump, function () { return gone.length > 0 }, "the file to be deleted for good")
+        Check.that(gone === JSON.stringify([film]), "only that file: " + gone)
         Operations.removed.disconnect(record)
-        waitFor(function () { return !pageStack.busy }, "the question to close")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the question to close")
     }
 
     function noticeOf(item) {
@@ -163,12 +152,12 @@ ApplicationWindow {
 
     function checkAStartedTaskShowsNoNotice() {
         var notice = noticeOf(handlers)
-        if (!expect(notice !== null && notice.text === "", "the handlers hold one notice, still empty"))
+        if (!Check.that(notice !== null && notice.text === "", "the handlers hold one notice, still empty"))
             return
         Operations.started(41)
-        expect(notice.text === "", "a started task shows a notice: " + notice.text)
+        Check.that(notice.text === "", "a started task shows a notice: " + notice.text)
         Operations.failed("NotFound", "", "lautta://user-documents/t152/gone.txt")
-        expect(notice.text !== "", "a failed task shows no notice")
+        Check.that(notice.text !== "", "a failed task shows no notice")
     }
 
     Component.onCompleted: {

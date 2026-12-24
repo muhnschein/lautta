@@ -5,6 +5,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
 import "wait.js" as Wait
+import "find.js" as Find
 
 QtQuick.Window {
     id: window
@@ -43,24 +44,11 @@ QtQuick.Window {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function rows() {
-        var lists = findAll(page, function(x) { return x.forceLayout !== undefined }, [])
+        var lists = Find.all(page, function(x) { return x.forceLayout !== undefined })
         if (lists.length > 0)
             lists[0].forceLayout()
-        var labels = findAll(page, function(x) { return x.textFormat === Text.StyledText && x.font.family === App.monoFont }, [])
+        var labels = Find.all(page, function(x) { return x.textFormat === Text.StyledText && x.font.family === App.monoFont })
         var out = {}
         for (var i = 0; i < labels.length; ++i) {
             var siblings = labels[i].parent.children
@@ -113,7 +101,7 @@ QtQuick.Window {
     }
 
     function scrollTo(index) {
-        var lists = findAll(page, function(x) { return x.positionViewAtIndex !== undefined }, [])
+        var lists = Find.all(page, function(x) { return x.positionViewAtIndex !== undefined })
         lists[0].positionViewAtIndex(index, ListView.Beginning)
     }
 

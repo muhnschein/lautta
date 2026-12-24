@@ -172,7 +172,8 @@ cpp! {{
     static void lauttaCheckMessage(QtMsgType type, const QMessageLogContext &context, const QString &msg)
     {
         const QString where = QString::fromUtf8(context.file ? context.file : "");
-        const bool ours = where.contains(lauttaCheckFile) || msg.contains(lauttaCheckFile);
+        const bool ours = where.contains(lauttaCheckFile) || msg.contains(lauttaCheckFile)
+            || where.endsWith(QLatin1String("/tests/qml/check.js"));
         if (lauttaCheckProblems && type != QtDebugMsg && type != QtInfoMsg && ours)
             *lauttaCheckProblems << (where + QStringLiteral(": ") + msg);
         else

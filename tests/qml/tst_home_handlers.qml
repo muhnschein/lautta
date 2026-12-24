@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components"
 import "../../qml/pages"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: test
@@ -22,23 +22,12 @@ ApplicationWindow {
         Dialog { }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
     function closeDialog() {
         var dialog = pageStack.push(plainDialog)
-        if (!waitFor(function () { return !pageStack.busy }, "the dialog to open"))
+        if (!Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the dialog to open"))
             return false
         dialog.accept()
-        return expect(pageStack.busy, "the dialog closes")
+        return Check.that(pageStack.busy, "the dialog closes")
     }
 
     function checkFolderWhileDialogCloses() {
@@ -46,10 +35,10 @@ ApplicationWindow {
         if (!closeDialog())
             return
         Bridge.mounted(dest)
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.uri === dest
         }, "the drive's folder to open, current page: " + pageStack.currentPage)
-        expect(pageStack.depth === 2, "folder opened once: depth " + pageStack.depth)
+        Check.that(pageStack.depth === 2, "folder opened once: depth " + pageStack.depth)
     }
 
     Component.onCompleted: {

@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -42,28 +43,13 @@ ApplicationWindow {
         waited = 0
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function tile(name) {
-        var views = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(win.page)
         for (var v = 0; v < views.length; ++v)
             views[v].forceLayout()
-        var tiles = findAll(win.page, function(x) { return x.objectName === "trashGridTile" && x.visible }, [])
+        var tiles = Find.all(win.page, function(x) { return x.objectName === "trashGridTile" && x.visible })
         for (var i = 0; i < tiles.length; ++i) {
-            if (findAll(tiles[i], function(x) { return x.captions !== undefined && x.name === name }, []).length === 1)
+            if (Find.all(tiles[i], function(x) { return x.captions !== undefined && x.name === name }).length === 1)
                 return tiles[i]
         }
         return null
@@ -91,10 +77,10 @@ ApplicationWindow {
     }
 
     function deleteNow(menu) {
-        var items = findAll(menu, function(x) {
+        var items = Find.all(menu, function(x) {
             return x.hasOwnProperty("__silica_menuitem")
                    && (x.text === "Delete now" || x.text === "lautta-trash-delete-now")
-        }, [])
+        })
         if (items.length !== 1)
             return win.fail("one Delete now in the tile's menu: " + items.length)
         menu._activatedMenuItem(items[0])
@@ -102,9 +88,9 @@ ApplicationWindow {
     }
 
     function remorse() {
-        var found = findAll(win.contentItem, function(x) {
+        var found = Find.all(win.contentItem, function(x) {
             return x._countdown !== undefined && x.execute !== undefined && x.active === true
-        }, [])
+        })
         return found.length === 1 ? found[0] : null
     }
 
@@ -116,7 +102,7 @@ ApplicationWindow {
             win.waited++
             if (win.waited > 100)
                 return win.fail("step " + win.step + " timed out, page " + (win.page ? win.page.status + " grid " + win.page.gridMode : "none")
-                                + ", tiles " + win.findAll(win.page, function(x) { return x.objectName === "trashGridTile" }, []).length
+                                + ", tiles " + Find.named(win.page, "trashGridTile").length
                                 + ", remorse " + !!win.remorse() + ", removed " + JSON.stringify(win.gone)
                                 + ", row " + !!win.row + " menu open " + (win.row ? win.row.menuOpen : "-")
                                 + ", menu " + (win.menu ? win.menu._expanded : "none"))

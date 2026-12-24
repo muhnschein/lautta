@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Lautta 1.0
 import "../wait.js" as Wait
+import "../check.js" as Check
 
 Item {
     id: root
@@ -26,10 +27,6 @@ Item {
         for (var i = 0; i < rep.count; ++i)
             out.push(rep.itemAt(i).nm)
         return out
-    }
-
-    function same(a, b, what) {
-        check(JSON.stringify(a) === JSON.stringify(b), what + ": " + JSON.stringify(a) + " != " + JSON.stringify(b))
     }
 
     function row(rep, name) {
@@ -107,8 +104,8 @@ Item {
         until(has("created:" + root.docs + "Zeta"), "Zeta made")
         dir.refresh()
         until(shows(["Zeta", "alpha.txt", "Beta.png", "notes.md"]), "new rows listed")
-        same(names(rep), ["Zeta", "alpha.txt", "Beta.png", "notes.md"], "folders first, hidden files off")
-        same(root.events, ["created:" + root.docs + "Zeta"], "created signal for the folder")
+        Check.same(names(rep), ["Zeta", "alpha.txt", "Beta.png", "notes.md"], "folders first, hidden files off")
+        Check.same(root.events, ["created:" + root.docs + "Zeta"], "created signal for the folder")
         check(dir.createFile === undefined, "no empty files: the app makes folders only")
         var z = row(rep, "Zeta")
         check(z.dirRow && z.cat === "folder", "folder row")
@@ -127,15 +124,15 @@ Item {
 
     function testSortFilterHidden() {
         check(dir.setViewPrefs(JSON.stringify({ descending: true, foldersFirst: false })), "setViewPrefs accepted")
-        same(names(rep), ["Zeta", "notes.md", "Beta.png", "alpha.txt"], "descending, folders mixed")
+        Check.same(names(rep), ["Zeta", "notes.md", "Beta.png", "alpha.txt"], "descending, folders mixed")
         check(dir.descending && !dir.foldersFirst, "properties follow")
         check(dir.setViewPrefs(JSON.stringify({ descending: false, foldersFirst: true, showHidden: true })), "second setViewPrefs")
-        same(names(rep), ["Zeta", ".hidden", "alpha.txt", "Beta.png", "notes.md"], "hidden files shown")
+        Check.same(names(rep), ["Zeta", ".hidden", "alpha.txt", "Beta.png", "notes.md"], "hidden files shown")
         check(dir.showHidden, "showHidden property")
         check(!dir.setViewPrefs("nonsense"), "bad JSON refused")
         dir.setViewPrefs(JSON.stringify({ showHidden: false }))
         dir.filterText = "ALPHA"
-        same(names(rep), ["alpha.txt"], "filter ignores case")
+        Check.same(names(rep), ["alpha.txt"], "filter ignores case")
         dir.filterText = ""
         check(dir.count === 4, "files back")
         check(dir.setViewPrefs(JSON.stringify({ sortKey: "type" })) && dir.sortKey === "type", "sort key")
@@ -148,7 +145,7 @@ Item {
         dir.toggle(a)
         check(dir.selectedCount === 1 && row(rep, "alpha.txt").sel, "toggle selects")
         check(dir.selectedFolders === 0, "a file is not a folder: " + dir.selectedFolders)
-        same(dir.selectedUris(), [a], "selectedUris")
+        Check.same(dir.selectedUris(), [a], "selectedUris")
         dir.select(root.docs + "notes.md")
         check(dir.selectedCount === 2, "select adds")
         dir.select("lautta://user-downloads/x")
@@ -169,14 +166,14 @@ Item {
         check(row(rep, "alpha.txt").transfer === "", "transfer state gone")
         check(root.nameReads.n === reads, "a transfer leaves names unread: " + (root.nameReads.n - reads))
         check(dir.indexOf(a) === 1 && dir.indexOf(root.docs + "none") === -1, "indexOf: " + dir.indexOf(a))
-        same([dir.uriAt(0), dir.uriAt(1), dir.uriAt(3)], [root.docs + "Zeta", a, root.docs + "notes.md"], "uriAt")
+        Check.same([dir.uriAt(0), dir.uriAt(1), dir.uriAt(3)], [root.docs + "Zeta", a, root.docs + "notes.md"], "uriAt")
         check(dir.uriAt(-1) === "" && dir.uriAt(dir.count) === "", "uriAt outside the rows")
-        same([dir.kindOf(root.docs + "Zeta"), dir.kindOf(a), dir.kindOf(root.docs + "none"),
+        Check.same([dir.kindOf(root.docs + "Zeta"), dir.kindOf(a), dir.kindOf(root.docs + "none"),
               dir.kindOf("lautta://user-downloads/Zeta"), dir.kindOf("garbage")], ["folder", "file", "", "", ""], "kindOf")
         var png = root.docs + "Beta.png"
         var md = root.docs + "notes.md"
         function shareType(uris) { return dir.shareType(JSON.stringify(uris)) }
-        same([shareType([png]), shareType([png, png]), shareType([a, md]), shareType([a, png]),
+        Check.same([shareType([png]), shareType([png, png]), shareType([a, md]), shareType([a, png]),
               shareType(["lautta://user-downloads/x.png"]), dir.shareType("garbage")],
              ["image/png", "image/png", "text/*", "application/octet-stream", "application/octet-stream",
               "application/octet-stream"], "shareType")
@@ -188,7 +185,7 @@ Item {
         until(function () { return has("renamed:" + a + ">" + root.docs + "gamma.txt")()
                                    && shows(["Zeta", "Beta.png", "gamma.txt", "notes.md"])() }, "alpha.txt renamed")
         check(root.events.indexOf("renamed:" + a + ">" + root.docs + "gamma.txt") >= 0, "renamed signal: " + root.events)
-        same(names(rep), ["Zeta", "Beta.png", "gamma.txt", "notes.md"], "list follows the rename")
+        Check.same(names(rep), ["Zeta", "Beta.png", "gamma.txt", "notes.md"], "list follows the rename")
         dir.rename(root.docs + "gamma.txt", "notes.md")
         dir.rename(root.docs + "gamma.txt", "a/b")
         until(function () { return has("renameFailed:AlreadyExists")() && has("renameFailed:InvalidName")() }, "renames refused")
@@ -214,8 +211,8 @@ Item {
         check(rootPath.count === 1, "root path has one step")
         check(path.fullPath === "Documents › Zeta", "full path: " + path.fullPath)
         check(rootPath.fullPath === "Documents", "root full path")
-        same(path.trail, [root.docs, zeta], "trail: the place's top folder first, the folder itself last")
-        same(rootPath.trail, [root.docs], "trail of a place's top folder: itself")
+        Check.same(path.trail, [root.docs, zeta], "trail: the place's top folder first, the folder itself last")
+        Check.same(rootPath.trail, [root.docs], "trail of a place's top folder: itself")
     }
 
     function testPrefsAreGlobal() {
@@ -242,7 +239,7 @@ Item {
               "settings reach open folders")
         check(open.descending && open.viewMode === "grid", "an open folder follows: " + open.descending + " " + open.viewMode)
         check(dir.descending && dir.viewMode === "grid", "so does the folder on screen")
-        same(names(rep), [before[0]].concat(before.slice(1).reverse()), "its rows are in the new order")
+        Check.same(names(rep), [before[0]].concat(before.slice(1).reverse()), "its rows are in the new order")
         check(row(rep, "Beta.png").thumb === "", "what was set for the folder alone stays")
         otherSettingsChangeNothing()
         App.setSetting("sort_descending", JSON.stringify(false))
@@ -250,7 +247,7 @@ Item {
         App.setSetting("remorse_seconds", JSON.stringify(5))
         until(function () { return !open.descending && open.viewMode === "list" && shows(before)() }, "settings back")
         check(!open.descending && open.viewMode === "list", "and back: " + open.viewMode)
-        same(names(rep), before, "the rows are back in name order")
+        Check.same(names(rep), before, "the rows are back in name order")
         dir.setViewPrefs(JSON.stringify({ thumbnails: true }))
         open.destroy()
     }
@@ -272,7 +269,7 @@ Item {
             + 'model: DirectoryModel { id: m; uri: "' + root.docs + '" } delegate: Item { property string nm: name } }', root)
         until(function () { return !opened.dir.loading && opened.count === want.length }, "first listing")
         check(opened.dir.descending && opened.dir.showHidden, "settings shown")
-        same(names(opened), want, "first listing in the set order, hidden files shown")
+        Check.same(names(opened), want, "first listing in the set order, hidden files shown")
         App.setSetting("sort_descending", JSON.stringify(false))
         App.setSetting("show_hidden", JSON.stringify(false))
         until(function () { return !opened.dir.descending && !opened.dir.showHidden }, "settings back")
@@ -295,7 +292,7 @@ Item {
         var file = want.split("#")[0]
         check(file.indexOf("file://") === 0 && file.slice(-path.length) === path,
               "a local PDF has the system's thumbnail of its file: " + want)
-        same(row(rep, "Doc.pdf").mime, "application/pdf", "with the type the system draws PDFs by")
+        Check.same(row(rep, "Doc.pdf").mime, "application/pdf", "with the type the system draws PDFs by")
         check(row(rep, "Beta.png").thumb.indexOf("file://") === 0, "as local pictures have")
         serverThumbnailsOffLeaveNoLocalPdfWithout(want)
         App.setSetting("thumbnails_remote", JSON.stringify(true))

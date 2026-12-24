@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../../qml/viewers"
 import "../../qml/components/directory/ContextActions.js" as Actions
 import "wait.js" as Wait
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -45,19 +46,6 @@ ApplicationWindow {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function noticeTexts() {
         var out = []
         var parts = viewer.resources || []
@@ -69,7 +57,7 @@ ApplicationWindow {
     }
 
     function overlayButton(name) {
-        var found = findAll(viewer, function(x) { return x.objectName === name }, [])
+        var found = Find.named(viewer, name)
         return found.length > 0 ? found[0] : null
     }
 
@@ -104,7 +92,7 @@ ApplicationWindow {
                     return
                 window.expect(pageStack.depth === 2, "the dialog replaced the More page: " + pageStack.depth + " pages")
                 window.expect(top.oldName === "before.jpg", "renaming the image shown: " + top.oldName)
-                var field = window.findAll(top, function(x) { return x.errorHighlight !== undefined && x.visible }, [])
+                var field = Find.all(top, function(x) { return x.errorHighlight !== undefined && x.visible }, [])
                 if (!window.expect(field.length === 1, "the dialog has its name field"))
                     return
                 field[0].text = "after.jpg"

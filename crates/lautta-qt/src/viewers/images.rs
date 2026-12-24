@@ -95,7 +95,7 @@ impl GalleryListModel {
     fn setHeld(&mut self, held: bool) {
         self.held = held;
         if self.listed.is_some() {
-            run_then(self, async { Ok(()) }, |me, _| me.show_listed());
+            run_then(self, async {}, |me, ()| me.show_listed());
         }
     }
 

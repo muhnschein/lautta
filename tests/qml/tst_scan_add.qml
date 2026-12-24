@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -34,23 +35,8 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function named(root, name) {
-        var found = findAll(root, function(x) { return x.objectName === name }, [])
+        var found = Find.named(root, name)
         return found.length === 1 ? found[0] : null
     }
 
@@ -80,7 +66,7 @@ ApplicationWindow {
             switch (win.step) {
             case 0:
                 win.folderPage = pageStack.currentPage
-                var views = findAll(win.contentItem, function(x) { return x.add !== undefined && x.endScan !== undefined }, [])
+                var views = Find.all(win.contentItem, function(x) { return x.add !== undefined && x.endScan !== undefined })
                 if (views.length === 0 || views[0].model.loading)
                     break
                 win.view = views[0]
@@ -123,7 +109,7 @@ ApplicationWindow {
                     break
                 if (pageStack.depth !== 2)
                     return win.fail("name dialog takes the choice's place: depth " + pageStack.depth)
-                var fields = findAll(win.dialog, function(x) { return x.errorHighlight !== undefined && x.visible }, [])
+                var fields = Find.all(win.dialog, function(x) { return x.errorHighlight !== undefined && x.visible })
                 if (fields.length !== 1)
                     return win.fail("one name field: " + fields.length)
                 fields[0].text = "From add"

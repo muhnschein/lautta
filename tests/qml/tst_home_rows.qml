@@ -4,6 +4,8 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/FileIcons.js" as FileIcons
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -37,26 +39,8 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function rowOf(name) {
-        var views = findAll(home, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(home)
         if (views.length === 0)
             return null
         var list = views[0]
@@ -72,16 +56,16 @@ ApplicationWindow {
     }
 
     function icons(row) {
-        return findAll(row, function(x) { return x.visible && x.objectName === "statusDot" }, [])
+        return Find.all(row, function(x) { return x.visible && x.objectName === "statusDot" })
             .map(function(dot) { return String(dot.color) })
     }
 
     function statusSlot(row) {
-        return findAll(row, function(x) { return x.indicator !== undefined && x.dotSize !== undefined }, [])[0]
+        return Find.all(row, function(x) { return x.indicator !== undefined && x.dotSize !== undefined })[0]
     }
 
     function labelOf(row, text) {
-        var found = findAll(row, function(x) { return x.font !== undefined && x.text === text && x.visible }, [])
+        var found = Find.all(row, function(x) { return x.font !== undefined && x.text === text && x.visible })
         return found.length > 0 ? found[0] : null
     }
 
@@ -90,7 +74,7 @@ ApplicationWindow {
     }
 
     function placeLine(row) {
-        var found = findAll(row, function(x) { return x.iconShown !== undefined }, [])
+        var found = Find.all(row, function(x) { return x.iconShown !== undefined })
         return found.length > 0 ? found[0] : null
     }
 
@@ -99,13 +83,13 @@ ApplicationWindow {
     }
 
     function texts(row) {
-        return findAll(row, function(x) { return x.visible && x.font !== undefined && typeof x.text === "string" && x.text.length > 0 }, [])
+        return Find.all(row, function(x) { return x.visible && x.font !== undefined && typeof x.text === "string" && x.text.length > 0 })
             .map(function(label) { return label.text })
     }
 
     function checkNoCount() {
-        var numbers = findAll(rowOf("Documents"), function(x) { return x.font !== undefined && /^[0-9]+$/.test(String(x.text)) }, [])
-        expect(numbers.length === 0, "a folder row shows its count: " + (numbers.length > 0 ? numbers[0].text : ""))
+        var numbers = Find.all(rowOf("Documents"), function(x) { return x.font !== undefined && /^[0-9]+$/.test(String(x.text)) })
+        Check.that(numbers.length === 0, "a folder row shows its count: " + (numbers.length > 0 ? numbers[0].text : ""))
     }
 
     function checkHeights() {
@@ -114,18 +98,18 @@ ApplicationWindow {
         var servers = [["NAS", String(Theme.highlightColor)], ["Office", String(statusSlot(rowOf("Office")).warningColor)], ["Old", ""]]
         for (var i = 0; i < servers.length; ++i) {
             var row = rowOf(servers[i][0])
-            expect(row.height === folder.height,
+            Check.that(row.height === folder.height,
                    servers[i][0] + " is " + row.height + " tall, a folder " + folder.height)
-            expect(texts(row).join("|") === servers[i][0], servers[i][0] + " shows " + texts(row).join("|") + ", only its name")
+            Check.that(texts(row).join("|") === servers[i][0], servers[i][0] + " shows " + texts(row).join("|") + ", only its name")
             var shown = icons(row)
-            expect(shown.join(",") === servers[i][1], servers[i][0] + " shows icons [" + shown.join(",") + "], not [" + servers[i][1] + "]")
+            Check.that(shown.join(",") === servers[i][1], servers[i][0] + " shows icons [" + shown.join(",") + "], not [" + servers[i][1] + "]")
             if (servers[i][1] === "")
                 continue
             var slot = statusSlot(row)
-            expect(rightEdge(slot, row) === edge,
+            Check.that(rightEdge(slot, row) === edge,
                    servers[i][0] + "'s status ends at " + rightEdge(slot, row) + ", the margin is at " + edge)
             var name = labelOf(row, servers[i][0])
-            expect(name && rightEdge(name, row) <= slot.mapToItem(row, 0, 0).x,
+            Check.that(name && rightEdge(name, row) <= slot.mapToItem(row, 0, 0).x,
                    servers[i][0] + "'s name ends before its status")
         }
     }
@@ -134,47 +118,47 @@ ApplicationWindow {
         var mounted = rowOf("SD card")
         var stick = rowOf("STICK")
         var card = rowOf("CARD")
-        expect(stick.height === mounted.height,
+        Check.that(stick.height === mounted.height,
                "STICK is " + stick.height + " tall, a mounted volume " + mounted.height)
         var size = placeLine(stick)
-        expect(size && size.visible && size.text === Format.formatFileSize(8000000000),
+        Check.that(size && size.visible && size.text === Format.formatFileSize(8000000000),
                "STICK's line is " + (size ? size.text : "missing"))
-        expect(texts(stick).join("|") === "STICK|" + Format.formatFileSize(8000000000),
+        Check.that(texts(stick).join("|") === "STICK|" + Format.formatFileSize(8000000000),
                "STICK shows " + texts(stick).join("|") + ", only its name and size")
-        expect(icons(stick).join(",") === String(Theme.primaryColor), "STICK shows [" + icons(stick).join(",") + "], a dot of the primary colour")
+        Check.that(icons(stick).join(",") === String(Theme.primaryColor), "STICK shows [" + icons(stick).join(",") + "], a dot of the primary colour")
         var slot = statusSlot(stick)
-        expect(slot && rightEdge(slot, stick) === statusEdge(stick),
+        Check.that(slot && rightEdge(slot, stick) === statusEdge(stick),
                "STICK's status ends at " + (slot ? rightEdge(slot, stick) : "nowhere") + ", the margin is at " + statusEdge(stick))
         var name = labelOf(stick, "STICK")
-        expect(name && slot && rightEdge(name, stick) <= slot.mapToItem(stick, 0, 0).x, "STICK's name ends before its status")
-        expect(icons(mounted).join(",") === String(Theme.highlightColor), "a mounted drive shows [" + icons(mounted).join(",") + "], the dot of the highlight colour")
-        expect(texts(mounted).length === 2, "a mounted volume shows " + texts(mounted).join("|") + ", only its name and line")
-        expect(icons(card).length === 0, "a volume the bridge does not mount shows [" + icons(card).join(",") + "]")
+        Check.that(name && slot && rightEdge(name, stick) <= slot.mapToItem(stick, 0, 0).x, "STICK's name ends before its status")
+        Check.that(icons(mounted).join(",") === String(Theme.highlightColor), "a mounted drive shows [" + icons(mounted).join(",") + "], the dot of the highlight colour")
+        Check.that(texts(mounted).length === 2, "a mounted volume shows " + texts(mounted).join("|") + ", only its name and line")
+        Check.that(icons(card).length === 0, "a volume the bridge does not mount shows [" + icons(card).join(",") + "]")
     }
 
     function checkGlyphs() {
         var image = function (row) {
-            return findAll(row, function(x) { return x.themed !== undefined && x.visible }, [])[0]
+            return Find.all(row, function(x) { return x.themed !== undefined && x.visible })[0]
         }
         var folder = image(rowOf("Documents"))
         var want = FileIcons.source(FileIcons.sized("file-folder", Theme.iconSizeMedium), Theme.pixelRatio)
-        expect(folder && String(folder.source) === want && folder.status === Image.Ready,
+        Check.that(folder && String(folder.source) === want && folder.status === Image.Ready,
                "a folder row draws the app's folder glyph: " + (folder ? folder.source : "none"))
         var star = image(rowOf("Thesis"))
-        expect(star && String(star.source) === "image://theme/icon-m-favorite", "a favourite's star is the theme's")
+        Check.that(star && String(star.source) === "image://theme/icon-m-favorite", "a favourite's star is the theme's")
         var server = image(rowOf("NAS"))
-        expect(server && String(server.source) === FileIcons.source("server", Theme.pixelRatio)
+        Check.that(server && String(server.source) === FileIcons.source("server", Theme.pixelRatio)
                && server.status === Image.Ready, "a server row draws the app's server glyph: " + (server ? server.source : "none"))
     }
 
     function checkPlaces() {
         var remote = placeLine(rowOf("Photos"))
         var local = placeLine(rowOf("Thesis"))
-        expect(remote && remote.text === "NAS › /srv/photos" && remote.iconShown,
+        Check.that(remote && remote.text === "NAS › /srv/photos" && remote.iconShown,
                "a favourite on a server has the server icon before its place")
-        var icons = findAll(remote, function(x) { return x.objectName === "remoteIcon" }, [])
-        expect(icons.length === 1 && /\/icons\/server\.svg\?stroke=/.test(String(icons[0].source)), "the icon is the server icon")
-        expect(local && local.text === "Documents › Uni" && !local.iconShown, "a local favourite's place has no icon")
+        var icons = Find.named(remote, "remoteIcon")
+        Check.that(icons.length === 1 && /\/icons\/server\.svg\?stroke=/.test(String(icons[0].source)), "the icon is the server icon")
+        Check.that(local && local.text === "Documents › Uni" && !local.iconShown, "a local favourite's place has no icon")
     }
 
     Timer {
@@ -191,7 +175,7 @@ ApplicationWindow {
             win.checkVolumes()
             win.checkPlaces()
             win.checkGlyphs()
-            win.expect(!pageStack.nextPage(win.home) && !win.home._forwardDestination,
+            Check.that(!pageStack.nextPage(win.home) && !win.home._forwardDestination,
                        "Home has a page attached: " + pageStack.nextPage(win.home))
             win.reachedEnd = true
             win.scenarioRunning = false

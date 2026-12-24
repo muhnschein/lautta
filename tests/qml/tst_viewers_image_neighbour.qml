@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
 import "wait.js" as Wait
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -37,21 +38,8 @@ ApplicationWindow {
         return ok
     }
 
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        if (item.contentItem && item.contentItem !== item)
-            findAll(item.contentItem, pred, out)
-        return out
-    }
-
     function first(pred) {
-        var found = findAll(viewer, pred, [])
+        var found = Find.all(viewer, pred)
         return found.length > 0 ? found[0] : null
     }
 

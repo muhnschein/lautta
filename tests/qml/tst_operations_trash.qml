@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -37,21 +38,6 @@ ApplicationWindow {
         App.setSetting("recently_deleted", JSON.stringify(true))
         console.error("FAILED: " + what)
         scenarioRunning = false
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
     }
 
     function either(text, english, id) {
@@ -93,21 +79,21 @@ ApplicationWindow {
                 win.next()
                 break
             case 2:
-                var views = findAll(win.page, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+                var views = Find.lists(win.page)
                 if (views.length !== 1 || !views[0].model.loaded || views[0].model.busy)
                     break
                 views[0].forceLayout()
-                var header = findAll(win.page, function(x) { return x.title !== undefined && x.description !== undefined && x._titleItem !== undefined }, [])
+                var header = Find.all(win.page, function(x) { return x.title !== undefined && x.description !== undefined && x._titleItem !== undefined })
                 if (header.length !== 1 || !either(header[0].title, "Trash", "lautta-trash-title"))
                     return win.fail("titled Trash: " + (header.length ? header[0].title : "no header"))
-                var note = findAll(win.page, function(x) {
+                var note = Find.all(win.page, function(x) {
                     return x.wrapMode !== undefined && x.visible && either(x.text,
                         "Only files deleted from this device's folders are kept here for 30 days. Deletes on volumes and servers are permanent.",
                         "lautta-trash-note-kept")
-                }, [])
+                })
                 if (note.length !== 1)
                     return win.fail("the note says volumes and servers")
-                var names = findAll(win.page, function(x) { return x.text === "trash-page.md" && x.truncationMode !== undefined }, [])
+                var names = Find.all(win.page, function(x) { return x.text === "trash-page.md" && x.truncationMode !== undefined })
                 if (names.length !== 1)
                     break
                 var list = views[0]
@@ -128,9 +114,9 @@ ApplicationWindow {
             case 3:
                 if (!win.menu._expanded)
                     break
-                var items = findAll(win.menu, function(x) {
+                var items = Find.all(win.menu, function(x) {
                     return x.hasOwnProperty("__silica_menuitem") && either(x.text, "Restore", "lautta-trash-restore")
-                }, [])
+                })
                 if (items.length !== 1)
                     return win.fail("one Restore")
                 win.menu._activatedMenuItem(items[0])

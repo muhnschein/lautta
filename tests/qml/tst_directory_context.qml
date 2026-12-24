@@ -5,6 +5,7 @@ import Lautta 1.0
 import "../../qml/pages"
 import "../../qml/components/directory/ContextActions.js" as Actions
 import "../../qml/components/FileIcons.js" as FileIcons
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -36,37 +37,22 @@ ApplicationWindow {
         scenarioRunning = false
     }
 
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function layOut(root) {
-        var views = findAll(root, function(x) { return x.forceLayout !== undefined && x.cacheBuffer !== undefined }, [])
+        var views = Find.lists(root)
         for (var i = 0; i < views.length; ++i)
             views[i].forceLayout()
     }
 
     function fileRow() {
         layOut(win.contentItem)
-        var rows = findAll(win.contentItem, function(x) {
+        var rows = Find.all(win.contentItem, function(x) {
             return x.openMenu !== undefined && x.info !== undefined && x.info.uri === win.file
-        }, [])
+        })
         return rows.length > 0 ? rows[0] : null
     }
 
     function menuRows() {
-        return findAll(win.menu, function(x) { return x.hasOwnProperty("__silica_menuitem") && x.visible }, [])
+        return Find.all(win.menu, function(x) { return x.hasOwnProperty("__silica_menuitem") && x.visible })
     }
 
     function texts(items) {
@@ -100,20 +86,20 @@ ApplicationWindow {
     }
 
     function pageRows(page) {
-        var icons = findAll(page, function(x) {
+        var icons = Find.all(page, function(x) {
             return x.sourceSize !== undefined && x.highlightColor !== undefined && x.visible
-        }, [])
+        })
         var out = []
         for (var i = 0; i < icons.length; ++i) {
             var row = icons[i].parent.parent
-            var labels = findAll(row, function(x) { return x.truncationMode !== undefined && x.text !== undefined }, [])
+            var labels = Find.all(row, function(x) { return x.truncationMode !== undefined && x.text !== undefined })
             out.push({ "row": row, "icon": String(icons[i].source), "text": labels.length > 0 ? labels[0].text : "" })
         }
         return out
     }
 
     function expectPage(page) {
-        var header = findAll(page, function(x) { return x.title !== undefined && x.description !== undefined }, [])
+        var header = Find.all(page, function(x) { return x.title !== undefined && x.description !== undefined })
         if (header.length !== 1 || header[0].title !== "report.md")
             return fail("the header names the file: " + (header.length ? header[0].title : "no header"))
         var rows = pageRows(page)

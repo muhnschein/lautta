@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::json::{from_json, json_value_to_qvariant, to_json};
-use crate::runtime::{blocking_then, core, handle, spawn_then};
+use crate::runtime::{core, handle, run_then_shared, work_then};
 use cpp::cpp;
 use lautta_core::app_directory::file_url;
 use lautta_core::clipboard::{Clipboard, ClipboardMode};
@@ -15,7 +15,7 @@ use lautta_core::trash::now_secs;
 use lautta_core::volumes::VolumeWords;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
-use qmetaobject::{QPointer, QSingletonInit};
+use qmetaobject::QSingletonInit;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use tokio::sync::oneshot;
@@ -163,12 +163,10 @@ impl App {
     fn clearAppData(&mut self) {
         let Some(core) = core() else { return };
         self.set_clearing_app_data(true);
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || core.clear_app_data(),
-            move |res| {
-                let Some(app) = me.as_pinned() else { return };
-                let mut app = app.borrow_mut();
+            move |app, res| {
                 app.set_clearing_app_data(false);
                 match res {
                     Ok(()) => {
@@ -450,9 +448,9 @@ impl App {
         self.next_external.set(id);
         let (cancel, cancelled) = oneshot::channel::<()>();
         self.external.borrow_mut().insert(id, cancel);
-        let me = QPointer::from(self);
         let key = uri.clone();
-        spawn_then(
+        run_then_shared(
+            self,
             async move {
                 if let Some(path) = core.locations.to_local_path(&u) {
                     return Ok(path);
@@ -467,9 +465,7 @@ impl App {
                     .await?;
                 Ok::<_, lautta_core::Error>(copy.local_path)
             },
-            move |res| {
-                let Some(app) = me.as_pinned() else { return };
-                let app = app.borrow();
+            move |app, res| {
                 if app.external.borrow_mut().remove(&id).is_none() {
                     return;
                 }

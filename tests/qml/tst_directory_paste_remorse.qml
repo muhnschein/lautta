@@ -3,7 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -29,31 +30,6 @@ ApplicationWindow {
         }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        return expect(Wait.until(tools.pump, done), "timed out waiting for " + (typeof what === "function" ? what() : what))
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function names(model) {
         var out = []
         for (var i = 0; i < model.count; ++i)
@@ -64,7 +40,7 @@ ApplicationWindow {
     function listed(model, name, present) {
         var looks = 0
         model.refresh()
-        return waitFor(function () {
+        return Check.waitFor(tools.pump, function () {
             if (++looks % 40 === 0)
                 model.refresh()
             return !model.loading && (model.nameKind(name) === "file") === present
@@ -78,70 +54,70 @@ ApplicationWindow {
     }
 
     function popup() {
-        var found = findAll(window.contentItem, function (x) {
+        var found = Find.all(window.contentItem, function (x) {
             return x.active !== undefined && x._countdown !== undefined && x.execute !== undefined
-        }, [])
+        })
         return found.length === 1 ? found[0] : null
     }
 
     function expectRemorse(ids, what) {
         var remorse = popup()
-        if (!expect(remorse && remorse.active, what + ": the remorse shows"))
+        if (!Check.that(remorse && remorse.active, what + ": the remorse shows"))
             return null
-        expect(isOneOf(remorse.text, ids), what + ": the remorse says " + JSON.stringify(ids) + ", not " + remorse.text)
+        Check.that(isOneOf(remorse.text, ids), what + ": the remorse says " + JSON.stringify(ids) + ", not " + remorse.text)
         return remorse
     }
 
     function pulleyPaste() {
-        var menus = findAll(window.contentItem, function (x) {
+        var menus = Find.all(window.contentItem, function (x) {
             return x._isPullDownMenu === true && x.flickable && x.flickable.visible
-        }, [])
-        if (!expect(menus.length === 1, "one folder pulley: " + menus.length))
+        })
+        if (!Check.that(menus.length === 1, "one folder pulley: " + menus.length))
             return
         menus[0].active = true
-        var entries = findAll(menus[0]._contentColumn, function (x) {
+        var entries = Find.all(menus[0]._contentColumn, function (x) {
             return x.hasOwnProperty("__silica_menuitem") && x.visible
                    && (x.text.indexOf("lautta-dir-menu-paste") === 0 || x.text.indexOf("Paste") === 0)
-        }, [])
-        if (expect(entries.length === 1, "the pulley has one Paste entry: " + entries.length))
+        })
+        if (Check.that(entries.length === 1, "the pulley has one Paste entry: " + entries.length))
             entries[0].clicked()
         menus[0].active = false
     }
 
     function panelPaste() {
-        var panels = findAll(window.contentItem, function (x) { return x.fromText !== undefined && x.open !== undefined }, [])
-        if (!expect(panels.length === 1, "one paste bar: " + panels.length))
+        var panels = Find.all(window.contentItem, function (x) { return x.fromText !== undefined && x.open !== undefined })
+        if (!Check.that(panels.length === 1, "one paste bar: " + panels.length))
             return
-        waitFor(function () { return panels[0].open && panels[0].visibleSize > 0 }, "the paste bar open")
-        var buttons = findAll(panels[0], function (x) {
+        Check.waitFor(tools.pump, function () { return panels[0].open && panels[0].visibleSize > 0 }, "the paste bar open")
+        var buttons = Find.all(panels[0], function (x) {
             return x.accent !== undefined && x.description !== undefined
                    && (x.description === "lautta-dir-clip-paste" || x.description === "Paste here")
-        }, [])
-        if (expect(buttons.length === 1, "one Paste here on the paste bar: " + buttons.length))
+        })
+        if (Check.that(buttons.length === 1, "one Paste here on the paste bar: " + buttons.length))
             buttons[0].clicked(null)
     }
 
     function cut(names) {
-        expect(App.cut(JSON.stringify(names.map(function (n) { return window.from + n }))), "cut " + names)
+        Check.that(App.cut(JSON.stringify(names.map(function (n) { return window.from + n }))), "cut " + names)
     }
 
     function setUp() {
         documents.createFolder("PasteRemorse")
-        waitFor(function () { return documents.nameKind("PasteRemorse") === "folder" }, "the folder")
+        Check.waitFor(tools.pump, function () { return documents.nameKind("PasteRemorse") === "folder" }, "the folder")
         top.uri = base
         top.createFolder("from")
-        waitFor(function () { return top.nameKind("from") === "folder" }, "the source folder")
+        Check.waitFor(tools.pump, function () { return top.nameKind("from") === "folder" }, "the source folder")
         top.createFolder("to")
-        waitFor(function () { return top.nameKind("to") === "folder" }, "the target folder")
+        Check.waitFor(tools.pump, function () { return top.nameKind("to") === "folder" }, "the target folder")
         var names = ["a.md", "b.md", "c.md", "d.md", "e.md"]
         for (var i = 0; i < names.length; ++i)
-            expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), from + names[i]), "fixture " + names[i])
+            Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), from + names[i]), "fixture " + names[i])
         source.uri = from
         target.uri = to
-        waitFor(function () { return !source.loading && source.count === 5 && !target.loading }, "the folders")
+        Check.waitFor(tools.pump, function () { return !source.loading && source.count === 5 && !target.loading }, "the folders")
         pageStack.push(pageComponent, {}, PageStackAction.Immediate)
-        waitFor(function () {
-            var views = findAll(window.contentItem, function (x) { return x.paste !== undefined && x.runAction !== undefined }, [])
+        Check.waitFor(tools.pump, function () {
+            var views = Find.all(window.contentItem, function (x) { return x.paste !== undefined && x.runAction !== undefined })
             return views.length === 1 && !views[0].model.loading && views[0].model.writable
         }, "the target folder open")
     }
@@ -153,7 +129,7 @@ ApplicationWindow {
         var remorse = expectRemorse(["lautta-dir-moving", "Moving “a.md”"], "pulley")
         if (remorse)
             remorse.cancel()
-        expect(App.clipboardCut && App.clipboardCount === 1, "a cancelled move leaves the item cut: "
+        Check.that(App.clipboardCut && App.clipboardCount === 1, "a cancelled move leaves the item cut: "
                + App.clipboardCount)
     }
 
@@ -166,19 +142,19 @@ ApplicationWindow {
         listed(target, "b.md", true)
         listed(source, "c.md", false)
         listed(source, "b.md", false)
-        expect(source.nameKind("a.md") === "file", "the cancelled move left a.md in place")
-        expect(target.nameKind("a.md") === "", "and did not put it in the target")
-        expect(App.clipboardCount === 0, "a move that ran takes its items off the clipboard: " + App.clipboardCount)
+        Check.that(source.nameKind("a.md") === "file", "the cancelled move left a.md in place")
+        Check.that(target.nameKind("a.md") === "", "and did not put it in the target")
+        Check.that(App.clipboardCount === 0, "a move that ran takes its items off the clipboard: " + App.clipboardCount)
     }
 
     function checkCopy() {
-        expect(App.copy(JSON.stringify([from + "a.md"])), "copy a.md")
+        Check.that(App.copy(JSON.stringify([from + "a.md"])), "copy a.md")
         pulleyPaste()
         var remorse = popup()
-        expect(!remorse || !remorse.active, "a copy has no remorse")
+        Check.that(!remorse || !remorse.active, "a copy has no remorse")
         listed(target, "a.md", true)
-        expect(source.nameKind("a.md") === "file", "a copy leaves the original")
-        expect(App.clipboardCount === 1 && !App.clipboardCut, "and stays on the clipboard")
+        Check.that(source.nameKind("a.md") === "file", "a copy leaves the original")
+        Check.that(App.clipboardCount === 1 && !App.clipboardCut, "and stays on the clipboard")
         App.clearClipboard()
     }
 
@@ -194,9 +170,9 @@ ApplicationWindow {
         if (remorse)
             remorse.cancel()
         listed(source, "d.md", false)
-        expect(source.nameKind("e.md") === "file", "the move that waited was cancelled")
-        expect(target.nameKind("e.md") === "", "and did not happen")
-        expect(App.clipboardCut && App.clipboardCount === 1, "its item is still cut")
+        Check.that(source.nameKind("e.md") === "file", "the move that waited was cancelled")
+        Check.that(target.nameKind("e.md") === "", "and did not happen")
+        Check.that(App.clipboardCut && App.clipboardCount === 1, "its item is still cut")
         App.clearClipboard()
     }
 

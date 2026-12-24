@@ -2,7 +2,7 @@
 
 use super::{cell_data, error_parts, role_names, store_changed, Cell};
 use crate::json::to_json;
-use crate::runtime::{blocking_then, core};
+use crate::runtime::{blocking_then, core, work_then};
 use lautta_core::app::Core;
 use lautta_core::org::favourites::ICONS;
 use lautta_core::Uri;
@@ -97,14 +97,10 @@ impl FavouritesModel {
         let Some(core) = core() else { return };
         self.generation += 1;
         let generation = self.generation;
-        let me = QPointer::from(&*self);
-        blocking_then(
+        work_then(
+            self,
             move || load(&core),
-            move |res| {
-                if let Some(model) = me.as_pinned() {
-                    model.borrow_mut().apply_load(generation, res);
-                }
-            },
+            move |model, res| model.apply_load(generation, res),
         );
     }
 

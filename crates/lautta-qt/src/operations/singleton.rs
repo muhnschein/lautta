@@ -2,7 +2,7 @@
 
 use super::{error_parts, parse_uri, parse_uris};
 use crate::json::{from_json, to_json};
-use crate::runtime::{core, spawn_then};
+use crate::runtime::{core, run_then_shared, spawn_then};
 use lautta_core::app::{Core, Started};
 use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::{parse_choice, ConflictEntry, DeleteSummary, PendingPlans, StartOptions};
@@ -177,14 +177,10 @@ impl Operations {
         else {
             return self.emit_failed(&bad_arguments());
         };
-        let me = QPointer::from(self);
-        spawn_then(
+        run_then_shared(
+            self,
             async move { launch(&core, core.copy_or_move(kind, sources, dest).await).await },
-            move |res| {
-                if let Some(p) = me.as_pinned() {
-                    p.borrow().arrived(res);
-                }
-            },
+            move |p, res| p.arrived(res),
         );
     }
 
@@ -214,8 +210,8 @@ impl Operations {
             return self.emit_failed(&plan_gone());
         };
         let pending = self.pending.clone();
-        let me = QPointer::from(self);
-        spawn_then(
+        run_then_shared(
+            self,
             async move {
                 let plan = pending.take_when_returned(id).await.ok_or_else(plan_gone)?;
                 let started = match options {
@@ -227,11 +223,7 @@ impl Operations {
                 };
                 started.map(Launched::Transfer)
             },
-            move |res| {
-                if let Some(p) = me.as_pinned() {
-                    p.borrow().arrived(res);
-                }
-            },
+            move |p, res| p.arrived(res),
         );
     }
 
@@ -261,8 +253,8 @@ impl Operations {
         let Some(mut plan) = self.pending.lend(id) else {
             return self.emit_failed(&plan_gone());
         };
-        let me = QPointer::from(self);
-        spawn_then(
+        run_then_shared(
+            self,
             async move {
                 let res = core
                     .resolve_plan_conflict(&mut plan, index, choice, apply_to_all)
@@ -270,9 +262,7 @@ impl Operations {
                 let remaining = core.unresolved_conflicts(&plan).len();
                 (plan, res, remaining)
             },
-            move |(plan, res, remaining)| {
-                let Some(p) = me.as_pinned() else { return };
-                let this = p.borrow();
+            move |this, (plan, res, remaining)| {
                 this.pending.put_back(id, plan);
                 match res {
                     Ok(_) => this.conflictResolved(plan_id, i32::try_from(remaining).unwrap_or(i32::MAX)),
@@ -294,8 +284,8 @@ impl Operations {
         let (Some(core), Some(items)) = (core(), parse_uris(uris_json)) else {
             return self.emit_failed(&bad_arguments());
         };
-        let me = QPointer::from(self);
-        spawn_then(
+        run_then_shared(
+            self,
             async move {
                 if for_good {
                     core.delete_for_good(&items).await
@@ -303,13 +293,9 @@ impl Operations {
                     core.delete(&items).await
                 }
             },
-            move |res| {
-                let Some(p) = me.as_pinned() else { return };
-                let this = p.borrow();
-                match res {
-                    Ok(deleted) => this.emit_deleted(&deleted),
-                    Err(e) => this.emit_failed(&e),
-                }
+            move |this, res| match res {
+                Ok(deleted) => this.emit_deleted(&deleted),
+                Err(e) => this.emit_failed(&e),
             },
         );
     }
@@ -359,17 +345,13 @@ impl Operations {
         };
         let password = password_of(&password);
         let name = name.to_string();
-        let me = QPointer::from(self);
-        spawn_then(
+        run_then_shared(
+            self,
             async move {
                 let started = core.compress(&sources, &dest, &name, kind, password).await;
                 started.map(Launched::Transfer)
             },
-            move |res| {
-                if let Some(p) = me.as_pinned() {
-                    p.borrow().arrived(res);
-                }
-            },
+            move |p, res| p.arrived(res),
         );
     }
 
@@ -382,16 +364,12 @@ impl Operations {
             return self.emit_failed(&bad_arguments());
         };
         let password = password_of(&password);
-        let me = QPointer::from(self);
-        spawn_then(
+        run_then_shared(
+            self,
             async move { launch(&core, core.extract(&archive, password).await).await },
-            move |res| {
-                let Some(p) = me.as_pinned() else { return };
-                let this = p.borrow();
-                match res.as_ref().err().and_then(asks_password) {
-                    Some(wrong) => this.locked(archive_uri, QString::from("extract"), wrong),
-                    None => this.arrived(res),
-                }
+            move |this, res| match res.as_ref().err().and_then(asks_password) {
+                Some(wrong) => this.locked(archive_uri, QString::from("extract"), wrong),
+                None => this.arrived(res),
             },
         );
     }
@@ -407,12 +385,10 @@ impl Operations {
             state.next_open += 1;
             state.next_open
         };
-        let me = QPointer::from(self);
-        let task = spawn_then(
+        let task = run_then_shared(
+            self,
             async move { core.open_archive(&archive, password).await },
-            move |res| {
-                let Some(p) = me.as_pinned() else { return };
-                let this = p.borrow();
+            move |this, res| {
                 if this.state.borrow_mut().opening.remove(&id).is_none() {
                     return;
                 }

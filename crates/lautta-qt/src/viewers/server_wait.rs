@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{parse_uri, qstr};
-use crate::runtime::{core, handle, queued_callback};
+use crate::runtime::{core, follow, handle};
 use lautta_core::error::ErrorKind;
 use qmetaobject::prelude::*;
-use qmetaobject::{qml_register_type, QPointer};
+use qmetaobject::qml_register_type;
 use tokio::task::AbortHandle;
 
 pub fn register() {
@@ -47,12 +47,7 @@ impl ServerWait {
 
     fn follow(&mut self) {
         let Some(core) = core() else { return };
-        let me = QPointer::from(&*self);
-        let notify = queued_callback(move |()| {
-            if let Some(wait) = me.as_pinned() {
-                wait.borrow_mut().look();
-            }
-        });
+        let notify = follow(self, move |wait, ()| wait.look());
         let mut waits = core.watch_out_of_reach();
         let task = handle().spawn(async move {
             while waits.changed().await.is_ok() {

@@ -9,7 +9,6 @@ use lautta_core::scan::session::ScanSession;
 use lautta_core::scan::{Colour, Quad};
 use lautta_core::{Error, ErrorKind};
 use qmetaobject::prelude::*;
-use qmetaobject::QPointer;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use tokio::sync::mpsc::UnboundedSender;
@@ -116,12 +115,7 @@ impl ScanModel {
             };
             let dir = session.dir().to_path_buf();
             let (jobs, queue) = tokio::sync::mpsc::unbounded_channel();
-            let me = QPointer::from(&*self);
-            let deliver = crate::runtime::queued_callback(move |msg: Msg| {
-                if let Some(p) = me.as_pinned() {
-                    p.borrow_mut().arrived(msg);
-                }
-            });
+            let deliver = crate::runtime::follow(self, move |p, msg: Msg| p.arrived(msg));
             handle().spawn(worker::run(core, session, queue, deliver));
             self.running = Some(Running { jobs, dir, shots: 0 });
         }

@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
 import "wait.js" as Wait
+import "find.js" as Find
 
 ApplicationWindow {
     id: win
@@ -23,21 +24,6 @@ ApplicationWindow {
 
         signal modelAboutToBeReset()
         signal countChanged()
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
     }
 
     function check(cond, what) {
@@ -72,7 +58,7 @@ ApplicationWindow {
         var model = page.view.model
         var index = model.indexOf(target)
         check(index > 0 && onScreen(page.view, index), "the file is on screen")
-        var place = findAll(page, function (x) { return x.keepTop !== undefined && x.listModel !== undefined }, [])
+        var place = Find.all(page, function (x) { return x.keepTop !== undefined && x.listModel !== undefined })
         if (!check(place.length === 1, "one keeper of the list's place: " + place.length))
             return
         place[0].listModel = answering

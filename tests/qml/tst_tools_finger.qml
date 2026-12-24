@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "check.js" as Check
 
 ApplicationWindow {
     id: win
@@ -19,12 +20,6 @@ ApplicationWindow {
         boundsBehavior: Flickable.StopAtBounds
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
     function drag(direction, moves) {
         var step = 10 * direction
         var from = direction > 0 ? 280 : 20
@@ -40,8 +35,8 @@ ApplicationWindow {
         }
         tools.mouse(flick, "release", 100, from - step * moves)
         flick.cancelFlick()
-        expect(Math.abs(last - start) > 10 * (moves - 6), (direction > 0 ? "up" : "down") + ": the drag scrolls: " + (last - start))
-        expect(lag.length === 0, (direction > 0 ? "up" : "down") + ": every move scrolls by its length: " + lag.join(", "))
+        Check.that(Math.abs(last - start) > 10 * (moves - 6), (direction > 0 ? "up" : "down") + ": the drag scrolls: " + (last - start))
+        Check.that(lag.length === 0, (direction > 0 ? "up" : "down") + ": every move scrolls by its length: " + lag.join(", "))
     }
 
     Component.onCompleted: {

@@ -3,8 +3,7 @@
 use super::images::{finished, spawn_cancellable, Reply};
 use super::{parse_uri, qstr, run_then};
 use crate::json::to_json;
-use crate::runtime::queued_callback;
-use crate::runtime::{core, handle};
+use crate::runtime::{core, follow, handle};
 use lautta_core::app::Core;
 use lautta_core::app_pdf::{
     parse_page_id, pdf_error_name, Link, LinkTarget, OpenedPdf, OutlineItem, PageHits, PageSize, PdfError,
@@ -12,7 +11,7 @@ use lautta_core::app_pdf::{
 };
 use lautta_core::pdf_pages::{sheet_ratio, MAX_PAGE_THUMB_WIDTH};
 use qmetaobject::prelude::*;
-use qmetaobject::{qml_register_type, QPointer};
+use qmetaobject::qml_register_type;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::task::AbortHandle;
@@ -161,22 +160,15 @@ impl PdfDocument {
         let gen = self.generation;
         run_then(
             self,
-            async move { Ok(core.pdf_links(&uri, page).await) },
+            async move { core.pdf_links(&uri, page).await },
             move |me, res| {
                 if me.generation != gen {
                     return;
                 }
-                let links = match res {
-                    Ok(Ok(links)) => links,
-                    Ok(Err(f)) => {
-                        log::debug!("links of page {page} not read: {}", failure_text(&f));
-                        Vec::new()
-                    }
-                    Err(e) => {
-                        log::debug!("links of page {page} not read: {e}");
-                        Vec::new()
-                    }
-                };
+                let links = res.unwrap_or_else(|f| {
+                    log::debug!("links of page {page} not read: {}", failure_text(&f));
+                    Vec::new()
+                });
                 me.linksReady(index, qstr(&links_json(&links)));
             },
         );
@@ -239,12 +231,7 @@ impl PdfDocument {
         self.search_cancel = Some(Arc::clone(&cancel));
         let gen = self.search_generation;
         let from = usize::try_from(fromPage).unwrap_or(0);
-        let me = QPointer::from(&*self);
-        let post = queued_callback(move |page: Option<PageHits>| {
-            if let Some(doc) = me.as_pinned() {
-                doc.borrow_mut().found(gen, page);
-            }
-        });
+        let post = follow(self, move |doc, page: Option<PageHits>| doc.found(gen, page));
         handle().spawn(async move {
             let (tx, mut rx) = tokio::sync::mpsc::channel(8);
             let search = tokio::spawn(async move { core.search_pdf(&uri, &query, from, cancel, tx).await });

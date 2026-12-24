@@ -3,7 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -11,30 +12,8 @@ ApplicationWindow {
 
     ViewerTools { id: tools }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        return out
-    }
-
     function shown() {
-        waitFor(function() {
+        Check.waitFor(tools.pump, function() {
             var p = pageStack.currentPage
             return !pageStack.busy && p.document !== undefined && !p.document.loading
         }, "the viewer")
@@ -42,11 +21,11 @@ ApplicationWindow {
     }
 
     function back(p) {
-        waitFor(function() { return pageStack.currentPage === p && !pageStack.busy }, "the viewer again")
+        Check.waitFor(tools.pump, function() { return pageStack.currentPage === p && !pageStack.busy }, "the viewer again")
     }
 
     function opened(property) {
-        waitFor(function() { return pageStack.currentPage[property] !== undefined && !pageStack.busy }, "a page with " + property)
+        Check.waitFor(tools.pump, function() { return pageStack.currentPage[property] !== undefined && !pageStack.busy }, "a page with " + property)
         return pageStack.currentPage
     }
 
@@ -63,9 +42,9 @@ ApplicationWindow {
         pageStack.push(pageComponent, {}, PageStackAction.Immediate)
         var viewer = shown()
         viewer.zoomTo(2.5, 100, 100)
-        waitFor(function() { return viewer.zoom === 2.5 && viewer.renderZoom === 2.5 }, "pages drawn at 2.5 times")
+        Check.waitFor(tools.pump, function() { return viewer.zoom === 2.5 && viewer.renderZoom === 2.5 }, "pages drawn at 2.5 times")
         viewer.zoomTo(1, 100, 100)
-        waitFor(function() { return viewer.zoom === 1 && viewer.renderZoom === 1 }, "pages drawn at their size again")
+        Check.waitFor(tools.pump, function() { return viewer.zoom === 1 && viewer.renderZoom === 1 }, "pages drawn at their size again")
 
         viewer.showContents()
         opened("chosen").chosen(1)
@@ -77,7 +56,7 @@ ApplicationWindow {
         opened("chosen").chosen(0)
         back(linked)
         linked.followLink({ "page": 1, "top": 0.5, "uri": "" })
-        expect(linked.backPage === 1, "back to page " + linked.backPage)
+        Check.that(linked.backPage === 1, "back to page " + linked.backPage)
         linked.followLink({ "page": -1, "top": -1, "uri": "https://example.org/x" })
         opened("url").reject()
         back(linked)
@@ -89,19 +68,19 @@ ApplicationWindow {
         var doc = searching.document
         searching.openSearch()
         searching.searchText = "lautta"
-        waitFor(function() { return doc.currentHit > 0 && !doc.searching }, "a hit")
+        Check.waitFor(tools.pump, function() { return doc.currentHit > 0 && !doc.searching }, "a hit")
         var first = doc.currentHit
-        expect(doc.hitCount > 1, "more than one hit: " + doc.hitCount)
+        Check.that(doc.hitCount > 1, "more than one hit: " + doc.hitCount)
         searching.nextHit()
-        expect(doc.currentHit === first % doc.hitCount + 1, "the next hit: " + first + " -> " + doc.currentHit)
+        Check.that(doc.currentHit === first % doc.hitCount + 1, "the next hit: " + first + " -> " + doc.currentHit)
         searching.previousHit()
-        expect(doc.currentHit === first, "back to the first: " + doc.currentHit)
+        Check.that(doc.currentHit === first, "back to the first: " + doc.currentHit)
         searching.zoomTo(2.5, 100, 100)
         searching.nextHit()
-        expect(doc.currentHit === first % doc.hitCount + 1, "the next hit, zoomed in: " + doc.currentHit)
+        Check.that(doc.currentHit === first % doc.hitCount + 1, "the next hit, zoomed in: " + doc.currentHit)
         searching.searchText = "no such words"
-        waitFor(function() { return doc.currentHit === 0 && !doc.searching }, "a search without hits")
-        expect(doc.hitCount === 0, "no hits: " + doc.hitCount)
+        Check.waitFor(tools.pump, function() { return doc.currentHit === 0 && !doc.searching }, "a search without hits")
+        Check.that(doc.hitCount === 0, "no hits: " + doc.hitCount)
         searching.closeSearch()
         pageStack.pop(viewer, PageStackAction.Immediate)
         back(viewer)
@@ -117,16 +96,16 @@ ApplicationWindow {
             return
         }
         dialog.wrong = true
-        var fields = findAll(dialog, function(x) { return x.errorHighlight !== undefined && x.label !== undefined }, [])
-        expect(fields.length === 1 && fields[0].label === qsTrId("lautta-locked-wrong") && fields[0].errorHighlight,
+        var fields = Find.all(dialog, function(x) { return x.errorHighlight !== undefined && x.label !== undefined })
+        Check.that(fields.length === 1 && fields[0].label === qsTrId("lautta-locked-wrong") && fields[0].errorHighlight,
                "a wrong password is said in the field: " + (fields.length ? fields[0].label : fields.length))
         dialog.reject()
         back(locked)
         locked.unlocking = true
-        var said = findAll(locked, function(x) { return x.text === qsTrId("lautta-viewers-pdf-unlocking") }, [])
-        expect(said.length === 1 && said[0].parent.visible, "unlocking is said")
+        var said = Find.all(locked, function(x) { return x.text === qsTrId("lautta-viewers-pdf-unlocking") })
+        Check.that(said.length === 1 && said[0].parent.visible, "unlocking is said")
         locked.unlocking = false
-        expect(!said[0].parent.visible, "and gone after")
+        Check.that(!said[0].parent.visible, "and gone after")
         reachedEnd = true
     }
 

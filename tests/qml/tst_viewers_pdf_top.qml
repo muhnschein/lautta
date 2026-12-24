@@ -4,6 +4,8 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
 import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: window
@@ -11,17 +13,6 @@ ApplicationWindow {
 
     ViewerTools { id: tools }
     PdfDocument { id: probe }
-
-    function findAll(item, pred, out) {
-        if (!item)
-            return out
-        if (pred(item) && out.indexOf(item) < 0)
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out)
-        return out
-    }
 
     function checkTop(name, view, when) {
         if (Math.abs(view.contentY - view.originY) > 0.5)
@@ -36,22 +27,15 @@ ApplicationWindow {
         return uri
     }
 
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
-
     function rendered(viewer) {
-        var pages = findAll(viewer, function(x) { return x.status !== undefined && String(x.source).indexOf("image://lautta-pdf/") === 0 }, [])
+        var pages = Find.all(viewer, function(x) { return x.status !== undefined && String(x.source).indexOf("image://lautta-pdf/") === 0 })
         return pages.length > 0 && pages.every(function(x) { return x.status === Image.Ready })
     }
 
     function show(uri) {
         var viewer = pageStack.push(pdfComponent, { "uri": uri }, PageStackAction.Immediate)
-        waitFor(function() { return viewer.document.loaded }, uri)
-        var view = findAll(viewer, function(x) { return x.objectName === "pdfPages" }, [])[0]
+        Check.waitFor(tools.pump, function() { return viewer.document.loaded }, uri)
+        var view = Find.named(viewer, "pdfPages")[0]
         view.forceLayout()
         return view
     }
@@ -62,7 +46,7 @@ ApplicationWindow {
             console.error("FAILED: " + fixture + ": " + view.count + " pages, " + view.contentHeight
                           + " high in a view " + view.height + " high")
         checkTop(fixture, view, "when loaded")
-        waitFor(function() { return rendered(pageStack.currentPage) }, fixture + " rendered")
+        Check.waitFor(tools.pump, function() { return rendered(pageStack.currentPage) }, fixture + " rendered")
         checkTop(fixture, view, "once rendered")
         pageStack.pop(null, PageStackAction.Immediate)
     }
@@ -92,7 +76,7 @@ ApplicationWindow {
         var reading = install("searchable.pdf")
         show(reading).positionViewAtIndex(1, ListView.Beginning)
         probe.uri = reading
-        waitFor(function() {
+        Check.waitFor(tools.pump, function() {
             probe.reload()
             Wait.until(tools.pump, function () { return !probe.loading })
             return probe.lastPage === 1

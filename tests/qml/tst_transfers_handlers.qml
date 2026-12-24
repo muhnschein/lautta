@@ -3,7 +3,8 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/components"
-import "wait.js" as Wait
+import "check.js" as Check
+import "find.js" as Find
 
 ApplicationWindow {
     id: test
@@ -32,35 +33,9 @@ ApplicationWindow {
         Dialog { }
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + (typeof what === "function" ? what() : what))
-    }
-
-    function findAll(item, pred, out, seen) {
-        seen = seen || []
-        if (!item || seen.indexOf(item) >= 0)
-            return out
-        seen.push(item)
-        if (pred(item))
-            out.push(item)
-        var kids = item.children || []
-        for (var i = 0; i < kids.length; ++i)
-            findAll(kids[i], pred, out, seen)
-        if (item.contentItem)
-            findAll(item.contentItem, pred, out, seen)
-        return out
-    }
-
     function one(item, name) {
-        var all = findAll(item, function (x) { return x.objectName === name }, [])
-        expect(all.length === 1, "one " + name + ", not " + all.length)
+        var all = Find.named(item, name)
+        Check.that(all.length === 1, "one " + name + ", not " + all.length)
         return all[0]
     }
 
@@ -71,36 +46,36 @@ ApplicationWindow {
     function checkConflictWhileDialogCloses() {
         var depth = pageStack.depth
         var dialog = pageStack.push(plainDialog)
-        if (!waitFor(function () { return !pageStack.busy }, "the dialog to open"))
+        if (!Check.waitFor(tools.pump, function () { return !pageStack.busy }, "the dialog to open"))
             return
         dialog.accept()
-        if (!expect(pageStack.busy, "the dialog closes"))
+        if (!Check.that(pageStack.busy, "the dialog closes"))
             return
         Transfers.needsAnswer(41, 0, conflictJson("big.bin"))
-        if (!waitFor(function () {
+        if (!Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.transferId === 41
         }, "the conflict screen to open, current page: " + pageStack.currentPage))
             return
         var conflict = pageStack.currentPage
-        expect(pageStack.depth === depth + 1 && conflict.name === "big.bin",
+        Check.that(pageStack.depth === depth + 1 && conflict.name === "big.bin",
                "conflict screen once: depth " + pageStack.depth)
         conflict.reject()
-        waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
     }
 
     function checkConflictWhenIdle() {
         var depth = pageStack.depth
-        if (!expect(!pageStack.busy, "the stack is idle"))
+        if (!Check.that(!pageStack.busy, "the stack is idle"))
             return
         Transfers.needsAnswer(42, 3, conflictJson("notes.txt"))
-        if (!waitFor(function () {
+        if (!Check.waitFor(tools.pump, function () {
             return !pageStack.busy && pageStack.currentPage.transferId === 42
         }, "the conflict screen to open on an idle stack"))
             return
-        expect(pageStack.depth === depth + 1 && pageStack.currentPage.item === 3,
+        Check.that(pageStack.depth === depth + 1 && pageStack.currentPage.item === 3,
                "conflict screen once on an idle stack: depth " + pageStack.depth)
         pageStack.currentPage.reject()
-        waitFor(function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.depth === depth }, "the conflict screen to close")
     }
 
     function openQuestions() {
@@ -111,14 +86,14 @@ ApplicationWindow {
         var depth = pageStack.depth
         var names = ["settled-a.md", "settled-b.md"]
         for (var i = 0; i < names.length; ++i) {
-            if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/" + names[i])
+            if (!Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/" + names[i])
                         && tools.installFixture(Qt.resolvedUrl("host/fixtures/line.md"), "lautta://user-downloads/" + names[i]),
                         "fixtures " + names[i]))
                 return
         }
         Transfers.queueCopy(JSON.stringify(names.map(function (n) { return "lautta://user-documents/" + n })),
                             "lautta://user-downloads/")
-        if (!waitFor(function () {
+        if (!Check.waitFor(tools.pump, function () {
             return openQuestions() === 2 && handlers.queue.length === 1 && !pageStack.busy
                    && pageStack.currentPage.transferId === test.transferId
         }, function () {
@@ -129,14 +104,14 @@ ApplicationWindow {
         conflict.choice = "KeepBoth"
         one(conflict, "applyAll").checked = true
         conflict.accept()
-        waitFor(function () {
+        Check.waitFor(tools.pump, function () {
             return openQuestions() === 0 && !pageStack.busy && pageStack.depth === depth
                    && !handlers.dialogOpen && handlers.queue.length === 0
         }, function () {
             return "no screen for a question already answered: open " + openQuestions() + ", depth " + pageStack.depth
                    + " of " + depth + ", dialog open " + handlers.dialogOpen
         })
-        expect(!test.transferFailed, "no answer was rejected")
+        Check.that(!test.transferFailed, "no answer was rejected")
     }
 
     Component.onCompleted: {

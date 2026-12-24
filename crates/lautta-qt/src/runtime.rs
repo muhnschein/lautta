@@ -4,6 +4,7 @@ use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::paths::AppPaths;
 use lautta_core::Result;
+use qmetaobject::{QObject, QPointer};
 use std::cell::Cell;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
@@ -102,6 +103,68 @@ where
             callback(fut.await);
         })
         .abort_handle()
+}
+
+pub fn answer<O: QObject + 'static, T>(me: &O, done: impl FnOnce(&O, T) + 'static) -> impl FnOnce(T) {
+    let me = QPointer::from(me);
+    move |value| {
+        if let Some(me) = me.as_pinned() {
+            done(me.borrow(), value);
+        }
+    }
+}
+
+pub fn answer_mut<O: QObject + 'static, T>(me: &O, done: impl FnOnce(&mut O, T) + 'static) -> impl FnOnce(T) {
+    let me = QPointer::from(me);
+    move |value| {
+        if let Some(me) = me.as_pinned() {
+            done(&mut me.borrow_mut(), value);
+        }
+    }
+}
+
+pub fn run_then<O: QObject + 'static, T: Send + 'static>(
+    me: &O,
+    fut: impl Future<Output = T> + Send + 'static,
+    done: impl FnOnce(&mut O, T) + 'static,
+) -> AbortHandle {
+    spawn_then(fut, answer_mut(me, done))
+}
+
+pub fn run_then_shared<O: QObject + 'static, T: Send + 'static>(
+    me: &O,
+    fut: impl Future<Output = T> + Send + 'static,
+    done: impl FnOnce(&O, T) + 'static,
+) -> AbortHandle {
+    spawn_then(fut, answer(me, done))
+}
+
+pub fn work_then<O: QObject + 'static, T: Send + 'static>(
+    me: &O,
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce(&mut O, T) + 'static,
+) {
+    blocking_then(work, answer_mut(me, done));
+}
+
+pub fn work_then_shared<O: QObject + 'static, T: Send + 'static>(
+    me: &O,
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce(&O, T) + 'static,
+) {
+    blocking_then(work, answer(me, done));
+}
+
+pub fn follow<O: QObject + 'static, T: Send>(
+    me: &O,
+    mut each: impl FnMut(&mut O, T) + 'static,
+) -> impl Fn(T) + Send + Sync + Clone {
+    let me = QPointer::from(me);
+    queued_callback(move |value| {
+        if let Some(me) = me.as_pinned() {
+            each(&mut me.borrow_mut(), value);
+        }
+    })
 }
 
 pub fn blocking_then<T, F, D>(work: F, done: D)

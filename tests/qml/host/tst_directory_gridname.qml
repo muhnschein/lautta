@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import "../../../qml/components/directory/GridName.js" as GridName
+import "../check.js" as Check
 
 Item {
     id: root
@@ -11,10 +12,6 @@ Item {
     function check(cond, what) {
         if (!cond)
             console.error("FAILED: " + what)
-    }
-
-    function same(a, b, what) {
-        check(JSON.stringify(a) === JSON.stringify(b), what + ": " + JSON.stringify(a) + " != " + JSON.stringify(b))
     }
 
     function measure(text) {
@@ -40,27 +37,27 @@ Item {
     }
 
     function testShortNames() {
-        same(lines("Exam notes.txt"), ["Exam notes.txt"], "a short name is whole")
-        same(lines("123456789012345"), ["123456789012345"], "a name of exactly one line is whole")
-        same(lines(""), [""], "no name, no line")
-        same(lines("a"), ["a"], "one letter")
+        Check.same(lines("Exam notes.txt"), ["Exam notes.txt"], "a short name is whole")
+        Check.same(lines("123456789012345"), ["123456789012345"], "a name of exactly one line is whole")
+        Check.same(lines(""), [""], "no name, no line")
+        Check.same(lines("a"), ["a"], "one letter")
     }
 
     function testTwoLinesWhole() {
-        same(lines("first-line-ab second-line-x"), ["first-line-ab", "second-line-x"],
+        Check.same(lines("first-line-ab second-line-x"), ["first-line-ab", "second-line-x"],
              "a name that fits two lines is broken at its space")
-        same(lines("photos-from-the-excursion.zip"), ["photos-from-the", "-excursion.zip"],
+        Check.same(lines("photos-from-the-excursion.zip"), ["photos-from-the", "-excursion.zip"],
              "and shown whole where a break in a word is needed")
         check(lines("photos-from-the-excursion.zip").join("").indexOf(GridName.ELLIPSIS) < 0, "with no ellipsis")
-        same(lines("Holiday photos from Italy.zip"), ["Holiday photos", "from Italy.zip"],
+        Check.same(lines("Holiday photos from Italy.zip"), ["Holiday photos", "from Italy.zip"],
              "words are not cut when the rest fits")
     }
 
     function testLongNameKeepsItsExtension() {
         var name = "Minutes of the department meeting 2026-10-14.pdf"
         var out = lines(name, 200)
-        same(out.length, 2, "two lines")
-        same(out[0], "Minutes of the", "the first line breaks at a space")
+        Check.same(out.length, 2, "two lines")
+        Check.same(out[0], "Minutes of the", "the first line breaks at a space")
         check(starts(out[1], "departme"), "the second line starts with its beginning: " + out[1])
         check(out[1].indexOf("…") > 0, "and has an ellipsis in the middle: " + out[1])
         check(ends(out[1], "10-14.pdf"), "and ends with the end of the name: " + out[1])
@@ -68,7 +65,7 @@ Item {
             check(measure(out[i]) <= 200, "line " + i + " fits: " + out[i])
         out = lines("Thesis_draft_chapter3_final_v2.odt")
         fits(out, "an underscore name")
-        same(out[0], "Thesis_draft_", "the first line breaks after an underscore")
+        Check.same(out[0], "Thesis_draft_", "the first line breaks after an underscore")
         check(out[1].indexOf("…") > 0 && ends(out[1], "_v2.odt"), "and keeps the end: " + out[1])
         out = lines("Lecture 05 - Distributed systems and algorithms.pdf")
         fits(out, "a name with spaces")
@@ -78,7 +75,7 @@ Item {
     function testNoExtension() {
         var out = lines("AVeryLongDirectoryNameWithoutAnyDots")
         fits(out, "no extension")
-        same(out[0], "AVeryLongDirect", "the first line is full")
+        Check.same(out[0], "AVeryLongDirect", "the first line is full")
         check(out[1].indexOf("…") > 0 && ends(out[1], "AnyDots"), "the end of the name stays: " + out[1])
         out = lines(".hidden-configuration-directory-name-and-more")
         fits(out, "a hidden name is not all extension")
@@ -92,7 +89,7 @@ Item {
         name += ".txt"
         var out = lines(name)
         fits(out, "a long word")
-        same(out.length, 2, "two lines")
+        Check.same(out.length, 2, "two lines")
         check(starts(out[0], "word0word1"), "the beginning: " + out[0])
         check(out[1].indexOf("…") > 0 && ends(out[1], "d24.txt"), "the end: " + out[1])
         var big = new Array(300).join("x") + ".png"
@@ -151,41 +148,41 @@ Item {
         out = lines(bases[1])
         fits(out, "accents")
         check(ends(out[1], ".txt"), "keeps the extension: " + out[1])
-        same(lines("e\u0301xyzabcdefghijklm", 5), ["e\u0301", "\u2026"], "a first line takes its letter with the accent")
+        Check.same(lines("e\u0301xyzabcdefghijklm", 5), ["e\u0301", "\u2026"], "a first line takes its letter with the accent")
         out = lines("alpha-beta-\u0301gamma-delta-epsilon.txt")
         check(!torn(out[0]) && !torn(out[1]), "no break parts a mark from the dash before it: " + JSON.stringify(out))
     }
 
     function testPinnedCuts() {
-        same(lines("alpha-beta-gamma-delta-epsilon.txt"), ["alpha-beta-", "gamma-d\u2026lon.txt"],
+        Check.same(lines("alpha-beta-gamma-delta-epsilon.txt"), ["alpha-beta-", "gamma-d\u2026lon.txt"],
              "a break after a dash")
-        same(lines("alpha_beta_gamma_delta_epsilon.txt"), ["alpha_beta_", "gamma_d\u2026lon.txt"],
+        Check.same(lines("alpha_beta_gamma_delta_epsilon.txt"), ["alpha_beta_", "gamma_d\u2026lon.txt"],
              "a break after an underscore")
-        same(lines("abcdefgh ijklmnopqrstuvwxyz0123456789.txt"), ["abcdefgh ijklmn", "opqrstu\u2026789.txt"],
+        Check.same(lines("abcdefgh ijklmnopqrstuvwxyz0123456789.txt"), ["abcdefgh ijklmn", "opqrstu\u2026789.txt"],
              "a space far back is not a break")
-        same(lines("abcdefghi jklmnopqrstuvwxyz0123456789.txt", 140), ["abcdefghi jklm", "nopqrs\u2026789.txt"],
+        Check.same(lines("abcdefghi jklmnopqrstuvwxyz0123456789.txt", 140), ["abcdefghi jklm", "nopqrs\u2026789.txt"],
              "the far back is two thirds of the line, rounded up")
-        same(lines("abc defghijklmnopqr"), ["abc", "defghijklmnopqr"],
+        Check.same(lines("abc defghijklmnopqr"), ["abc", "defghijklmnopqr"],
              "an early break is taken when the second line fits whole, to the character")
-        same(lines("abcdefghijk lmnopqrstuvwxyz.tx"), ["abcdefghijk lmn", "opqrstuvwxyz.tx"],
+        Check.same(lines("abcdefghijk lmnopqrstuvwxyz.tx"), ["abcdefghijk lmn", "opqrstuvwxyz.tx"],
              "a rest that fills a line to the character needs no break")
-        same(lines("abcdefghijklmnopqrstuvwxyz.txt"), ["abcdefghijklmno", "pqrstuvwxyz.txt"],
+        Check.same(lines("abcdefghijklmnopqrstuvwxyz.txt"), ["abcdefghijklmno", "pqrstuvwxyz.txt"],
              "a second line that fills the width is not elided")
-        same(lines("AVeryLongDirectoryNameWithoutAnyDots"), ["AVeryLongDirect", "oryName\u2026AnyDots"],
+        Check.same(lines("AVeryLongDirectoryNameWithoutAnyDots"), ["AVeryLongDirect", "oryName\u2026AnyDots"],
              "the elided line is as wide as the cell")
-        same(lines("AVeryLongDirectoryNameWithoutAnyDots", 160), ["AVeryLongDirecto", "ryNameW\u2026tAnyDots"],
+        Check.same(lines("AVeryLongDirectoryNameWithoutAnyDots", 160), ["AVeryLongDirecto", "ryNameW\u2026tAnyDots"],
              "the end takes the larger share")
-        same(lines("Ubuntu-24.04-desktop-amd64-final-edition.torrent"), ["Ubuntu-24.04-", "des\u2026ion.torrent"],
+        Check.same(lines("Ubuntu-24.04-desktop-amd64-final-edition.torrent"), ["Ubuntu-24.04-", "des\u2026ion.torrent"],
              "a long extension stays with some of the name")
-        same(lines("Ubuntu-24.04-desktop-amd64-final-edition.markdown"), ["Ubuntu-24.04-", "desktop\u2026arkdown"],
+        Check.same(lines("Ubuntu-24.04-desktop-amd64-final-edition.markdown"), ["Ubuntu-24.04-", "desktop\u2026arkdown"],
              "a longer one is cut like the rest")
-        same(lines("abcdefghijklmnopq", 5), ["a", "\u2026"], "less than a character wide")
+        Check.same(lines("abcdefghijklmnopq", 5), ["a", "\u2026"], "less than a character wide")
     }
 
     function testBlanks() {
-        same(lines(repeated(" ", 20) + "end.txt"), ["end.txt"], "leading spaces are no line")
-        same(lines("word" + repeated(" ", 20)), ["word"], "trailing spaces are no line")
-        same(lines(repeated(" ", 20)), [""], "only spaces are one empty line")
+        Check.same(lines(repeated(" ", 20) + "end.txt"), ["end.txt"], "leading spaces are no line")
+        Check.same(lines("word" + repeated(" ", 20)), ["word"], "trailing spaces are no line")
+        Check.same(lines(repeated(" ", 20)), [""], "only spaces are one empty line")
     }
 
     function testRightToLeft() {
@@ -195,10 +192,10 @@ Item {
     }
 
     function testOddInput() {
-        same(lines("abcdefghijklmnopqrstuvwxyz", 0), ["a", "\u2026"], "no width")
+        Check.same(lines("abcdefghijklmnopqrstuvwxyz", 0), ["a", "\u2026"], "no width")
         fits(lines("trailing spaces and more words                         "), "trailing spaces")
         fits(lines("word                     another-very-long-word-here"), "a run of spaces")
-        same(lines("abcdefghijklmnopq", 10).length, 2, "narrow width")
+        Check.same(lines("abcdefghijklmnopq", 10).length, 2, "narrow width")
     }
 
     Component.onCompleted: {

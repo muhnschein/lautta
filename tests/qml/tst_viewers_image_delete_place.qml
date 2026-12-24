@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
 import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
@@ -29,30 +30,19 @@ ApplicationWindow {
         onFinished: window.landings++
     }
 
-    function expect(ok, what) {
-        if (!ok)
-            console.error("FAILED: " + what)
-        return ok
-    }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        return expect(done(), "timed out waiting for " + what)
-    }
-
     function shows(viewer) {
         return App.nameOf(viewer.currentUri) + " at " + viewer.slideshow.currentIndex + " of " + viewer.total
     }
 
     function open(name, count) {
         var viewer = pageStack.push(viewerComponent, { "uri": folder + name, "folderUri": folder }, PageStackAction.Immediate)
-        waitFor(function () { return viewer.total === count && !pageStack.busy }, count + " photos")
+        Check.waitFor(tools.pump, function () { return viewer.total === count && !pageStack.busy }, count + " photos")
         return viewer
     }
 
     function goTo(viewer, name, index) {
         viewer.slideshow.currentIndex = index
-        waitFor(function () { return viewer.currentUri === folder + name }, name + ", shows " + shows(viewer))
+        Check.waitFor(tools.pump, function () { return viewer.currentUri === folder + name }, name + ", shows " + shows(viewer))
     }
 
     function toTrash(on) {
@@ -62,15 +52,15 @@ ApplicationWindow {
 
     function removeForGood(viewer) {
         viewer.remove()
-        waitFor(function () { return !pageStack.busy && pageStack.currentPage.uris !== undefined }, "the delete dialog")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.currentPage.uris !== undefined }, "the delete dialog")
         pageStack.currentPage.accept()
-        waitFor(function () { return !pageStack.busy && pageStack.currentPage === viewer }, "the viewer again")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.currentPage === viewer }, "the viewer again")
     }
 
     function nothingMovesTheViewer(viewer, expected, what) {
-        waitFor(function () { return shows(viewer) === expected }, what + ": " + expected + ", shows " + shows(viewer))
+        Check.waitFor(tools.pump, function () { return shows(viewer) === expected }, what + ": " + expected + ", shows " + shows(viewer))
         tools.pump(1500)
-        expect(shows(viewer) === expected, what + ": still " + expected + " a while later, shows " + shows(viewer))
+        Check.that(shows(viewer) === expected, what + ": still " + expected + " a while later, shows " + shows(viewer))
     }
 
     function trashingShowsTheNextPhoto() {
@@ -91,7 +81,7 @@ ApplicationWindow {
         goTo(viewer, "p4.jpg", 2)
         var landed = landings
         removeForGood(viewer)
-        waitFor(function () { return landings > landed }, "the delete to finish")
+        Check.waitFor(tools.pump, function () { return landings > landed }, "the delete to finish")
         nothingMovesTheViewer(viewer, "p5.jpg at 2 of 4", "after deleting p4")
         goTo(viewer, "p6.jpg", 3)
         removeForGood(viewer)
@@ -100,11 +90,11 @@ ApplicationWindow {
     }
 
     function aPhotoDeletedWhileTheViewSlidesToItLeavesTheScreen() {
-        expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p3.jpg"), "p3 again")
+        Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p3.jpg"), "p3 again")
         var viewer = open("p2.jpg", 4)
         viewer.slideshow.moveDuration = 4000
         goTo(viewer, "p3.jpg", 2)
-        expect(viewer.slideshow.moving, "the view slides to p3")
+        Check.that(viewer.slideshow.moving, "the view slides to p3")
         Operations.remove(JSON.stringify([folder + "p3.jpg"]))
         nothingMovesTheViewer(viewer, "p5.jpg at 2 of 3", "after p3 went away mid-slide")
         pageStack.pop(null, PageStackAction.Immediate)
@@ -136,12 +126,12 @@ ApplicationWindow {
         var viewer = open("p2.jpg", 2)
         goTo(viewer, "p5.jpg", 1)
         viewer.showMore()
-        waitFor(function () { return !pageStack.busy && pageStack.currentPage.choose !== undefined }, "the More page")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.currentPage.choose !== undefined }, "the More page")
         pageStack.currentPage.choose("rename")
-        waitFor(function () { return !pageStack.busy && pageStack.currentPage.newName !== undefined }, "the rename dialog")
+        Check.waitFor(tools.pump, function () { return !pageStack.busy && pageStack.currentPage.newName !== undefined }, "the rename dialog")
         var dialog = pageStack.currentPage
         findField(dialog).text = "a.jpg"
-        waitFor(function () { return dialog.canAccept }, "the new name")
+        Check.waitFor(tools.pump, function () { return dialog.canAccept }, "the new name")
         dialog.accept()
         nothingMovesTheViewer(viewer, "a.jpg at 0 of 2", "after renaming p5 to a")
         pageStack.pop(null, PageStackAction.Immediate)
@@ -149,11 +139,11 @@ ApplicationWindow {
 
     Component.onCompleted: {
         pageStack.push(emptyPage, {}, PageStackAction.Immediate)
-        waitFor(function () { return !pictures.loading }, "Pictures")
+        Check.waitFor(tools.pump, function () { return !pictures.loading }, "Pictures")
         pictures.createFolder("DeletePlace")
-        waitFor(function () { pictures.refresh(); Wait.until(tools.pump, function () { return !pictures.loading }); return pictures.nameKind("DeletePlace") === "folder" }, "the folder")
+        Check.waitFor(tools.pump, function () { pictures.refresh(); Wait.until(tools.pump, function () { return !pictures.loading }); return pictures.nameKind("DeletePlace") === "folder" }, "the folder")
         for (var i = 0; i < 7; ++i)
-            expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p" + i + ".jpg"), "fixture " + i)
+            Check.that(tools.installFixture(Qt.resolvedUrl("host/fixtures/photo.jpg"), folder + "p" + i + ".jpg"), "fixture " + i)
         trashingShowsTheNextPhoto()
         deletingForGoodShowsTheNextPhoto()
         aPhotoDeletedWhileTheViewSlidesToItLeavesTheScreen()

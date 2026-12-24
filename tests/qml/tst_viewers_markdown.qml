@@ -3,20 +3,13 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/viewers"
-import "wait.js" as Wait
+import "check.js" as Check
 
 ApplicationWindow {
     id: window
     property bool reachedEnd
 
     ViewerTools { id: tools }
-
-    function waitFor(done, what) {
-        Wait.until(tools.pump, done)
-        if (!done())
-            console.error("FAILED: timed out waiting for " + what)
-        return done()
-    }
 
     function texts(item, out) {
         if (!item)
@@ -56,23 +49,23 @@ ApplicationWindow {
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/doc.md"))
             console.error("FAILED: fixture")
         var page = pageStack.push(pageComponent, {}, PageStackAction.Immediate)
-        waitFor(function () { return shows(page, "Title") && shows(page, "emphasis") }, "the document's text")
+        Check.waitFor(tools.pump, function () { return shows(page, "Title") && shows(page, "emphasis") }, "the document's text")
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/styled.md"), "lautta://user-documents/styled.md"))
             console.error("FAILED: styled fixture")
         var styled = pageStack.push(pageComponent, { "uri": "lautta://user-documents/styled.md" }, PageStackAction.Immediate)
-        if (waitFor(function () { return shows(styled, "a quote that") }, "the quote")
+        if (Check.waitFor(tools.pump, function () { return shows(styled, "a quote that") }, "the quote")
                 && (!drawn(styled, "quoteBar") || drawn(styled, "codePanel")))
             console.error("FAILED: a quote gets a bar, nothing a code panel")
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/code-lines.md"), "lautta://user-documents/code.md"))
             console.error("FAILED: code fixture")
         var code = pageStack.push(pageComponent, { "uri": "lautta://user-documents/code.md" }, PageStackAction.Immediate)
-        if (waitFor(function () { return shows(code, "second") }, "the code") && !drawn(code, "codePanel"))
+        if (Check.waitFor(tools.pump, function () { return shows(code, "second") }, "the code") && !drawn(code, "codePanel"))
             console.error("FAILED: code sits on a panel")
         if (!tools.installRepeated(Qt.resolvedUrl("host/fixtures/styled.md"), "lautta://user-documents/big.md", 1000))
             console.error("FAILED: big fixture")
         var big = pageStack.push(pageComponent, { "uri": "lautta://user-documents/big.md" }, PageStackAction.Immediate)
         var view = named(big, "readingView", [])[0]
-        if (waitFor(function () { return view.count > 1000 }, "the big document")) {
+        if (Check.waitFor(tools.pump, function () { return view.count > 1000 }, "the big document")) {
             var made = named(view, "quoteBar", []).length
             if (made === 0 || made > 100)
                 console.error("FAILED: only blocks near the screen are laid out: " + made + " of " + view.count)
@@ -80,7 +73,7 @@ ApplicationWindow {
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/wide-prose.txt"), "lautta://user-documents/notes.txt"))
             console.error("FAILED: prose fixture")
         var prose = pageStack.push(proseComponent, {}, PageStackAction.Immediate)
-        waitFor(function () { return shows(prose, "Lake trip notes") && shows(prose, "&lt;b&gt;not bold") }, "plain text as escaped prose")
+        Check.waitFor(tools.pump, function () { return shows(prose, "Lake trip notes") && shows(prose, "&lt;b&gt;not bold") }, "plain text as escaped prose")
         reachedEnd = true
     }
 

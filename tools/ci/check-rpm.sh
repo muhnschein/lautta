@@ -126,10 +126,12 @@ while [ "$k" -lt "$jobs" ]; do
     [ ! -f "$share/$k.failed" ] || fail "QML check on the target (share $k, log above)"
     k=$((k + 1))
 done
-if qml_check "$share/canary.home" "$PWD/tests/qml/canary/tst_must_fail.qml" > "$share/canary.log" 2>&1; then
-    cat "$share/canary.log"
-    fail "QML check passed the canary test that reports a failure"
-fi
+for canary in "$PWD"/tests/qml/canary/tst_must_fail*.qml; do
+    if qml_check "$share/canary.home" "$canary" > "$share/canary.log" 2>&1; then
+        cat "$share/canary.log"
+        fail "QML check passed the canary test that reports a failure: $canary"
+    fi
+done
 crash="$share/crash"
 mkdir -p "$crash/Documents" "$crash/Downloads" "$crash/Pictures"
 sb2 -t "$TARGET" env HOME="$crash" QT_QPA_PLATFORM=minimal sh -c '
