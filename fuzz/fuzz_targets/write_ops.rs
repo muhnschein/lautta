@@ -600,7 +600,7 @@ impl World {
                     Err(_) => return,
                 }
             }
-            Err(_) => return,
+            Ok(Started::Nothing) | Err(_) => return,
         };
         job.id = id;
         self.jobs.push(job);
