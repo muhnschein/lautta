@@ -122,7 +122,7 @@ Item {
     }
 
     Component.onCompleted: {
-        Operations.removed.connect(function (count) { root.removed = count })
+        Operations.removed.connect(function (urisJson) { root.removed = JSON.parse(urisJson).length })
         Transfers.queued.connect(function (id) { root.queued = id })
         check(names.every(function (n) { return support.write("Documents/" + n, n, 0) }), "files written")
         testRecents()

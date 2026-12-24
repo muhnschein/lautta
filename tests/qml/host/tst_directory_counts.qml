@@ -134,6 +134,7 @@ Item {
 
     function testChangeInsideSeenOnReturn() {
         var inside = root.base + "Mixed/b.txt"
+        until(function () { return mixed.indexOf(inside) >= 0 }, "b.txt listed")
         Operations.remove(JSON.stringify([inside]))
         until(function () { return mixed.indexOf(inside) < 0 }, "b.txt deleted")
         counts.revisit()

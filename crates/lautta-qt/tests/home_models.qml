@@ -811,7 +811,10 @@ Item {
              function() { return recents.count === 0 })
 
         step("attention shows on the server",
-             function() { FakeWorld.setAttention("account:1", "auth-failed") },
+             function() {
+                 FakeWorld.setState("account:1", "failed", "AuthFailed")
+                 FakeWorld.setAttention("account:1", "auth-failed")
+             },
              function() {
                  var nas = row("account", "NAS")
                  return nas !== null && nas.rstatus === "attention" && nas.rattention === "auth-failed"
