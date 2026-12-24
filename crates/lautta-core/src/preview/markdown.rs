@@ -281,6 +281,10 @@ impl Open {
         }
     }
 
+    fn shows_when_empty(&self) -> bool {
+        !matches!(self, Open::Numbers { .. } | Open::Step | Open::Paragraph(_))
+    }
+
     fn close(&self) -> &'static str {
         match self {
             Open::Quote(_) => "</blockquote>",
@@ -418,8 +422,12 @@ impl<'s> Renderer<'s> {
     }
 
     fn pop_open(&mut self) {
-        if let Some(open) = self.open.pop() {
+        let Some(open) = self.open.pop() else { return };
+        let start = open.reopen();
+        if open.shows_when_empty() || !self.out.ends_with(&start) {
             self.out.push_str(open.close());
+        } else {
+            self.out.truncate(self.out.len() - start.len());
         }
     }
 
@@ -685,9 +693,6 @@ impl<'s> Renderer<'s> {
     fn end_item(&mut self) {
         if self.in_tasks() {
             self.close_task_line();
-        } else if self.flat == 0 && self.out.ends_with(STEP_GOES_ON) {
-            self.out.truncate(self.out.len() - STEP_GOES_ON.len());
-            self.open.pop();
         } else {
             self.unnest();
         }
@@ -1851,16 +1856,23 @@ mod tests {
 
     #[test]
     fn a_split_numbered_list_with_gaps_has_no_empty_or_repeated_step() {
-        let md = (1..=60)
-            .map(|n| format!("{n}. item\n\n   more\n\n"))
-            .collect::<String>();
-        let blocks = render_in(&md, &Style::default(), 256);
-        assert!(blocks.len() > 10);
-        let html = html(&blocks);
-        assert_eq!(numbers(&html), (1..=60).collect::<Vec<_>>());
-        assert!(html.contains(STEP_GOES_ON), "a step is split: {html}");
-        assert!(!html.contains("<td></td></tr>"), "{html}");
-        blocks.iter().for_each(|block| balanced(&block.html));
+        let mut split_steps = 0;
+        for size in 250..350 {
+            let md = (1..=60)
+                .map(|n| format!("{n}. item\n\n   more\n\n"))
+                .collect::<String>();
+            let blocks = render_in(&md, &Style::default(), size);
+            assert!(blocks.len() > 10);
+            let html = html(&blocks);
+            assert_eq!(numbers(&html), (1..=60).collect::<Vec<_>>());
+            split_steps += html.matches(STEP_GOES_ON).count();
+            for empty in ["<td></td></tr>", "\"></p>", "\"></table>"] {
+                assert!(!html.contains(empty), "{size}: {empty} in {html}");
+            }
+            blocks.iter().for_each(|block| balanced(&block.html));
+            assert!(!blocks.last().unwrap().joined, "{size}");
+        }
+        assert!(split_steps > 0);
     }
 
     #[test]
