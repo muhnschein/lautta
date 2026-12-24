@@ -203,6 +203,7 @@ Item {
 
     function showIndex(index) {
         var f = flickable
+        listPlace.keepTop = false
         var row = gridMode ? GridRows.rowOf(index, grid.columns) : index
         f.positionViewAtIndex(row, ListView.Contain)
         var covered = f.indexAt(f.width / 2, f.contentY + f.height - coveredHeight)
@@ -231,6 +232,11 @@ Item {
         showIndex(Math.max.apply(null, rows))
         showIndex(Math.min.apply(null, rows))
         pointOut(found)
+    }
+
+    function revisitShown() {
+        if (view.visible && Qt.application.state === Qt.ApplicationActive)
+            dir.revisit()
     }
 
     function fitGridRows() {
@@ -323,12 +329,15 @@ Item {
         var action = function () {
             Operations.remove(JSON.stringify(uris))
             refreshTimer.restart()
-            if (view.selecting)
-                view.endSelection()
         }
+        var chosen = view.selecting && !listItem
         if (Operations.deletesPermanently(JSON.stringify(uris))) {
             var dialog = pageStack.push(Qt.resolvedUrl("../../dialogs/DeleteDialog.qml"), { "uris": uris })
-            dialog.accepted.connect(action)
+            dialog.accepted.connect(function () {
+                action()
+                if (chosen)
+                    view.endSelection()
+            })
             return
         }
         var timeout = App.setting("remorse_seconds") * 1000
@@ -339,6 +348,8 @@ Item {
             settleRemorse()
             //% "Moving %n items to trash"
             remorsePopup.execute(qsTrId("lautta-dir-trashing-many", uris.length), action, timeout)
+            if (chosen)
+                view.endSelection()
         }
     }
 
@@ -375,7 +386,7 @@ Item {
         case "more": moreActions(info); break
         case "moveToNewFolder": newFolder(uris); break
         case "copyPath": copyPath(uris[0]); break
-        case "compress": openDialog("../../dialogs/CompressDialog.qml", { "uris": uris }); break
+        case "compress": openDialog("../../dialogs/CompressDialog.qml", { "uris": uris, "isDir": info.isDir === true }); break
         case "extract": Operations.extract(uris[0], ""); break
         case "checksums": openDialog("../../pages/ChecksumsPage.qml", { "uri": uris[0] }); break
         case "verify": openDialog("../../pages/VerifyFilesPage.qml", { "uri": uris[0] }); break
@@ -482,8 +493,12 @@ Item {
         }
         var text = ServerWarning.level(errorKind)
                    ? ServerWarning.hint(errorKind, dir.locationName)
-                   : ErrorText.message(errorKind, { "location": dir.locationName, "item": dir.title, "open": true, "relists": App.isRemote(uri) })
+                   : ErrorText.message(outdated(errorKind) ? "AppUpdated" : errorKind, { "location": dir.locationName, "item": dir.title, "open": true, "relists": App.isRemote(uri) })
         return detailsShown ? text + "\n\n" + dir.errorMessage : text
+    }
+
+    function outdated(errorKind) {
+        return Bridge.outdated && errorKind === "BridgeUnavailable"
     }
 
     function placeholderButtons(kind, errorKind) {
@@ -492,7 +507,7 @@ Item {
         var buttons = []
         if (ServerWarning.level(errorKind))
             buttons.push({ "text": ServerWarning.fixText(errorKind), "action": "account", "primary": true })
-        else
+        else if (!outdated(errorKind))
             //% "Retry"
             buttons.push({ "text": qsTrId("lautta-dir-retry"), "action": "retry" })
         if (errorKind === "ServerIdentityUnknown")
@@ -594,7 +609,12 @@ Item {
     Connections {
         target: Transfers
         onLanded: view.landed(JSON.parse(urisJson), true)
-        onFinished: if (view.visible && Qt.application.state === Qt.ApplicationActive) dir.revisit()
+        onFinished: view.revisitShown()
+    }
+
+    Connections {
+        target: Operations
+        onRemoved: view.revisitShown()
     }
 
     ViewerPrefetch { id: prefetch }

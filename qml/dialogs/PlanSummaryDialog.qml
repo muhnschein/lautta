@@ -186,6 +186,7 @@ Dialog {
                     width: figures.cellWidth
                     visible: dialog.s.freeBytes !== undefined && dialog.s.freeBytes !== null
                     value: Format.formatFileSize(dialog.s.freeBytes || 0)
+                    warn: dialog.s.fits === false
                     //% "free there"
                     label: qsTrId("lautta-plan-free-there")
                 }

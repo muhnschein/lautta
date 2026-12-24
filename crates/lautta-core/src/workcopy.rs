@@ -5,13 +5,14 @@ use crate::entry::{system_time_to_ms, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::paths::AppPaths;
 use crate::provider::{no_progress, Lane, Provider, ReadOptions};
+use crate::room::Room;
 use crate::transfer::clock::Clock;
 use crate::uri::Uri;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -44,6 +45,7 @@ pub struct WorkingCopies {
     paths: AppPaths,
     clock: Arc<dyn Clock>,
     opening: Opening,
+    room: Room,
 }
 
 #[derive(Clone, Default)]
@@ -168,6 +170,7 @@ impl WorkingCopies {
             paths,
             clock,
             opening: Opening::default(),
+            room: Room::default(),
         }
     }
 
@@ -222,6 +225,7 @@ impl WorkingCopies {
         })
         .await?;
         let unfinished = Unfinished(Some(dir));
+        let file = self.with_room(file, entry.size.unwrap_or(0)).await?;
         download(provider, remote, file, &path, entry.size, cancel).await?;
         if let Some(unedited) = self.reuse(remote).await? {
             blocking(move || Ok(std::fs::rename(path, unedited.local_path)?)).await?; // NOSONAR
@@ -230,6 +234,11 @@ impl WorkingCopies {
         let made = self.insert(remote, &path).await?;
         unfinished.done();
         Ok(made)
+    }
+
+    async fn with_room(&self, file: std::fs::File, size: u64) -> Result<std::fs::File> {
+        let room = self.room.clone();
+        blocking(move || room.ensure(file.as_fd(), size).map(|()| file)).await
     }
 
     async fn reuse(&self, remote: &Uri) -> Result<Option<WorkingCopy>> {
@@ -915,6 +924,34 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(10), step)
             .await
             .expect("step hangs")
+    }
+
+    #[tokio::test]
+    async fn a_file_that_would_fill_the_phone_is_not_opened() {
+        let mut r = rig();
+        r.remote.add_file("clip.mp4", b"12345", 1000);
+        let with_free = |free: u64| {
+            Room::new(
+                10,
+                Arc::new(move |_| {
+                    Ok(crate::sys::VfsInfo {
+                        free,
+                        total: 1 << 40,
+                        used: 0,
+                        read_only: false,
+                        name_max: 255,
+                    })
+                }),
+            )
+        };
+        r.wc.room = with_free(14);
+        let e = r.wc.open_for_view(&r.remote, &uri("clip.mp4")).await.unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NoSpace);
+        assert_eq!(downloads(&r), 0);
+        let opened = AppPaths::new(r.home.path()).opened_dir();
+        assert_eq!(std::fs::read_dir(opened).unwrap().count(), 0, "nothing is left");
+        r.wc.room = with_free(15);
+        r.wc.open_for_view(&r.remote, &uri("clip.mp4")).await.unwrap();
     }
 
     #[tokio::test]

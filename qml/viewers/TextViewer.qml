@@ -22,7 +22,7 @@ Page {
     allowedOrientations: Orientation.All
 
     function say(kind, message) {
-        notice.text = ErrorText.message(kind, { "item": fileName, "location": App.locationName(uri) })
+        notice.text = ErrorText.message(kind, { "item": fileName, "location": App.locationName(uri), "fetched": true })
         notice.show()
     }
 

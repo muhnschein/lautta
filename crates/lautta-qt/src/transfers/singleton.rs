@@ -7,6 +7,7 @@ use lautta_core::activity::{ActivityBar, BarMode, BarView, Task};
 use lautta_core::app::Started;
 use lautta_core::app_transfers::{Aggregate, ProgressBook, StartReport};
 use lautta_core::ops::OperationKind;
+use lautta_core::preparing::is_preparing;
 use lautta_core::transfer::{Clock, SystemClock, TransferEvent, TransferState};
 use lautta_core::{Error, Result, Uri};
 use qmetaobject::prelude::*;
@@ -120,16 +121,18 @@ impl Transfers {
 
     fn recompute(&mut self) {
         let Some(core) = core() else { return };
-        let list = core.engine.list();
+        let list = core.tasks();
+        let preparing = list.iter().filter(|s| is_preparing(s.id)).count();
         let ids: HashSet<i64> = list.iter().map(|s| s.id).collect();
         self.book.retain(&ids);
         self.notified.retain(|id| ids.contains(id));
-        let agg = self.book.aggregate(&list);
+        let mut agg = self.book.aggregate(&list);
+        agg.unfinished -= preparing;
         let questions = list
             .iter()
             .filter(|s| s.state == TransferState::Waiting(lautta_core::transfer::WaitReason::Question))
             .count();
-        let busy = core.engine.is_busy();
+        let busy = core.engine.is_busy() || preparing > 0;
         if self.apply_summary(&agg, questions, busy) {
             self.changed();
         }
@@ -178,7 +181,7 @@ impl Transfers {
     }
 
     fn tasks() -> Vec<Task> {
-        core().map_or_else(Vec::new, |c| c.engine.list().iter().map(Task::from).collect())
+        core().map_or_else(Vec::new, |c| c.tasks().iter().map(Task::from).collect())
     }
 
     fn dismissBar(&mut self) {
@@ -334,7 +337,12 @@ impl Transfers {
     }
 
     fn cancel(&self, id: i64) -> bool {
-        self.report(core().map_or(Ok(()), |c| c.engine.cancel(id)))
+        let Some(core) = core() else { return true };
+        if is_preparing(id) {
+            core.preparations.cancel(id);
+            return true;
+        }
+        self.report(core.engine.cancel(id))
     }
 
     fn setCancelPending(&self, id: i64, pending: bool) -> bool {
@@ -426,14 +434,16 @@ impl Transfers {
         spawn_then(
             async move {
                 match core.copy_or_move(OperationKind::Copy, uris, dest).await? {
-                    Started::Transfer(id) => Ok(id),
-                    Started::NeedsSummary(plan) => core.start_plan(*plan).await,
+                    Started::Transfer(id) => Ok(Some(id)),
+                    Started::NeedsSummary(plan) => core.start_plan(*plan).await.map(Some),
+                    Started::Nothing => Ok(None),
                 }
             },
             move |res| {
                 if let Some(p) = me.as_pinned() {
                     match res {
-                        Ok(id) => p.borrow().queued(id),
+                        Ok(Some(id)) => p.borrow().queued(id),
+                        Ok(None) => {}
                         Err(e) => {
                             p.borrow().report(Err(e));
                         }
@@ -546,6 +556,35 @@ mod tests {
         t.pendingAtStart = 2;
         t.dismissRestored();
         assert_eq!(t.pendingAtStart, 0, "the start-up prompt is dismissed");
+    }
+
+    #[test]
+    fn a_preparation_counts_as_running_and_its_row_cancels_it() {
+        own_process!();
+        let w = world();
+        let mut t = Transfers::default();
+        let request = lautta_core::preparing::Request {
+            kind: OperationKind::Extract,
+            sources: vec![Uri::parse("lautta://user-documents/src/a.zip").unwrap()],
+            dest: Uri::parse("lautta://user-documents/src").unwrap(),
+        };
+        let preparing = w.core.preparations.begin(request, "a.zip".into()).unwrap();
+        let prepared = crate::runtime::handle()
+            .spawn(async move { preparing.watch(std::future::pending::<Result<()>>()).await });
+        let shown = || w.core.preparations.list().first().map(|s| s.id);
+        crate::wait::eventually_blocking("the preparation shows", || shown().is_some());
+        let id = shown().unwrap();
+        t.recompute();
+        assert_eq!((t.activeCount, t.pendingCount, t.busy), (1, 0, true));
+        assert_eq!((t.barMode.to_string().as_str(), t.barTransferId), ("running", id));
+        let row = t.summaryJson(id).to_string();
+        assert!(row.contains("\"state\":\"preparing\""), "{row}");
+        assert!(t.cancel(id));
+        let end = crate::runtime::handle().block_on(prepared).unwrap();
+        assert_eq!(end.unwrap_err().kind, lautta_core::ErrorKind::Canceled);
+        t.recompute();
+        assert_eq!((t.activeCount, t.busy), (0, false));
+        assert_eq!(t.barMode.to_string(), "hidden");
     }
 
     #[test]

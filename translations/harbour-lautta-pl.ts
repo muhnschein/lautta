@@ -406,12 +406,12 @@
         <translation>Element jest otwarty gdzie indziej.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Utracono połączenie z %1. Ponawianie…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Utracono połączenie z %1. Spróbuj ponownie.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Utracono połączenie. Ponawianie…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Utracono połączenie. Spróbuj ponownie.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1438,14 +1438,6 @@
         <source>Further conflicts</source>
         <translation>Kolejne konflikty</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Zrób tak dla pozostałego %n konfliktu</numerusform>
-            <numerusform>Zrób tak dla pozostałych %n konfliktów</numerusform>
-            <numerusform>Zrób tak dla pozostałych %n konfliktów</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Element „%1” zostanie usunięty z %2. Tego nie da się cofnąć.</translation>
@@ -1867,8 +1859,9 @@
         <translation>Ostatnie są wyłączone</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tutaj pojawiają się pliki, które otwierasz, edytujesz lub przesyłasz</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tutaj pojawiają się pliki, które otwierasz</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2284,8 +2277,8 @@
         <translation>Weryfikuj sumami kontrolnymi</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Zawsze włączone przy przenoszeniu</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Tylko między telefonem a kartą SD, tam zawsze włączone przy przenoszeniu. Pliki na serwerach są sprawdzane według rozmiaru.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2939,6 +2932,42 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Ustawienia serwera</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Za mało miejsca, aby przenieść %n element do Kosza.</numerusform>
+            <numerusform>Za mało miejsca, aby przenieść %n elementy do Kosza.</numerusform>
+            <numerusform>Za mało miejsca, aby przenieść %n elementów do Kosza.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Oba mają tę samą datę</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Z hasłem niektóre telefony i komputery wymagają aplikacji</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Zrób tak dla wszystkich kolejnych konfliktów</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Przygotowywanie</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Aplikacja Lautta została zaktualizowana. Zamknij ją i otwórz ponownie.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefon nie może odczytać tego dysku.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Karta pamięci lub dysk USB</translation>
     </message>
 </context>
 </TS>

@@ -398,12 +398,12 @@
         <translation>Het item is elders geopend.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Verbinding met %1 is verbroken. Opnieuw proberen…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Verbinding met %1 is verbroken. Probeer het opnieuw.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>De verbinding is verbroken. Opnieuw proberen…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>De verbinding is verbroken. Probeer het opnieuw.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1402,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>Verdere conflicten</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Dit doen voor het resterende %n conflict</numerusform>
-            <numerusform>Dit doen voor de resterende %n conflicten</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1” wordt verwijderd van %2. Dit kan niet ongedaan worden gemaakt.</translation>
@@ -1822,8 +1815,9 @@
         <translation>Recent staat uit</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Bestanden die je opent, bewerkt of overdraagt, verschijnen hier</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Bestanden die je opent, verschijnen hier</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2233,8 +2227,8 @@
         <translation>Controleren met controlesommen</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Altijd aan bij verplaatsen</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Alleen tussen telefoon en sd-kaart, daar altijd aan bij verplaatsen. Bestanden op servers worden op grootte gecontroleerd.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2878,6 +2872,41 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Serverinstellingen</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Er is niet genoeg ruimte om %n item naar Prullenbak te verplaatsen.</numerusform>
+            <numerusform>Er is niet genoeg ruimte om %n items naar Prullenbak te verplaatsen.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Beide hebben dezelfde datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Met een wachtwoord hebben sommige telefoons en computers een app nodig</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Dit doen voor alle verdere conflicten</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Voorbereiden</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta is bijgewerkt. Sluit de app en open die opnieuw.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>De telefoon kan dit opslagmedium niet lezen.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Geheugenkaart of USB-stick</translation>
     </message>
 </context>
 </TS>

@@ -140,6 +140,10 @@ pub enum ItemState {
 }
 
 impl ItemState {
+    pub fn is_settled(self) -> bool {
+        matches!(self, ItemState::Done | ItemState::Skipped | ItemState::Failed)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             ItemState::Pending => "pending",
@@ -201,6 +205,8 @@ pub struct TransferOptions {
     pub merge_folders: bool,
     pub trash: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub restore: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub packing: Option<Box<Packing>>,
 }
 
@@ -213,6 +219,7 @@ impl Default for TransferOptions {
             resolve_all: None,
             merge_folders: false,
             trash: false,
+            restore: None,
             packing: None,
         }
     }

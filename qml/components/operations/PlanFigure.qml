@@ -7,6 +7,7 @@ Column {
 
     property string value
     property string label
+    property bool warn
 
     Label {
         objectName: "figureValue"
@@ -16,6 +17,7 @@ Column {
         minimumPixelSize: Theme.fontSizeSmall
         font.pixelSize: Theme.fontSizeLarge
         font.family: Theme.fontFamilyHeading
+        color: figure.warn ? Theme.errorColor : Theme.primaryColor
         text: figure.value
     }
     Label {

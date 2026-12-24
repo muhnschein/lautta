@@ -232,6 +232,16 @@ impl Provider for NetvfsProvider {
         self.capabilities()
     }
 
+    async fn reach(&self) -> Result<()> {
+        if self.has_capabilities() {
+            return Ok(());
+        }
+        match self.refresh_capabilities().await {
+            Err(e) if e.kind.is_unreachable() => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     async fn check_folders(
         &self,
         folders: &[KnownFolder],
@@ -469,13 +479,18 @@ impl Provider for NetvfsProvider {
 
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo> {
         let (free, total, used) = rpc(self.link()?.proxy().space_info(&self.loc, &self.wire(dir)).await)?;
-        let n = |v: i64| u64::try_from(v).unwrap_or(0);
-        Ok(SpaceInfo {
-            free: n(free),
-            total: n(total),
-            used: n(used),
-        })
+        space_told(free, total, used)
     }
+}
+
+fn space_told(free: i64, total: i64, used: i64) -> Result<SpaceInfo> {
+    let known = |v: i64| u64::try_from(v).unwrap_or(0);
+    Ok(SpaceInfo {
+        free: u64::try_from(free)
+            .map_err(|_| Error::new(ErrorKind::Unsupported, "the server does not say how much is free"))?,
+        total: known(total),
+        used: known(used),
+    })
 }
 
 impl NetvfsProvider {
@@ -790,6 +805,13 @@ mod tests {
             .unwrap()
             .body()
             .len()
+    }
+
+    #[test]
+    fn a_server_without_a_quota_has_no_free_space_figure() {
+        assert_eq!(space_told(-1, -1, 7).unwrap_err().kind, ErrorKind::Unsupported);
+        let full = space_told(0, -1, 7).unwrap();
+        assert_eq!((full.free, full.total, full.used), (0, 0, 7));
     }
 
     #[test]

@@ -6,7 +6,7 @@ import "../wait.js" as Wait
 Item {
     id: root
     property bool reachedEnd
-    property int removed: -1
+    property string removed
     property var restored: null
     property int removedItem: 0
     property int emptied: -1
@@ -44,15 +44,16 @@ Item {
     }
 
     function trashAll(names) {
-        root.removed = -1
-        Operations.remove(JSON.stringify(names.map(function (n) { return root.docs + n })))
-        check(until(function () { return root.removed === names.length }), "deleted to the Trash: " + names)
+        var uris = JSON.stringify(names.map(function (n) { return root.docs + n }))
+        root.removed = ""
+        Operations.remove(uris)
+        check(until(function () { return root.removed === uris }), "deleted to the Trash: " + names)
         trash.reload()
         check(until(function () { return names.every(function (n) { return keyOf(n) > 0 }) }), "the Trash lists " + names)
     }
 
     Component.onCompleted: {
-        Operations.removed.connect(function (count) { root.removed = count })
+        Operations.removed.connect(function (uris) { root.removed = uris })
         trash.restored.connect(function (id, uri) { root.restored = { "id": id, "uri": uri } })
         trash.removedItem.connect(function (id) { root.removedItem = id })
         trash.emptied.connect(function (count) { root.emptied = count })
@@ -78,6 +79,14 @@ Item {
 
         trash.restore(gone)
         check(until(function () { return root.failedKind !== "" }), "an item no longer in the Trash cannot be restored")
+
+        check(support.write("Documents/good.txt", "g", 0), "file written")
+        var before = trash.count
+        root.removed = ""
+        Operations.removeForGood(JSON.stringify([root.docs + "good.txt"]))
+        check(until(function () { return root.removed.length > 0 && !support.exists("Documents/good.txt") }), "deleted for good")
+        trash.reload()
+        check(until(function () { return !trash.busy && trash.count === before }) && keyOf("good.txt") === 0, "not in the Trash")
 
         trash.empty()
         check(until(function () { return root.emptied >= 1 }), "the Trash is emptied")

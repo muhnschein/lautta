@@ -67,6 +67,8 @@ ApplicationWindow {
     }
 
     function rowOf(id) {
+        findAll(win.page, function(x) { return x.section !== undefined && x.forceLayout !== undefined })
+            .forEach(function(list) { list.forceLayout() })
         var found = findAll(win.page, function(x) {
             return x.openMenu !== undefined && x.titleParts !== undefined && x.row.transferId === id
         })

@@ -33,6 +33,8 @@ Page {
     }
 
     function activate(row) {
+        if (TransferText.preparing(row))
+            return
         if (row.questions > 0) {
             var asked = JSON.parse(Transfers.questionsJson(row.transferId))
             if (asked.length > 0) {
@@ -172,7 +174,7 @@ Page {
             delegate: TransferDelegate {
                 row: model
                 restored: Transfers.pendingAtStart > 0
-                onClicked: page.activate({ "transferId": transferId, "questions": questions })
+                onClicked: page.activate({ "transferId": transferId, "state": model.state, "questions": questions })
                 onShowFolder: pageStack.push(Qt.resolvedUrl("DirectoryPage.qml"), { "uri": uri })
             }
 

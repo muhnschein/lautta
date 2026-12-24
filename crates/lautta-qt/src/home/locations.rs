@@ -2,6 +2,7 @@
 
 use super::{cell_data, role_names, watch_sources, Cell, Guard};
 use crate::json::to_json;
+use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::{core, spawn_then};
 use lautta_core::app_home::Row;
 use lautta_core::provider::SpaceInfo;
@@ -31,6 +32,8 @@ const COLUMNS: [&str; 20] = [
     "drive",
     "tiles",
 ];
+
+const KEY_COLUMNS: [usize; 4] = [0, 1, 3, 8];
 
 fn cells(r: &Row) -> Vec<Cell> {
     vec![
@@ -66,11 +69,6 @@ fn space_cells(space: Option<SpaceInfo>) -> (i64, i64) {
     space.map_or((-1, -1), |s| (cell(s.free), cell(s.total)))
 }
 
-fn key_of(r: &Row) -> String {
-    let (s, k, u, i) = r.key();
-    format!("{s}\u{1}{k}\u{1}{u}\u{1}{i}")
-}
-
 #[derive(QObject, Default)]
 pub struct LocationsModel {
     base: qt_base_class!(trait QAbstractListModel),
@@ -82,10 +80,11 @@ pub struct LocationsModel {
     deviceSpaceChanged: qt_signal!(),
     refresh: qt_method!(fn(&mut self)),
     sectionCount: qt_method!(fn(&self, section: QString) -> i32),
+    serverCleared: qt_method!(fn(&self, item_id: QString) -> bool),
 
     rows: Vec<Vec<Cell>>,
-    keys: Vec<String>,
     sections: Vec<String>,
+    cleared: Vec<String>,
     watching: bool,
     generation: u64,
     guard: Guard,
@@ -129,48 +128,34 @@ impl LocationsModel {
         self.sections.iter().filter(|s| **s == section).count() as i32
     }
 
+    fn serverCleared(&self, item_id: QString) -> bool {
+        self.cleared.contains(&item_id.to_string())
+    }
+
     fn apply(&mut self, rows: Vec<Row>) {
-        let keys: Vec<String> = rows.iter().map(key_of).collect();
-        let mut cells: Vec<Vec<Cell>> = rows.iter().map(cells).collect();
+        self.cleared = rows
+            .iter()
+            .filter(|r| r.kind == "account" && r.attention.is_empty())
+            .map(|r| r.item_id.clone())
+            .collect();
         self.sections = rows.iter().map(|r| r.section.to_owned()).collect();
         self.nearbyCount = rows.iter().filter(|r| r.kind == "nearby").count() as i32;
-        let (start, removed, inserted) = splice(&self.keys, &keys);
-        if removed > 0 {
-            self.begin_remove_rows(start as i32, (start + removed - 1) as i32);
-            self.rows.drain(start..start + removed);
-            self.end_remove_rows();
-        }
-        if inserted > 0 {
-            self.begin_insert_rows(start as i32, (start + inserted - 1) as i32);
-            let new: Vec<Vec<Cell>> = cells.drain(start..start + inserted).collect();
-            self.rows.splice(start..start, new);
-            self.end_insert_rows();
-        }
-        self.keys = keys;
-        let kept: Vec<usize> = (0..self.rows.len())
-            .filter(|i| *i < start || *i >= start + inserted)
-            .collect();
-        for (i, row) in kept.into_iter().zip(cells) {
-            if self.rows[i] != row {
-                self.rows[i] = row;
-                let index = self.row_index(i as i32);
-                self.data_changed(index, index);
-            }
-        }
+        update_rows(self, rows.iter().map(cells).collect());
         self.count = self.rows.len() as i32;
         self.countChanged();
     }
 }
 
-fn splice(old: &[String], new: &[String]) -> (usize, usize, usize) {
-    let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let end = old[start..]
-        .iter()
-        .rev()
-        .zip(new[start..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    (start, old.len() - start - end, new.len() - start - end)
+impl KeyedRows for LocationsModel {
+    type Row = Vec<Cell>;
+
+    fn rows_mut(&mut self) -> &mut Vec<Vec<Cell>> {
+        &mut self.rows
+    }
+
+    fn same_item(a: &Vec<Cell>, b: &Vec<Cell>) -> bool {
+        KEY_COLUMNS.iter().all(|c| a[*c] == b[*c])
+    }
 }
 
 impl QAbstractListModel for LocationsModel {
@@ -196,6 +181,31 @@ mod tests {
     fn cells_match_the_columns() {
         let cells = cells(&Row::default());
         assert_eq!(cells.len(), COLUMNS.len());
+    }
+
+    #[test]
+    fn a_server_is_cleared_once_its_mark_is_gone() {
+        own_process!();
+        let model = QObjectBox::new(LocationsModel::default());
+        model.pinned().get_or_create_cpp_object();
+        let row = |kind, id: &str, attention: &str| Row {
+            kind,
+            item_id: id.into(),
+            attention: attention.into(),
+            ..Row::default()
+        };
+        let cleared = |id: &str| model.pinned().borrow().serverCleared(id.into());
+        model.pinned().borrow_mut().apply(vec![
+            row("account", "nas", "auth-failed"),
+            row("account", "pi", ""),
+            row("volume", "stick", ""),
+        ]);
+        assert_eq!(
+            [cleared("nas"), cleared("pi"), cleared("stick"), cleared("gone")],
+            [false, true, false, false]
+        );
+        model.pinned().borrow_mut().apply(vec![row("account", "nas", "")]);
+        assert_eq!([cleared("nas"), cleared("pi")], [true, false]);
     }
 
     #[test]
@@ -292,41 +302,40 @@ mod tests {
         assert_eq!(space_cells(Some(huge)), (i64::MAX, i64::MAX));
     }
 
-    fn keys(names: &[&str]) -> Vec<String> {
-        names.iter().map(|n| (*n).to_owned()).collect()
-    }
-
     #[test]
-    fn splice_keeps_the_rows_around_a_change() {
-        let old = keys(&["fav1", "fav2", "docs", "nas"]);
-        assert_eq!(splice(&old, &old), (4, 0, 0));
-        assert_eq!(splice(&old, &keys(&["fav2", "docs", "nas"])), (0, 1, 0));
-        assert_eq!(
-            splice(&old, &keys(&["fav1", "fav2", "fav3", "docs", "nas"])),
-            (2, 0, 1)
-        );
-        assert_eq!(
-            splice(&old, &keys(&["fav1", "fav2", "docs", "nas", "near0"])),
-            (4, 0, 1)
-        );
-        assert_eq!(splice(&old, &keys(&["fav1", "x", "docs", "nas"])), (1, 1, 1));
-        assert_eq!(splice(&[], &keys(&["a", "b"])), (0, 0, 2));
-        assert_eq!(splice(&keys(&["a", "b"]), &[]), (0, 2, 0));
-        assert_eq!(splice(&keys(&["a", "a"]), &keys(&["a"])), (1, 1, 0));
-    }
-
-    #[test]
-    fn keys_tell_rows_apart() {
-        let a = Row {
-            kind: "favourite",
+    fn rows_are_told_apart_by_place_kind_and_item() {
+        let row = Row {
+            section: "servers",
+            kind: "account",
+            uri: "lautta://nas/".into(),
             item_id: "1".into(),
             ..Row::default()
         };
-        let b = Row {
-            item_id: "2".into(),
-            ..a.clone()
-        };
-        assert_ne!(key_of(&a), key_of(&b));
-        assert_eq!(key_of(&a), key_of(&a.clone()));
+        let same = |b: &Row| LocationsModel::same_item(&cells(&row), &cells(b));
+        assert!(same(&Row {
+            name: "renamed".into(),
+            status: "offline",
+            ..row.clone()
+        }));
+        for other in [
+            Row {
+                section: "volumes",
+                ..row.clone()
+            },
+            Row {
+                kind: "volume",
+                ..row.clone()
+            },
+            Row {
+                uri: "lautta://pi/".into(),
+                ..row.clone()
+            },
+            Row {
+                item_id: "2".into(),
+                ..row.clone()
+            },
+        ] {
+            assert!(!same(&other), "{other:?}");
+        }
     }
 }

@@ -142,6 +142,27 @@ impl ErrorKind {
             .unwrap_or(ErrorKind::ProtocolError)
     }
 
+    pub fn is_about_a_server(self) -> bool {
+        self.is_unreachable()
+            || matches!(
+                self,
+                ErrorKind::AuthFailed
+                    | ErrorKind::ServerIdentityChanged
+                    | ErrorKind::ServerIdentityUnknown
+                    | ErrorKind::SecurityPolicy
+                    | ErrorKind::TooManyConnections
+                    | ErrorKind::RateLimited
+                    | ErrorKind::LocationGone
+            )
+    }
+
+    pub fn is_unreachable(self) -> bool {
+        matches!(
+            self,
+            ErrorKind::TimedOut | ErrorKind::NetworkUnreachable | ErrorKind::ConnectionLost
+        )
+    }
+
     pub fn is_transient(self) -> bool {
         matches!(
             self,

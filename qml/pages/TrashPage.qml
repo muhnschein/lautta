@@ -7,6 +7,7 @@ import "../components"
 import "../components/directory"
 import "../components/directory/GridRows.js" as GridRows
 import "../components/operations"
+import "../components/transfers"
 import "../components/ErrorText.js" as ErrorText
 
 Page {
@@ -92,6 +93,11 @@ Page {
         }
     }
 
+    Connections {
+        target: Transfers
+        onFinished: trash.reload()
+    }
+
     DelegateModel {
         id: dates
 
@@ -101,7 +107,14 @@ Page {
 
     Connections {
         target: dates.items
-        onChanged: page.fitGrid()
+        onChanged: gridFit.restart()
+    }
+
+    Timer {
+        id: gridFit
+
+        interval: 0
+        onTriggered: page.fitGrid()
     }
 
     ListModel {
@@ -170,6 +183,7 @@ Page {
                 left: parent.left
                 right: parent.right
                 bottom: parent.bottom
+                bottomMargin: activityBar.space
             }
             clip: true
 
@@ -209,6 +223,10 @@ Page {
 
             VerticalScrollDecorator { }
         }
+    }
+
+    ActivityBar {
+        id: activityBar
     }
 
     Component {
@@ -447,7 +465,14 @@ Page {
 
             Connections {
                 target: rowCells.items
-                onChanged: row.regroup()
+                onChanged: rowFit.restart()
+            }
+
+            Timer {
+                id: rowFit
+
+                interval: 0
+                onTriggered: row.regroup()
             }
 
             MouseArea {

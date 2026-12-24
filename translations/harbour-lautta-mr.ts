@@ -398,12 +398,12 @@
         <translation>हा आयटम इतरत्र उघडा आहे.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 शी जोडणी तुटली. पुन्हा प्रयत्न करत आहे…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 शी जोडणी तुटली. पुन्हा प्रयत्न करा.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>जोडणी तुटली. पुन्हा प्रयत्न करत आहे…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>जोडणी तुटली. पुन्हा प्रयत्न करा.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1402,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>पुढील संघर्ष</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>उरलेल्या %n संघर्षासाठी हेच करा</numerusform>
-            <numerusform>उरलेल्या %n संघर्षांसाठी हेच करा</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1” %2 वरून हटवले जाईल. हे पूर्ववत करता येणार नाही.</translation>
@@ -1822,8 +1815,9 @@
         <translation>अलीकडील फाइल्स बंद आहेत</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>तुम्ही उघडलेल्या, संपादित केलेल्या किंवा हस्तांतरित केलेल्या फाइल्स येथे दिसतात</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>तुम्ही उघडलेल्या फाइल्स येथे दिसतात</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2233,8 +2227,8 @@
         <translation>चेकसमने पडताळा</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>हलवताना नेहमी चालू</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>फक्त फोन आणि SD कार्ड दरम्यान, तिथे हलवताना नेहमी चालू. सर्व्हरवरील फाइल्स आकारावरून तपासल्या जातात.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2878,6 +2872,41 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>सर्व्हर सेटिंग्ज</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n आयटम कचरापेटीत हलवण्यासाठी पुरेशी जागा नाही.</numerusform>
+            <numerusform>%n आयटम कचरापेटीत हलवण्यासाठी पुरेशी जागा नाही.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>दोन्हींची तारीख एकच आहे</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>पासवर्ड असल्यास काही फोन आणि संगणकांना अ‍ॅप लागते</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>पुढील सर्व संघर्षांसाठी हेच करा</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>तयारी सुरू आहे</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta अपडेट झाले आहे. ते बंद करून पुन्हा उघडा.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>फोन हा ड्राइव्ह वाचू शकत नाही.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>मेमरी कार्ड किंवा USB ड्राइव्ह</translation>
     </message>
 </context>
 </TS>

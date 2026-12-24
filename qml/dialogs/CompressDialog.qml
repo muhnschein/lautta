@@ -8,6 +8,7 @@ Dialog {
     id: dialog
 
     property var uris: []
+    property bool isDir: false
     property string format: "zip"
     readonly property string folderUri: uris.length > 0 ? App.parentUri(uris[0]) : ""
     readonly property bool takesPassword: format === "zip" || format === "7z"
@@ -15,9 +16,13 @@ Dialog {
     readonly property bool passwordsMatch: !takesPassword || passwordField.text === confirmField.text
     readonly property bool weakPassword: takesPassword && Operations.weakPassword(passwordField.text)
 
+    readonly property string zipLine: passwordField.text.length > 0
+                                      //% "With a password, some phones and computers need an app"
+                                      ? qsTrId("lautta-compress-zip-locked-line")
+                                      //% "Opens on every phone and computer"
+                                      : qsTrId("lautta-compress-zip-line")
     readonly property var formats: [
-        //% "Opens on every phone and computer"
-        { "id": "zip", "name": "Zip", "line": qsTrId("lautta-compress-zip-line") },
+        { "id": "zip", "name": "Zip" },
         //% "Smaller. Some phones and computers need an app"
         { "id": "7z", "name": "7z", "line": qsTrId("lautta-compress-7z-line") },
         //% "Smallest. Made for Linux and Mac"
@@ -30,7 +35,7 @@ Dialog {
         if (uris.length === 0)
             return ""
         if (uris.length === 1)
-            return Json.stem(App.nameOf(uris[0]))
+            return isDir ? App.nameOf(uris[0]) : Json.stem(App.nameOf(uris[0]))
         var folder = App.nameOf(folderUri)
         //% "Compressed"
         return folder.length > 0 ? folder : qsTrId("lautta-compress-default-name")
@@ -104,7 +109,7 @@ Dialog {
                         }
                         Label {
                             width: parent.width
-                            text: modelData.line
+                            text: modelData.id === "zip" ? dialog.zipLine : modelData.line
                             wrapMode: Text.Wrap
                             font.pixelSize: Theme.fontSizeExtraSmall
                             color: row.picked || row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor

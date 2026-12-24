@@ -390,12 +390,12 @@
         <translation>Az elem máshol meg van nyitva.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Megszakadt a kapcsolat ezzel: %1. Újrapróbálás…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Megszakadt a kapcsolat ezzel: %1. Próbáld újra.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Megszakadt a kapcsolat. Újrapróbálás…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Megszakadt a kapcsolat. Próbáld újra.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1366,12 +1366,6 @@
         <source>Further conflicts</source>
         <translation>További ütközések</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Ugyanígy a maradék %n ütközésnél</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1” törlődik innen: %2. Ez nem vonható vissza.</translation>
@@ -1777,8 +1771,9 @@
         <translation>A legutóbbiak ki vannak kapcsolva</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Az általad megnyitott, szerkesztett vagy átvitt fájlok itt jelennek meg</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Az általad megnyitott fájlok itt jelennek meg</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2182,8 +2177,8 @@
         <translation>Ellenőrzés ellenőrzőösszeggel</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Áthelyezésnél mindig bekapcsolva</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Csak a telefon és az SD-kártya között, ott áthelyezésnél mindig bekapcsolva. A kiszolgálókon lévő fájlokat a méretük alapján ellenőrzi.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2817,6 +2812,40 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Kiszolgáló beállításai</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Nincs elég hely %n elem Kukába helyezéséhez.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Mindkettőnek ugyanaz a dátuma</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Jelszóval egyes telefonokon és számítógépeken alkalmazás kell hozzá</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Ugyanígy minden további ütközésnél</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Előkészítés</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>A Lautta frissült. Zárd be, és nyisd meg újra.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>A telefon nem tudja olvasni ezt a meghajtót.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Memóriakártya vagy USB-meghajtó</translation>
     </message>
 </context>
 </TS>

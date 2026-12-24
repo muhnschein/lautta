@@ -390,12 +390,12 @@
         <translation>此項目已在其他地方開啟。</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>與 %1 的連線已中斷。正在重試…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>與 %1 的連線已中斷。請再試一次。</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>連線已中斷。正在重試…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>連線已中斷。請再試一次。</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1366,12 +1366,6 @@
         <source>Further conflicts</source>
         <translation>後續衝突</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>對其餘 %n 個衝突執行相同操作</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>「%1」將從 %2 刪除。此操作無法復原。</translation>
@@ -1777,8 +1771,9 @@
         <translation>最近項目已關閉</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>你開啟、編輯或傳輸的檔案會顯示在這裡</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>你開啟的檔案會顯示在這裡</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2182,8 +2177,8 @@
         <translation>以總和檢查碼驗證</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>移動時一律開啟</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>僅限手機與 SD 卡之間，移動時一律開啟。伺服器上的檔案依大小檢查。</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2817,6 +2812,40 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>伺服器設定</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>空間不足，無法將 %n 個項目移到垃圾桶。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>兩者日期相同</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>設定密碼後，部分手機和電腦需要安裝應用程式</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>對後續所有衝突執行相同操作</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>正在準備</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta 已更新。請關閉後重新開啟。</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>手機無法讀取此磁碟機。</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>記憶卡或 USB 隨身碟</translation>
     </message>
 </context>
 </TS>

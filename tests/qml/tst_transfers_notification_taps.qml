@@ -115,7 +115,18 @@ ApplicationWindow {
         backToStart(depth)
     }
 
+    function checkStaleNotes() {
+        var closed = []
+        notes.closeStale(function (category) {
+            return [{ "close": function () { closed.push(category) } }, { "close": function () { closed.push(category) } }]
+        })
+        var want = ["x-lautta.transfer.pending", "x-lautta.transfer.progress", "x-lautta.transfer.question"]
+        expect(closed.length === 6 && want.every(function (c) { return closed.indexOf(c) >= 0 }),
+               "notes of the last start about waiting, running and asking tasks are closed: " + closed)
+    }
+
     Component.onCompleted: {
+        checkStaleNotes()
         checkTransfersTap()
         checkConflictTap()
         checkRetryTap()

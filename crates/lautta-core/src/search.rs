@@ -5,6 +5,7 @@ use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::filter::fold_text;
 use crate::fuzzy::{utf16_ranges, Pattern, Scratch};
+use crate::mime::{category_of, FileCategory};
 use crate::provider::{list_all, Lane, Provider, ProviderResolver};
 use crate::uri::Uri;
 use crate::vpath::VPath;
@@ -510,22 +511,21 @@ pub fn filter_hits<T>(
         .collect())
 }
 
-pub fn classify_by_extension(entry: &Entry) -> String {
-    if entry.is_dir() {
-        return "folder".to_owned();
-    }
-    let name = entry.display_name().to_lowercase();
-    let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
-    let category = match ext {
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "heic" | "tiff" => "image",
-        "mp4" | "mkv" | "avi" | "mov" | "webm" | "3gp" => "video",
-        "mp3" | "ogg" | "oga" | "flac" | "wav" | "m4a" | "opus" | "aac" => "audio",
-        "pdf" | "doc" | "docx" | "odt" | "xls" | "xlsx" | "ods" | "ppt" | "pptx" | "odp" => "document",
-        "zip" | "tar" | "gz" | "bz2" | "xz" | "zst" | "7z" | "rar" => "archive",
-        "txt" | "md" | "log" | "csv" | "json" | "xml" | "ini" | "conf" => "text",
+pub fn filter_type(entry: &Entry) -> String {
+    let filter = match category_of(entry) {
+        FileCategory::Folder => "folder",
+        FileCategory::Image => "image",
+        FileCategory::Video => "video",
+        FileCategory::Audio => "audio",
+        FileCategory::Document
+        | FileCategory::Pdf
+        | FileCategory::Spreadsheet
+        | FileCategory::Presentation => "document",
+        FileCategory::Archive => "archive",
+        FileCategory::Text | FileCategory::Markdown | FileCategory::Code => "text",
         _ => "other",
     };
-    category.to_owned()
+    filter.to_owned()
 }
 
 #[derive(Clone)]
@@ -627,7 +627,7 @@ mod tests {
             Uri::parse("lautta://l/").unwrap(),
             &query,
             options,
-            &classify_by_extension,
+            &filter_type,
             tx,
         )
         .await
@@ -881,9 +881,7 @@ mod tests {
         let uri = Uri::parse(&format!("lautta://l/{root}")).unwrap();
         let mut options = SearchOptions::new(depth, cancel);
         options.walker = walker;
-        let summary = search(res, uri, query, options, &classify_by_extension, tx)
-            .await
-            .unwrap();
+        let summary = search(res, uri, query, options, &filter_type, tx).await.unwrap();
         let mut batches = Vec::new();
         while let Some(b) = rx.recv().await {
             batches.push(b);
@@ -947,7 +945,7 @@ mod tests {
             Uri::root("l"),
             &bad,
             SearchOptions::new(None, Arc::new(AtomicBool::new(false))),
-            &classify_by_extension,
+            &filter_type,
             tx,
         )
         .await
@@ -1024,18 +1022,28 @@ mod tests {
         };
         let (batches, _) = run(&res, "", &query, None).await;
         assert_eq!(names(&batches), ["a.png", "pics"]);
-        assert_eq!(
-            classify_by_extension(&Entry::new(b"x.TAR", Kind::File)),
-            "archive"
-        );
-        assert_eq!(classify_by_extension(&Entry::new(b"noext", Kind::File)), "other");
-        assert_eq!(classify_by_extension(&Entry::new(b"s.mp3", Kind::File)), "audio");
-        assert_eq!(classify_by_extension(&Entry::new(b"s.mkv", Kind::File)), "video");
-        assert_eq!(
-            classify_by_extension(&Entry::new(b"s.odt", Kind::File)),
-            "document"
-        );
-        assert_eq!(classify_by_extension(&Entry::new(b"s.md", Kind::File)), "text");
+    }
+
+    #[test]
+    fn a_type_filter_finds_every_file_lautta_shows_as_that_type() {
+        for (names, filter) in [
+            ("a.jpg a.HEIC a.tif a.dng", "image"),
+            ("a.mkv a.m4v a.mpg a.wmv a.mts", "video"),
+            ("a.mp3 a.wma", "audio"),
+            ("a.pdf a.odt a.xlsx a.odp a.epub a.rtf", "document"),
+            ("x.TAR a.tgz", "archive"),
+            ("a.txt a.md a.csv a.json a.py", "text"),
+            ("noext a.xyz", "other"),
+        ] {
+            for name in names.split(' ') {
+                assert_eq!(
+                    filter_type(&Entry::new(name.as_bytes(), Kind::File)),
+                    filter,
+                    "{name}"
+                );
+            }
+        }
+        assert_eq!(filter_type(&Entry::new(b"a.jpg", Kind::Dir)), "folder");
     }
 
     #[tokio::test]
@@ -1109,7 +1117,7 @@ mod tests {
             Uri::root("l"),
             &q("x"),
             SearchOptions::new(None, Arc::new(AtomicBool::new(false))),
-            &classify_by_extension,
+            &filter_type,
             tx,
         )
         .await
@@ -1140,7 +1148,7 @@ mod tests {
             Uri::root("l"),
             &q("hit"),
             SearchOptions::new(None, Arc::new(AtomicBool::new(false))),
-            &classify_by_extension,
+            &filter_type,
             tx,
         )
         .await

@@ -41,7 +41,7 @@ function message(kind, context) {
                      //% "The server doesn't meet the account's security settings."
                      qsTrId("lautta-err-security-policy-unnamed"))
     case "NoSpace":
-        return _noSpace(loc, c)
+        return _noSpace(c.open || c.fetched ? "" : loc, c)
     case "FileTooLarge":
         return _pick(loc,
                      //% "Files over 4 GB don't fit on %1."
@@ -70,9 +70,9 @@ function message(kind, context) {
         if (c.open)
             return message("NetworkUnreachable", c)
         return _pick(loc,
-                     //% "Connection to %1 was lost. Retrying…"
+                     //% "Connection to %1 was lost. Try again."
                      qsTrId("lautta-err-connection-lost"),
-                     //% "The connection was lost. Retrying…"
+                     //% "The connection was lost. Try again."
                      qsTrId("lautta-err-connection-lost-unnamed"))
     case "NetworkUnreachable":
     case "TimedOut":
@@ -93,6 +93,9 @@ function message(kind, context) {
                      qsTrId("lautta-err-unsupported"),
                      //% "This location can't do this."
                      qsTrId("lautta-err-unsupported-unnamed"))
+    case "DriveUnreadable":
+        //% "The phone can't read this drive."
+        return qsTrId("lautta-err-drive-unreadable")
     case "NotAFile":
         return _pick(item,
                      //% "%1 is a pipe or a device, not a file."
@@ -111,6 +114,9 @@ function message(kind, context) {
     case "BridgeUnavailable":
         //% "Network locations are unavailable right now."
         return qsTrId("lautta-err-bridge-gone")
+    case "AppUpdated":
+        //% "Lautta was updated. Close it and open it again."
+        return qsTrId("lautta-err-app-updated")
     case "LocationGone":
         return _pick(loc,
                      //% "%1 is no longer connected."

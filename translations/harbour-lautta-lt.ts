@@ -406,12 +406,12 @@
         <translation>Elementas atvertas kitur.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Ryšys su %1 nutrūko. Bandoma iš naujo…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Ryšys su %1 nutrūko. Bandyk dar kartą.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Ryšys nutrūko. Bandoma iš naujo…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Ryšys nutrūko. Bandyk dar kartą.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1438,14 +1438,6 @@
         <source>Further conflicts</source>
         <translation>Kiti konfliktai</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Taikyti ir likusiam %n konfliktui</numerusform>
-            <numerusform>Taikyti ir likusiems %n konfliktams</numerusform>
-            <numerusform>Taikyti ir likusiems %n konfliktų</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Elementas „%1“ bus ištrintas iš %2. To nebus galima atšaukti.</translation>
@@ -1867,8 +1859,9 @@
         <translation>Naujausi išjungti</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Čia rodomi failai, kuriuos atveri, redaguoji ar perduodi</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Čia rodomi failai, kuriuos atveri</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2284,8 +2277,8 @@
         <translation>Tikrinti kontrolinėmis sumomis</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Perkeliant visada įjungta</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Tik tarp telefono ir SD kortelės, ten perkeliant visada įjungta. Failai serveriuose tikrinami pagal dydį.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2939,6 +2932,42 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Serverio nustatymai</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Nepakanka vietos %n elementui perkelti į šiukšlinę.</numerusform>
+            <numerusform>Nepakanka vietos %n elementams perkelti į šiukšlinę.</numerusform>
+            <numerusform>Nepakanka vietos %n elementų perkelti į šiukšlinę.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Abiejų data ta pati</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Su slaptažodžiu kai kuriems telefonams ir kompiuteriams reikia programėlės</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Taikyti ir visiems kitiems konfliktams</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Ruošiama</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta buvo atnaujinta. Uždaryk programą ir atverk ją iš naujo.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefonas negali nuskaityti šios laikmenos.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Atminties kortelė arba USB atmintukas</translation>
     </message>
 </context>
 </TS>

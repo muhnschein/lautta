@@ -390,12 +390,12 @@
         <translation>Mục này đang được mở ở nơi khác.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Mất kết nối với %1. Đang thử lại…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Mất kết nối với %1. Hãy thử lại.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Mất kết nối. Đang thử lại…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Mất kết nối. Hãy thử lại.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1366,12 +1366,6 @@
         <source>Further conflicts</source>
         <translation>Các xung đột khác</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Làm vậy cho %n xung đột còn lại</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1” sẽ bị xóa khỏi %2. Không thể hoàn tác.</translation>
@@ -1777,8 +1771,9 @@
         <translation>Gần đây đang tắt</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tệp bạn mở, sửa hoặc truyền sẽ hiện ở đây</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tệp bạn mở sẽ hiện ở đây</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2182,8 +2177,8 @@
         <translation>Xác minh bằng tổng kiểm tra</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Luôn bật khi di chuyển</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Chỉ giữa điện thoại và thẻ SD, ở đó luôn bật khi di chuyển. Tệp trên máy chủ được kiểm tra theo kích thước.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2817,6 +2812,40 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Cài đặt máy chủ</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Không đủ dung lượng để chuyển %n mục vào Thùng rác.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Cả hai có cùng ngày</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Khi có mật khẩu, một số điện thoại và máy tính cần ứng dụng</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Làm vậy cho mọi xung đột tiếp theo</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Đang chuẩn bị</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta đã được cập nhật. Hãy đóng rồi mở lại.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Điện thoại không đọc được ổ này.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Thẻ nhớ hoặc ổ USB</translation>
     </message>
 </context>
 </TS>

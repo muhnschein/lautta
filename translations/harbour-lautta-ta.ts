@@ -398,12 +398,12 @@
         <translation>உருப்படி வேறோர் இடத்தில் திறந்துள்ளது.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 உடனான இணைப்பு துண்டிக்கப்பட்டது. மீண்டும் முயல்கிறது…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 உடனான இணைப்பு துண்டிக்கப்பட்டது. மீண்டும் முயலுங்கள்.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>இணைப்பு துண்டிக்கப்பட்டது. மீண்டும் முயல்கிறது…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>இணைப்பு துண்டிக்கப்பட்டது. மீண்டும் முயலுங்கள்.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1402,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>மேலும் முரண்பாடுகள்</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>மீதமுள்ள %n முரண்பாட்டுக்கும் இதையே செய்</numerusform>
-            <numerusform>மீதமுள்ள %n முரண்பாடுகளுக்கும் இதையே செய்</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1” %2 இலிருந்து நீக்கப்படும். இதைச் செயல்தவிர்க்க முடியாது.</translation>
@@ -1822,8 +1815,9 @@
         <translation>சமீபத்தியவை அணைக்கப்பட்டுள்ளன</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>நீங்கள் திறக்கும், திருத்தும் அல்லது பரிமாற்றும் கோப்புகள் இங்கே தோன்றும்</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>நீங்கள் திறக்கும் கோப்புகள் இங்கே தோன்றும்</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2233,8 +2227,8 @@
         <translation>செக்சம் மூலம் சரிபார்</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>நகர்த்தல்களுக்கு எப்போதும் இயக்கத்தில்</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>தொலைபேசிக்கும் SD கார்டுக்கும் இடையே மட்டும், அங்கே நகர்த்தல்களுக்கு எப்போதும் இயக்கத்தில். சேவையகக் கோப்புகள் அளவைக் கொண்டு சரிபார்க்கப்படும்.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2878,6 +2872,41 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>சேவையக அமைப்புகள்</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n உருப்படியைக் குப்பைத்தொட்டிக்கு நகர்த்தப் போதுமான இடம் இல்லை.</numerusform>
+            <numerusform>%n உருப்படிகளைக் குப்பைத்தொட்டிக்கு நகர்த்தப் போதுமான இடம் இல்லை.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>இரண்டின் தேதியும் ஒன்றே</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>கடவுச்சொல் இருந்தால் சில தொலைபேசிகளுக்கும் கணினிகளுக்கும் ஒரு செயலி தேவை</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>அடுத்து வரும் எல்லா முரண்பாடுகளுக்கும் இதையே செய்</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>தயாராகிறது</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta புதுப்பிக்கப்பட்டது. அதை மூடி மீண்டும் திறக்கவும்.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>தொலைபேசியால் இந்த டிரைவைப் படிக்க முடியவில்லை.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>நினைவக அட்டை அல்லது USB டிரைவ்</translation>
     </message>
 </context>
 </TS>

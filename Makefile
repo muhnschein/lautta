@@ -10,7 +10,7 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-paths rpm check-rpm clean
+.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-list mutants-paths rpm check-rpm clean
 
 check: fmt-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check translations-check clippy test
 
@@ -76,7 +76,10 @@ mutants-qt:
 	CARGO_PROFILE_DEV_DEBUG=none QT_QPA_PLATFORM=offscreen $(CARGO) mutants $(MUTANTS_COMMON) -p lautta-qt $(HOST_FEATURES) $(addprefix -e ,$(MUTANTS_QT_KNOWN_MISSES)) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS) || { $(MUTANTS_TIMEOUTS_ONLY); }
 
 mutants-diff:
-	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) -- $(MUTANTS_TEST_ARGS) || { $(MUTANTS_TIMEOUTS_ONLY); }
+	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) --shard $(MUTANTS_SHARD) -- $(MUTANTS_TEST_ARGS) || { $(MUTANTS_TIMEOUTS_ONLY); }
+
+mutants-list:
+	@$(CARGO) mutants $(MUTANTS_ARGS) --in-diff $(MUTANTS_DIFF) --list
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)

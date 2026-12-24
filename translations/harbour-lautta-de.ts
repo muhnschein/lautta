@@ -398,12 +398,12 @@
         <translation>Das Element ist anderswo geöffnet.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Die Verbindung zu %1 wurde unterbrochen. Wird erneut versucht…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Die Verbindung zu %1 wurde unterbrochen. Versuche es noch einmal.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Die Verbindung wurde unterbrochen. Wird erneut versucht…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Die Verbindung wurde unterbrochen. Versuche es noch einmal.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1402,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>Weitere Konflikte</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Für den verbleibenden %n Konflikt übernehmen</numerusform>
-            <numerusform>Für die verbleibenden %n Konflikte übernehmen</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1“ wird von %2 gelöscht. Das lässt sich nicht rückgängig machen.</translation>
@@ -1822,8 +1815,9 @@
         <translation>„Zuletzt verwendet“ ist aus</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Dateien, die du öffnest, bearbeitest oder überträgst, erscheinen hier</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Dateien, die du öffnest, erscheinen hier</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -1991,7 +1985,7 @@
     <message id="lautta-index-explain">
         <source>Lautta remembers where your files are, so search finds them right away, even when a server can&apos;t be reached. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
         <oldsource>Lautta keeps a list of file names, so search answers as you type and finds files on servers that are offline. It never reads what files contain.</oldsource>
-        <translation>Lautta merkt sich, wo deine Dateien liegen. Damit findet die Suche sie sofort, auch wenn ein Server nicht erreichbar ist. Es merkt sich nur Eckdaten über jede Datei.</translation>
+        <translation>Lautta merkt sich, wo deine Dateien liegen. Damit findet die Suche sie sofort, auch wenn ein Server nicht erreichbar ist. Es merkt sich nur Eckdaten über jede Datei, &lt;b&gt;nie&lt;/b&gt; ihren Inhalt.</translation>
     </message>
     <message id="lautta-index-charger">
         <source>While charging</source>
@@ -2233,8 +2227,8 @@
         <translation>Mit Prüfsummen überprüfen</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Beim Verschieben immer an</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Nur zwischen Telefon und SD-Karte, dort beim Verschieben immer an. Dateien auf Servern werden anhand der Größe geprüft.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2687,7 +2681,7 @@
     </message>
     <message id="lautta-index-explain-device">
         <source>Lautta remembers where the files on your phone and SD card are, so search finds them right away. It only remembers facts about each file, &lt;b&gt;never&lt;/b&gt; what&apos;s inside.</source>
-        <translation>Lautta merkt sich, wo die Dateien auf deinem Telefon und deiner SD-Karte liegen. Damit findet die Suche sie sofort. Es merkt sich nur Eckdaten über jede Datei.</translation>
+        <translation>Lautta merkt sich, wo die Dateien auf deinem Telefon und deiner SD-Karte liegen. Damit findet die Suche sie sofort. Es merkt sich nur Eckdaten über jede Datei, &lt;b&gt;nie&lt;/b&gt; ihren Inhalt.</translation>
     </message>
     <message id="lautta-search-settings-matching-header">
         <source>Matching</source>
@@ -2878,6 +2872,41 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Servereinstellungen</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Der Speicherplatz reicht nicht, um %n Element in den Papierkorb zu verschieben.</numerusform>
+            <numerusform>Der Speicherplatz reicht nicht, um %n Elemente in den Papierkorb zu verschieben.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Beide haben dasselbe Datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Mit Passwort brauchen manche Telefone und Computer eine App</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Für alle weiteren Konflikte übernehmen</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Wird vorbereitet</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta wurde aktualisiert. Schließe die App und öffne sie wieder.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Das Telefon kann dieses Laufwerk nicht lesen.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Speicherkarte oder USB-Laufwerk</translation>
     </message>
 </context>
 </TS>

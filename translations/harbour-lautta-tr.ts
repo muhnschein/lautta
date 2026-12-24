@@ -390,12 +390,12 @@
         <translation>Öğe başka bir yerde açık.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 ile bağlantı koptu. Yeniden deneniyor…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 ile bağlantı koptu. Yeniden dene.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Bağlantı koptu. Yeniden deneniyor…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Bağlantı koptu. Yeniden dene.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1366,12 +1366,6 @@
         <source>Further conflicts</source>
         <translation>Diğer çakışmalar</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Bunu kalan %n çakışma için de yap</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1”, %2 konumundan silinecek. Bu geri alınamaz.</translation>
@@ -1777,8 +1771,9 @@
         <translation>Son kullanılanlar kapalı</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Açtığın, düzenlediğin ya da aktardığın dosyalar burada görünür</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Açtığın dosyalar burada görünür</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2182,8 +2177,8 @@
         <translation>Sağlama toplamıyla doğrula</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Taşımalarda her zaman açık</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Yalnızca telefon ile SD kart arasında, orada taşımalarda her zaman açık. Sunuculardaki dosyalar boyutlarına göre denetlenir.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2817,6 +2812,40 @@
     <message id="lautta-attention-server-settings">
         <source>Server settings</source>
         <translation>Sunucu ayarları</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n öğeyi çöp kutusuna taşımak için yeterli alan yok.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>İkisinin de tarihi aynı</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Parolayla bazı telefon ve bilgisayarlarda uygulama gerekir</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Bunu sonraki tüm çakışmalar için de yap</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Hazırlanıyor</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta güncellendi. Kapatıp yeniden aç.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefon bu sürücüyü okuyamıyor.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Hafıza kartı ya da USB sürücü</translation>
     </message>
 </context>
 </TS>

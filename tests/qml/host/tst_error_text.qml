@@ -34,6 +34,8 @@ Item {
         check(gone === "lautta-err-location-gone", "a removed server never promises to come back: " + gone)
         var bridge = ErrorText.message("BridgeUnavailable", server)
         check(bridge === "lautta-err-bridge-gone", "stopped network service never promises to come back: " + bridge)
+        var drive = ErrorText.message("DriveUnreadable", { "location": "STICK" })
+        check(drive === "lautta-err-drive-unreadable", "a drive the phone cannot read is not a place that can't do this: " + drive)
         reachedEnd = true
     }
 }

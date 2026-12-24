@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../components/operations"
+import "../components/operations/ConflictText.js" as ConflictText
 import "../components/operations/Json.js" as Json
 import "../components/Args.js" as Args
 
@@ -23,11 +24,11 @@ Dialog {
     property string keepBothName: c.keep_both_name || ""
     property string defaultChoice
     property int position: 1
-    property int total: c.open || 1
+    property int total: 1
 
     readonly property var choices: c.choices || []
     readonly property bool isDir: c.src_is_dir === true || c.dst_is_dir === true
-    readonly property int remaining: total - position
+    readonly property bool more: c.more === true || total > position
     property string choice: initialChoice()
 
     function initialChoice() {
@@ -49,9 +50,8 @@ Dialog {
     }
 
     function newer(mine, theirs) {
-        var known = typeof mine === "number" && typeof theirs === "number"
         //% "Newer"
-        return known && mine > theirs ? qsTrId("lautta-conflict-newer") : ""
+        return ConflictText.isNewer(mine, theirs) ? qsTrId("lautta-conflict-newer") : ""
     }
 
     function rows() {
@@ -69,13 +69,9 @@ Dialog {
         list.push({ "id": "Skip", "title": qsTrId("lautta-conflict-skip"), "hint": "" })
         //% "Replace"
         list.push({ "id": "Replace", "title": qsTrId("lautta-conflict-replace"), "hint": "" })
-        var incomingNewer = c.src_mtime_ms > c.dst_mtime_ms
-                            //% "The incoming item is newer"
-                            ? qsTrId("lautta-conflict-src-newer")
-                            //% "The existing item is newer"
-                            : qsTrId("lautta-conflict-dst-newer")
         //% "Replace if newer"
-        list.push({ "id": "ReplaceIfNewer", "title": qsTrId("lautta-conflict-replace-newer"), "hint": incomingNewer })
+        list.push({ "id": "ReplaceIfNewer", "title": qsTrId("lautta-conflict-replace-newer"), 
+                    "hint": ConflictText.newerHint(c.src_mtime_ms, c.dst_mtime_ms) })
         //% "Resume"
         list.push({ "id": "Resume", "title": qsTrId("lautta-conflict-resume"),
                     //% "Only for unfinished copies"
@@ -201,9 +197,9 @@ Dialog {
                 id: applyAll
 
                 objectName: "applyAll"
-                visible: dialog.remaining > 0
-                //% "Do this for the remaining %n conflicts"
-                text: qsTrId("lautta-conflict-apply-all", dialog.remaining)
+                visible: dialog.more
+                //% "Do this for all further conflicts"
+                text: qsTrId("lautta-conflict-apply-further")
             }
         }
         VerticalScrollDecorator { }
