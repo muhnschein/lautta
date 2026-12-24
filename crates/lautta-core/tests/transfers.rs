@@ -16,8 +16,8 @@ use lautta_core::provider::{
 };
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
-    Engine, EngineConfig, EngineDeps, ItemState, ManualClock, MoveListener, Store, TransferEvent, TransferId,
-    TransferOptions, TransferState, TransferSummary, Trasher, WaitReason,
+    Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock, MoveListener, Store,
+    TransferEvent, TransferId, TransferOptions, TransferState, TransferSummary, Trasher, WaitReason,
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
@@ -1299,6 +1299,53 @@ async fn a_cancel_asks_to_remove_only_the_partial_files_of_unfinished_items() {
     };
     wait::eventually("b's partial file to be removed", || removals(&temp_b) == 1).await;
     assert_eq!(removals(&temp_a), 1, "{:?}", r.remote.calls());
+}
+
+#[derive(Default)]
+struct Kept(Mutex<Vec<Uri>>);
+
+#[async_trait::async_trait]
+impl LeftoverKeeper for Kept {
+    async fn keep(&self, part: Uri) {
+        self.0.lock().unwrap().push(part);
+    }
+}
+
+#[tokio::test]
+async fn a_canceled_copy_notes_no_partial_file_for_later() {
+    let (local, remote) = (MemoryProvider::default(), MemoryProvider::default());
+    let resolver = StaticResolver::default()
+        .with(LOCAL, Arc::new(local.clone()))
+        .with(REMOTE, Arc::new(remote.clone()));
+    let mut deps = EngineDeps::new(Db::open_in_memory().unwrap(), Arc::new(resolver));
+    let kept = Arc::new(Kept::default());
+    deps.leftovers = Some(kept.clone());
+    let engine = Engine::new(deps, config());
+    let files = ["a", "b"];
+    let holds = files.map(|n| {
+        local.add_file(n, b"12345", 1);
+        remote.hold_next("stat", n)
+    });
+    let items = files.map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5));
+    let copy = plan(OperationKind::Copy, REMOTE, items.into());
+    let id = engine.add(copy, "", TransferOptions::default()).await.unwrap();
+    for hold in holds {
+        tokio::time::timeout(Duration::from_secs(10), hold.reached)
+            .await
+            .expect("both files start")
+            .unwrap();
+    }
+    let parts = [0, 1].map(|seq: u32| {
+        let name = temp_name_for(files[seq as usize].as_bytes(), id, seq);
+        String::from_utf8(name).unwrap()
+    });
+    for part in &parts {
+        remote.fail_next("remove_file", part, Error::kind(ErrorKind::ConnectionLost));
+    }
+    engine.cancel(id).unwrap();
+    let last = format!("remove_file {}", parts[1]);
+    wait::eventually("the last partial file's turn", || remote.calls().contains(&last)).await;
+    assert_eq!(*kept.0.lock().unwrap(), []);
 }
 
 #[tokio::test]

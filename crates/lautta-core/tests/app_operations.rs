@@ -1495,10 +1495,14 @@ async fn plain_zip(h: &Home) -> Uri {
 }
 
 fn nas(h: &Home) -> Arc<MemoryProvider> {
-    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[
-        cap::WRITE,
-        cap::ATOMIC_PUT,
-    ])));
+    nas_on(
+        h,
+        MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::ATOMIC_PUT])),
+    )
+}
+
+fn nas_on(h: &Home, mem: MemoryProvider) -> Arc<MemoryProvider> {
+    let mem = Arc::new(mem);
     h.core.locations.register(
         Location::remote(
             "nas",
@@ -2290,6 +2294,85 @@ async fn a_name_an_unfinished_archive_will_take_is_spoken_for() {
         assert_eq!(s.state, TransferState::Completed);
     }
     assert_eq!(mem.paths(), ["out 2.zip", "out.zip"]);
+}
+
+#[tokio::test]
+async fn a_finished_archive_gives_its_name_back_once_it_is_deleted() {
+    use lautta_core::provider::Provider;
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let made = compress_f_to_nas(&h).await.unwrap();
+    assert_eq!(made, uri("lautta://nas/out.zip"));
+    mem.remove_file(&made.path).await.unwrap();
+    assert_eq!(compress_f_to_nas(&h).await.unwrap(), made);
+}
+
+#[tokio::test]
+async fn a_compress_that_may_not_rename_its_part_fails_instead_of_taking_another_name() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), b"remote data");
+    let mem = nas(&h);
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("rename", move |part| {
+        server.fail_next("rename", part, Error::kind(ErrorKind::PermissionDenied));
+    });
+    assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "PermissionDenied");
+    let archives = mem.paths().into_iter().filter(|p| p.ends_with(".zip")).count();
+    assert_eq!(archives, 0, "{:?}", mem.paths());
+}
+
+#[tokio::test]
+async fn a_folder_that_loops_back_to_where_its_archive_goes_is_packed_once() {
+    use lautta_core::provider::Provider;
+    let h = home().await;
+    let mem = nas_on(&h, MemoryProvider::default().hiding_links());
+    for file in ["s/first", "s/x/f", "s/zlast"] {
+        mem.add_file(file, b"data", 0);
+    }
+    mem.add_symlink("s/x/up", "..");
+    let server = mem.clone();
+    let (tx, walking) = tokio::sync::oneshot::channel();
+    mem.call_on_next("open_read", "s/first", move || {
+        let _ = tx.send((
+            server.hold_next("stat", "s/x"),
+            server.hold_next("stat", "s/zlast"),
+        ));
+    });
+    let sources = ["s/first", "s/x", "s/zlast"].map(|p| uri(&format!("lautta://nas/{p}")));
+    let id = h
+        .core
+        .compress(&sources, &uri("lautta://nas/s"), "out", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let (before, after) = walking.await.unwrap();
+    before.reached.await.unwrap();
+    let uploading = || {
+        let calls = mem.calls();
+        calls
+            .iter()
+            .find_map(|c| Some(c.strip_prefix("upload_from ")?.to_owned()))
+    };
+    wait::eventually("the upload to start", || uploading().is_some()).await;
+    let part = uploading().unwrap();
+    let (server, seen) = (mem.clone(), part.clone());
+    mem.call_on_next("open_read", "s/x/f", move || server.add_file(&seen, b"half", 0));
+    before.release.send(()).unwrap();
+    after.reached.await.unwrap();
+    assert!(mem.exists(&part), "the part was there during the walk");
+    let part = uri("lautta://nas/")
+        .join(b"s")
+        .unwrap()
+        .join(part.rsplit('/').next().unwrap().as_bytes());
+    mem.remove_file(&part.unwrap().path).await.unwrap();
+    after.release.send(()).unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    let zip = std::io::Cursor::new(mem.read_file("s/out.zip").unwrap());
+    let mut zip = zip::ZipArchive::new(zip).unwrap();
+    let names: Vec<String> = (0..zip.len())
+        .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    assert_eq!(names, ["first", "x/", "x/f", "zlast"]);
 }
 
 #[tokio::test]
