@@ -13,7 +13,7 @@ use crate::provider::{
     list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ProviderResolver,
     ReadOptions, RenameMode, WriteOptions,
 };
-use crate::room::{Claim, Room};
+use crate::room::{Claim, Need, Room, PHONE};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::hash_map::RandomState;
@@ -28,7 +28,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use tokio::sync::watch;
 
 const MAX_TEMP_STEM: usize = 200;
-const PHONE: &str = "phone";
 
 #[derive(Clone)]
 pub struct ItemEnv {
@@ -43,6 +42,7 @@ pub struct ItemEnv {
     pub trasher: Option<Arc<dyn Trasher>>,
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
+    pub waiting: Arc<dyn Fn(bool) + Send + Sync>,
     pub placed: Arc<dyn Fn(Option<i64>) + Send + Sync>,
     pub checked: Arc<dyn Fn(Option<Check>) + Send + Sync>,
     pub server_copies: ServerCopies,
@@ -645,7 +645,7 @@ async fn claim_room_beside(
         let space = env.dst.space(&dir).await.map_err(|e| e.about(&plan.dst))?;
         Ok((space.free, space.total))
     };
-    env.room.claim(PHONE, need, space).await.map(Some)
+    env.room.claim(PHONE, Need::lasting(need), space).await.map(Some)
 }
 
 async fn claim_room(env: &ItemEnv, disk: &str, file: &File, need: u64) -> Result<Arc<Claim>> {
@@ -655,7 +655,7 @@ async fn claim_room(env: &ItemEnv, disk: &str, file: &File, need: u64) -> Result
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
     };
-    env.room.claim(disk, need, space).await
+    env.room.claim(disk, Need::lasting(need), space).await
 }
 
 async fn download_direct(
@@ -1078,6 +1078,7 @@ fn trash_watch(env: &ItemEnv) -> TrashWatch<'_> {
     TrashWatch {
         progress: env.progress.clone(),
         commit: &*env.commit,
+        waiting: &*env.waiting,
     }
 }
 
@@ -1117,6 +1118,7 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         Kind::Dir => env.src.remove_dir(&plan.src.path).await,
         _ => env.src.remove_file(&plan.src.path).await,
     };
+    env.room.look_again();
     match removed {
         Err(e) if e.kind == ErrorKind::DirectoryNotEmpty && plan.kind == Kind::Symlink => Err(Error::new(
             ErrorKind::Unsupported,
@@ -1205,6 +1207,7 @@ mod tests {
             trasher: None,
             progress: no_progress(),
             commit: Arc::new(|_| true),
+            waiting: Arc::new(|_| ()),
             placed: Arc::new(|_| {}),
             checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),
@@ -1792,6 +1795,7 @@ mod tests {
             trasher: None,
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
+            waiting: Arc::new(|_| ()),
             placed: Arc::new(|_| {}),
             checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),

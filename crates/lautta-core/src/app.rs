@@ -17,6 +17,7 @@ use crate::org::recents::Recents;
 use crate::paths::AppPaths;
 use crate::preparing::{Preparations, Preparing, Request};
 use crate::provider::{list_all, Lane, Provider, ProviderResolver, RenameMode};
+use crate::room::Room;
 use crate::search::RecentSearches;
 use crate::settings::{LocationPrefsStore, Settings};
 use crate::sort::SortKey;
@@ -155,13 +156,22 @@ impl Core {
         locations: LocationRegistry,
         bridge: Option<BridgeConfig>,
     ) -> Result<Arc<Core>> {
+        Core::open_in(paths, locations, bridge, Room::default()).await
+    }
+
+    pub(crate) async fn open_in(
+        paths: AppPaths,
+        locations: LocationRegistry,
+        bridge: Option<BridgeConfig>,
+        room: Room,
+    ) -> Result<Arc<Core>> {
         let db_path = paths.database();
         let db = tokio::task::spawn_blocking(move || Db::open(&db_path))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
         locations.refresh();
         let volume_watch = watch_volumes(&locations);
-        let trash = Trash::new(paths.trash_dir(), db.clone());
+        let trash = Trash::new(paths.trash_dir(), db.clone()).sharing(room.clone());
         let mut deps = EngineDeps::new(db.clone(), Arc::new(locations.clone()));
         deps.trasher = Some(Arc::new(LocalTrasher {
             locations: locations.clone(),
@@ -183,6 +193,7 @@ impl Core {
         deps.leftovers = Some(Arc::new(archive_parts.clone()));
         let cfg = EngineConfig {
             scratch_dir: paths.cache_dir(),
+            room,
             ..EngineConfig::default()
         };
         let engine = Engine::new(deps, cfg);
