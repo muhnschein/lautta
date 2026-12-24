@@ -66,7 +66,7 @@ fn decode_mixed(raw: &[u8]) -> (bool, String) {
         text.push_str(chunk.valid());
         text.extend(chunk.invalid().iter().map(|b| windows_1252(*b)));
     }
-    (!text.contains(char::REPLACEMENT_CHARACTER), text)
+    (!text.contains([char::REPLACEMENT_CHARACTER, '\0']), text)
 }
 
 fn windows_1252(byte: u8) -> char {
@@ -295,6 +295,7 @@ mod tests {
             assert_eq!(doc.text, "a\u{FFFD}b");
             assert!(!doc.valid_utf8, "{byte:x}");
         }
+        assert!(!analyze(b"\xE4\0\xFC").valid_utf8, "not a text");
     }
 
     fn utf16(text: &str, big_endian: bool) -> Vec<u8> {
