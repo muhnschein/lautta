@@ -1769,8 +1769,9 @@
         <translation>最近使用已关闭</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>你打开、编辑或传输的文件会显示在这里</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>你打开的文件会显示在这里</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2819,6 +2820,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>正在准备</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta 已更新。请关闭后重新打开。</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>手机无法读取此驱动器。</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>存储卡或 U 盘</translation>
     </message>
 </context>
 </TS>

@@ -1857,8 +1857,9 @@
         <translation>Nedávne sú vypnuté</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tu sa zobrazia súbory, ktoré otvoríš, upravíš alebo prenesieš</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tu sa zobrazia súbory, ktoré otvoríš</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2941,6 +2942,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Pripravuje sa</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Aplikácia Lautta bola aktualizovaná. Zatvor ju a znova otvor.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefón nedokáže prečítať tento disk.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Pamäťová karta alebo USB disk</translation>
     </message>
 </context>
 </TS>

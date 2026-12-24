@@ -1813,8 +1813,9 @@
         <translation>ਹਾਲੀਆ ਬੰਦ ਹਨ</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>ਜਿਹੜੀਆਂ ਫ਼ਾਈਲਾਂ ਤੁਸੀਂ ਖੋਲ੍ਹਦੇ, ਸੋਧਦੇ ਜਾਂ ਤਬਾਦਲਾ ਕਰਦੇ ਹੋ, ਉਹ ਇੱਥੇ ਦਿਖਾਈ ਦਿੰਦੀਆਂ ਹਨ</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>ਜਿਹੜੀਆਂ ਫ਼ਾਈਲਾਂ ਤੁਸੀਂ ਖੋਲ੍ਹਦੇ ਹੋ, ਉਹ ਇੱਥੇ ਦਿਖਾਈ ਦਿੰਦੀਆਂ ਹਨ</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>ਤਿਆਰੀ ਹੋ ਰਹੀ ਹੈ</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta ਅੱਪਡੇਟ ਹੋ ਗਿਆ ਹੈ। ਇਸਨੂੰ ਬੰਦ ਕਰਕੇ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ਫ਼ੋਨ ਇਸ ਡਰਾਈਵ ਨੂੰ ਨਹੀਂ ਪੜ੍ਹ ਸਕਦਾ।</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>ਮੈਮਰੀ ਕਾਰਡ ਜਾਂ USB ਡਰਾਈਵ</translation>
     </message>
 </context>
 </TS>

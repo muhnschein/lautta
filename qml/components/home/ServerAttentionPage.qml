@@ -11,14 +11,34 @@ Page {
     property string locationId
     property string serverName
     property string attention
+    property string folderUri: "lautta://" + locationId + "/"
+    property var locations: null
 
     readonly property string kind: ServerWarning.kindOf(attention)
 
     function act(action) {
         if (action === "account")
             Bridge.editAccount("lautta://" + page.locationId + "/")
+        else if (action === "retry")
+            page.openFolder()
         else
             pageStack.pop()
+    }
+
+    function openFolder() {
+        pageStack.replace(Qt.resolvedUrl("../../pages/DirectoryPage.qml"), { "uri": page.folderUri })
+    }
+
+    function follow() {
+        if (status === PageStatus.Active && locations && locations.serverCleared(locationId))
+            page.openFolder()
+    }
+
+    onStatusChanged: follow()
+
+    Connections {
+        target: page.locations
+        onCountChanged: page.follow()
     }
 
     allowedOrientations: Orientation.All
@@ -42,9 +62,11 @@ Page {
             level: ServerWarning.level(page.kind)
             title: ServerWarning.title(page.kind)
             hint: ServerWarning.hint(page.kind, page.serverName)
-            //% "Go back"
             buttons: [{ "text": ServerWarning.fixText(page.kind), "action": "account", "primary": true },
-                      { "text": qsTrId("lautta-attention-back"), "action": "back" }]
+                      page.kind === "AuthFailed"
+                      ? { "text": qsTrId("lautta-viewers-retry"), "action": "retry" }
+                      //% "Go back"
+                      : { "text": qsTrId("lautta-attention-back"), "action": "back" }]
             onTriggered: page.act(action)
         }
 

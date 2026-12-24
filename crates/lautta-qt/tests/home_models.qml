@@ -293,6 +293,12 @@ Item {
         step("the drive was busy while it was unmounted and is not any more",
              null,
              function() { return root.busyAtOnce === "sda1" && Bridge.busyDrives.length === 0 })
+        step("a drive the phone cannot read says so",
+             function() {
+                 FakeWorld.failNext("Mount", "Unsupported")
+                 Bridge.mountDrive("sda1", "STICK")
+             },
+             function() { return root.failedKind === "DriveUnreadable" && root.failedSubject === "STICK" })
         step("no account without consent", null, function() { return !has("account") })
         step("ask again reaches the bridge",
              function() { Bridge.requestConsent() },
@@ -805,7 +811,10 @@ Item {
              function() { return recents.count === 0 })
 
         step("attention shows on the server",
-             function() { FakeWorld.setAttention("account:1", "auth-failed") },
+             function() {
+                 FakeWorld.setState("account:1", "failed", "AuthFailed")
+                 FakeWorld.setAttention("account:1", "auth-failed")
+             },
              function() {
                  var nas = row("account", "NAS")
                  return nas !== null && nas.rstatus === "attention" && nas.rattention === "auth-failed"

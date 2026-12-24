@@ -1099,7 +1099,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-dir-clip-from">
@@ -2927,6 +2928,18 @@
     </message>
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

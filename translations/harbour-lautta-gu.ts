@@ -1813,8 +1813,9 @@
         <translation>તાજેતરના બંધ છે</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>તમે ખોલો, ફેરફાર કરો અથવા ટ્રાન્સફર કરો તે ફાઇલો અહીં દેખાય છે</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>તમે ખોલો તે ફાઇલો અહીં દેખાય છે</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>તૈયારી ચાલુ છે</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta અપડેટ થયું છે. તેને બંધ કરીને ફરી ખોલો.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ફોન આ ડ્રાઇવ વાંચી શકતો નથી.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>મેમરી કાર્ડ અથવા USB ડ્રાઇવ</translation>
     </message>
 </context>
 </TS>

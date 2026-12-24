@@ -8,6 +8,7 @@ use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
 use lautta_core::locations::PathToCopy;
 use lautta_core::mime::{category_of_name, viewer_of, Viewer};
+use lautta_core::org::RecentKind;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::scheduler::is_bridge_location;
 use lautta_core::trash::now_secs;
@@ -42,7 +43,7 @@ pub struct App {
     loadSettings: qt_method!(fn(&mut self, json: QString)),
     setting: qt_method!(fn(&self, key: QString) -> QVariant),
     setSetting: qt_method!(fn(&mut self, key: QString, value_json: QString) -> bool),
-    setVolumeNames: qt_method!(fn(&self, card: QString, usb: QString)),
+    setVolumeNames: qt_method!(fn(&self, card: QString, usb: QString, any: QString)),
     setFolderNames: qt_method!(fn(&self, names_json: QString)),
     setAppActive: qt_method!(fn(&self, active: bool)),
     setSearchOpen: qt_method!(fn(&self, open: bool)),
@@ -66,6 +67,7 @@ pub struct App {
     canChange: qt_method!(fn(&self, uri: QString) -> bool),
     canAddTo: qt_method!(fn(&self, folder_uri: QString) -> bool),
     localUrl: qt_method!(fn(&self, uri: QString) -> QString),
+    noteOpened: qt_method!(fn(&self, uri: QString)),
     categoryOf: qt_method!(fn(&self, name_or_uri: QString) -> QString),
     tileOf: qt_method!(fn(&self, uri: QString) -> QString),
     viewerFor: qt_method!(fn(&self, name_or_uri: QString, mime: QString) -> QString),
@@ -198,11 +200,12 @@ impl App {
         }
     }
 
-    fn setVolumeNames(&self, card: QString, usb: QString) {
+    fn setVolumeNames(&self, card: QString, usb: QString, any: QString) {
         if let Some(core) = core() {
             core.locations.set_volume_words(VolumeWords {
                 card: card.to_string(),
                 usb: usb.to_string(),
+                any: any.to_string(),
             });
         }
     }
@@ -325,6 +328,12 @@ impl App {
 
     fn canAddTo(&self, folder_uri: QString) -> bool {
         matches!((core(), parse_uri(&folder_uri)), (Some(c), Some(u)) if c.may_add_to(&u))
+    }
+
+    fn noteOpened(&self, uri: QString) {
+        if let (Some(core), Some(u)) = (core(), parse_uri(&uri)) {
+            core.note_viewed(&u, RecentKind::Opened);
+        }
     }
 
     fn localUrl(&self, uri: QString) -> QString {
@@ -508,9 +517,13 @@ mod tests {
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let index = core.index.as_ref().unwrap();
         let app = App::default();
-        app.setVolumeNames(QString::from("Card"), QString::from("Stick"));
+        app.setVolumeNames(
+            QString::from("Card"),
+            QString::from("Stick"),
+            QString::from("Drive"),
+        );
         let words = core.locations.volume_words();
-        assert_eq!((words.card.as_str(), words.usb.as_str()), ("Card", "Stick"));
+        assert_eq!([&words.card, &words.usb, &words.any], ["Card", "Stick", "Drive"]);
         app.setSearchOpen(true);
         assert!(index.conditions().search_open);
         app.setAppActive(true);

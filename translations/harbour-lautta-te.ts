@@ -1813,8 +1813,9 @@
         <translation>ఇటీవలివి ఆఫ్‌లో ఉన్నాయి</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>మీరు తెరిచే, సవరించే లేదా బదిలీ చేసే ఫైళ్లు ఇక్కడ కనిపిస్తాయి</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>మీరు తెరిచే ఫైళ్లు ఇక్కడ కనిపిస్తాయి</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>సిద్ధం చేస్తోంది</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta అప్‌డేట్ అయింది. దాన్ని మూసి మళ్లీ తెరవండి.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ఫోన్ ఈ డ్రైవ్‌ను చదవలేదు.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>మెమరీ కార్డ్ లేదా USB డ్రైవ్</translation>
     </message>
 </context>
 </TS>

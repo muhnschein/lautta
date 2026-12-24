@@ -1857,8 +1857,9 @@
         <translation>Naujausi išjungti</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Čia rodomi failai, kuriuos atveri, redaguoji ar perduodi</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Čia rodomi failai, kuriuos atveri</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2941,6 +2942,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>Ruošiama</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta buvo atnaujinta. Uždaryk programą ir atverk ją iš naujo.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefonas negali nuskaityti šios laikmenos.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Atminties kortelė arba USB atmintukas</translation>
     </message>
 </context>
 </TS>

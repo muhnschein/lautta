@@ -87,6 +87,9 @@ function message(kind, context) {
                      qsTrId("lautta-err-unsupported"),
                      //% "This location can't do this."
                      qsTrId("lautta-err-unsupported-unnamed"))
+    case "DriveUnreadable":
+        //% "The phone can't read this drive."
+        return qsTrId("lautta-err-drive-unreadable")
     case "NotAFile":
         return _pick(item,
                      //% "%1 is a pipe or a device, not a file."
@@ -105,6 +108,9 @@ function message(kind, context) {
     case "BridgeUnavailable":
         //% "Network locations are unavailable right now."
         return qsTrId("lautta-err-bridge-gone")
+    case "AppUpdated":
+        //% "Lautta was updated. Close it and open it again."
+        return qsTrId("lautta-err-app-updated")
     case "LocationGone":
         return _pick(loc,
                      //% "%1 is no longer connected."

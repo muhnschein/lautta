@@ -1813,8 +1813,9 @@
         <translation>ಇತ್ತೀಚಿನವು ಆಫ್ ಆಗಿವೆ</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>ನೀವು ತೆರೆಯುವ, ಸಂಪಾದಿಸುವ ಅಥವಾ ವರ್ಗಾಯಿಸುವ ಫೈಲ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>ನೀವು ತೆರೆಯುವ ಫೈಲ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2880,6 +2881,18 @@
     <message id="lautta-xfr-preparing">
         <source>Preparing</source>
         <translation>ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta ಅಪ್‌ಡೇಟ್ ಆಗಿದೆ. ಅದನ್ನು ಮುಚ್ಚಿ ಮತ್ತೆ ತೆರೆಯಿರಿ.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ಫೋನ್‌ಗೆ ಈ ಡ್ರೈವ್ ಅನ್ನು ಓದಲು ಸಾಧ್ಯವಿಲ್ಲ.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>ಮೆಮೊರಿ ಕಾರ್ಡ್ ಅಥವಾ USB ಡ್ರೈವ್</translation>
     </message>
 </context>
 </TS>

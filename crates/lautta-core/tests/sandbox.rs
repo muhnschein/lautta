@@ -130,6 +130,19 @@ async fn deletes_go_to_the_app_data_trash_across_mounts() {
 }
 
 #[tokio::test]
+async fn followers_hear_of_an_item_copied_to_the_trash() {
+    let s = sandbox().await;
+    write(&s.home.join("Documents/a.txt"), b"a");
+    let doc = uri("lautta://user-documents/a.txt");
+    let mut left = s.core.departures.follow();
+    let missing = uri("lautta://user-documents/missing.txt");
+    let deleted = s.core.delete(&[doc.clone(), missing]).await.unwrap();
+    assert_eq!(deleted.transfer, None);
+    assert_eq!(left.try_recv().unwrap().from, doc);
+    assert!(left.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn deletes_are_kept_when_the_app_data_folder_is_a_mount_of_its_own() {
     let shm = other_fs();
     let disk = tempfile::tempdir().unwrap();
