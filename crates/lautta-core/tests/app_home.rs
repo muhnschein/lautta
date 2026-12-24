@@ -860,6 +860,49 @@ async fn a_named_stick_keeps_its_name_once_it_is_mounted_under_its_id() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stick_mounted_under_its_id_has_its_name_before_the_drives_are_listed_again() {
+    let (fake, e) = drives_env().await;
+    let stick = || FakeDrive::new("sdb1", "HOLIDAY", "usb", 8).with_uuid("9C33-6BBD");
+    let nameless = || FakeDrive::new("sdc1", "", "usb", 8).with_uuid("1234-ABCD");
+    let media = e.home.path().join("media");
+    let under_its_id = |drive: FakeDrive, id: &str| {
+        let point = media.join(id);
+        std::fs::create_dir_all(&point).unwrap();
+        drive.mounted(point.as_os_str().as_encoded_bytes())
+    };
+    let card = || under_its_id(FakeDrive::new("mmcblk1p1", "PHOTOS", "sd", 64), "5E1F-0001");
+    let mounted = card();
+    e.core.locations.refresh_volumes();
+    fake.set_drives(vec![mounted, stick(), nameless()]).await;
+    eventually("the card's name", || {
+        e.core
+            .location("vol-5E1F-0001")
+            .is_some_and(|l| l.name == "PHOTOS")
+    })
+    .await;
+
+    fake.fail_next("ListDrives", "Internal", "later");
+    fake.set_drives(vec![
+        card(),
+        under_its_id(stick(), "9C33-6BBD"),
+        under_its_id(nameless(), "1234-ABCD"),
+    ])
+    .await;
+    let root = e.core.mount_drive("sdb1").await.unwrap();
+    assert_eq!(root.to_string(), "lautta://vol-9C33-6BBD/");
+    assert_eq!(e.core.place_of(&root), "HOLIDAY");
+    let root = e.core.mount_drive("sdc1").await.unwrap();
+    assert_eq!(e.core.place_of(&root), "USB drive");
+    let listed = e.core.bridge.as_ref().unwrap().drives();
+    let mounted: Vec<&str> = listed
+        .iter()
+        .filter(|d| d.mount_point.is_some())
+        .map(|d| d.id.as_str())
+        .collect();
+    assert_eq!(mounted, ["mmcblk1p1"], "the names came with the mounting");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mounted_drive_opens_and_unmounts() {
     let (fake, e) = drives_env().await;
     let client = e.core.bridge.clone().unwrap();

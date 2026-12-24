@@ -9,9 +9,8 @@ use rustix::io::Errno;
 use std::fs::File;
 use std::io;
 use std::os::fd::BorrowedFd;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const COPY_CHUNK: usize = 8 << 20;
@@ -249,12 +248,21 @@ pub fn effective_ids() -> (u32, u32) {
     )
 }
 
-pub fn program_replaced() -> bool {
-    names_a_deleted_file(Path::new("/proc/self/exe"))
+pub struct InstalledBuild {
+    stamp: PathBuf,
+    at_start: Option<Vec<u8>>,
 }
 
-fn names_a_deleted_file(link: &Path) -> bool {
-    std::fs::read_link(link).is_ok_and(|file| file.as_os_str().as_bytes().ends_with(b" (deleted)"))
+impl InstalledBuild {
+    pub fn note(stamp: impl Into<PathBuf>) -> InstalledBuild {
+        let stamp = stamp.into();
+        let at_start = std::fs::read(&stamp).ok();
+        InstalledBuild { stamp, at_start }
+    }
+
+    pub fn replaced(&self) -> bool {
+        self.at_start.is_some() && std::fs::read(&self.stamp).ok() != self.at_start
+    }
 }
 
 pub fn cap_malloc_arenas(arenas: i32) -> io::Result<()> {
@@ -279,6 +287,7 @@ pub fn readable_fd(fd: std::os::fd::OwnedFd) -> io::Result<tokio::io::unix::Asyn
 mod tests {
     use super::*;
     use std::io::{Read, Seek, SeekFrom, Write};
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
 
     fn tmp() -> tempfile::TempDir {
@@ -286,40 +295,31 @@ mod tests {
     }
 
     #[test]
-    fn a_program_whose_file_was_replaced_is_told_by_its_link() {
+    fn only_a_different_build_replaces_the_running_one() {
         let d = tmp();
-        for (target, replaced) in [("/usr/bin/app", false), ("/usr/bin/app (deleted)", true)] {
-            let link = d.path().join(replaced.to_string());
-            std::os::unix::fs::symlink(target, &link).unwrap();
-            assert_eq!(names_a_deleted_file(&link), replaced, "{target}");
-        }
-        assert!(!names_a_deleted_file(&d.path().join("missing")));
-        assert!(!program_replaced());
+        let stamp = d.path().join("build");
+        let install = |build: &str| {
+            let new = d.path().join("new");
+            std::fs::write(&new, build).unwrap();
+            std::fs::rename(new, &stamp).unwrap();
+        };
+        install("one");
+        let running = InstalledBuild::note(&stamp);
+        assert!(!running.replaced());
+        install("one");
+        assert!(!running.replaced(), "the same build again");
+        install("two");
+        assert!(running.replaced());
+        assert!(!InstalledBuild::note(&stamp).replaced(), "opened again");
+        std::fs::remove_file(&stamp).unwrap();
+        assert!(running.replaced(), "a build without the file");
     }
 
     #[test]
-    fn a_running_program_notices_that_its_file_is_gone() {
-        const IN_COPY: &str = "LAUTTA_TEST_IN_COPY";
-        let program = std::env::current_exe().unwrap();
-        if std::env::var_os(IN_COPY).is_some() {
-            std::fs::remove_file(program).unwrap();
-            assert!(program_replaced());
-            return;
-        }
-        let d = tempfile::tempdir_in(program.parent().unwrap()).unwrap();
-        let copy = d.path().join("copy");
-        std::fs::hard_link(&program, &copy).unwrap();
-        let run = std::process::Command::new(&copy)
-            .args([
-                "--exact",
-                "sys::tests::a_running_program_notices_that_its_file_is_gone",
-            ])
-            .env(IN_COPY, "1")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&run.stdout);
-        assert!(run.status.success() && said.contains("1 passed"), "{said}");
-        assert!(!copy.exists());
+    fn a_program_that_was_not_installed_is_not_replaced() {
+        let d = tmp();
+        let running = InstalledBuild::note(d.path().join("build"));
+        assert!(!running.replaced());
     }
 
     #[test]

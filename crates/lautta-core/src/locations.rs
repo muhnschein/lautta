@@ -367,6 +367,10 @@ impl LocationRegistry {
         }
     }
 
+    pub fn set_drive_label(&self, mount_point: &Path, label: String) {
+        self.state().drive_labels.insert(mount_point.to_owned(), label);
+    }
+
     pub fn set_drive_labels(&self, labels: BTreeMap<PathBuf, String>) {
         let vols = {
             let mut state = self.state();
