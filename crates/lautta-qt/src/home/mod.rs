@@ -7,6 +7,8 @@ mod locations;
 mod recents;
 mod textthumb;
 
+pub(crate) use bridge::note_running_build;
+
 use crate::runtime::handle;
 use crate::runtime::queued_callback;
 use cpp::cpp;
