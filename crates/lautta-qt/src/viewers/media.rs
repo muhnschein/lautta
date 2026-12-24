@@ -375,6 +375,7 @@ fn due_seek(pending: &mut Option<i64>, state: &str, before: i64, now: i64) -> Op
 
 const STALLED: i32 = 4;
 const BUFFERING: i32 = 5;
+const END_OF_MEDIA: i32 = 7;
 
 fn stuck_at_start(state: &str, position: i64, duration: i64, status: i32) -> bool {
     state == "playing" && position <= 0 && duration <= 0 && !matches!(status, STALLED | BUFFERING)
@@ -420,6 +421,7 @@ pub struct MediaSource {
     errorKind: qt_property!(QString; NOTIFY changed),
     errorMessage: qt_property!(QString; NOTIFY changed),
     canRetry: qt_property!(bool; READ getCanRetry NOTIFY changed),
+    suspended: qt_property!(bool; WRITE setSuspended NOTIFY changed),
     changed: qt_signal!(),
 
     play: qt_method!(fn(&mut self)),
@@ -431,6 +433,7 @@ pub struct MediaSource {
 
     media: usize,
     want_play: bool,
+    goes_on: bool,
     opened: bool,
     seek_once_playing: Option<i64>,
     player_position: i64,
@@ -556,6 +559,9 @@ impl MediaSource {
         self.duration = duration;
         self.state = qstr(state);
         self.playing = state == "playing";
+        if state == "stopped" && status == END_OF_MEDIA {
+            self.want_play = false;
+        }
         let stuck = self.opened && stuck_at_start(state, self.player_position, duration as i64, status);
         let waits_for = self.current_read().and_then(MediaRead::waits_for);
         let same_read = waits_for.is_some() && waits_for == self.waited_for;
@@ -738,6 +744,23 @@ impl MediaSource {
             cpp!(unsafe [m as "LauttaMedia*"] { m->player->pause(); });
         }
         self.wake();
+    }
+
+    fn setSuspended(&mut self, on: bool) {
+        if self.suspended == on {
+            return;
+        }
+        self.suspended = on;
+        if on {
+            self.goes_on =
+                self.want_play && matches!(self.errorKind.to_string().as_str(), "" | "PartlyPlayable");
+            if self.goes_on {
+                self.pause();
+            }
+        } else if std::mem::take(&mut self.goes_on) {
+            self.play();
+        }
+        self.changed();
     }
 
     fn stop(&mut self) {
@@ -1948,6 +1971,86 @@ mod tests {
         source.apply_poll(&reading(1, 0, 90_000, 0, 0));
         assert_eq!(source.errorKind.to_string(), "ConnectionLost");
         assert_eq!(source.seek_once_playing, None);
+    }
+
+    #[test]
+    fn a_suspended_film_goes_on_later_only_if_it_played() {
+        own_process!();
+        app();
+        for (want_play, kind, goes_on) in [
+            (true, "", true),
+            (true, "PartlyPlayable", true),
+            (true, "NotPlayable", false),
+            (true, "ConnectionLost", false),
+            (false, "", false),
+        ] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.want_play = want_play;
+            source.errorKind = qstr(kind);
+            source.setSuspended(true);
+            assert!(source.suspended);
+            assert_eq!(
+                source.want_play,
+                want_play && !goes_on,
+                "{want_play} {kind}: paused"
+            );
+            source.want_play = false;
+            source.setSuspended(false);
+            assert!(!source.suspended);
+            assert_eq!(source.want_play, goes_on, "{want_play} {kind}");
+        }
+    }
+
+    #[test]
+    fn a_film_suspended_twice_goes_on_and_one_paused_in_between_does_not() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.want_play = true;
+        source.setSuspended(true);
+        source.setSuspended(true);
+        source.setSuspended(false);
+        assert!(source.want_play, "the same news twice changes nothing");
+        source.pause();
+        source.setSuspended(true);
+        source.setSuspended(false);
+        assert!(!source.want_play);
+    }
+
+    #[test]
+    fn a_film_that_ended_does_not_start_over() {
+        own_process!();
+        app();
+        for (state, status, wanted) in [(0, 7, false), (1, 7, true), (2, 7, true), (0, 6, true)] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.want_play = true;
+            source.apply_poll(&reading(state, 500, 500, 0, status));
+            assert_eq!(source.want_play, wanted, "state {state}, status {status}");
+        }
+    }
+
+    #[test]
+    fn only_a_page_with_a_picture_is_suspended_in_the_background() {
+        own_process!();
+        app();
+        let page = player_page();
+        assert!(!page.is_null());
+        let suspended = || {
+            cpp!(unsafe [page as "QObject *"] -> bool as "bool" {
+                return page->property("videoSource").value<QObject *>()->property("suspended").toBool();
+            })
+        };
+        set(page, "appActive", false);
+        assert!(!suspended(), "sound plays on");
+        cpp!(unsafe [page as "QObject *"] {
+            page->setProperty("output", QVariant::fromValue(page));
+        });
+        assert!(suspended(), "a film does not");
+        set(page, "appActive", true);
+        assert!(!suspended(), "back in front");
     }
 
     #[test]

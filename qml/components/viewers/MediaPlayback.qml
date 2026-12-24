@@ -8,6 +8,7 @@ Item {
 
     property string uri
     property Item output
+    property bool appActive: Qt.application.state === Qt.ApplicationActive
 
     readonly property bool local: player.local
     readonly property QtObject videoSource: player
@@ -46,6 +47,7 @@ Item {
     MediaSource {
         id: player
         uri: playback.uri
+        suspended: playback.output !== null && !playback.appActive
         Component.onCompleted: play()
     }
 
