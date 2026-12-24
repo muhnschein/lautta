@@ -1865,8 +1865,9 @@
         <translation>Naujausi išjungti</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Čia rodomi failai, kuriuos atveri, redaguoji ar perduodi</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Čia rodomi failai, kuriuos atveri</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

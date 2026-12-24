@@ -1820,8 +1820,9 @@
         <translation>സമീപകാലം ഓഫാണ്</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>നിങ്ങൾ തുറക്കുന്നതോ തിരുത്തുന്നതോ കൈമാറുന്നതോ ആയ ഫയലുകൾ ഇവിടെ കാണാം</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>നിങ്ങൾ തുറക്കുന്ന ഫയലുകൾ ഇവിടെ കാണാം</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

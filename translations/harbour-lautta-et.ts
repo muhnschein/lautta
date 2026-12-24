@@ -1820,8 +1820,9 @@
         <translation>Hiljutised on välja lülitatud</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Siin kuvatakse failid, mida avad, muudad või üle kannad</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Siin kuvatakse failid, mida avad</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

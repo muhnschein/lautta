@@ -1820,8 +1820,9 @@
         <translation>Os recentes estão desativados</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Os arquivos que você abre, edita ou transfere aparecem aqui</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Os arquivos que você abre aparecem aqui</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

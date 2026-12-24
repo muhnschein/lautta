@@ -1820,8 +1820,9 @@
         <translation>Τα πρόσφατα είναι ανενεργά</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Τα αρχεία που ανοίγετε, επεξεργάζεστε ή μεταφέρετε εμφανίζονται εδώ</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Τα αρχεία που ανοίγετε εμφανίζονται εδώ</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

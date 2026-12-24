@@ -1104,7 +1104,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="lautta-dir-clip-from">

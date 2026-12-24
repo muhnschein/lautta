@@ -1865,8 +1865,9 @@
         <translation>Nedávne sú vypnuté</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tu sa zobrazia súbory, ktoré otvoríš, upravíš alebo prenesieš</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tu sa zobrazia súbory, ktoré otvoríš</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

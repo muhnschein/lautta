@@ -1820,8 +1820,9 @@
         <translation>சமீபத்தியவை அணைக்கப்பட்டுள்ளன</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>நீங்கள் திறக்கும், திருத்தும் அல்லது பரிமாற்றும் கோப்புகள் இங்கே தோன்றும்</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>நீங்கள் திறக்கும் கோப்புகள் இங்கே தோன்றும்</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

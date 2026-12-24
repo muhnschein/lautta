@@ -1775,8 +1775,9 @@
         <translation>A legutóbbiak ki vannak kapcsolva</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Az általad megnyitott, szerkesztett vagy átvitt fájlok itt jelennek meg</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Az általad megnyitott fájlok itt jelennek meg</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

@@ -1820,8 +1820,9 @@
         <translation>সাম্প্রতিক বন্ধ আছে</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>আপনি যে ফাইল খোলেন, সম্পাদনা বা স্থানান্তর করেন, সেগুলি এখানে দেখা যাবে</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>আপনি যে ফাইল খোলেন, সেগুলি এখানে দেখা যাবে</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

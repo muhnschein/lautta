@@ -1775,8 +1775,9 @@
         <translation>Son kullanılanlar kapalı</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Açtığın, düzenlediğin ya da aktardığın dosyalar burada görünür</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Açtığın dosyalar burada görünür</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

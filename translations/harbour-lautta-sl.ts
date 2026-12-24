@@ -1910,8 +1910,9 @@
         <translation>Seznam nedavnih je izklopljen</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tukaj se prikažejo datoteke, ki jih odpreš, urediš ali preneseš</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tukaj se prikažejo datoteke, ki jih odpreš</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

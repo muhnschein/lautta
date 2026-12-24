@@ -1820,8 +1820,9 @@
         <translation>Recent staat uit</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Bestanden die je opent, bewerkt of overdraagt, verschijnen hier</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Bestanden die je opent, verschijnen hier</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

@@ -1865,8 +1865,9 @@
         <translation>Ostatnie są wyłączone</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tutaj pojawiają się pliki, które otwierasz, edytujesz lub przesyłasz</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tutaj pojawiają się pliki, które otwierasz</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

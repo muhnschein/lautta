@@ -1820,8 +1820,9 @@
         <translation>Скорошните са изключени</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Тук се показват файловете, които отваряте, редактирате или прехвърляте</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Тук се показват файловете, които отваряте</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

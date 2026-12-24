@@ -1820,8 +1820,9 @@
         <translation>ಇತ್ತೀಚಿನವು ಆಫ್ ಆಗಿವೆ</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>ನೀವು ತೆರೆಯುವ, ಸಂಪಾದಿಸುವ ಅಥವಾ ವರ್ಗಾಯಿಸುವ ಫೈಲ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>ನೀವು ತೆರೆಯುವ ಫೈಲ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

@@ -1820,8 +1820,9 @@
         <translation>Récents désactivés</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Les fichiers que vous ouvrez, modifiez ou transférez s&apos;affichent ici</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Les fichiers que vous ouvrez s&apos;affichent ici</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>

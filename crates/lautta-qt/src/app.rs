@@ -8,6 +8,7 @@ use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
 use lautta_core::locations::PathToCopy;
 use lautta_core::mime::{category_of_name, viewer_of, Viewer};
+use lautta_core::org::RecentKind;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::scheduler::is_bridge_location;
 use lautta_core::trash::now_secs;
@@ -66,6 +67,7 @@ pub struct App {
     canChange: qt_method!(fn(&self, uri: QString) -> bool),
     canAddTo: qt_method!(fn(&self, folder_uri: QString) -> bool),
     localUrl: qt_method!(fn(&self, uri: QString) -> QString),
+    noteOpened: qt_method!(fn(&self, uri: QString)),
     categoryOf: qt_method!(fn(&self, name_or_uri: QString) -> QString),
     tileOf: qt_method!(fn(&self, uri: QString) -> QString),
     viewerFor: qt_method!(fn(&self, name_or_uri: QString, mime: QString) -> QString),
@@ -325,6 +327,12 @@ impl App {
 
     fn canAddTo(&self, folder_uri: QString) -> bool {
         matches!((core(), parse_uri(&folder_uri)), (Some(c), Some(u)) if c.may_add_to(&u))
+    }
+
+    fn noteOpened(&self, uri: QString) {
+        if let (Some(core), Some(u)) = (core(), parse_uri(&uri)) {
+            core.note_viewed(&u, RecentKind::Opened);
+        }
     }
 
     fn localUrl(&self, uri: QString) -> QString {

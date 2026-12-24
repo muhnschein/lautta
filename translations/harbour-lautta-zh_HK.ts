@@ -1775,8 +1775,9 @@
         <translation>最近使用已關閉</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>你開啟、編輯或傳輸的檔案會在這裡顯示</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>你開啟的檔案會在這裡顯示</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
