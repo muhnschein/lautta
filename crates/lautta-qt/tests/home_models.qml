@@ -293,6 +293,12 @@ Item {
         step("the drive was busy while it was unmounted and is not any more",
              null,
              function() { return root.busyAtOnce === "sda1" && Bridge.busyDrives.length === 0 })
+        step("a drive the phone cannot read says so",
+             function() {
+                 FakeWorld.failNext("Mount", "Unsupported")
+                 Bridge.mountDrive("sda1", "STICK")
+             },
+             function() { return root.failedKind === "DriveUnreadable" && root.failedSubject === "STICK" })
         step("no account without consent", null, function() { return !has("account") })
         step("ask again reaches the bridge",
              function() { Bridge.requestConsent() },

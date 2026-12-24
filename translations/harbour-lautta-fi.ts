@@ -2870,6 +2870,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta päivitettiin. Sulje se ja avaa se uudelleen.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Puhelin ei pysty lukemaan tätä asemaa.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Muistikortti tai USB-asema</translation>

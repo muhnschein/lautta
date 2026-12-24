@@ -87,6 +87,9 @@ function message(kind, context) {
                      qsTrId("lautta-err-unsupported"),
                      //% "This location can't do this."
                      qsTrId("lautta-err-unsupported-unnamed"))
+    case "DriveUnreadable":
+        //% "The phone can't read this drive."
+        return qsTrId("lautta-err-drive-unreadable")
     case "NotAFile":
         return _pick(item,
                      //% "%1 is a pipe or a device, not a file."

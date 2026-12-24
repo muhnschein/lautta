@@ -2931,6 +2931,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Aplicația Lautta a fost actualizată. Închide-o și deschide-o din nou.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefonul nu poate citi această unitate.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Card de memorie sau unitate USB</translation>

@@ -2931,6 +2931,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Приложение Lautta обновлено. Закройте его и откройте снова.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Телефон не может прочитать этот накопитель.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Карта памяти или USB-накопитель</translation>

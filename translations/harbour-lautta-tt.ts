@@ -2809,6 +2809,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta яңартылды. Аны ябып, яңадан ачыгыз.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Телефон бу саклагычны укый алмый.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Хәтер картасы яки USB-саклагыч</translation>

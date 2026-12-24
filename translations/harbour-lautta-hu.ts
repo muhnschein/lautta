@@ -2809,6 +2809,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>A Lautta frissült. Zárd be, és nyisd meg újra.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>A telefon nem tudja olvasni ezt a meghajtót.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Memóriakártya vagy USB-meghajtó</translation>

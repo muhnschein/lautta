@@ -2992,6 +2992,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Aplikacija Lautta je bila posodobljena. Zapri jo in jo znova odpri.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefon ne more prebrati tega pogona.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Pomnilniška kartica ali pogon USB</translation>

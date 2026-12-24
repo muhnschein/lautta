@@ -2809,6 +2809,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta 已更新。请关闭后重新打开。</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>手机无法读取此驱动器。</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>存储卡或 U 盘</translation>

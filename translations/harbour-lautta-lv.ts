@@ -2931,6 +2931,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta tika atjaunināta. Aizver to un atver vēlreiz.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Tālrunis nevar nolasīt šo disku.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>Atmiņas karte vai USB disks</translation>

@@ -2870,6 +2870,10 @@
         <source>Lautta was updated. Close it and open it again.</source>
         <translation>Lautta అప్‌డేట్ అయింది. దాన్ని మూసి మళ్లీ తెరవండి.</translation>
     </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ఫోన్ ఈ డ్రైవ్‌ను చదవలేదు.</translation>
+    </message>
     <message id="lautta-home-volume-any">
         <source>Memory card or USB drive</source>
         <translation>మెమరీ కార్డ్ లేదా USB డ్రైవ్</translation>

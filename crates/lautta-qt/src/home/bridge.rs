@@ -6,7 +6,7 @@ use crate::runtime::{core, handle, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
 use lautta_core::sys::program_replaced;
-use lautta_core::Uri;
+use lautta_core::{ErrorKind, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit, QVariant, QVariantList};
 use std::sync::{Arc, Once};
@@ -173,6 +173,13 @@ impl Bridge {
             match res {
                 Ok(Some(uri)) => b.mounted(QString::from(uri.to_string().as_str())),
                 Ok(None) => {}
+                Err(e) if e.kind == ErrorKind::Unsupported => {
+                    b.failed(
+                        "DriveUnreadable".into(),
+                        e.message.as_str().into(),
+                        subject.into(),
+                    );
+                }
                 Err(e) => b.report(&e, &subject),
             }
         });
