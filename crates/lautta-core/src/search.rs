@@ -103,7 +103,7 @@ impl<'a> ListWalker<'a> {
 type Listed = (VPath, u32, Result<Vec<Entry>>);
 
 async fn list_dir(provider: Arc<dyn Provider>, dir: VPath, depth: u32) -> Listed {
-    let res = list_all(provider.as_ref(), &dir, Lane::Bulk).await;
+    let res = list_all(provider.as_ref(), &dir, Lane::Interactive).await;
     (dir, depth, res)
 }
 
@@ -1168,6 +1168,7 @@ mod tests {
         assert_eq!(summary.folders, 11);
         let lists = m.calls().iter().filter(|c| c.starts_with("list")).count();
         assert_eq!(lists, 11);
+        assert!(m.lanes().iter().all(|l| *l == Lane::Interactive));
     }
 
     struct FixedWalker;

@@ -372,12 +372,14 @@
         <translation>Strežnik ne predstavlja identitete, ki je shranjena zanj. Če ni bil znova nameščen ali spremenjen, morda nekdo prestreza povezavo.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Strežnik %1 še ni preverjen.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Ni mogoče potrditi, da je to res %1. Morda je njegovo potrdilo poteklo ali pa javno omrežje Wi-Fi zahteva, da se najprej prijavite.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Strežnik še ni preverjen.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Ni mogoče potrditi, da je to res vaš strežnik. Morda je njegovo potrdilo poteklo ali pa javno omrežje Wi-Fi zahteva, da se najprej prijavite.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2978,6 +2980,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Različice se kopirajo za tvojo prijavo.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Datoteke, večje od 4 GB, ne gredo na %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Datoteke, večje od 4 GB, ne gredo na ta pogon.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Nastavitve strežnika</translation>
     </message>
     <message id="lautta-delete-trash-full" numerus="yes">
         <source>There isn&apos;t enough space to move %n items to Trash.</source>

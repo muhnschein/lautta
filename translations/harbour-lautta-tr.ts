@@ -348,12 +348,14 @@
         <translation>Sunucu, kendisi için kaydedilen kimliği sunmuyor. Sunucuyu yeniden kurmadıysan ya da değiştirmediysen biri bağlantının arasına giriyor olabilir.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 henüz doğrulanmadı.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Bunun gerçekten %1 olduğu doğrulanamıyor. Sertifikasının süresi dolmuş olabilir veya herkese açık bir Wi-Fi önce oturum açmanızı istiyor olabilir.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Sunucu henüz doğrulanmadı.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Bunun gerçekten sunucunuz olduğu doğrulanamıyor. Sertifikasının süresi dolmuş olabilir veya herkese açık bir Wi-Fi önce oturum açmanızı istiyor olabilir.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -2798,6 +2800,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Sürümler bildirimin için kopyalanır.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>4 GB&apos;tan büyük dosyalar %1 konumuna sığmaz.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 GB&apos;tan büyük dosyalar bu sürücüye sığmaz.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Sunucu ayarları</translation>
     </message>
     <message id="lautta-delete-trash-full" numerus="yes">
         <source>There isn&apos;t enough space to move %n items to Trash.</source>

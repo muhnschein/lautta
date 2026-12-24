@@ -9,6 +9,7 @@ pub enum ErrorKind {
     AlreadyExists,
     PermissionDenied,
     NoSpace,
+    FileTooLarge,
     Unsupported,
     InvalidArgument,
     Canceled,
@@ -45,11 +46,12 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 37] = [
+    pub const ALL: [ErrorKind; 38] = [
         ErrorKind::NotFound,
         ErrorKind::AlreadyExists,
         ErrorKind::PermissionDenied,
         ErrorKind::NoSpace,
+        ErrorKind::FileTooLarge,
         ErrorKind::Unsupported,
         ErrorKind::InvalidArgument,
         ErrorKind::Canceled,
@@ -91,6 +93,7 @@ impl ErrorKind {
             ErrorKind::AlreadyExists => "AlreadyExists",
             ErrorKind::PermissionDenied => "PermissionDenied",
             ErrorKind::NoSpace => "NoSpace",
+            ErrorKind::FileTooLarge => "FileTooLarge",
             ErrorKind::Unsupported => "Unsupported",
             ErrorKind::InvalidArgument => "InvalidArgument",
             ErrorKind::Canceled => "Canceled",
@@ -282,6 +285,8 @@ fn errno_kind(code: i32) -> Option<ErrorKind> {
     let e = Errno::from_raw_os_error(code);
     Some(if e == Errno::NOSPC || e == Errno::DQUOT {
         ErrorKind::NoSpace
+    } else if e == Errno::FBIG {
+        ErrorKind::FileTooLarge
     } else if e == Errno::ROFS {
         ErrorKind::ReadOnlyFilesystem
     } else if e == Errno::NOTDIR {
@@ -390,6 +395,7 @@ mod tests {
         for (errno, want) in [
             (Errno::NOSPC, ErrorKind::NoSpace),
             (Errno::DQUOT, ErrorKind::NoSpace),
+            (Errno::FBIG, ErrorKind::FileTooLarge),
             (Errno::NAMETOOLONG, ErrorKind::InvalidName),
             (Errno::ILSEQ, ErrorKind::InvalidName),
             (Errno::ACCESS, ErrorKind::PermissionDenied),

@@ -956,6 +956,25 @@ async fn the_same_listing_in_a_sibling_is_compressed_in_full() {
     assert_eq!((stats.dirs, stats.files, stats.skipped), (4, 6, 0));
 }
 
+#[tokio::test]
+async fn compressing_many_picked_items_looks_at_the_folder_above_them_once() {
+    for (what, looks) in [("file", 0), ("dir", 1)] {
+        let mem = MemoryProvider::default().hiding_links();
+        for n in 0..5 {
+            mem.add_file(&format!("s/file{n}"), b"1", 0);
+            mem.add_file(&format!("s/dir{n}/x"), b"1", 0);
+        }
+        let resolver = StaticResolver::default().with("mem", Arc::new(mem.clone()));
+        let picked: Vec<Uri> = (0..5).map(|n| uri("mem", &format!("s/{what}{n}"))).collect();
+        let opts = CompressOptions::new(ArchiveKind::Zip);
+        compress(&resolver, &picked, SharedBuf::default(), &opts)
+            .await
+            .unwrap();
+        let looked = mem.calls().iter().filter(|c| *c == "list s").count();
+        assert_eq!(looked, looks, "{what}");
+    }
+}
+
 #[derive(Clone)]
 struct IntoServer {
     mem: MemoryProvider,
@@ -1002,6 +1021,29 @@ async fn a_loop_back_into_the_folder_the_archive_goes_to_leaves_out_the_archive_
         .collect();
     assert_eq!(names, ["x/", "x/f"]);
     assert_eq!(stats.skipped, 1);
+}
+
+#[tokio::test]
+async fn links_that_do_not_tell_where_they_lead_go_in_as_what_they_show() {
+    let mem = MemoryProvider::default().with_untold_links();
+    mem.add_file("s/own", b"1", 0);
+    mem.add_file("shared/x", b"22", 0);
+    mem.add_symlink("s/linked", "../shared");
+    mem.add_symlink("s/note", "own");
+    mem.add_symlink("s/up", "../s");
+    let resolver = StaticResolver::default().with("mem", Arc::new(mem));
+    let sink = SharedBuf::default();
+    let opts = CompressOptions::new(ArchiveKind::Zip);
+    let stats = compress(&resolver, &[uri("mem", "s")], sink.clone(), &opts)
+        .await
+        .unwrap();
+    let mut z = zip::ZipArchive::new(io::Cursor::new(sink.bytes())).unwrap();
+    let mut names: Vec<String> = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["s/", "s/linked/", "s/linked/x", "s/note", "s/own"]);
+    assert_eq!((stats.symlinks, stats.skipped), (0, 1));
 }
 
 fn zip_of(metas: &[(EntryMeta, Vec<u8>)]) -> Vec<u8> {

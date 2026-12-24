@@ -510,6 +510,8 @@ Item {
         else if (!outdated(errorKind))
             //% "Retry"
             buttons.push({ "text": qsTrId("lautta-dir-retry"), "action": "retry" })
+        if (errorKind === "ServerIdentityUnknown")
+            buttons.push({ "text": ServerWarning.fixText(errorKind), "action": "account" })
         //% "Details"
         buttons.push({ "text": qsTrId("lautta-dir-details"), "action": "details" })
         return buttons

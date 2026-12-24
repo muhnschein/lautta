@@ -49,6 +49,10 @@ ApplicationWindow {
         want = qsTrId("lautta-attention-update") + "*:account, " + qsTrId("lautta-dir-details") + ":details"
         got = texts(view.placeholderButtons("error", "AuthFailed"))
         expect(got === want, "sign-in failure: update first: " + got)
+        want = qsTrId("lautta-dir-retry") + ":retry, " + qsTrId("lautta-attention-server-settings") + ":account, "
+               + qsTrId("lautta-dir-details") + ":details"
+        got = texts(view.placeholderButtons("error", "ServerIdentityUnknown"))
+        expect(got === want, "certificate that cannot be trusted: retry, then the server's settings: " + got)
         want = qsTrId("lautta-dir-retry") + ":retry, " + qsTrId("lautta-dir-details") + ":details"
         got = texts(view.placeholderButtons("error", "NotFound"))
         expect(got === want, "other errors keep retry: " + got)

@@ -5,7 +5,7 @@ use super::{
     Lane, ProgressSink, Provider, ReadHandle, ReadOptions, RenameMode, SpaceInfo, WriteOptions,
 };
 use crate::bridge::convert::{capabilities_from_wire, entry_from_wire, finished_error};
-use crate::bridge::link::{rpc, JobOutcome, Link};
+use crate::bridge::link::{rpc, Link};
 use crate::bridge::{bridge_id, location_id, BridgeClient, Level};
 use crate::bridge::{FEATURE_CHECK, FEATURE_SEARCH};
 use crate::entry::{cap, system_time_to_ms, Capabilities, Entry};
@@ -21,7 +21,7 @@ use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 pub struct NetvfsProvider {
     client: BridgeClient,
@@ -76,13 +76,15 @@ impl NetvfsProvider {
             path.as_bytes().to_vec()
         }
     }
+}
 
-    pub async fn remove_tree(&self, path: &VPath, progress: ProgressSink) -> Result<JobOutcome> {
-        let link = self.link()?;
-        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(path));
-        link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &progress)
-            .await
-    }
+fn counted_from(offset: u64, progress: ProgressSink) -> ProgressSink {
+    Arc::new(move |done, total| {
+        progress(
+            offset.saturating_add(done),
+            total.map(|t| offset.saturating_add(t)),
+        )
+    })
 }
 
 impl BridgeClient {
@@ -426,6 +428,7 @@ impl Provider for NetvfsProvider {
     ) -> Result<()> {
         let link = self.link()?;
         let wire = download_opts(&opts);
+        let progress = counted_from(opts.offset, progress);
         let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(src));
         let start = async move {
             let started = proxy.download(&loc, &path, Fd::from(&dst), &wire).await;
@@ -463,6 +466,15 @@ impl Provider for NetvfsProvider {
             Ok(sum) => Ok(sum),
             Err(e) => Err(self.special_is_not_a_file(path, Lane::Interactive, e).await),
         }
+    }
+
+    async fn remove_tree(&self, path: &VPath) -> Result<()> {
+        let link = self.link()?;
+        let (proxy, loc, path) = (link.proxy().clone(), self.loc.clone(), self.wire(path));
+        let uncounted: ProgressSink = Arc::new(|_, _| {});
+        link.run_job(async move { proxy.remove_tree(&loc, &path).await }, &uncounted)
+            .await?;
+        Ok(())
     }
 
     async fn space(&self, dir: &VPath) -> Result<SpaceInfo> {
@@ -517,23 +529,72 @@ impl NetvfsProvider {
 const FIRST_RANGE_BYTES: u64 = 1 << 20;
 const MAX_RANGE_BYTES: u64 = 16 << 20;
 
-struct Range {
-    offset: u64,
+#[derive(Default)]
+struct Arrived {
     bytes: Vec<u8>,
+    end: Option<Result<()>>,
 }
 
-impl Range {
-    fn end(&self) -> u64 {
-        self.offset + self.bytes.len() as u64
+struct Piece {
+    offset: u64,
+    length: u64,
+    arrived: watch::Sender<Arrived>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Piece {
+    fn arrived_bytes(&self) -> u64 {
+        self.arrived.borrow().bytes.len() as u64
     }
 
-    fn slice(&self, offset: u64, max: usize) -> Option<Vec<u8>> {
-        if offset < self.offset || offset >= self.end() {
-            return None;
+    fn soon_has(&self, offset: u64) -> bool {
+        let reach = (self.arrived_bytes() + FIRST_RANGE_BYTES).min(self.length);
+        offset >= self.offset && offset < self.offset + reach
+    }
+
+    async fn read(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+        let start = usize::try_from(offset - self.offset).unwrap_or(usize::MAX);
+        let whole = usize::try_from(self.length).unwrap_or(usize::MAX);
+        let want = start.saturating_add(max).min(whole);
+        let mut arrived = self.arrived.subscribe();
+        let ready = arrived
+            .wait_for(|a| a.end.is_some() || a.bytes.len() >= want)
+            .await
+            .map_err(|e| Error::new(ErrorKind::Internal, format!("range reader stopped: {e}")))?;
+        if let Some(bytes) = ready.bytes.get(start..want.min(ready.bytes.len())) {
+            if !bytes.is_empty() {
+                return Ok(bytes.to_vec());
+            }
         }
-        let start = usize::try_from(offset - self.offset).ok()?;
-        let end = start.saturating_add(max).min(self.bytes.len());
-        Some(self.bytes[start..end].to_vec())
+        ready.end.clone().unwrap_or(Ok(())).map(|()| Vec::new())
+    }
+}
+
+impl Drop for Piece {
+    fn drop(&mut self) {
+        if self.length - self.arrived_bytes() > FIRST_RANGE_BYTES {
+            self.task.abort();
+        }
+    }
+}
+
+fn drain(mut reader: std::io::Take<std::fs::File>, arrived: &watch::Sender<Arrived>) -> std::io::Result<()> {
+    let mut chunk = vec![0; 64 << 10];
+    loop {
+        let n = reader.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(());
+        }
+        arrived.send_modify(|a| a.bytes.extend_from_slice(&chunk[..n]));
+    }
+}
+
+fn length_after(left: Option<Piece>, offset: u64) -> u64 {
+    match left {
+        Some(piece) if piece.offset + piece.arrived_bytes() == offset => {
+            (piece.length * 2).min(MAX_RANGE_BYTES)
+        }
+        _ => FIRST_RANGE_BYTES,
     }
 }
 
@@ -543,19 +604,16 @@ struct RangedReadHandle {
     path: Vec<u8>,
     lane: Lane,
     size: Option<u64>,
-    last: tokio::sync::Mutex<Option<Range>>,
+    last: tokio::sync::Mutex<Option<Piece>>,
 }
 
 impl RangedReadHandle {
-    async fn fetch(&self, offset: u64, length: u64) -> Result<Vec<u8>> {
+    fn fetch(&self, offset: u64, length: u64) -> Result<Piece> {
         let (reader, writer) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
-        let drain = tokio::task::spawn_blocking(move || {
-            let mut out = Vec::new();
-            std::fs::File::from(reader)
-                .take(length)
-                .read_to_end(&mut out)
-                .map(|_| out)
-        });
+        let arrived = watch::Sender::new(Arrived::default());
+        let filled = arrived.clone();
+        let drained =
+            tokio::task::spawn_blocking(move || drain(std::fs::File::from(reader).take(length), &filled));
         let opts = OptsBuilder::new()
             .str("lane", self.lane.wire())
             .int("offset", to_i64(offset))
@@ -567,12 +625,25 @@ impl RangedReadHandle {
             drop(writer);
             started
         };
-        let job = self.link.run_job(start, &no_progress()).await;
-        let bytes = drain
-            .await
-            .map_err(|e| Error::new(ErrorKind::Internal, format!("range reader failed: {e}")))??;
-        job?;
-        Ok(bytes)
+        let (link, ended) = (self.link.clone(), arrived.clone());
+        let task = tokio::spawn(async move {
+            let job = link.run_job(start, &no_progress()).await;
+            let end = match drained.await {
+                Ok(Ok(())) => job.map(|_| ()),
+                Ok(Err(e)) => Err(e.into()),
+                Err(e) => Err(Error::new(
+                    ErrorKind::Internal,
+                    format!("range reader failed: {e}"),
+                )),
+            };
+            ended.send_modify(|a| a.end = Some(end));
+        });
+        Ok(Piece {
+            offset,
+            length,
+            arrived,
+            task,
+        })
     }
 }
 
@@ -588,19 +659,16 @@ impl ReadHandle for RangedReadHandle {
         }
         let max = max.min(MAX_READ as usize);
         let mut last = self.last.lock().await;
-        if let Some(hit) = last.as_ref().and_then(|r| r.slice(offset, max)) {
-            return Ok(hit);
+        let piece = match last.take() {
+            Some(piece) if piece.soon_has(offset) => piece,
+            left => self.fetch(offset, length_after(left, offset).max(max as u64))?,
+        };
+        let piece = last.insert(piece);
+        let read = piece.read(offset, max).await;
+        if read.is_err() {
+            *last = None;
         }
-        let length = match last.as_ref() {
-            Some(r) if r.end() == offset => (r.bytes.len() as u64 * 2).min(MAX_RANGE_BYTES),
-            _ => FIRST_RANGE_BYTES,
-        }
-        .max(max as u64);
-        let bytes = self.fetch(offset, length).await?;
-        let range = Range { offset, bytes };
-        let out = range.slice(offset, max).unwrap_or_default();
-        *last = Some(range);
-        Ok(out)
+        read
     }
 }
 
