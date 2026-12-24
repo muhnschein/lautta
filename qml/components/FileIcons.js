@@ -65,7 +65,8 @@ function source(name, pixelRatio) {
 
 function revision(source) {
     var stamp = /#(\d*)\.(\d*)\./.exec(source)
-    return stamp ? (Number(stamp[1]) + Number(stamp[2])) % 7 : 0
+    var n = stamp ? (Number(stamp[1]) + Number(stamp[2])) % 49 : 0
+    return { "width": n % 7, "height": Math.floor(n / 7) }
 }
 
 var pageSizes = {}

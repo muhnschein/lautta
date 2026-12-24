@@ -100,8 +100,9 @@ ApplicationWindow {
             expect(String(system.source) === icon.thumbnailSource && system.mimeType === "application/pdf",
                    "for that file, with the PDF type: " + system.source + " " + system.mimeType)
             expect(system.fillMode === Thumbnail.PreserveAspectFit, "the whole page, not Nemo's middle crop")
-            expect(near(system.sourceSize.width, icon.width - FileIcons.revision(icon.thumbnailSource))
-                   && near(system.sourceSize.height, 2 * icon.height),
+            var revision = FileIcons.revision(icon.thumbnailSource)
+            expect(near(system.sourceSize.width, icon.width - revision.width)
+                   && near(system.sourceSize.height, 2 * icon.height - revision.height),
                    "as wide as the icon, up to twice as tall: " + system.sourceSize + ", icon " + icon.width)
             checkPageFrame(icon, system)
         }
@@ -112,7 +113,7 @@ ApplicationWindow {
         var icon = iconOf(view, "image", "photo.jpg")
         var system = icon ? systemThumbnailOf(icon) : null
         if (expect(system, "a photo asks the system thumbnailer"))
-            expect(system.fillMode === Thumbnail.PreserveAspectCrop && near(system.sourceSize.height, icon.height)
+            expect(system.fillMode === Thumbnail.PreserveAspectCrop && near(system.sourceSize.height, icon.height - FileIcons.revision(icon.thumbnailSource).height)
                    && Math.abs(system.height - icon.height) < 1 && system.y === 0 && !system.parent.clip,
                    "a photo stays cropped to the tile: " + system.sourceSize + " " + system.height)
     }
@@ -121,10 +122,13 @@ ApplicationWindow {
         var icon = twinIcon.createObject(window.contentItem, { "width": 100, "height": 100, "size": 100, "category": "image",
                                                                "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg#1000.5." })
         var system = systemThumbnailOf(icon)
-        var before = system.sourceSize.width
-        icon.thumbnailSource = "file:///a.jpg#2000.5."
-        expect(system.sourceSize.width !== before,
-               "an edited photo asks for another size: the system thumbnailer keeps pictures by path and size")
+        var before = Qt.size(system.sourceSize.width, system.sourceSize.height)
+        icon.thumbnailSource = "file:///a.jpg#1007.5."
+        expect(system.sourceSize.width === before.width && system.sourceSize.height !== before.height,
+               "an edited photo asks for another height")
+        icon.thumbnailSource = "file:///a.jpg#1008.5."
+        expect(system.sourceSize.width !== before.width,
+               "or another width: the system thumbnailer keeps pictures by path and size")
         icon.destroy()
     }
 

@@ -73,8 +73,9 @@ Item {
                 onImplicitHeightChanged: measure()
                 source: icon.thumbnailSource
                 mimeType: icon.mimeType
-                sourceSize.width: icon.width - FileIcons.revision(source.toString())
-                sourceSize.height: page ? 2 * icon.height : icon.height
+                readonly property var revision: FileIcons.revision(source.toString())
+                sourceSize.width: icon.width - revision.width
+                sourceSize.height: (page ? 2 * icon.height : icon.height) - revision.height
                 fillMode: page ? Thumbnail.PreserveAspectFit : Thumbnail.PreserveAspectCrop
                 visible: parent.ready
             }

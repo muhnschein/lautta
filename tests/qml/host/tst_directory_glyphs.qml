@@ -60,8 +60,10 @@ Item {
 
     function testRevision() {
         var of = function (stamp) { return FileIcons.revision("file:///a%231.2.jpg" + stamp) }
-        same([of("#1000.5."), of("#1000.6."), of("#2000.5.")], [4, 5, 3], "follows date and size")
-        same([of(""), of("#.5."), of("#1000..")], [0, 5, 6], "what isn't known counts nothing")
+        same([of("#1000.5."), of("#1000.6."), of("#2000.5.")],
+             [{ "width": 4, "height": 3 }, { "width": 5, "height": 3 }, { "width": 3, "height": 6 }], "follows date and size")
+        same([of(""), of("#.5."), of("#1000..")],
+             [{ "width": 0, "height": 0 }, { "width": 5, "height": 0 }, { "width": 6, "height": 2 }], "what isn't known counts nothing")
     }
 
     Image {
