@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::app_archives::OpenArchives;
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
 use crate::db::Db;
 use crate::dircache::DirCache;
@@ -84,7 +85,7 @@ pub struct Core {
     app_active: AtomicBool,
     heap_trims: AtomicU64,
     pub(crate) shown_images: crate::app_viewers::ShownImages,
-    pub(crate) open_archives: crate::app_archives::OpenArchives,
+    pub(crate) open_archives: OpenArchives,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -188,6 +189,8 @@ impl Core {
         let (archive_parts, requests) =
             crate::app_operations::parts::Cleanup::new(db.clone(), locations.clone());
         deps.leftovers = Some(Arc::new(archive_parts.clone()));
+        let open_archives = OpenArchives::new(locations.clone(), paths.cache_dir().join("archives"));
+        deps.archives = Some(Arc::new(open_archives.clone()));
         let cfg = EngineConfig {
             scratch_dir: paths.cache_dir(),
             ..EngineConfig::default()
@@ -225,7 +228,7 @@ impl Core {
             app_active: AtomicBool::new(true),
             heap_trims: AtomicU64::new(0),
             shown_images: Default::default(),
-            open_archives: Default::default(),
+            open_archives,
             paths,
             db,
             locations,
@@ -496,11 +499,14 @@ impl Core {
                 self.invalidate(&parent);
             }
         }
+        let first = plan.items.first();
+        let archive = first.and_then(|it| self.open_archives.source_of(&it.src));
         let options = TransferOptions {
             verify_checksums: settings.verify_checksums,
             preserve_mtime: settings.preserve_mtimes,
             preserve_mode: settings.preserve_permissions,
             trash: settings.recently_deleted,
+            archive: archive.map(Box::new),
             ..TransferOptions::default()
         };
         let title = self.plan_title(&plan);

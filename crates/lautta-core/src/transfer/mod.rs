@@ -11,6 +11,7 @@ pub mod scheduler;
 pub mod store;
 pub mod throttle;
 
+use crate::app_archives::ArchiveHold;
 use crate::error::Result;
 use crate::uri::Uri;
 use async_trait::async_trait;
@@ -18,8 +19,8 @@ use async_trait::async_trait;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges};
 pub use model::{
-    ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState, TransferSummary,
-    WaitReason,
+    ArchiveSource, ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState,
+    TransferSummary, WaitReason,
 };
 pub use scheduler::Scheduler;
 pub use store::Store;
@@ -32,6 +33,11 @@ pub trait Trasher: Send + Sync {
 #[async_trait]
 pub trait LeftoverKeeper: Send + Sync {
     async fn keep(&self, part: Uri);
+}
+
+#[async_trait]
+pub trait ArchiveOpener: Send + Sync {
+    async fn reopen(&self, engine: &Engine, archive: &Uri) -> Result<ArchiveHold>;
 }
 
 pub trait MoveListener: Send + Sync {

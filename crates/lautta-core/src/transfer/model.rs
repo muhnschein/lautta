@@ -202,6 +202,15 @@ pub struct TransferOptions {
     pub trash: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub packing: Option<Box<Packing>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive: Option<Box<ArchiveSource>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveSource {
+    pub location: String,
+    #[serde(with = "crate::ops::uri_serde")]
+    pub file: Uri,
 }
 
 impl Default for TransferOptions {
@@ -214,6 +223,7 @@ impl Default for TransferOptions {
             merge_folders: false,
             trash: false,
             packing: None,
+            archive: None,
         }
     }
 }

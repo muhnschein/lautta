@@ -2561,3 +2561,81 @@ async fn a_compress_that_cannot_read_a_file_names_that_file() {
         "writing failed, not reading"
     );
 }
+
+async fn extract_cut_off_by_closing(h: Home, mem: &Arc<MemoryProvider>, zip: &str) -> (Home, TransferId) {
+    let server = mem.clone();
+    let (started, uploading) = tokio::sync::oneshot::channel();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        let _ = started.send(server.hold_next("upload_from", part));
+    });
+    let password = zip.starts_with("in/locked").then(|| pw("pw")).flatten();
+    let zip = uri(&format!("lautta://nas/{zip}"));
+    let Started::Transfer(id) = h.core.extract(&zip, password).await.unwrap() else {
+        panic!("a small extract starts at once");
+    };
+    let mut hold = uploading.await.unwrap();
+    (&mut hold.reached).await.unwrap();
+    h.core.engine.halt();
+    h.core.engine.flush().await;
+    let place = h.core.location("nas").unwrap();
+    let Home { _dir, root, core } = h;
+    drop(core);
+    let paths = AppPaths::new(&root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+    registry.register(place, mem.clone());
+    let core = Core::open_with(paths, registry).await.unwrap();
+    core.start_transfers(true).await.unwrap();
+    (Home { _dir, root, core }, id)
+}
+
+#[tokio::test]
+async fn an_extract_cut_off_by_closing_lautta_goes_on_after_the_next_start() {
+    let h = home().await;
+    let mem = nas(&h);
+    plain_zip(&h).await;
+    let bytes = std::fs::read(h.root.join("Documents/plain.zip")).unwrap();
+    mem.add_file("in/plain.zip", &bytes, 0);
+
+    let (h, id) = extract_cut_off_by_closing(h, &mem, "in/plain.zip").await;
+    let changed = h.core.locations.subscribe();
+    let s = ended(&h.core, id).await;
+    let errors: Vec<_> = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .into_iter()
+        .map(|i| i.error)
+        .collect();
+    assert_eq!(s.state, TransferState::Completed, "{errors:?}");
+    assert_eq!(mem.read_file("in/src/a.txt").unwrap(), b"alpha");
+    let opened = h.core.engine.first_item(id).unwrap().src.location;
+    until_closed(&h, &opened, changed).await;
+}
+
+#[tokio::test]
+async fn a_locked_extract_cut_off_by_closing_goes_on_once_its_archive_is_unlocked() {
+    let h = home().await;
+    let mem = nas(&h);
+    locked_zip(&h, "pw").await;
+    let bytes = std::fs::read(h.root.join("Documents/locked.zip")).unwrap();
+    mem.add_file("in/locked.zip", &bytes, 0);
+
+    let (h, id) = extract_cut_off_by_closing(h, &mem, "in/locked.zip").await;
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
+    let zip = uri("lautta://nas/in/locked.zip");
+    let blamed = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| i.unreadable);
+    assert!(blamed.collect::<Vec<_>>().contains(&zip));
+
+    drop(h.core.open_archive(&zip, pw("pw")).await.unwrap());
+    h.core.engine.retry_failed(id).unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    assert_eq!(mem.read_file("in/src/a.txt").unwrap(), b"alpha");
+    assert_eq!(mem.read_file("in/src/b.txt").unwrap(), b"beta");
+}
