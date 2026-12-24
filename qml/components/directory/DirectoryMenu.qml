@@ -61,7 +61,7 @@ PullDownMenu {
     }
     MenuItem {
         objectName: "folderMenuFavourite"
-        visible: menu.browsing
+        visible: menu.browsing && (menu.favourite || !(menu.owner && Operations.isArchive(menu.owner.uri)))
         text: ContextActions.text("favourite", { "favourite": menu.favourite })
         onClicked: menu.owner.runAction("favourite", [menu.owner.uri], {}, null)
     }

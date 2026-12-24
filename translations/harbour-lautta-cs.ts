@@ -364,12 +364,14 @@
         <translation>Server nepředkládá identitu, která je pro něj uložená. Pokud nebyl přeinstalován ani změněn, může někdo spojení odposlouchávat.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Server %1 zatím nebyl ověřen.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Nelze ověřit, že je to opravdu %1. Možná vypršel jeho certifikát nebo se nejdřív musíte přihlásit k veřejné Wi-Fi.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Server zatím nebyl ověřen.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Nelze ověřit, že je to opravdu váš server. Možná vypršel jeho certifikát nebo se nejdřív musíte přihlásit k veřejné Wi-Fi.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -404,12 +406,12 @@
         <translation>Položka je otevřená jinde.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Spojení s %1 bylo ztraceno. Zkouší se znovu…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Spojení s %1 bylo ztraceno. Zkus to znovu.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Spojení bylo ztraceno. Zkouší se znovu…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Spojení bylo ztraceno. Zkus to znovu.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1438,6 @@
         <source>Further conflicts</source>
         <translation>Další konflikty</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Použít pro zbývající %n konflikt</numerusform>
-            <numerusform>Použít pro zbývající %n konflikty</numerusform>
-            <numerusform>Použít pro zbývajících %n konfliktů</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Položka „%1“ bude smazána z %2. Tuto akci nelze vrátit zpět.</translation>
@@ -1865,8 +1859,9 @@
         <translation>Nedávné jsou vypnuté</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Zde se zobrazí soubory, které otevřeš, upravíš nebo přeneseš</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Zde se zobrazí soubory, které otevřeš</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2282,8 +2277,8 @@
         <translation>Ověřovat kontrolními součty</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>U přesunů vždy zapnuto</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Jen mezi telefonem a SD kartou, tam je u přesunů vždy zapnuto. Soubory na serverech se kontrolují podle velikosti.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2926,6 +2921,54 @@
             <numerusform>Smazat %n naskenované stránky?</numerusform>
             <numerusform>Smazat %n naskenovaných stránek?</numerusform>
         </translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Soubory nad 4 GB se do umístění %1 nevejdou.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Soubory nad 4 GB se na tento disk nevejdou.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Nastavení serveru</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Není dost místa pro přesun %n položky do koše.</numerusform>
+            <numerusform>Není dost místa pro přesun %n položek do koše.</numerusform>
+            <numerusform>Není dost místa pro přesun %n položek do koše.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Obě mají stejné datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>S heslem potřebují některé telefony a počítače aplikaci</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Použít pro všechny další konflikty</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Příprava</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Aplikace Lautta byla aktualizována. Zavři ji a znovu otevři.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefon tento disk nedokáže přečíst.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Paměťová karta nebo USB disk</translation>
     </message>
 </context>
 </TS>

@@ -32,6 +32,11 @@ function text(line) {
     }
 }
 
+function trashFull(count) {
+    //% "There isn't enough space to move %n items to Trash."
+    return qsTrId("lautta-delete-trash-full", count)
+}
+
 function message(summary) {
     return lines(summary).map(text).join(" ")
 }

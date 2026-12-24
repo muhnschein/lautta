@@ -3,6 +3,7 @@
 
 use lautta_core::app::{Core, Started};
 use lautta_core::app_home::ROW_TILES;
+use lautta_core::departures::Departure;
 use lautta_core::locations::LocationRegistry;
 use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::org::{RecentKind, RecentsFilter};
@@ -12,6 +13,7 @@ use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::{ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 mod wait;
 
@@ -400,7 +402,7 @@ async fn delete_to_the_trash_and_restore() {
     write(&h.root.join("Documents/old.txt"), b"old");
     let item = uri("lautta://user-documents/old.txt");
     let transfer = h.core.delete(std::slice::from_ref(&item)).await.unwrap();
-    assert!(transfer.is_none(), "trashed locally, no transfer");
+    assert!(transfer.transfer.is_none(), "trashed locally, no transfer");
     assert!(!h.root.join("Documents/old.txt").exists());
     let rows = h.core.trash.list().unwrap();
     assert_eq!(rows.len(), 1);
@@ -422,6 +424,7 @@ async fn delete_permanently_when_the_trash_is_off() {
         .delete(&[uri("lautta://user-documents/gone")])
         .await
         .unwrap()
+        .transfer
         .expect("a delete transfer");
     let done = h
         .core
@@ -450,6 +453,7 @@ async fn only_this_devices_folders_delete_to_the_trash() {
         .delete(std::slice::from_ref(&card))
         .await
         .unwrap()
+        .transfer
         .expect("a delete transfer");
     let done = h
         .core
@@ -1051,4 +1055,44 @@ async fn a_folder_moved_to_another_place_takes_its_recents_and_pages_to_that_pla
             Some(7)
         )
     );
+}
+
+#[tokio::test]
+async fn followers_hear_which_files_left_their_place() {
+    let h = home().await;
+    for name in ["trashed", "renamed", "moved", "deleted"] {
+        write(&h.root.join("Documents").join(name), b"x");
+    }
+    let from = |name: &str| uri(&format!("lautta://user-documents/{name}"));
+    drop(h.core.departures.follow());
+    let mut left = h.core.departures.follow();
+    let gone = |name: &str| Departure {
+        from: from(name),
+        to: None,
+    };
+
+    h.core.delete(&[from("trashed")]).await.unwrap();
+    assert_eq!(left.try_recv(), Ok(gone("trashed")));
+
+    h.core.rename(&from("renamed"), b"new").await.unwrap();
+    let renamed = left.try_recv().unwrap();
+    assert_eq!(renamed.from, from("renamed"));
+    assert_eq!(renamed.renamed_to(), Some(&from("new")));
+
+    move_into_downloads(&h, "lautta://user-documents/moved").await;
+    let moved = left.try_recv().unwrap();
+    assert_eq!(moved.from, from("moved"));
+    assert_eq!(moved.to, Some(uri("lautta://user-downloads/moved")));
+    assert_eq!(moved.renamed_to(), None);
+
+    h.core.apply_settings(Settings {
+        recently_deleted: false,
+        ..Settings::default()
+    });
+    h.core.delete(&[from("deleted")]).await.unwrap();
+    let last = tokio::time::timeout(Duration::from_secs(10), left.recv())
+        .await
+        .unwrap();
+    assert_eq!(last, Some(gone("deleted")));
+    assert!(left.try_recv().is_err());
 }

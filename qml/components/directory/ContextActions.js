@@ -80,7 +80,7 @@ function applicable(id, ctx) {
     case "rename": return ctx.changeable === true
     case "delete": return ctx.changeable === true
     case "more": return more(ctx).length > 0
-    case "favourite": return true
+    case "favourite": return ctx.inArchive !== true || ctx.favourite === true
     case "extract": return readable && ctx.archive === true && ctx.writable === true
     case "compress": return readable && ctx.writable === true
     case "checksums": return readable && ctx.isDir === false

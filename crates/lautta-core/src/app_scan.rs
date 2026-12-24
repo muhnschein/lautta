@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::app::Core;
+use crate::app::{check_name, Core};
 use crate::app_operations::free_name;
 use crate::error::{Error, ErrorKind, Result};
 use crate::org::RecentKind;
 use crate::provider::{list_all, no_progress, Disposition, Lane, ProgressSink, RenameMode, WriteOptions};
 use crate::uri::Uri;
-use crate::vpath::validate_name;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io::{Seek, Write};
@@ -78,7 +77,7 @@ impl Core {
         if !provider.capabilities().writable() {
             return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
         }
-        validate_name(file_name.as_bytes())?;
+        check_name(&*provider, file_name.as_bytes()).await?;
         let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
             .into_iter()

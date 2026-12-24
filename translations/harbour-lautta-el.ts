@@ -356,12 +356,14 @@
         <translation>Ο διακομιστής δεν παρουσιάζει την ταυτότητα που έχει αποθηκευτεί για αυτόν. Αν δεν τον επανεγκαταστήσατε ή δεν τον αλλάξατε, κάποιος μπορεί να υποκλέπτει τη σύνδεση.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Το «%1» δεν έχει επαληθευτεί ακόμη.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Δεν μπορεί να επιβεβαιωθεί ότι αυτό είναι πράγματι το «%1». Το πιστοποιητικό του μπορεί να έχει λήξει ή ένα δημόσιο Wi-Fi μπορεί να ζητά πρώτα σύνδεση.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Ο διακομιστής δεν έχει επαληθευτεί ακόμη.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Δεν μπορεί να επιβεβαιωθεί ότι αυτός είναι πράγματι ο διακομιστής σας. Το πιστοποιητικό του μπορεί να έχει λήξει ή ένα δημόσιο Wi-Fi μπορεί να ζητά πρώτα σύνδεση.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -396,12 +398,12 @@
         <translation>Το στοιχείο είναι ανοιχτό αλλού.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Η σύνδεση με το «%1» χάθηκε. Νέα προσπάθεια…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Η σύνδεση με το «%1» χάθηκε. Δοκιμάστε ξανά.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Η σύνδεση χάθηκε. Νέα προσπάθεια…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Η σύνδεση χάθηκε. Δοκιμάστε ξανά.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>Περαιτέρω διενέξεις</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Ίδια επιλογή για την υπόλοιπη %n διένεξη</numerusform>
-            <numerusform>Ίδια επιλογή για τις υπόλοιπες %n διενέξεις</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Το «%1» θα διαγραφεί από το «%2». Αυτό δεν μπορεί να αναιρεθεί.</translation>
@@ -1820,8 +1815,9 @@
         <translation>Τα πρόσφατα είναι ανενεργά</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Τα αρχεία που ανοίγετε, επεξεργάζεστε ή μεταφέρετε εμφανίζονται εδώ</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Τα αρχεία που ανοίγετε εμφανίζονται εδώ</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2231,8 +2227,8 @@
         <translation>Επαλήθευση με αθροίσματα ελέγχου</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Πάντα ενεργό για μετακινήσεις</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Μόνο μεταξύ τηλεφώνου και κάρτας SD, όπου είναι πάντα ενεργό για μετακινήσεις. Τα αρχεία σε διακομιστές ελέγχονται βάσει μεγέθους.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2860,53 @@
             <numerusform>Διαγραφή %n σαρωμένης σελίδας;</numerusform>
             <numerusform>Διαγραφή %n σαρωμένων σελίδων;</numerusform>
         </translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Αρχεία πάνω από 4 GB δεν χωράνε στο «%1».</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Αρχεία πάνω από 4 GB δεν χωράνε σε αυτή τη μονάδα.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Ρυθμίσεις διακομιστή</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Δεν υπάρχει αρκετός χώρος για τη μετακίνηση %n στοιχείου στον κάδο απορριμμάτων.</numerusform>
+            <numerusform>Δεν υπάρχει αρκετός χώρος για τη μετακίνηση %n στοιχείων στον κάδο απορριμμάτων.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Και τα δύο έχουν την ίδια ημερομηνία</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Με κωδικό πρόσβασης, ορισμένα τηλέφωνα και υπολογιστές χρειάζονται εφαρμογή</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Ίδια επιλογή για όλες τις επόμενες διενέξεις</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Προετοιμασία</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Το Lautta ενημερώθηκε. Κλείστε το και ανοίξτε το ξανά.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Το τηλέφωνο δεν μπορεί να διαβάσει αυτή τη μονάδα.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Κάρτα μνήμης ή μονάδα USB</translation>
     </message>
 </context>
 </TS>

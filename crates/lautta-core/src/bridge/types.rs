@@ -264,10 +264,10 @@ impl Drive {
     }
 
     pub fn mount_name(&self) -> String {
-        if !self.label.is_empty() {
-            self.label.replace('/', "_")
-        } else if !self.uuid.is_empty() {
+        if !self.uuid.is_empty() {
             self.uuid.clone()
+        } else if !self.label.is_empty() {
+            self.label.replace('/', "_")
         } else {
             "disk".to_owned()
         }
@@ -613,7 +613,7 @@ mod tests {
             card.mount_point,
             Some(PathBuf::from("/run/media/defaultuser/CARD"))
         );
-        assert_eq!(card.mount_name(), "CARD");
+        assert_eq!(card.mount_name(), "1234-ABCD", "Sailfish OS mounts under the id");
         assert!(!card.locked);
         let other = Drive::from_wire(&wire_drive("a/b", b"", OptsBuilder::new().str("kind", "nvme")));
         assert_eq!(
@@ -632,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn unlabelled_drives_are_mounted_by_uuid_or_as_disk() {
+    fn drives_are_mounted_by_uuid_or_as_disk() {
         let by_uuid = Drive::from_wire(&wire_drive("", b"", OptsBuilder::new().str("uuid", "1234-ABCD")));
         assert_eq!(by_uuid.mount_name(), "1234-ABCD");
         let bare = Drive::from_wire(&wire_drive("", b"", OptsBuilder::new()));

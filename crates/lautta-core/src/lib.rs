@@ -12,6 +12,7 @@ pub mod app_reach;
 pub mod app_scan;
 pub mod app_search;
 pub mod app_transfers;
+pub mod app_trash;
 pub mod app_viewers;
 pub mod db;
 pub mod entry;
@@ -24,6 +25,7 @@ pub mod sys;
 pub mod uri;
 pub mod vpath;
 
+pub mod departures;
 pub mod dircache;
 pub mod filter;
 pub mod foldercount;
@@ -41,6 +43,7 @@ pub mod bridge;
 
 pub mod clipboard;
 pub mod ops;
+pub mod preparing;
 pub mod trash;
 
 pub mod activity;

@@ -1,33 +1,35 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app_reach::{Reach, ServerStates};
+use crate::app_trash::LocalTrasher;
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, Network, RemoteLocation};
 use crate::db::Db;
+use crate::departures::Departures;
 use crate::dircache::DirCache;
-use crate::entry::{Entry, Kind};
+use crate::entry::Entry;
 use crate::error::{Error, ErrorKind, Result};
 use crate::home_layout::HomeLayout;
 use crate::locations::{ConnectionState, Location, LocationKind, LocationRegistry, LocationStatus};
+use crate::ops::names::{is_valid_name, NameRules};
 use crate::ops::plan::{PlanOptions, Planner};
-use crate::ops::{OperationKind, Plan, PlanItem, PlanTotals};
+use crate::ops::{OperationKind, Plan};
 use crate::org::favourites::Favourites;
 use crate::org::recents::Recents;
 use crate::paths::AppPaths;
+use crate::preparing::{Preparations, Preparing, Request};
 use crate::provider::{list_all, Lane, Provider, ProviderResolver, RenameMode};
 use crate::search::RecentSearches;
 use crate::settings::{LocationPrefsStore, Settings};
 use crate::sort::SortKey;
 use crate::transfer::clock::SystemClock;
-use crate::transfer::{Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions, Trasher};
+use crate::transfer::{Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions};
 use crate::trash::Trash;
-use crate::uri::Uri;
+use crate::uri::{LocationId, Uri};
 use crate::viewprefs::{ViewMode, ViewPrefs};
 use crate::volumes::VolumeWatcher;
 use crate::watch::{DirWatch, DirWatcher, WatchEvent, DIR_DEBOUNCE};
 use crate::workcopy::WorkingCopies;
-use async_trait::async_trait;
-use std::collections::HashMap;
-use std::os::unix::ffi::OsStrExt;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -40,9 +42,21 @@ const DIRCACHE_ENTRIES: usize = 64;
 pub enum Started {
     Transfer(TransferId),
     NeedsSummary(Box<Plan>),
+    Nothing,
 }
 
 const LIST_PARENT_FROM: usize = 64;
+
+pub(crate) async fn check_name(provider: &dyn Provider, name: &[u8]) -> Result<()> {
+    let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
+    if is_valid_name(name, rules) {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::InvalidName,
+        "the name is not allowed there",
+    ))
+}
 
 fn parents_worth_listing(items: &[Uri]) -> Vec<Uri> {
     let mut counts: HashMap<Uri, usize> = HashMap::new();
@@ -66,11 +80,13 @@ pub struct Core {
     pub(crate) archive_parts: crate::app_operations::parts::Cleanup,
     pub locations: LocationRegistry,
     pub engine: Engine,
+    pub preparations: Preparations,
     pub trash: Trash,
     pub dircache: DirCache,
     pub favourites: Favourites,
     pub recents: Recents,
     pub recent_searches: RecentSearches,
+    pub departures: Departures,
     pub location_prefs: LocationPrefsStore,
     pub home_layout: HomeLayout,
     pub working_copies: WorkingCopies,
@@ -96,29 +112,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
-struct LocalTrasher {
-    locations: LocationRegistry,
-    trash: Trash,
-}
-
-#[async_trait]
-impl Trasher for LocalTrasher {
-    async fn trash(&self, uri: &Uri) -> Result<bool> {
-        if !self.locations.keeps_trash(&uri.location) {
-            return Ok(false);
-        }
-        trash_one(&self.locations, &self.trash, uri).await.map(|_| true)
-    }
-}
-
 struct FollowChanges {
     favourites: Favourites,
     recents: Recents,
+    departures: Departures,
     locations: LocationRegistry,
 }
 
 impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
+        self.departures.tell(from, Some(to));
         if from.parent() != to.parent() {
             let _ = self.favourites.on_moved(from, to);
             let _ = self.recents.on_moved(from, to);
@@ -126,6 +129,7 @@ impl MoveListener for FollowChanges {
     }
 
     fn deleted(&self, uri: &Uri) {
+        self.departures.tell(uri, None);
         if self.locations.to_local_path(uri).is_none() {
             let _ = self.recents.forget(uri);
         }
@@ -139,19 +143,6 @@ fn clear_playback_copies(paths: &AppPaths) {
             log::warn!("old playback copies not removed: {e}");
         }
     });
-}
-
-async fn trash_one(locations: &LocationRegistry, trash: &Trash, uri: &Uri) -> Result<()> {
-    locations.provider(&uri.location)?;
-    let path = locations
-        .to_local_path(uri)
-        .ok_or_else(|| Error::new(ErrorKind::Unsupported, "not a local item"))?;
-    let trash = trash.clone();
-    let uri = uri.clone();
-    tokio::task::spawn_blocking(move || trash.trash(&path, &uri))
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
-        .map(|_| ())
 }
 
 impl Core {
@@ -189,9 +180,14 @@ impl Core {
             trash: trash.clone(),
         }));
         let recents = Recents::new(db.clone());
+        if let Err(e) = recents.drop_archives() {
+            log::warn!("recents inside archives stay: {e}");
+        }
+        let departures = Departures::default();
         deps.moves = Some(Arc::new(FollowChanges {
             favourites: Favourites::new(db.clone()),
             recents: recents.clone(),
+            departures: departures.clone(),
             locations: locations.clone(),
         }));
         let (archive_parts, requests) =
@@ -221,6 +217,7 @@ impl Core {
             dircache: DirCache::new(db.clone(), DIRCACHE_ENTRIES)?,
             favourites: Favourites::new(db.clone()),
             recents,
+            departures,
             recent_searches: RecentSearches::new(db.clone()),
             location_prefs: LocationPrefsStore::new(db.clone()),
             home_layout: HomeLayout::new(db.clone()),
@@ -239,6 +236,10 @@ impl Core {
             paths,
             db,
             locations,
+            preparations: Preparations::new({
+                let engine = engine.clone();
+                move |id| engine.tell_changed(id)
+            }),
             engine,
             trash,
         };
@@ -247,6 +248,7 @@ impl Core {
         crate::app_index::follow_changes(&core);
         if let Some(client) = client {
             spawn_network_sync(&core, &client);
+            spawn_drive_label_sync(&core, &client);
             spawn_bridge_sync(&core, client);
             crate::powersave::spawn(&core, zbus::Connection::system());
             crate::powersave::spawn_charger(&core, zbus::Connection::system());
@@ -290,6 +292,11 @@ impl Core {
         if let Err(e) = self.dircache.set_max_age_days(settings.listing_cache_days) {
             log::warn!("stored listings not purged: {e}");
         }
+        self.engine.set_limits(
+            settings.local_concurrency as usize,
+            settings.remote_lanes as usize,
+        );
+        self.engine.keep_history_for(settings.history_retention_days);
         if let Some(index) = &self.index {
             index.set_settings(settings.index_on_charger, settings.index_on_mobile);
         }
@@ -350,7 +357,9 @@ impl Core {
 
     pub async fn make_folder(&self, parent: &Uri, name: &[u8]) -> Result<Uri> {
         let uri = parent.join(name)?;
-        self.provider(&uri.location)?.make_dir(&uri.path, true).await?;
+        let provider = self.provider(&uri.location)?;
+        check_name(&*provider, name).await?;
+        provider.make_dir(&uri.path, true).await?;
         self.invalidate(parent);
         Ok(uri)
     }
@@ -363,7 +372,9 @@ impl Core {
         if &to == uri {
             return Ok(to);
         }
-        self.provider(&uri.location)?
+        let provider = self.provider(&uri.location)?;
+        check_name(&*provider, new_name).await?;
+        provider
             .rename(&uri.path, &to.path, RenameMode::NoReplace)
             .await?;
         self.after_move(uri, &to);
@@ -374,47 +385,17 @@ impl Core {
     fn after_move(&self, from: &Uri, to: &Uri) {
         let _ = self.favourites.on_moved(from, to);
         let _ = self.recents.on_moved(from, to);
+        self.departures.tell(from, Some(to));
     }
 
     pub fn deletes_to_trash(&self, uri: &Uri) -> bool {
         self.settings().recently_deleted && self.locations.keeps_trash(&uri.location)
     }
 
-    pub async fn delete(&self, items: &[Uri]) -> Result<Option<TransferId>> {
-        let (to_trash, permanent): (Vec<Uri>, Vec<Uri>) =
-            items.iter().cloned().partition(|uri| self.deletes_to_trash(uri));
-        let trashed = if to_trash.len() as u64 >= self.settings().large_op_items {
-            self.trash_in_background(to_trash).await.map(Some)
-        } else {
-            self.trash_now(&to_trash).await.map(|()| None)
-        };
-        let mut parents: Vec<Uri> = items.iter().filter_map(Uri::parent).collect();
-        parents.sort_by_key(Uri::to_string);
-        parents.dedup();
-        for parent in &parents {
-            self.invalidate(parent);
-        }
-        let trashed = trashed?;
-        if permanent.is_empty() {
-            return Ok(trashed);
-        }
-        let dest = permanent[0].parent().unwrap_or_else(|| permanent[0].clone());
-        let plan = self.plan(OperationKind::Delete, permanent, dest).await?;
-        let title = self.plan_title(&plan);
-        self.engine
-            .add(plan, &title, TransferOptions::default())
-            .await
-            .map(Some)
-    }
-
-    async fn trash_now(&self, items: &[Uri]) -> Result<()> {
-        for uri in items {
-            trash_one(&self.locations, &self.trash, uri).await?;
-        }
-        Ok(())
-    }
-
-    async fn listed_parents(&self, items: &[Uri]) -> Result<HashMap<Uri, HashMap<Vec<u8>, Entry>>> {
+    pub(crate) async fn listed_parents(
+        &self,
+        items: &[Uri],
+    ) -> Result<HashMap<Uri, HashMap<Vec<u8>, Entry>>> {
         let mut listed = HashMap::new();
         for parent in parents_worth_listing(items) {
             let provider = self.provider(&parent.location)?;
@@ -425,63 +406,6 @@ impl Core {
             listed.insert(parent, names);
         }
         Ok(listed)
-    }
-
-    async fn trash_in_background(&self, items: Vec<Uri>) -> Result<TransferId> {
-        let mut totals = PlanTotals::default();
-        let mut plan_items = Vec::with_capacity(items.len());
-        let mut listed = self.listed_parents(&items).await?;
-        for uri in items {
-            let names = uri.parent().and_then(|p| listed.get_mut(&p));
-            let entry = match names {
-                Some(names) => uri
-                    .name()
-                    .and_then(|n| names.remove(n))
-                    .ok_or_else(|| Error::kind(ErrorKind::NotFound).about(&uri))?,
-                None => self
-                    .provider(&uri.location)?
-                    .stat(&uri.path, false, Lane::Bulk)
-                    .await
-                    .map_err(|e| e.about(&uri))?,
-            };
-            match entry.kind {
-                Kind::Dir => totals.dirs += 1,
-                _ => totals.files += 1,
-            }
-            totals.bytes += entry.size.unwrap_or(0);
-            plan_items.push(PlanItem {
-                dst: uri.clone(),
-                src: uri,
-                kind: entry.kind,
-                size: entry.size,
-                mtime_ms: entry.modified_ms(),
-                mode: entry.mode,
-                link_target: None,
-                conflict: None,
-                proposed_name: None,
-                resolution: None,
-                keep_source: false,
-                failure: None,
-            });
-        }
-        let destination = plan_items[0]
-            .src
-            .parent()
-            .unwrap_or_else(|| plan_items[0].src.clone());
-        let plan = Plan {
-            kind: OperationKind::Delete,
-            destination,
-            items: plan_items,
-            totals,
-            needs_summary: false,
-            hold: Default::default(),
-        };
-        let title = self.plan_title(&plan);
-        let options = TransferOptions {
-            trash: true,
-            ..TransferOptions::default()
-        };
-        self.engine.add(plan, &title, options).await
     }
 
     pub async fn plan(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Plan> {
@@ -499,10 +423,26 @@ impl Core {
         Planner::plan(kind, sources, dest, &self.locations, &opts, &cancel, &|_| {}).await
     }
 
+    pub(crate) fn prepare(&self, kind: OperationKind, sources: &[Uri], dest: &Uri) -> Option<Preparing> {
+        let title = sources.first().map(|s| self.display_title(s));
+        let request = Request {
+            kind,
+            sources: sources.to_vec(),
+            dest: dest.clone(),
+        };
+        self.preparations.begin(request, title.unwrap_or_default())
+    }
+
     pub async fn copy_or_move(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Started> {
-        let plan = self.plan(kind, sources, dest).await?;
+        let Some(preparing) = self.prepare(kind, &sources, &dest) else {
+            return Ok(Started::Nothing);
+        };
+        let plan = preparing.watch(self.plan(kind, sources, dest)).await?;
         if plan.needs_summary {
             return Ok(Started::NeedsSummary(Box::new(plan)));
+        }
+        if kind == OperationKind::Move && plan.items.is_empty() {
+            return Ok(Started::Nothing);
         }
         self.start_plan(plan).await.map(Started::Transfer)
     }
@@ -531,28 +471,7 @@ impl Core {
         id
     }
 
-    pub async fn restore(&self, id: i64) -> Result<Uri> {
-        let trash = self.trash.clone();
-        let locations = self.locations.clone();
-        let (item, put) = tokio::task::spawn_blocking(move || {
-            let item = trash.get(id)?;
-            let put = trash.restore(id, &|uri| locations.to_local_path(uri))?;
-            Ok::<_, Error>((item, put))
-        })
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
-        let uri = item.original_uri;
-        let Some(parent) = uri.parent() else {
-            return Ok(uri);
-        };
-        self.invalidate(&parent);
-        match put.file_name() {
-            Some(name) => parent.join(name.as_bytes()),
-            None => Ok(uri),
-        }
-    }
-
-    fn plan_title(&self, plan: &Plan) -> String {
+    pub(crate) fn plan_title(&self, plan: &Plan) -> String {
         let first = plan.items.first();
         if plan.kind == OperationKind::Extract {
             if let Some(archive) = first.and_then(|i| self.locations.get(&i.src.location)) {
@@ -584,6 +503,7 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
     let weak = Arc::downgrade(core);
     let mut network = client.watch_network();
     tokio::spawn(async move {
+        let mut before = None;
         loop {
             let Some(core) = weak.upgrade() else { return };
             let now = *network.borrow_and_update();
@@ -591,9 +511,57 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
             if now.is_online() {
                 core.network_returned();
             }
+            let there = !matches!(now, Network::Unknown | Network::Offline);
+            if there && before.is_some_and(|b| b != now) {
+                core.engine.network_available(true);
+            }
+            before = Some(now);
             drop(core);
             if network.changed().await.is_err() {
                 return;
+            }
+        }
+    });
+}
+
+#[derive(Default)]
+struct BridgeNews {
+    ready: Option<bool>,
+    connected: HashSet<LocationId>,
+}
+
+impl BridgeNews {
+    fn bridge_changed(&mut self, ready: bool) -> bool {
+        self.ready.replace(ready) != Some(ready)
+    }
+
+    fn newly_connected(&mut self, remote: &[RemoteLocation]) -> Vec<LocationId> {
+        let now: HashSet<LocationId> = remote
+            .iter()
+            .filter(|l| l.connection == ConnectionState::Connected)
+            .map(|l| l.id.clone())
+            .collect();
+        let new = now.difference(&self.connected).cloned().collect();
+        self.connected = now;
+        new
+    }
+}
+
+fn spawn_drive_label_sync(core: &Arc<Core>, client: &BridgeClient) {
+    let weak = Arc::downgrade(core);
+    let mut drives = client.watch_drives();
+    tokio::spawn(async move {
+        while drives.changed().await.is_ok() {
+            let Some(core) = weak.upgrade() else { return };
+            let known = drives.borrow_and_update().clone();
+            if !known.is_empty() {
+                core.locations.set_drive_labels(
+                    known
+                        .iter()
+                        .filter(|d| !d.label.is_empty())
+                        .filter_map(|d| Some((d.mount_point.clone()?, d.label.clone())))
+                        .collect(),
+                );
             }
         }
     });
@@ -605,17 +573,23 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
     let mut status = client.watch_status();
     let mut states = ServerStates::default();
     tokio::spawn(async move {
+        let mut news = BridgeNews::default();
         loop {
             let Some(core) = weak.upgrade() else { return };
             let current = *status.borrow_and_update();
             let ready = current == BridgeStatus::Ready;
-            core.engine.bridge_available(ready);
             let remote = locations.borrow_and_update().clone();
             let entries = remote_entries(&client, &remote, current);
             let returned = states.returned(entries.iter().map(|(location, _)| location));
             core.locations.set_remote(entries);
+            if news.bridge_changed(ready) {
+                core.engine.bridge_available(ready);
+            }
             for location in returned {
                 core.server_returned(&location);
+            }
+            for server in news.newly_connected(&remote) {
+                core.engine.server_connected(&server);
             }
             drop(core);
             tokio::select! {
@@ -654,7 +628,7 @@ fn remote_entries(
             let (status, attention) = match (status, r.attention) {
                 (BridgeStatus::Reconnecting, _) => (LocationStatus::Connecting, None),
                 (BridgeStatus::Unavailable, _) => (LocationStatus::Offline, None),
-                (_, Attention::AuthFailed) => {
+                (_, Attention::AuthFailed) if r.connection != ConnectionState::Connected => {
                     (LocationStatus::NeedsAttention, Some("auth-failed".to_owned()))
                 }
                 (_, Attention::ServerIdentityChanged) => (
@@ -686,11 +660,60 @@ fn view_defaults(s: &Settings) -> ViewPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vpath::VPath;
 
     fn uris(parent: &str, n: usize) -> Vec<Uri> {
         (0..n)
             .map(|i| Uri::parse(&format!("lautta://user-documents/{parent}/f{i}")).unwrap())
             .collect()
+    }
+
+    fn server(id: &str, connection: ConnectionState) -> RemoteLocation {
+        RemoteLocation {
+            id: id.to_owned(),
+            bridge_id: id.to_owned(),
+            provider: "sftp".to_owned(),
+            name: "NAS".to_owned(),
+            host: "nas.home".to_owned(),
+            port: None,
+            user: None,
+            account_id: None,
+            start_path: VPath::root(),
+            absolute_paths: false,
+            url: None,
+            attention: Attention::None,
+            connection,
+            access: crate::bridge::Level::Full,
+        }
+    }
+
+    #[test]
+    fn a_failed_connection_attempt_is_no_news_about_the_bridge() {
+        let mut news = BridgeNews::default();
+        assert!(news.bridge_changed(true));
+        assert!(!news.bridge_changed(true));
+        for state in [
+            ConnectionState::Connecting,
+            ConnectionState::Failed("Timeout".into()),
+            ConnectionState::Disconnected,
+        ] {
+            assert!(news.newly_connected(&[server("nv-1", state)]).is_empty());
+        }
+        assert!(news.bridge_changed(false));
+        assert!(!news.bridge_changed(false));
+        assert!(news.bridge_changed(true));
+    }
+
+    #[test]
+    fn a_server_is_newly_connected_once_per_connection() {
+        let mut news = BridgeNews::default();
+        let (up, down) = (ConnectionState::Connected, ConnectionState::Disconnected);
+        assert_eq!(news.newly_connected(&[server("nv-1", up.clone())]), ["nv-1"]);
+        let both = [server("nv-1", up.clone()), server("nv-2", up.clone())];
+        assert_eq!(news.newly_connected(&both), ["nv-2"]);
+        assert!(news.newly_connected(&both).is_empty());
+        assert!(news.newly_connected(&[server("nv-1", down)]).is_empty());
+        assert_eq!(news.newly_connected(&[server("nv-1", up)]), ["nv-1"]);
     }
 
     #[test]

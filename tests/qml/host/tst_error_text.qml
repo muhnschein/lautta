@@ -37,6 +37,8 @@ Item {
         var part = ErrorText.message("PartlyPlayable", { "item": "a.mkv", "location": "NAS", "open": true })
         check(part === "lautta-err-partly-playable", "a missing decoder blames neither the sound nor the picture: " + part)
         check(!ErrorText.stopsPlayback("PartlyPlayable"), "the rest plays on")
+        var drive = ErrorText.message("DriveUnreadable", { "location": "STICK" })
+        check(drive === "lautta-err-drive-unreadable", "a drive the phone cannot read is not a place that can't do this: " + drive)
         reachedEnd = true
     }
 }

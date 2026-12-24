@@ -158,7 +158,7 @@ Page {
                       //% "Recents are off"
                       : qsTrId("lautta-recents-off")
                 hintText: page.recentsOn
-                          //% "Files you open, edit or transfer show up here"
+                          //% "Files you open show up here"
                           ? qsTrId("lautta-recents-empty-hint")
                           //% "Turn them on in Settings"
                           : qsTrId("lautta-recents-off-settings-hint")

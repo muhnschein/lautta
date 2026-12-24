@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::error_parts;
+use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::{core, spawn_then};
 use lautta_core::app_operations::TrashEntry;
 use lautta_core::date_group::DateGroup;
@@ -107,6 +108,18 @@ impl QAbstractListModel for TrashModel {
     }
 }
 
+impl KeyedRows for TrashModel {
+    type Row = (TrashEntry, DateGroup);
+
+    fn rows_mut(&mut self) -> &mut Vec<Self::Row> {
+        &mut self.entries
+    }
+
+    fn same_item(a: &Self::Row, b: &Self::Row) -> bool {
+        a.0.id == b.0.id
+    }
+}
+
 impl TrashModel {
     fn reload(&mut self) {
         let Some(core) = core() else { return };
@@ -138,15 +151,14 @@ impl TrashModel {
 
     fn replace(&mut self, entries: Vec<TrashEntry>, now_secs: i64) {
         self.totalSize = total_size(&entries);
-        self.begin_reset_model();
-        self.entries = entries
+        let rows = entries
             .into_iter()
             .map(|e| {
                 let group = date_group(&e, now_secs);
                 (e, group)
             })
             .collect();
-        self.end_reset_model();
+        update_rows(self, rows);
         self.count = i32::try_from(self.entries.len()).unwrap_or(i32::MAX);
         self.loaded = true;
     }
@@ -196,7 +208,10 @@ impl TrashModel {
             let Some(p) = me.as_pinned() else { return };
             p.borrow_mut().busy = false;
             match res {
-                Ok(uri) => p.borrow().restored(id, QString::from(uri.to_string().as_str())),
+                Ok(back) if back.transfer.is_none() => p
+                    .borrow()
+                    .restored(id, QString::from(back.uri.to_string().as_str())),
+                Ok(_) => {}
                 Err(e) => p.borrow().report(&e),
             }
             p.borrow().changed();
@@ -206,7 +221,7 @@ impl TrashModel {
 
     fn remove(&mut self, id: i64) {
         self.run(
-            move |core| core.trash.delete(id),
+            move |core| core.delete_trashed(id),
             move |this, ()| this.removedItem(id),
         );
     }

@@ -34,13 +34,14 @@ function buttonIcon(id) {
     return "image://theme/icon-m-dismiss"
 }
 
-function context(model) {
+function context(model, inArchive) {
     return {
         "isDir": model.selectedFolders > 0,
         "changeable": model.changeable,
         "readable": model.readable,
         "writable": model.writable,
-        "inFolder": model.inFolder
+        "inFolder": model.inFolder,
+        "inArchive": inArchive
     }
 }
 

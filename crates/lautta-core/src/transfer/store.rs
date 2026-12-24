@@ -125,6 +125,12 @@ impl Store {
             match w {
                 Write::Summary(s) => write_summary(&tx, s)?,
                 Write::Item(id, item) => write_item(&tx, *id, item)?,
+                Write::Unpacked(id, folder, contents) => {
+                    write_item(&tx, *id, folder)?;
+                    for item in contents {
+                        insert_item(&tx, *id, item)?;
+                    }
+                }
                 Write::Delete(id) => {
                     tx.execute("DELETE FROM transfers WHERE id=?", [id])?;
                 }
@@ -191,8 +197,9 @@ impl Store {
 
 #[derive(Debug, Clone)]
 pub enum Write {
-    Summary(TransferSummary),
+    Summary(Box<TransferSummary>),
     Item(TransferId, Box<TransferItem>),
+    Unpacked(TransferId, Box<TransferItem>, Vec<TransferItem>),
     Delete(TransferId),
 }
 
@@ -488,7 +495,7 @@ mod tests {
         t.items[1].state = ItemState::Done;
         store
             .apply(&[
-                Write::Summary(t.summary()),
+                Write::Summary(Box::new(t.summary())),
                 Write::Item(t.id, Box::new(t.items[1].clone())),
             ])
             .unwrap();

@@ -947,6 +947,75 @@ async fn past_its_limit_the_index_keeps_the_best_matches_and_says_the_list_is_cu
     assert_eq!(kept.len(), QUERY_LIMIT + 3 - dropped);
 }
 
+#[tokio::test]
+async fn a_list_cut_at_its_limit_keeps_the_newest_of_equal_matches() {
+    use lautta_core::index::store::QUERY_LIMIT;
+    let h = home().await;
+    for i in 0..QUERY_LIMIT + 50 {
+        let photo = h.root.join(format!("Pictures/{i:05}.jpg"));
+        write(&photo);
+        let age = if i % 2 == 0 { 1 } else { 30 };
+        set_modified(&photo, Duration::from_secs(age * 86_400));
+    }
+    index_everything(&h).await;
+    for (text, types) in [("", vec!["image".to_owned()]), ("jpg", Vec::new())] {
+        let req = SearchRequest {
+            text: text.into(),
+            types: types.into_iter().collect(),
+            ..Default::default()
+        };
+        let seen = search_with(&h, SearchScope::Device, None, req).await;
+        assert!(seen.limited[&0]);
+        let recent = (0..QUERY_LIMIT + 50).step_by(2);
+        let missing: Vec<usize> = recent
+            .filter(|i| {
+                !seen
+                    .sizes
+                    .contains_key(&format!("lautta://user-pictures/{i:05}.jpg"))
+            })
+            .collect();
+        assert_eq!(missing, [0usize; 0], "searching {text:?}");
+    }
+}
+
+#[tokio::test]
+async fn files_put_on_a_fat_card_elsewhere_are_found_once_it_is_back() {
+    let h = home().await;
+    let dir = h.root.join("card");
+    std::fs::create_dir_all(&dir).unwrap();
+    let card = MemoryProvider::new(Capabilities::with(&[lautta_core::entry::cap::CASE_INSENSITIVE]));
+    let put_in = || {
+        let location = Location::local("vol-CARD", LocationKind::Volume, "CARD", dir.clone());
+        h.core.locations.register(location, Arc::new(card.clone()));
+    };
+    let folders = ["", "DCIM", "DCIM/100CANON"];
+    let keep_dates = || folders.iter().for_each(|f| card.set_mtime(f, 0));
+    let lists = || card.calls().iter().filter(|c| c.starts_with("list ")).count();
+    card.add_file("DCIM/100CANON/IMG_0001.JPG", b"x", 0);
+    keep_dates();
+    put_in();
+    index_everything(&h).await;
+    let root = h
+        .core
+        .index
+        .as_ref()
+        .unwrap()
+        .store
+        .root("vol-CARD", &VPath::root())
+        .unwrap();
+    let read = lists();
+    index_everything(&h).await;
+    assert_eq!(lists(), read, "a card that stayed in is not read again");
+    card.add_file("DCIM/100CANON/IMG_0002.JPG", b"x", 0);
+    keep_dates();
+    index_everything(&h).await;
+    assert_eq!(indexed(&h, &root, "IMG").len(), 1);
+    put_in();
+    index_everything(&h).await;
+    assert_eq!(indexed(&h, &root, "IMG").len(), 2);
+    assert_eq!(lists(), read * 2, "every folder once");
+}
+
 fn charger(c: &mut lautta_core::index::sched::Conditions) {
     c.index_on_charger = true;
     c.charging = true;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-mod copy;
+pub(crate) mod copy;
 mod entries;
 mod fskind;
 mod leftovers;
@@ -175,6 +175,10 @@ fn list_blocking(
         leftovers::sweep_once(real, case_insensitive);
     }
     Ok(())
+}
+
+pub(crate) fn restoring_sibling(path: &Path) -> PathBuf {
+    leftovers::sibling(path, Leftover::Restore)
 }
 
 fn send_batch(out: &mpsc::Sender<Vec<Entry>>, batch: Vec<Entry>) -> Result<()> {

@@ -364,12 +364,14 @@
         <translation>Serverul nu prezintă identitatea salvată pentru el. Dacă nu l-ai reinstalat sau schimbat, cineva poate intercepta conexiunea.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 nu a fost încă verificat.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Nu se poate confirma că acesta este într-adevăr %1. Este posibil ca certificatul lui să fi expirat sau ca o rețea Wi-Fi publică să ceară mai întâi autentificarea.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Serverul nu a fost încă verificat.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Nu se poate confirma că acesta este într-adevăr serverul dvs. Este posibil ca certificatul lui să fi expirat sau ca o rețea Wi-Fi publică să ceară mai întâi autentificarea.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -404,12 +406,12 @@
         <translation>Elementul este deschis în altă parte.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Conexiunea cu %1 s-a pierdut. Se reîncearcă…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Conexiunea cu %1 s-a pierdut. Încearcă din nou.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Conexiunea s-a pierdut. Se reîncearcă…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Conexiunea s-a pierdut. Încearcă din nou.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1438,6 @@
         <source>Further conflicts</source>
         <translation>Conflictele următoare</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Fă asta pentru %n conflict rămas</numerusform>
-            <numerusform>Fă asta pentru %n conflicte rămase</numerusform>
-            <numerusform>Fă asta pentru %n de conflicte rămase</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1” va fi șters din %2. Acțiunea nu poate fi anulată.</translation>
@@ -1865,8 +1859,9 @@
         <translation>Recentele sunt dezactivate</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Fișierele pe care le deschizi, editezi sau transferi apar aici</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Fișierele pe care le deschizi apar aici</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2282,8 +2277,8 @@
         <translation>Verifică prin sume de control</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Mereu activat la mutare</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Doar între telefon și cardul SD, unde e mereu activat la mutare. Fișierele de pe servere sunt verificate după dimensiune.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2926,6 +2921,54 @@
             <numerusform>Ștergi %n pagini scanate?</numerusform>
             <numerusform>Ștergi %n de pagini scanate?</numerusform>
         </translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Fișierele de peste 4 GB nu încap pe %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Fișierele de peste 4 GB nu încap pe această unitate.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Setări server</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Nu este destul spațiu pentru a muta %n element în coșul de gunoi.</numerusform>
+            <numerusform>Nu este destul spațiu pentru a muta %n elemente în coșul de gunoi.</numerusform>
+            <numerusform>Nu este destul spațiu pentru a muta %n de elemente în coșul de gunoi.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Ambele au aceeași dată</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Cu parolă, unele telefoane și computere au nevoie de o aplicație</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Fă asta pentru toate conflictele următoare</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Se pregătește</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Aplicația Lautta a fost actualizată. Închide-o și deschide-o din nou.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefonul nu poate citi această unitate.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Card de memorie sau unitate USB</translation>
     </message>
 </context>
 </TS>

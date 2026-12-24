@@ -210,6 +210,10 @@ pub trait Provider: Send + Sync {
         self.capabilities()
     }
 
+    async fn reach(&self) -> Result<()> {
+        Ok(())
+    }
+
     fn left_out(&self) -> Vec<Vec<u8>> {
         Vec::new()
     }
@@ -225,6 +229,9 @@ pub trait Provider: Send + Sync {
     async fn make_file(&self, path: &VPath) -> Result<()>;
     async fn remove_file(&self, path: &VPath) -> Result<()>;
     async fn remove_dir(&self, path: &VPath) -> Result<()>;
+    async fn remove_tree(&self, _path: &VPath) -> Result<()> {
+        Err(Error::kind(ErrorKind::Unsupported))
+    }
     async fn rename(&self, from: &VPath, to: &VPath, mode: RenameMode) -> Result<()>;
     async fn set_attributes(&self, path: &VPath, changes: AttributeChanges) -> Result<()>;
     async fn make_symlink(&self, target: &[u8], link: &VPath) -> Result<()>;

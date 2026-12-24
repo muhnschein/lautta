@@ -63,41 +63,68 @@ jobs:
       - name: Memory cap
         run: ./tools/ci/memory-cap-selftest.sh
 
-  mutation:
-    name: Tests bite (mutation check, changed lines)
+  mutants:
+    name: Mutants in the changed lines
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Diff against the base branch
-        id: diff
+      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91
+        with:
+          tool: cargo-mutants@25.0.1
+      - name: Share the mutants between jobs
+        id: plan
         run: |
           git diff HEAD^1 HEAD -- $(make -s mutants-paths) > "$RUNNER_TEMP/pr.diff"
-          if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then
-            echo "No mutated file changed; nothing to check."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          mutants=0
+          if [ -s "$RUNNER_TEMP/pr.diff" ]; then
+            make -s mutants-list MUTANTS_DIFF="$RUNNER_TEMP/pr.diff" > "$RUNNER_TEMP/mutants.txt"
+            mutants=$(wc -l < "$RUNNER_TEMP/mutants.txt")
           fi
+          count=$(( (mutants + 39) / 40 ))
+          [ "$count" -le 12 ] || count=12
+          echo "$mutants mutants in the changed lines, $count jobs" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "shards=$(jq -cn --argjson n "$count" '[range($n)]')" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    name: Tests bite (mutation check, changed lines, ${{ matrix.shard }}/${{ needs.mutants.outputs.count }})
+    needs: mutants
+    if: needs.mutants.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.mutants.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91
-        if: steps.diff.outputs.changed == 'true'
         with:
           tool: cargo-mutants@25.0.1,cargo-nextest@0.9.148
       - name: Install dependencies
-        if: steps.diff.outputs.changed == 'true'
         run: ./tools/ci/install-host-deps.sh mutants
       - name: Mutation check
-        if: steps.diff.outputs.changed == 'true'
-        run: ./tools/ci/memory-cap.sh 12G make mutants-diff MUTANTS_DIFF="$RUNNER_TEMP/pr.diff"
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.mutants.outputs.count }}
+        run: |
+          git diff HEAD^1 HEAD -- $(make -s mutants-paths) > "$RUNNER_TEMP/pr.diff"
+          ./tools/ci/memory-cap.sh 12G make mutants-diff MUTANTS_DIFF="$RUNNER_TEMP/pr.diff" MUTANTS_SHARD="$SHARD"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
         with:
-          name: mutants-diff
+          name: mutants-diff-${{ matrix.shard }}
           path: mutants.out/*.txt
 
   rpm:

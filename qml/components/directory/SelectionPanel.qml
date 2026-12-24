@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import Lautta 1.0
 import "../"
 import "Selection.js" as Selection
 
@@ -8,7 +9,7 @@ DockedPanel {
     id: panel
 
     property var owner
-    readonly property var ctx: Selection.context(owner ? owner.model : {})
+    readonly property var ctx: Selection.context(owner ? owner.model : {}, Operations.isArchive(owner && owner.uri || ""))
     readonly property int count: owner ? owner.model.selectedCount : 0
     readonly property bool waiting: owner ? owner.selectionWaiting : false
     property var buttons: Selection.panelButtons(0, {})

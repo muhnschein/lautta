@@ -59,10 +59,13 @@ Item {
         }
     }
 
-    function closeStale() {
-        var stale = pendingNote.notificationsByCategory("x-lautta.transfer.pending")
-        for (var i = 0; i < stale.length; ++i)
-            stale[i].close()
+    function closeStale(inCategory) {
+        var categories = [pendingNote.category, progressNote.category, "x-lautta.transfer.question"]
+        for (var i = 0; i < categories.length; ++i) {
+            var stale = inCategory(categories[i])
+            for (var j = 0; j < stale.length; ++j)
+                stale[j].close()
+        }
     }
 
     function noteFinished(id, ok, failures) {
@@ -113,7 +116,7 @@ Item {
         }
     }
 
-    Component.onCompleted: closeStale()
+    Component.onCompleted: closeStale(function (category) { return pendingNote.notificationsByCategory(category) })
 
     Connections {
         target: Transfers
@@ -174,7 +177,7 @@ Item {
 
             appName: "Lautta"
             category: "x-lautta.transfer.failed"
-            remoteActions: root.remoteAction("transfers", transferId)
+            remoteActions: root.remoteAction("retry", transferId)
             onClosed: destroy()
         }
     }

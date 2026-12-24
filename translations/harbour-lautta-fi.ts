@@ -356,12 +356,14 @@
         <translation>Palvelin ei vastaa sille tallennettua identiteettiä. Jos et asentanut palvelinta uudelleen tai muuttanut sitä, joku saattaa siepata yhteyden.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Palvelinta %1 ei ole vielä varmennettu.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Ei voida varmistaa, että tämä on todella %1. Sen varmenne on ehkä vanhentunut, tai julkinen Wi-Fi vaatii ensin kirjautumisen.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Palvelinta ei ole vielä varmennettu.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Ei voida varmistaa, että tämä on todella palvelimesi. Sen varmenne on ehkä vanhentunut, tai julkinen Wi-Fi vaatii ensin kirjautumisen.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -396,12 +398,12 @@
         <translation>Kohde on auki muualla.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Yhteys sijaintiin %1 katkesi. Yritetään uudelleen…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Yhteys sijaintiin %1 katkesi. Yritä uudelleen.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Yhteys katkesi. Yritetään uudelleen…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Yhteys katkesi. Yritä uudelleen.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>Muut ristiriidat</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Tee näin myös jäljellä olevalle ristiriidalle (%n)</numerusform>
-            <numerusform>Tee näin myös jäljellä oleville ristiriidoille (%n)</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>”%1” poistetaan sijainnista %2. Tätä ei voi perua.</translation>
@@ -1820,8 +1815,9 @@
         <translation>Viimeisimmät ovat pois käytöstä</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Avaamasi, muokkaamasi tai siirtämäsi tiedostot näkyvät tässä</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Avaamasi tiedostot näkyvät tässä</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2231,8 +2227,8 @@
         <translation>Tarkista tarkistussummilla</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Aina käytössä siirrettäessä</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Vain puhelimen ja SD-kortin välillä, missä se on aina käytössä siirrettäessä. Palvelimilla olevat tiedostot tarkistetaan koon perusteella.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2860,53 @@
             <numerusform>Poistetaanko %n skannattu sivu?</numerusform>
             <numerusform>Poistetaanko %n skannattua sivua?</numerusform>
         </translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Yli 4 Gt:n tiedostot eivät mahdu sijaintiin %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Yli 4 Gt:n tiedostot eivät mahdu tälle asemalle.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Palvelimen asetukset</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Tila ei riitä %n kohteen siirtämiseen roskakoriin.</numerusform>
+            <numerusform>Tila ei riitä %n kohteen siirtämiseen roskakoriin.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Molemmilla on sama päiväys</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Salasanan kanssa osa puhelimista ja tietokoneista tarvitsee sovelluksen</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Tee näin kaikille seuraaville ristiriidoille</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Valmistellaan</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta päivitettiin. Sulje se ja avaa se uudelleen.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Puhelin ei pysty lukemaan tätä asemaa.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Muistikortti tai USB-asema</translation>
     </message>
 </context>
 </TS>

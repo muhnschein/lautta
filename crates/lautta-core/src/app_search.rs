@@ -7,9 +7,7 @@ use crate::fuzzy::{Pattern, Scratch};
 use crate::index::store::IndexedEntry;
 use crate::locations::{Location, LocationKind};
 use crate::provider::archive;
-use crate::search::{
-    self, classify_by_extension, MatchMode, SearchHit, SearchOptions, SearchQuery, SearchSummary,
-};
+use crate::search::{self, filter_type, MatchMode, SearchHit, SearchOptions, SearchQuery, SearchSummary};
 use crate::settings::LocationPrefs;
 use crate::uri::{LocationId, Uri};
 use crate::vpath::display_name;
@@ -86,12 +84,7 @@ impl SearchRequest {
     }
 
     pub fn narrow<T>(&self, items: Vec<T>, hit: impl Fn(&T) -> &SearchHit) -> Result<Vec<T>> {
-        search::filter_hits(
-            items,
-            hit,
-            &self.to_query(&ZonedDateTime::now()),
-            &classify_by_extension,
-        )
+        search::filter_hits(items, hit, &self.to_query(&ZonedDateTime::now()), &filter_type)
     }
 
     pub fn to_query(&self, now: &ZonedDateTime) -> SearchQuery {
@@ -393,15 +386,7 @@ impl Core {
             );
             let _ = tokio::task::spawn_blocking(move || searches.add(&location, &text)).await;
         }
-        search::search(
-            &self.locations,
-            root,
-            &query,
-            options,
-            &classify_by_extension,
-            out,
-        )
-        .await
+        search::search(&self.locations, root, &query, options, &filter_type, out).await
     }
 
     pub fn scope_locations(&self) -> Vec<ScopeLocation> {
@@ -489,7 +474,7 @@ impl Core {
             cancel,
             &|h| {
                 self.restat_file(h);
-                matcher.accepts(&h.entry, &classify_by_extension)
+                matcher.accepts(&h.entry, &filter_type)
             },
         ))
     }
@@ -547,11 +532,7 @@ impl Core {
                 };
                 crate::app_index::index_hit(&root.uri.location, &root.uri.path, found, query.include_hidden)
             })
-            .filter(|h| {
-                matcher
-                    .relevance(&h.entry, &classify_by_extension, &mut scratch)
-                    .is_some()
-            })
+            .filter(|h| matcher.relevance(&h.entry, &filter_type, &mut scratch).is_some())
             .collect();
         Some(Ok((hits, limited)))
     }
@@ -697,7 +678,7 @@ impl Core {
                 root.uri.clone(),
                 query,
                 options,
-                &classify_by_extension,
+                &filter_type,
                 tx,
             );
             let (result, ()) = tokio::join!(walk, forward);
@@ -791,8 +772,9 @@ impl Core {
         self.dircache
             .set_disabled(&prefs.location_id, prefs.no_listing_cache)?;
         self.location_prefs.set(prefs)?;
-        let lanes = prefs.bulk_lanes.unwrap_or(self.settings().remote_lanes);
-        self.engine.set_remote_limit(&prefs.location_id, lanes as usize);
+        if let Some(lanes) = prefs.bulk_lanes {
+            self.engine.set_remote_limit(&prefs.location_id, lanes as usize);
+        }
         Ok(())
     }
 }
