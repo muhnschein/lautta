@@ -567,6 +567,7 @@ mod tests {
             kind: OperationKind::Extract,
             sources: vec![Uri::parse("lautta://user-documents/src/a.zip").unwrap()],
             dest: Uri::parse("lautta://user-documents/src").unwrap(),
+            trash: false,
         };
         let preparing = w.core.preparations.begin(request, "a.zip".into()).unwrap();
         let prepared = crate::runtime::handle()

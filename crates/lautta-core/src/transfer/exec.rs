@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::conflict::{build_conflict, decide, Decision, WriteMode};
-use super::model::TransferOptions;
+use super::model::{Check, TransferOptions};
 use super::scheduler::is_bridge_location;
 use super::{TrashWatch, Trasher};
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
@@ -13,7 +13,7 @@ use crate::provider::{
     list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ProviderResolver,
     ReadOptions, RenameMode, WriteOptions,
 };
-use crate::room::Room;
+use crate::room::{Claim, Room};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::hash_map::RandomState;
@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use tokio::sync::watch;
 
 const MAX_TEMP_STEM: usize = 200;
+const PHONE: &str = "phone";
 
 #[derive(Clone)]
 pub struct ItemEnv {
@@ -43,6 +44,7 @@ pub struct ItemEnv {
     pub progress: ProgressSink,
     pub commit: Arc<dyn Fn(bool) -> bool + Send + Sync>,
     pub placed: Arc<dyn Fn(Option<i64>) + Send + Sync>,
+    pub checked: Arc<dyn Fn(Option<Check>) + Send + Sync>,
     pub server_copies: ServerCopies,
 }
 
@@ -457,13 +459,13 @@ fn fits_the_drive(caps: &Capabilities, size: Option<u64>) -> Result<()> {
 }
 
 async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, part: Uri, size: u64) -> Result<()> {
-    ensure_room_beside(env, plan, &part.path, size).await?;
+    let claim = claim_room_beside(env, plan, &part.path, size).await?;
     let (dst, from, to) = (env.dst.clone(), plan.src.path.clone(), part.path.clone());
     let opts = CopyOptions {
         replace: false,
         preserve_mtime: env.options.preserve_mtime,
     };
-    let progress = env.progress.clone();
+    let progress = following(&claim, size, env);
     let copy = async move { dst.server_copy(&from, &to, opts, progress).await };
     if is_bridge_location(&part.location) {
         env.server_copies.run(part, copy).await
@@ -567,12 +569,19 @@ async fn stream_to(
         tempfile::tempfile_in(dir)
     })
     .await?;
-    ensure_room(env, &scratch, total.unwrap_or(0).saturating_sub(offset)).await?;
+    let end = total.unwrap_or(0);
+    let claim = claim_room(env, PHONE, &scratch, end.saturating_sub(offset)).await?;
     let (down, up) = phase_sinks(env.progress.clone(), offset, total);
     let fd = OwnedFd::from(scratch.try_clone().map_err(Error::from)?);
     env.src
-        .download_into(&plan.src.path, fd, ReadOptions { offset }, down)
+        .download_into(
+            &plan.src.path,
+            fd,
+            ReadOptions { offset },
+            claim.follow(end, down),
+        )
         .await?;
+    drop(claim);
     let len = file_len(&scratch).await?;
     if total.is_some_and(|t| t != len) {
         return Err(Error::new(
@@ -597,21 +606,40 @@ pub(super) fn keeps_room(env: &ItemEnv) -> bool {
     env.dst.capabilities().has(cap::TRASH)
 }
 
-async fn ensure_room_beside(env: &ItemEnv, plan: &PlanItem, write_path: &VPath, need: u64) -> Result<()> {
-    let stays_on_the_phone = is_move(env) && env.src.capabilities().has(cap::TRASH);
-    if !keeps_room(env) || stays_on_the_phone {
-        return Ok(());
+fn following(claim: &Option<Arc<Claim>>, end: u64, env: &ItemEnv) -> ProgressSink {
+    let progress = env.progress.clone();
+    match claim {
+        Some(claim) => claim.follow(end, progress),
+        None => progress,
     }
-    let dir = write_path.parent().unwrap_or_else(VPath::root);
-    let space = env.dst.space(&dir).await.map_err(|e| e.about(&plan.dst))?;
-    env.room.check(space.free, space.total, need)
 }
 
-async fn ensure_room(env: &ItemEnv, file: &File, need: u64) -> Result<()> {
-    let (room, probe) = (env.room.clone(), file.try_clone().map_err(Error::from)?);
-    tokio::task::spawn_blocking(move || room.ensure(probe.as_fd(), need))
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+async fn claim_room_beside(
+    env: &ItemEnv,
+    plan: &PlanItem,
+    write_path: &VPath,
+    need: u64,
+) -> Result<Option<Arc<Claim>>> {
+    let stays_on_the_phone = is_move(env) && env.src.capabilities().has(cap::TRASH);
+    if !keeps_room(env) || stays_on_the_phone {
+        return Ok(None);
+    }
+    let dir = write_path.parent().unwrap_or_else(VPath::root);
+    let space = || async {
+        let space = env.dst.space(&dir).await.map_err(|e| e.about(&plan.dst))?;
+        Ok((space.free, space.total))
+    };
+    env.room.claim(PHONE, need, space).await.map(Some)
+}
+
+async fn claim_room(env: &ItemEnv, disk: &str, file: &File, need: u64) -> Result<Arc<Claim>> {
+    let space = || async {
+        let (room, probe) = (env.room.clone(), file.try_clone().map_err(Error::from)?);
+        tokio::task::spawn_blocking(move || room.space(probe.as_fd()))
+            .await
+            .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
+    };
+    env.room.claim(disk, need, space).await
 }
 
 async fn download_direct(
@@ -621,10 +649,21 @@ async fn download_direct(
     total: Option<u64>,
     file: File,
 ) -> Result<()> {
-    ensure_room(env, &file, total.unwrap_or(0).saturating_sub(offset)).await?;
+    let disk = if keeps_room(env) {
+        PHONE
+    } else {
+        plan.dst.location.as_str()
+    };
+    let end = total.unwrap_or(0);
+    let claim = claim_room(env, disk, &file, end.saturating_sub(offset)).await?;
     let fd = OwnedFd::from(file.try_clone().map_err(Error::from)?);
     env.src
-        .download_into(&plan.src.path, fd, ReadOptions { offset }, env.progress.clone())
+        .download_into(
+            &plan.src.path,
+            fd,
+            ReadOptions { offset },
+            claim.follow(end, env.progress.clone()),
+        )
         .await
 }
 
@@ -647,7 +686,7 @@ async fn upload_direct(
             "the source changed or ended early while reading",
         ));
     }
-    ensure_room_beside(env, &job.plan, write_path, len.saturating_sub(offset)).await?;
+    let claim = claim_room_beside(env, &job.plan, write_path, len.saturating_sub(offset)).await?;
     let opts = WriteOptions {
         disposition: disposition(job, write_path, offset, mode),
         offset,
@@ -657,7 +696,7 @@ async fn upload_direct(
         lane: Lane::Bulk,
     };
     env.dst
-        .upload_from(OwnedFd::from(file), write_path, opts, env.progress.clone())
+        .upload_from(OwnedFd::from(file), write_path, opts, following(&claim, len, env))
         .await
 }
 
@@ -707,14 +746,14 @@ fn digests_match(a: &[u8], b: &[u8]) -> Result<()> {
     }
 }
 
-async fn verify_checksum(env: &ItemEnv, src: &VPath, dst: &VPath) -> Result<()> {
+async fn verify_checksum(env: &ItemEnv, src: &VPath, dst: &VPath) -> Result<bool> {
     let Some(alg) = common_algorithm(&env.src.capabilities(), &env.dst.capabilities()) else {
-        return Ok(());
+        return Ok(false);
     };
     let (a, b) = tokio::join!(env.src.checksum(src, &alg), env.dst.checksum(dst, &alg));
     match (a, b) {
-        (Ok(x), Ok(y)) => digests_match(&x, &y),
-        (Err(e), _) | (_, Err(e)) if e.kind == ErrorKind::Unsupported => Ok(()),
+        (Ok(x), Ok(y)) => digests_match(&x, &y).map(|()| true),
+        (Err(e), _) | (_, Err(e)) if e.kind == ErrorKind::Unsupported => Ok(false),
         (Err(e), _) | (_, Err(e)) => Err(e),
     }
 }
@@ -757,11 +796,14 @@ async fn finish_placement(
         Ok(()) => check_written(env, plan, write_path, &got, expected).await,
         Err(e) => Err(e),
     };
-    if let Err(e) = checked {
-        if matches!(e.kind, ErrorKind::Io | ErrorKind::SourceChanged) && temp_used {
-            cleanup_temp(&*env.dst, job).await;
+    match checked {
+        Ok(check) => (env.checked)(check),
+        Err(e) => {
+            if matches!(e.kind, ErrorKind::Io | ErrorKind::SourceChanged) && temp_used {
+                cleanup_temp(&*env.dst, job).await;
+            }
+            return Err(e);
         }
-        return Err(e);
     }
     apply_attributes(env, write_path, &got, plan, src_entry, mode).await?;
     if temp_used {
@@ -795,17 +837,19 @@ async fn check_written(
     write_path: &VPath,
     got: &Entry,
     expected: Option<u64>,
-) -> Result<()> {
+) -> Result<Option<Check>> {
     if expected.is_some() && got.size != expected {
         return Err(Error::new(
             ErrorKind::Io,
             "verification failed: size differs after writing",
         ));
     }
-    if env.options.verify_checksums || is_move(env) {
-        verify_checksum(env, &plan.src.path, write_path).await?;
+    if (env.options.verify_checksums || is_move(env))
+        && verify_checksum(env, &plan.src.path, write_path).await?
+    {
+        return Ok(Some(Check::Checksum));
     }
-    Ok(())
+    Ok(expected.map(|_| Check::Size))
 }
 
 pub(super) async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome> {
@@ -1146,6 +1190,7 @@ mod tests {
             progress: no_progress(),
             commit: Arc::new(|_| true),
             placed: Arc::new(|_| {}),
+            checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),
         }
     }
@@ -1732,6 +1777,7 @@ mod tests {
             progress: Arc::new(move |done, _| s2.store(done, Ordering::SeqCst)),
             commit: Arc::new(|_| true),
             placed: Arc::new(|_| {}),
+            checked: Arc::new(|_| {}),
             server_copies: ServerCopies::default(),
         };
         let out = run_item(&e, &job(item("a", "b", Kind::File, 9 << 20))).await;
@@ -2620,6 +2666,95 @@ mod tests {
             run_item(&e, &it).await.unwrap();
             assert_eq!(p.read_file("g").unwrap(), [1; 100]);
         }
+    }
+
+    async fn until_asked(asked: impl Fn() -> usize) {
+        crate::wait::eventually("a second look at the free space", || asked() == 2).await;
+    }
+
+    #[tokio::test]
+    async fn two_copies_onto_the_phone_do_not_count_on_the_same_free_space() {
+        let (_d, card) = on_disk("f", &[]);
+        for (free, written, fits) in [(150, 0, false), (200, 0, true), (150, 50, true)] {
+            let p = phone(&[]);
+            let mut e = env(&p, &p, false, OperationKind::Copy);
+            e.src = Arc::new(card.clone());
+            e.room = disk_of(u64::MAX);
+            let (one, two) = ["g", "h"].map(|to| job(item("f", to, Kind::File, 100))).into();
+            let part = String::from_utf8(one.temp_name.clone()).unwrap();
+            p.report_next("upload_from", &part, written);
+            let held = p.hold_next("upload_from", &part);
+            p.set_free(free);
+            let second = async {
+                held.reached.await.unwrap();
+                let release = async {
+                    until_asked(|| p.calls().iter().filter(|c| c.starts_with("space")).count()).await;
+                    p.set_free(free - 100);
+                    held.release.send(()).unwrap();
+                };
+                tokio::join!(run_item(&e, &two), release).0
+            };
+            let (first, second) = tokio::join!(run_item(&e, &one), second);
+            assert_eq!(first.unwrap(), Outcome::Done);
+            assert_eq!(second.map_err(|e| e.kind).ok(), fits.then_some(Outcome::Done));
+            assert_eq!((p.exists("g"), p.exists("h")), (true, fits), "{free} bytes free");
+        }
+    }
+
+    #[tokio::test]
+    async fn two_downloads_to_the_phone_do_not_count_on_the_same_free_space() {
+        let src = MemoryProvider::default();
+        for name in ["a", "b"] {
+            src.add_file(name, &[1; 100], 1);
+        }
+        let free = Arc::new(AtomicU64::new(150));
+        let asked = Arc::new(AtomicU64::new(0));
+        let (left, looks) = (free.clone(), asked.clone());
+        let room = Room::new(
+            0,
+            Arc::new(move |_| {
+                looks.fetch_add(1, Ordering::SeqCst);
+                Ok(crate::sys::VfsInfo {
+                    free: left.load(Ordering::SeqCst),
+                    total: 1 << 40,
+                    used: 0,
+                    read_only: false,
+                    name_max: 255,
+                })
+            }),
+        );
+        let (e, d) = download_to_phone(&src, room);
+        let (one, two) = ["a", "b"].map(|n| job(item(n, n, Kind::File, 100))).into();
+        let held = src.hold_next("download_into", "a");
+        let second = async {
+            held.reached.await.unwrap();
+            let release = async {
+                until_asked(|| asked.load(Ordering::SeqCst) as usize).await;
+                free.store(50, Ordering::SeqCst);
+                held.release.send(()).unwrap();
+            };
+            tokio::join!(run_item(&e, &two), release).0
+        };
+        let (first, second) = tokio::join!(run_item(&e, &one), second);
+        assert_eq!(first.unwrap(), Outcome::Done);
+        assert_eq!(second.unwrap_err().kind, ErrorKind::NoSpace);
+        assert!(d.path().join("phone/a").exists() && !d.path().join("phone/b").exists());
+
+        free.store(150, Ordering::SeqCst);
+        let (to_card, to_phone) = ["c", "d"].map(|to| job(item("a", to, Kind::File, 100))).into();
+        let phone = crate::provider::local::LocalProvider::new(d.path().join("phone"));
+        let mut other = e.clone();
+        other.dst = Arc::new(phone.with_capability(cap::TRASH));
+        let held = src.hold_next("download_into", "a");
+        let beside = async {
+            held.reached.await.unwrap();
+            let done = run_item(&other, &to_phone);
+            let done = tokio::time::timeout(std::time::Duration::from_secs(30), done).await;
+            held.release.send(()).unwrap();
+            done
+        };
+        let (_, beside) = tokio::join!(run_item(&e, &to_card), beside);
+        beside.expect("a card is another disk").unwrap();
     }
 
     #[tokio::test]

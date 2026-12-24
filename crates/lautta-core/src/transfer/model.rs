@@ -242,6 +242,22 @@ impl TransferOptions {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Check {
+    Size,
+    Checksum,
+}
+
+impl Check {
+    pub fn name(self) -> &'static str {
+        match self {
+            Check::Size => "size",
+            Check::Checksum => "checksum",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemExtra {
     pub mtime_ms: Option<i64>,
@@ -258,6 +274,8 @@ pub struct ItemExtra {
     pub placed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,6 +289,7 @@ pub struct TransferItem {
     pub error: Option<String>,
     pub placed: bool,
     pub unreadable: Option<Uri>,
+    pub check: Option<Check>,
 }
 
 impl TransferItem {
@@ -289,6 +308,7 @@ impl TransferItem {
             attempts: 0,
             placed: false,
             unreadable: None,
+            check: None,
         }
     }
 
@@ -308,6 +328,7 @@ impl TransferItem {
             failure: self.plan.failure.clone(),
             placed: self.placed,
             unreadable: self.unreadable.as_ref().map(Uri::to_string),
+            check: self.check,
         }
     }
 }

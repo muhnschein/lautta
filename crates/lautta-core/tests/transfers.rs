@@ -16,7 +16,7 @@ use lautta_core::provider::{
 };
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
-    Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock, MoveListener, Store,
+    Check, Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock, MoveListener, Store,
     TransferEvent, TransferId, TransferOptions, TransferState, TransferSummary, TrashWatch, Trasher,
     WaitReason,
 };
@@ -246,6 +246,49 @@ async fn move_across_locations_verifies_then_removes_sources_and_folders() {
         .filter(|c| c.starts_with("checksum"))
         .count();
     assert_eq!(sums, 2, "every moved file was verified first");
+}
+
+#[tokio::test]
+async fn a_transfer_tells_the_weakest_check_its_files_got() {
+    let r = rig();
+    for name in ["a", "b", "c"] {
+        r.local.add_file(name, b"data", 1);
+    }
+    let one = |name: &str| item(LOCAL, name, REMOTE, name, Kind::File, 4);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![one("a")])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(r.engine.weakest_check(id).map(Check::name), Some("checksum"));
+
+    let unsupported = Error::kind(ErrorKind::Unsupported);
+    r.local.fail_next("checksum", "c", unsupported);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![one("b"), one("c")])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(
+        r.engine.weakest_check(id).map(Check::name),
+        Some("size"),
+        "one was not read again"
+    );
+
+    let renamed = item(REMOTE, "a", REMOTE, "d", Kind::File, 4);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![renamed])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(
+        r.engine.weakest_check(id).map(Check::name),
+        None,
+        "nothing was copied"
+    );
+
+    let moved = item(REMOTE, "b", REMOTE, "e", Kind::File, 4);
+    let crossing = Error::kind(ErrorKind::CrossesDevice);
+    r.remote.fail_next("rename", "b", crossing);
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, vec![moved])).await;
+    settled(&r.engine, id).await;
+    assert_eq!(r.remote.read_file("e").unwrap(), b"data");
+    assert_eq!(
+        r.engine.weakest_check(id).map(Check::name),
+        Some("checksum"),
+        "to another disk"
+    );
 }
 
 #[derive(Default)]
