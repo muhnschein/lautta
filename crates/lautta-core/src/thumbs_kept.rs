@@ -11,7 +11,20 @@ pub(crate) struct KeptTiles {
     uri: String,
     photo: bool,
     modified: Option<i64>,
+    length: Option<u64>,
     etag: Option<Vec<u8>>,
+}
+
+pub(crate) fn file_key(uri: &str, size: u32, entry: &Entry) -> String {
+    let uri = with_length(Cow::Borrowed(uri), entry.size);
+    thumb_key(&uri, size, entry.modified_ms(), entry.etag.as_deref())
+}
+
+fn with_length(uri: Cow<'_, str>, length: Option<u64>) -> Cow<'_, str> {
+    match length {
+        Some(length) => Cow::Owned(format!("{length}:{uri}")),
+        None => uri,
+    }
 }
 
 impl KeptTiles {
@@ -20,34 +33,53 @@ impl KeptTiles {
             uri: uri.to_owned(),
             photo: !local && category_of(entry) == FileCategory::Image,
             modified: entry.modified_ms(),
+            length: entry.size,
             etag: entry.etag.clone(),
         }
     }
 
     pub(crate) fn key(&self, size: u32) -> String {
-        if self.photo {
-            self.key_for(Cow::Owned(format!("{SHARP}{}", self.uri)), size)
+        let uri = if self.photo {
+            Cow::Owned(format!("{SHARP}{}", self.uri))
         } else {
-            self.key_for(Cow::Borrowed(&self.uri), size)
-        }
+            Cow::Borrowed(self.uri.as_str())
+        };
+        self.key_for(with_length(uri, self.length), size)
     }
 
     fn key_for(&self, uri: Cow<'_, str>, size: u32) -> String {
         thumb_key(&uri, size, self.modified, self.etag.as_deref())
     }
 
-    pub(crate) fn get(&self, cache: &ThumbnailCache, kept: u32, wanted: u32) -> Option<Vec<u8>> {
-        cache.get(&self.key(kept)).or_else(|| {
-            let maybe_blurry = cache.get(&self.key_for(Cow::Borrowed(&self.uri), kept))?;
-            covers(&maybe_blurry, wanted).then_some(maybe_blurry)
+    pub(crate) fn get(&self, cache: &ThumbnailCache, size: u32) -> Option<Vec<u8>> {
+        let key = self.key(size);
+        cache.get(&key).or_else(|| {
+            self.take_over_without_length(cache);
+            cache.get(&key)
         })
+    }
+
+    fn take_over_without_length(&self, cache: &ThumbnailCache) {
+        for size in THUMB_SIZES {
+            let (key, without_length) = (self.key(size), self.key_for(Cow::Borrowed(&self.uri), size));
+            if key == without_length {
+                continue;
+            }
+            let Some(tile) = cache.get(&without_length) else {
+                continue;
+            };
+            let good = !self.photo || covers(&tile, size);
+            if !good || cache.contains(&key) || cache.put(&key, &tile).is_ok() {
+                cache.remove(&without_length);
+            }
+        }
     }
 
     pub(crate) fn larger(&self, cache: &ThumbnailCache, size: u32) -> Option<Vec<u8>> {
         THUMB_SIZES
             .into_iter()
             .filter(|s| *s > size)
-            .find_map(|s| self.get(cache, s, size))
+            .find_map(|s| self.get(cache, s))
     }
 
     pub(crate) fn smaller(&self, cache: &ThumbnailCache, size: u32) -> Option<Vec<u8>> {
@@ -55,7 +87,7 @@ impl KeptTiles {
             .into_iter()
             .rev()
             .filter(|s| *s < size)
-            .find_map(|s| self.get(cache, s, s))
+            .find_map(|s| self.get(cache, s))
     }
 }
 

@@ -1472,6 +1472,73 @@ async fn a_sharp_photo_tile_kept_by_1_1_2_is_not_loaded_again() {
 }
 
 #[tokio::test]
+async fn a_server_file_replaced_by_one_with_the_same_date_gets_a_new_preview() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let (a, b) = ("lautta://nv-nas/a.jpg", "lautta://nv-nas/b.jpg");
+    kept_by_1_1_2(&previews, b, 256, &jpeg(256, 256));
+    let [a_tiles, b_tiles] = [a, b].map(|u| {
+        let (h, previews) = (&h, &previews);
+        move || async move { width_of(&thumbnail(h, previews, u, 256).await.unwrap()) }
+    });
+    let note = || async {
+        let asked = previews.request_text(h.core.clone(), uri("lautta://nv-nas/n.txt"));
+        asked.rx.await.unwrap().unwrap()
+    };
+    for name in ["a.jpg", "b.jpg"] {
+        h.nas.add_file(name, &jpeg(800, 800), 9_000);
+    }
+    h.nas.add_file("n.txt", b"first", 9_000);
+    assert_eq!((a_tiles().await, b_tiles().await), (256, 256));
+    assert_eq!(open_reads(&h.nas), 1, "the tile kept by 1.1.2 is used");
+    assert_eq!(note().await, "first");
+    for name in ["a.jpg", "b.jpg"] {
+        h.nas.add_file(name, &jpeg(400, 1000), 9_000);
+    }
+    h.nas.add_file("n.txt", b"the second", 9_000);
+    assert_eq!((a_tiles().await, b_tiles().await), (102, 102));
+    assert_eq!(note().await, "the second");
+}
+
+#[tokio::test]
+async fn a_song_that_got_a_cover_but_kept_its_date_shows_it() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let song = "lautta://nv-nas/m/a.mp3";
+    h.nas.add_file("m/a.mp3", &tagged(None), 9_000);
+    assert!(thumbnail(&h, &previews, song, 256).await.is_err());
+    h.nas.add_file("m/a.mp3", &tagged(Some([200, 0, 0])), 9_000);
+    assert_eq!(width_of(&thumbnail(&h, &previews, song, 256).await.unwrap()), 256);
+}
+
+#[tokio::test]
+async fn no_tile_of_1_1_2_is_left_once_one_of_them_was_shown() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(800, 800), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let a = "lautta://nv-nas/a.jpg";
+    kept_by_1_1_2(&previews, a, 256, &jpeg(256, 256));
+    kept_by_1_1_2(&previews, a, 1024, &jpeg(1024, 1024));
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()), 256);
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 1024).await.unwrap()), 1024);
+    assert_eq!(open_reads(&h.nas), 0);
+    h.nas.add_file("a.jpg", &jpeg(400, 1000), 9_000);
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()), 102);
+}
+
+#[tokio::test]
+async fn a_song_whose_server_went_while_it_was_read_shows_its_cover_later() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    h.nas.add_file("m/a.mp3", &tagged(Some([200, 0, 0])), 9_000);
+    h.nas.fail_next("read_at", "m/a.mp3", away());
+    let song = "lautta://nv-nas/m/a.mp3";
+    let lost = thumbnail(&h, &previews, song, 256).await.unwrap_err();
+    assert_eq!(lost.kind, ErrorKind::NetworkUnreachable);
+    assert_eq!(width_of(&thumbnail(&h, &previews, song, 256).await.unwrap()), 256);
+}
+
+#[tokio::test]
 async fn a_small_server_picture_is_loaded_once() {
     let h = home().await;
     h.nas.add_file("a.jpg", &jpeg(40, 30), 9_000);

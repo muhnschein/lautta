@@ -479,6 +479,7 @@ fn resolve_link(link: &VPath, target: &[u8], root_at: &[u8]) -> Option<VPath> {
 
 struct MemoryReader {
     data: Vec<u8>,
+    lost: Mutex<Vec<Error>>,
 }
 
 #[async_trait]
@@ -488,6 +489,9 @@ impl ReadHandle for MemoryReader {
     }
 
     async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
+        if let Some(e) = self.lost.lock().ok().and_then(|mut lost| lost.pop()) {
+            return Err(e);
+        }
         let start = usize::try_from(offset).unwrap_or(usize::MAX).min(self.data.len());
         let end = start.saturating_add(max).min(self.data.len());
         Ok(self.data[start..end].to_vec())
@@ -761,9 +765,13 @@ impl Provider for MemoryProvider {
 
     async fn open_read(&self, path: &VPath, _lane: Lane) -> Result<Box<dyn ReadHandle>> {
         self.enter("open_read", path)?;
-        let st = self.lock();
+        let mut st = self.lock();
+        let lost = st.failures.remove(&("read_at".to_owned(), path.clone()));
         match st.nodes.get(&canonical(&st, path, true)) {
-            Some(Node::File { data, .. }) => Ok(Box::new(MemoryReader { data: data.clone() })),
+            Some(Node::File { data, .. }) => Ok(Box::new(MemoryReader {
+                data: data.clone(),
+                lost: Mutex::new(lost.unwrap_or_default()),
+            })),
             Some(_) => Err(Error::kind(ErrorKind::IsADirectory)),
             None => Err(Error::kind(ErrorKind::NotFound)),
         }

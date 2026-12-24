@@ -18,7 +18,7 @@ use crate::thumbs::{
     MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES,
 };
 use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
-use crate::thumbs_kept::KeptTiles;
+use crate::thumbs_kept::{file_key, KeptTiles};
 use crate::thumbs_pdf::PdfThumbs;
 use crate::thumbs_stamp::Stamp;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
@@ -611,7 +611,7 @@ impl Previews {
     }
 
     async fn kept_tile(&self, kept: &KeptTiles, size: u32) -> Result<Option<Vec<u8>>> {
-        if let Some(hit) = kept.get(&self.cache, size, size) {
+        if let Some(hit) = kept.get(&self.cache, size) {
             return Ok(Some(hit));
         }
         let Some(larger) = kept.larger(&self.cache, size) else {
@@ -721,12 +721,7 @@ impl Previews {
         if thumbnail_source(entry, file.local, true, &settings) != ThumbSource::Text {
             return None;
         }
-        let key = thumb_key(
-            &file.key_uri,
-            TEXT_KEY_SIZE,
-            entry.modified_ms(),
-            entry.etag.as_deref(),
-        );
+        let key = Self::key_of(&file, TEXT_KEY_SIZE);
         if let Some(hit) = self.cache.get(&key).filter(|_| !file.local) {
             return thumb_text(&hit);
         }
@@ -795,7 +790,7 @@ impl Previews {
         }
         let pdf = category_of(entry) == FileCategory::Pdf;
         let embedded = embedded_preview(entry);
-        let version = thumb_key(&file.key_uri, 0, entry.modified_ms(), entry.etag.as_deref());
+        let version = Self::key_of(&file, 0);
         if pdf && self.pdf.is_refused(&version) {
             return Err(Error::new(ErrorKind::Unsupported, "PDF cannot be drawn"));
         }
@@ -888,12 +883,7 @@ impl Previews {
     }
 
     fn key_of(file: &ThumbFile, size: u32) -> String {
-        thumb_key(
-            &file.key_uri,
-            size,
-            file.entry.modified_ms(),
-            file.entry.etag.as_deref(),
-        )
+        file_key(&file.key_uri, size, &file.entry)
     }
 
     async fn audio_cover(&self, core: &Core, file: &ThumbFile, size: u32) -> Result<(Vec<u8>, bool)> {
@@ -933,7 +923,7 @@ impl Previews {
         let picture = audio::folder_cover(&entries)?.clone();
         let uri = folder.join(&picture.name).ok()?;
         let kept = KeptTiles::of(&uri.to_string(), &picture, file.local);
-        if let Some(hit) = kept.get(&self.cache, size, size) {
+        if let Some(hit) = kept.get(&self.cache, size) {
             return Some(hit);
         }
         if picture.size.is_some_and(|s| s > MAX_FOLDER_COVER_BYTES) {
@@ -977,17 +967,25 @@ async fn spawn_render<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send
         .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
 }
 
-async fn read_audio_of(handle: Arc<dyn ReadHandle>, want_cover: bool) -> Result<Option<AudioRead>> {
+async fn read_audio_of(
+    handle: Arc<dyn ReadHandle>,
+    want_cover: bool,
+) -> Result<(Option<AudioRead>, Option<Error>)> {
     let Some(size) = handle.size() else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let rt = Handle::current();
     tokio::task::spawn_blocking(move || {
+        let mut lost = None;
         let fetch = |offset: u64, max: usize| {
-            rt.block_on(handle.read_at(offset, max))
-                .map_err(|e| std::io::Error::other(e.message))
+            rt.block_on(handle.read_at(offset, max)).map_err(|e| {
+                let told = std::io::Error::other(e.message.clone());
+                lost.get_or_insert(e);
+                told
+            })
         };
-        audio::read_audio(RangeReader::new(size, audio::READ_BUDGET, fetch), want_cover)
+        let read = audio::read_audio(RangeReader::new(size, audio::READ_BUDGET, fetch), want_cover);
+        (read, lost)
     })
     .await
     .map_err(|e| Error::new(ErrorKind::Internal, format!("audio reader failed: {e}")))
@@ -995,9 +993,11 @@ async fn read_audio_of(handle: Arc<dyn ReadHandle>, want_cover: bool) -> Result<
 
 async fn read_cover(file: &ThumbFile) -> Result<Option<Vec<u8>>> {
     let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
-    Ok(read_audio_of(Arc::from(handle), true)
-        .await?
-        .and_then(|r| r.cover))
+    let (read, lost) = read_audio_of(Arc::from(handle), true).await?;
+    match (read.and_then(|r| r.cover), lost) {
+        (None, Some(e)) => Err(e),
+        (cover, _) => Ok(cover),
+    }
 }
 
 async fn svg_thumbnail(core: &Core, file: &ThumbFile) -> Result<Vec<u8>> {
@@ -1144,10 +1144,13 @@ impl Core {
         let provider = self.provider(&uri.location)?;
         let entry = provider.stat(&uri.path, true, Lane::Interactive).await?;
         let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
-        let read = read_audio_of(Arc::from(handle), true).await?.unwrap_or_default();
+        let read = read_audio_of(Arc::from(handle), true)
+            .await?
+            .0
+            .unwrap_or_default();
         let has_cover = read.cover.is_some();
         let previews = self.previews(&Handle::current())?;
-        let version = thumb_key(&uri.to_string(), 0, entry.modified_ms(), entry.etag.as_deref());
+        let version = file_key(&uri.to_string(), 0, &entry);
         previews.remember_cover(version, read.cover);
         let cover = if has_cover {
             CoverFrom::File
