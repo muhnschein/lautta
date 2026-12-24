@@ -2816,5 +2816,9 @@
         <source>Do this for all further conflicts</source>
         <translation>Ugyanígy minden további ütközésnél</translation>
     </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Előkészítés</translation>
+    </message>
 </context>
 </TS>

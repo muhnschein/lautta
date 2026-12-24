@@ -2816,5 +2816,9 @@
         <source>Do this for all further conflicts</source>
         <translation>Làm vậy cho mọi xung đột tiếp theo</translation>
     </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Đang chuẩn bị</translation>
+    </message>
 </context>
 </TS>

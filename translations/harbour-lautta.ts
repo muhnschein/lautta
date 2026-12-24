@@ -2925,5 +2925,9 @@
         <source>Do this for all further conflicts</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

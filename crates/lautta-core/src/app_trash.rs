@@ -263,9 +263,14 @@ impl Core {
     }
 
     async fn remove_for_good(&self, mut items: Vec<Uri>, out: &mut Outcome) {
+        let Some(first) = items.first() else { return };
+        let folder = first.parent().unwrap_or_else(|| first.clone());
+        let Some(preparing) = self.prepare(OperationKind::Delete, &items, &folder) else {
+            return out.left.extend(items);
+        };
         while !items.is_empty() {
-            let dest = items[0].parent().unwrap_or_else(|| items[0].clone());
-            let plan = match self.plan(OperationKind::Delete, items.clone(), dest).await {
+            let planning = self.plan(OperationKind::Delete, items.clone(), folder.clone());
+            let plan = match preparing.watch(planning).await {
                 Ok(plan) => plan,
                 Err(e) => {
                     let gone = (e.kind == ErrorKind::NotFound)

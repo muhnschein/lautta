@@ -136,6 +136,9 @@ ApplicationWindow {
              progress + " · " + qsTrId("lautta-xfr-eta-left").arg(TransferText.duration(240)),
              "a running task says how far and how long, not how fast")
         same(TransferText.rowLine(row({ "rate": 0 }), false), progress, "no time left without a rate")
+        var preparing = row({ "state": "preparing", "bytesDone": 0, "bytesTotal": 0, "rate": 0 })
+        same(TransferText.rowLine(preparing, false), qsTrId("lautta-xfr-preparing"), "a task that is still read in")
+        same(TransferText.barDetail("running", preparing, 0, 0), qsTrId("lautta-xfr-preparing"), "the same in the bar")
         var empty = row({ "kind": "delete", "bytesDone": 0, "bytesTotal": 0, "rate": 0, "itemsDone": 250, "itemsTotal": 1000 })
         var counted = qsTrId("lautta-xfr-items-progress").arg(250).arg(1000)
         same(TransferText.rowLine(empty, false), counted, "a task of empty items counts items, not bytes")
@@ -188,6 +191,7 @@ ApplicationWindow {
             return p.before + p.rest
         }
         same(parts({}), qsTrId("lautta-xfr-title-copying-one").arg("a.txt").arg("Documents"), "a running task is doing it")
+        same(parts({ "state": "preparing" }), parts({}), "and so is one that is prepared")
         same(parts({ "state": "queued" }), qsTrId("lautta-xfr-title-copy-one").arg("a.txt").arg("Documents"),
              "a queued task is still to do")
         same(parts({ "group": "history", "state": "completed" }),

@@ -1503,6 +1503,43 @@ async fn reopening_a_replaced_archive_shows_its_new_contents() {
     assert_eq!(read(id).await, Some(12));
 }
 
+#[tokio::test]
+async fn an_extract_is_prepared_once_and_cancelled_it_leaves_no_folder() {
+    let h = home().await;
+    let nas = nas(&h);
+    write(&h.root.join("Documents/a.txt"), b"alpha");
+    write(&h.root.join("Documents/b.txt"), b"beta");
+    let files = [
+        uri("lautta://user-documents/a.txt"),
+        uri("lautta://user-documents/b.txt"),
+    ];
+    let zip = compressed(
+        &h.core,
+        &files,
+        &uri("lautta://nas/"),
+        "two",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
+    let held = nas.hold_next("stat", "/two");
+    let extract = |core: Arc<Core>, zip: Uri| async move { core.extract(&zip, None).await };
+    let first = tokio::spawn(extract(h.core.clone(), zip.clone()));
+    held.reached.await.unwrap();
+    let again = extract(h.core.clone(), zip.clone()).await.unwrap();
+    assert_eq!(again, Started::Nothing, "tapped twice");
+    wait::eventually("the preparation shows", || !h.core.preparations.list().is_empty()).await;
+    let row = h.core.preparations.list().remove(0);
+    assert_eq!(
+        (row.kind, row.title.as_str()),
+        (OperationKind::Extract, "two.zip")
+    );
+    h.core.preparations.cancel(row.id);
+    assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
+    assert!(!nas.exists("/two"));
+}
+
 async fn plain_zip(h: &Home) -> Uri {
     write(&h.root.join("Documents/src/a.txt"), b"alpha");
     compressed(

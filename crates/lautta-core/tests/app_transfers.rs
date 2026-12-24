@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lautta_core::app::{Core, Started};
-use lautta_core::app_transfers::{ProgressBook, TransferGroup};
+use lautta_core::app_transfers::{shown_state, state_name, Direction, ProgressBook, TransferGroup};
+use lautta_core::compress::ArchiveKind;
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::OperationKind;
 use lautta_core::paths::AppPaths;
@@ -11,6 +12,8 @@ use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::{ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
+
+mod wait;
 
 struct Home {
     _dir: tempfile::TempDir,
@@ -324,6 +327,104 @@ async fn an_album_folder_offers_to_answer_for_what_is_inside_it() {
         .await
         .unwrap();
     assert_eq!(h.core.question_list(id).unwrap()[0]["more"], true);
+}
+
+fn nas(h: &Home) -> MemoryProvider {
+    let nas = MemoryProvider::default();
+    nas.add_dir("/album");
+    nas.add_file("/album/a.jpg", b"a", 1_000);
+    let server = LocationKind::Server {
+        provider: "sftp".into(),
+    };
+    h.core.locations.register(
+        Location::remote("nv-nas", server, "NAS", None),
+        Arc::new(nas.clone()),
+    );
+    nas
+}
+
+#[tokio::test]
+async fn a_long_preparation_shows_in_activity_runs_once_and_can_be_cancelled() {
+    let h = home().await;
+    let nas = nas(&h);
+    let held = nas.hold_next("list", "/album");
+    let paste = |core: Arc<Core>| async move {
+        let album = vec![uri("lautta://nv-nas/album")];
+        core.copy_or_move(OperationKind::Copy, album, uri("lautta://user-downloads/"))
+            .await
+    };
+    let first = tokio::spawn(paste(h.core.clone()));
+    held.reached.await.unwrap();
+    assert_eq!(
+        paste(h.core.clone()).await.unwrap(),
+        Started::Nothing,
+        "tapped twice"
+    );
+    let rows = || h.core.transfer_rows(&ProgressBook::default());
+    wait::eventually("the preparation shows", || !rows().is_empty()).await;
+    let row = rows().remove(0);
+    let id = row.summary.id;
+    assert_eq!(shown_state(&row.summary), "preparing");
+    assert_eq!(
+        (
+            row.group,
+            row.direction,
+            row.summary.title.as_str(),
+            row.dest_name.as_str()
+        ),
+        (TransferGroup::Active, Direction::Download, "album", "Downloads")
+    );
+    assert_eq!(h.core.task(id), Some(row.summary));
+    assert_eq!(h.core.task(id - 1), None);
+    h.core.preparations.cancel(id);
+    assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
+    assert!(rows().is_empty());
+    let Started::Transfer(id) = paste(h.core.clone()).await.unwrap() else {
+        panic!("it can be asked again");
+    };
+    assert_eq!(
+        shown_state(&h.core.task(id).unwrap()),
+        state_name(h.core.engine.get(id).unwrap().state)
+    );
+}
+
+#[tokio::test]
+async fn a_delete_on_a_server_is_prepared_once_and_stops_before_anything_is_gone() {
+    let h = home().await;
+    let nas = nas(&h);
+    let held = nas.hold_next("list", "/album");
+    let delete = |core: Arc<Core>| async move { core.delete(&[uri("lautta://nv-nas/album")]).await };
+    let first = tokio::spawn(delete(h.core.clone()));
+    held.reached.await.unwrap();
+    let again = delete(h.core.clone()).await.unwrap();
+    assert_eq!((again.transfer, again.gone.len(), again.error), (None, 0, None));
+    wait::eventually("the preparation shows", || !h.core.tasks().is_empty()).await;
+    let row = h.core.tasks().remove(0);
+    assert_eq!(h.core.task_direction(&row), Direction::Delete);
+    h.core.preparations.cancel(row.id);
+    assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
+    assert!(nas.exists("/album/a.jpg"));
+}
+
+#[tokio::test]
+async fn a_compress_cancelled_while_its_size_is_read_leaves_nothing() {
+    let h = home().await;
+    let nas = nas(&h);
+    let held = nas.hold_next("list", "/album");
+    let compress = |core: Arc<Core>| async move {
+        let (album, dest) = (uri("lautta://nv-nas/album"), uri("lautta://user-downloads/"));
+        core.compress(&[album], &dest, "album", ArchiveKind::Zip, None)
+            .await
+    };
+    let first = tokio::spawn(compress(h.core.clone()));
+    held.reached.await.unwrap();
+    let again = compress(h.core.clone()).await.unwrap_err();
+    assert_eq!(again.kind, ErrorKind::Canceled, "tapped twice");
+    wait::eventually("the preparation shows", || !h.core.tasks().is_empty()).await;
+    h.core.preparations.cancel(h.core.tasks()[0].id);
+    assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
+    assert_eq!(h.core.tasks(), []);
+    assert_eq!(std::fs::read_dir(h.root.join("Downloads")).unwrap().count(), 0);
 }
 
 #[tokio::test]

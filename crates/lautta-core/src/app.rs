@@ -14,6 +14,7 @@ use crate::ops::{OperationKind, Plan};
 use crate::org::favourites::Favourites;
 use crate::org::recents::Recents;
 use crate::paths::AppPaths;
+use crate::preparing::{Preparations, Preparing, Request};
 use crate::provider::{list_all, Lane, Provider, ProviderResolver, RenameMode};
 use crate::search::RecentSearches;
 use crate::settings::{LocationPrefsStore, Settings};
@@ -77,6 +78,7 @@ pub struct Core {
     pub(crate) archive_parts: crate::app_operations::parts::Cleanup,
     pub locations: LocationRegistry,
     pub engine: Engine,
+    pub preparations: Preparations,
     pub trash: Trash,
     pub dircache: DirCache,
     pub favourites: Favourites,
@@ -210,6 +212,10 @@ impl Core {
             paths,
             db,
             locations,
+            preparations: Preparations::new({
+                let engine = engine.clone();
+                move |id| engine.tell_changed(id)
+            }),
             engine,
             trash,
         };
@@ -376,8 +382,21 @@ impl Core {
         Planner::plan(kind, sources, dest, &self.locations, &opts, &cancel, &|_| {}).await
     }
 
+    pub(crate) fn prepare(&self, kind: OperationKind, sources: &[Uri], dest: &Uri) -> Option<Preparing> {
+        let title = sources.first().map(|s| self.display_title(s));
+        let request = Request {
+            kind,
+            sources: sources.to_vec(),
+            dest: dest.clone(),
+        };
+        self.preparations.begin(request, title.unwrap_or_default())
+    }
+
     pub async fn copy_or_move(&self, kind: OperationKind, sources: Vec<Uri>, dest: Uri) -> Result<Started> {
-        let plan = self.plan(kind, sources, dest).await?;
+        let Some(preparing) = self.prepare(kind, &sources, &dest) else {
+            return Ok(Started::Nothing);
+        };
+        let plan = preparing.watch(self.plan(kind, sources, dest)).await?;
         if plan.needs_summary {
             return Ok(Started::NeedsSummary(Box::new(plan)));
         }

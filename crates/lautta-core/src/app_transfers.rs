@@ -7,6 +7,7 @@ use crate::date_group::DateGroup;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::LocationRegistry;
 use crate::ops::{Conflict, ConflictChoice, OperationKind};
+use crate::preparing::is_preparing;
 use crate::transfer::exec::{common_algorithm, keep_both_guess};
 use crate::transfer::model::operation_name;
 use crate::transfer::scheduler::is_bridge_location;
@@ -273,6 +274,14 @@ pub fn shown_kind(s: &TransferSummary) -> &'static str {
     }
 }
 
+pub fn shown_state(s: &TransferSummary) -> &'static str {
+    if is_preparing(s.id) {
+        "preparing"
+    } else {
+        state_name(s.state)
+    }
+}
+
 impl TransferRow {
     pub fn kind_name(&self) -> &'static str {
         shown_kind(&self.summary)
@@ -336,11 +345,31 @@ impl Core {
         self.engine.pending_summary()
     }
 
+    pub fn tasks(&self) -> Vec<TransferSummary> {
+        let mut tasks = self.preparations.list();
+        tasks.extend(self.engine.list());
+        tasks
+    }
+
+    pub fn task(&self, id: TransferId) -> Option<TransferSummary> {
+        self.engine
+            .get(id)
+            .or_else(|| self.preparations.list().into_iter().find(|s| s.id == id))
+    }
+
+    pub fn task_direction(&self, s: &TransferSummary) -> Direction {
+        let item = self.engine.first_item(s.id).map(|i| (i.src, i.dst));
+        let (src, dst) = item.unwrap_or_else(|| {
+            let src = self.preparations.source(s.id);
+            (src.unwrap_or_else(|| s.dest.clone()), s.dest.clone())
+        });
+        direction_of(&self.locations, s.kind, &src, &dst)
+    }
+
     pub fn transfer_rows(&self, book: &ProgressBook) -> Vec<TransferRow> {
         let now = crate::org::now_ms();
         let mut rows: Vec<TransferRow> = self
-            .engine
-            .list()
+            .tasks()
             .into_iter()
             .map(|s| self.row_of(book, s, now))
             .collect();
@@ -350,10 +379,7 @@ impl Core {
 
     fn row_of(&self, book: &ProgressBook, s: TransferSummary, now_ms: i64) -> TransferRow {
         let group = group_of(s.state);
-        let direction = match self.engine.first_item(s.id) {
-            Some(i) => direction_of(&self.locations, s.kind, &i.src, &i.dst),
-            None => direction_of(&self.locations, s.kind, &s.dest, &s.dest),
-        };
+        let direction = self.task_direction(&s);
         let questions = if s.state == TransferState::Waiting(WaitReason::Question) {
             self.engine.questions(s.id).map_or(0, |q| q.len())
         } else {

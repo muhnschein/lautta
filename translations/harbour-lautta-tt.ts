@@ -2816,5 +2816,9 @@
         <source>Do this for all further conflicts</source>
         <translation>Алдагы барлык конфликтлар өчен дә шулай эшләргә</translation>
     </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Әзерләнә</translation>
+    </message>
 </context>
 </TS>

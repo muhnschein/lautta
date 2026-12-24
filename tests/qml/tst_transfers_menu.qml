@@ -19,7 +19,8 @@ ApplicationWindow {
         4: ["lautta-xfr-menu-resume", "lautta-xfr-menu-top", "lautta-xfr-menu-cancel"],
         5: ["lautta-xfr-menu-retry", "lautta-xfr-menu-show-folder", "lautta-xfr-menu-remove"],
         6: ["lautta-xfr-menu-show-folder", "lautta-xfr-menu-remove"],
-        7: ["lautta-xfr-menu-show-folder", "lautta-xfr-menu-remove"]
+        7: ["lautta-xfr-menu-show-folder", "lautta-xfr-menu-remove"],
+        "-1": ["lautta-xfr-menu-cancel"]
     })
     property var page
     property var openRow
@@ -35,6 +36,7 @@ ApplicationWindow {
         ListElement { transferId: 5; group: "history"; dateGroup: "today"; kind: "copy"; title: "Copy e.txt"; name: "Copy e.txt"; state: "failed"; waitReason: ""; bytesDone: 50; bytesTotal: 100; rate: 0; eta: -1; itemsDone: 0; itemsTotal: 1; itemsFailed: 1; failed: true; direction: "local"; destination: "Documents"; destName: "Documents"; destUri: "lautta://user-documents/"; createdMs: 5; finishedMs: 50; questions: 0; progress: 0.5 }
         ListElement { transferId: 6; group: "history"; dateGroup: "today"; kind: "copy"; title: "Copy f.txt"; name: "Copy f.txt"; state: "completed"; waitReason: ""; bytesDone: 1; bytesTotal: 1; rate: 0; eta: -1; itemsDone: 1; itemsTotal: 1; itemsFailed: 0; failed: false; direction: "local"; destination: "Documents"; destName: "Documents"; destUri: "lautta://user-documents/"; createdMs: 6; finishedMs: 40; questions: 0; progress: 1 }
         ListElement { transferId: 7; group: "history"; dateGroup: "today"; kind: "copy"; title: "Copy g.txt"; name: "Copy g.txt"; state: "canceled"; waitReason: ""; bytesDone: 0; bytesTotal: 1; rate: 0; eta: -1; itemsDone: 0; itemsTotal: 1; itemsFailed: 0; failed: false; direction: "local"; destination: "Documents"; destName: "Documents"; destUri: "lautta://user-documents/"; createdMs: 7; finishedMs: 30; questions: 0; progress: 0 }
+        ListElement { transferId: -1; group: "active"; dateGroup: "inProgress"; kind: "extract"; title: "h.zip"; name: "h.zip"; state: "preparing"; waitReason: ""; bytesDone: 0; bytesTotal: 0; rate: 0; eta: -1; itemsDone: 0; itemsTotal: 1; itemsFailed: 0; failed: false; direction: "local"; destination: "Documents"; destName: "Documents"; destUri: "lautta://user-documents/"; createdMs: 8; finishedMs: -1; questions: 0; progress: 0 }
     }
 
     initialPage: Component {

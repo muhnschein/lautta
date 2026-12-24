@@ -623,7 +623,11 @@ impl Core {
         if !self.may_add_to(&folder) {
             return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
         }
-        let (location, hold) = self.open_archive(archive, password).await?;
+        let Some(preparing) = self.prepare(OperationKind::Extract, std::slice::from_ref(archive), &folder)
+        else {
+            return Ok(Started::Nothing);
+        };
+        let (location, hold) = preparing.watch(self.open_archive(archive, password)).await?;
         let root = Uri::root(location.clone());
         let source = self.provider(&location)?;
         let children = list_all(source.as_ref(), &root.path, Lane::Interactive).await?;
@@ -647,7 +651,8 @@ impl Core {
                 (sources, dest, true)
             }
         };
-        let planned = self.plan(OperationKind::Copy, sources, dest.clone()).await;
+        let planning = self.plan(OperationKind::Copy, sources, dest.clone());
+        let planned = preparing.watch(planning).await;
         if made {
             let _ = target.remove_dir(&dest.path).await;
         }
@@ -686,7 +691,14 @@ impl Core {
         let name = name.trim();
         let file_name = archive_file_name(name, kind);
         check_name(&*provider, file_name.as_bytes()).await?;
-        let size = self.measure(sources).await.ok().map(|m| m.bytes);
+        let archive = dest_dir.join(file_name.as_bytes())?;
+        let Some(preparing) = self.prepare(OperationKind::Compress, sources, &archive) else {
+            return Err(Error::kind(ErrorKind::Canceled));
+        };
+        let size = match preparing.watch(self.measure(sources)).await {
+            Err(e) if e.kind == ErrorKind::Canceled => return Err(e),
+            measured => measured.ok().map(|m| m.bytes),
+        };
         let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
         let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?

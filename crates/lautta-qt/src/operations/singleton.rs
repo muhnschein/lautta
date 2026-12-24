@@ -149,6 +149,9 @@ pub(crate) fn local_path(text: &str) -> std::path::PathBuf {
 
 impl Operations {
     fn emit_failed(&self, e: &Error) {
+        if e.kind == ErrorKind::Canceled {
+            return;
+        }
         let (kind, message) = error_parts(e);
         let subject = e.subject.as_ref().map(Uri::to_string).unwrap_or_default();
         self.failed(kind, message, QString::from(subject.as_str()));

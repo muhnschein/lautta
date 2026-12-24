@@ -3,9 +3,7 @@
 use super::events;
 use crate::json::to_json;
 use crate::runtime::core;
-use lautta_core::app_transfers::{
-    direction_of, shown_kind, split_error, state_name, wait_reason_name, ProgressBook,
-};
+use lautta_core::app_transfers::{shown_kind, shown_state, split_error, wait_reason_name, ProgressBook};
 use lautta_core::bridge::Level;
 use lautta_core::ops::OperationKind;
 use lautta_core::transfer::model::kind_name;
@@ -277,13 +275,10 @@ fn patch(rows: &mut [ItemData], new: &[ItemData], all: bool) -> Option<Vec<(usiz
 }
 
 pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &ProgressBook) -> Option<String> {
-    let s = core.engine.get(id)?;
+    let s = core.task(id)?;
     let first = core.engine.first_item(id);
     let (done, rate, eta) = book.of(&s);
     let source_dir = first.as_ref().and_then(|i| i.src.parent());
-    let direction = first.as_ref().map_or("local", |i| {
-        direction_of(&core.locations, s.kind, &i.src, &i.dst).name()
-    });
     let loc_name = |u: &lautta_core::Uri| core.locations.name(&u.location).unwrap_or_default();
     let (refused_level, refused_name) = if s.state == TransferState::Failed {
         refused(core, id)
@@ -294,7 +289,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "id": s.id,
         "kind": shown_kind(&s),
         "title": s.title,
-        "state": state_name(s.state),
+        "state": shown_state(&s),
         "waitReason": wait_reason_name(s.state),
         "bytesDone": done,
         "bytesTotal": s.bytes_total,
@@ -306,7 +301,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "itemsSkipped": s.items_skipped,
         "createdMs": s.created_ms,
         "finishedMs": s.finished_ms,
-        "direction": direction,
+        "direction": core.task_direction(&s).name(),
         "destination": core.locations.display_address(&s.dest),
         "destName": core.display_title(&s.dest),
         "sourceAddress": source_dir.as_ref().map(|u| core.locations.display_address(u)),

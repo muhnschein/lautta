@@ -494,6 +494,7 @@ impl Provider for MemoryProvider {
 
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
         self.enter("list", dir)?;
+        self.held("list", dir).await;
         let entries = {
             let st = self.lock();
             let dir = canonical(&st, dir, true);

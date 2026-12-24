@@ -637,6 +637,10 @@ impl Engine {
         self.inner.pump(&mut st);
     }
 
+    pub fn tell_changed(&self, id: TransferId) {
+        self.inner.emit(TransferEvent::Changed(id));
+    }
+
     pub fn is_busy(&self) -> bool {
         self.inner.lock().busy
     }

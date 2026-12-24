@@ -41,6 +41,7 @@ pub mod bridge;
 
 pub mod clipboard;
 pub mod ops;
+pub mod preparing;
 pub mod trash;
 
 pub mod activity;

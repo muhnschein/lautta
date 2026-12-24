@@ -2938,5 +2938,9 @@
         <source>Do this for all further conflicts</source>
         <translation>Zrób tak dla wszystkich kolejnych konfliktów</translation>
     </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Przygotowywanie</translation>
+    </message>
 </context>
 </TS>
