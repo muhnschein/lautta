@@ -260,6 +260,24 @@ pub struct TransferItem {
 }
 
 impl TransferItem {
+    fn planned(at: usize, plan: PlanItem) -> TransferItem {
+        TransferItem {
+            seq: u32::try_from(at).unwrap_or(u32::MAX),
+            state: if plan.failure.is_some() {
+                ItemState::Failed
+            } else {
+                ItemState::Pending
+            },
+            error: plan.failure.clone(),
+            plan,
+            committed: 0,
+            temp_name: None,
+            attempts: 0,
+            placed: false,
+            unreadable: None,
+        }
+    }
+
     pub fn size(&self) -> u64 {
         self.plan.size.unwrap_or(0)
     }
@@ -382,21 +400,7 @@ impl Transfer {
         let items = plan_items
             .into_iter()
             .enumerate()
-            .map(|(n, p)| TransferItem {
-                seq: u32::try_from(n).unwrap_or(u32::MAX),
-                state: if p.failure.is_some() {
-                    ItemState::Failed
-                } else {
-                    ItemState::Pending
-                },
-                error: p.failure.clone(),
-                plan: p,
-                committed: 0,
-                temp_name: None,
-                attempts: 0,
-                placed: false,
-                unreadable: None,
-            })
+            .map(|(n, p)| TransferItem::planned(n, p))
             .collect();
         let mut t = Transfer {
             id,
@@ -423,6 +427,14 @@ impl Transfer {
         };
         t.recount();
         t
+    }
+
+    pub fn append(&mut self, plan: Vec<PlanItem>) -> &[TransferItem] {
+        let first = self.items.len();
+        let more = plan.into_iter().zip(first..);
+        self.items.extend(more.map(|(p, n)| TransferItem::planned(n, p)));
+        self.recount();
+        &self.items[first..]
     }
 
     pub fn transition(&mut self, to: TransferState) -> Result<()> {

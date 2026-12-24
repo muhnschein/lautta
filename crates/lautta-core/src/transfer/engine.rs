@@ -1345,6 +1345,28 @@ impl Inner {
         self.after_settle(&mut st, pick.transfer);
     }
 
+    fn unpacked(self: &Arc<Self>, pick: ItemRef, contents: Vec<PlanItem>) {
+        let mut st = self.lock();
+        if !self.release(&mut st, pick) {
+            return;
+        }
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        live.waits = 0;
+        live.t.set_item_state(pick.seq, ItemState::Done);
+        let added = live.t.append(contents).to_vec();
+        live.revs.resize(live.t.items.len(), 0);
+        for seq in added.iter().map(|i| i.seq).chain([pick.seq]) {
+            live.revs[seq as usize] = self.next_rev();
+        }
+        let pending = live.pending_items(live.t.kind);
+        let folder = Box::new(live.t.items[pick.seq as usize].clone());
+        self.send(Write::Unpacked(pick.transfer, folder, added));
+        st.sched.requeue(pick.transfer, pending);
+        self.after_settle(&mut st, pick.transfer);
+    }
+
     fn ask(self: &Arc<Self>, pick: ItemRef, conflict: Conflict) {
         let mut st = self.lock();
         if !self.release(&mut st, pick) {
@@ -1408,6 +1430,7 @@ impl Inner {
             Ok(Outcome::Done) => self.settle(pick, ItemState::Done, None),
             Ok(Outcome::Skipped) => self.settle(pick, ItemState::Skipped, None),
             Ok(Outcome::Subtree) => self.subtree_done(pick),
+            Ok(Outcome::Unpacked(contents)) => self.unpacked(pick, contents),
             Ok(Outcome::Ask(c)) => self.ask(pick, c),
             Ok(Outcome::KeepBoth(uri)) => {
                 if self.rebase(pick, job, uri) {

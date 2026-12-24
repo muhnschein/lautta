@@ -7,6 +7,7 @@ use super::Trasher;
 use crate::entry::{cap, ms_to_system_time, Capabilities, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
+use crate::ops::plan::plan_contents;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, PlanItem};
 use crate::provider::{
     list_all, AttributeChanges, CopyOptions, Disposition, Lane, ProgressSink, Provider, ProviderResolver,
@@ -91,6 +92,7 @@ pub enum Outcome {
     Done,
     Skipped,
     Subtree,
+    Unpacked(Vec<PlanItem>),
     Ask(Conflict),
     KeepBoth(Uri),
 }
@@ -203,8 +205,17 @@ fn rename_mode(mode: WriteMode) -> RenameMode {
     }
 }
 
-fn rename_unavailable(e: &Error) -> bool {
-    matches!(e.kind, ErrorKind::CrossesDevice | ErrorKind::Unsupported)
+async fn rename_unavailable(env: &ItemEnv, plan: &PlanItem, mode: RenameMode, e: &Error) -> bool {
+    match e.kind {
+        ErrorKind::CrossesDevice | ErrorKind::Unsupported => true,
+        ErrorKind::ProtocolError => {
+            let still_there = matches!(stat_opt(&*env.src, &plan.src.path).await, Ok(Some(_)));
+            still_there
+                && (mode == RenameMode::Replace
+                    || matches!(stat_opt(&*env.dst, &plan.dst.path).await, Ok(None)))
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn commit(env: &ItemEnv, on: bool) -> Result<()> {
@@ -398,7 +409,7 @@ async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()>
             .await
         {
             Ok(()) => return Ok(()),
-            Err(e) if rename_unavailable(&e) => commit(env, false)?,
+            Err(e) if rename_unavailable(env, plan, rename_mode(mode), &e).await => commit(env, false)?,
             Err(e) => return Err(e),
         }
     }
@@ -862,23 +873,21 @@ async fn run_dir(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
     };
     commit(env, true)?;
     if one_rename && !mode.merge {
-        match env
-            .dst
-            .rename(&plan.src.path, &plan.dst.path, RenameMode::NoReplace)
-            .await
-        {
+        let by_name = RenameMode::NoReplace;
+        match env.dst.rename(&plan.src.path, &plan.dst.path, by_name).await {
             Ok(()) => return Ok(Outcome::Subtree),
-            Err(e) if rename_unavailable(&e) && (job.children_planned || is_empty_dir(env, plan).await?) => {}
+            Err(e) if rename_unavailable(env, plan, by_name, &e).await => {}
             Err(e) => return Err(e),
         }
-    } else if one_rename && !job.children_planned && !is_empty_dir(env, plan).await? {
-        return Err(Error::new(
-            ErrorKind::Unsupported,
-            "a folder moved within one place cannot be merged into an existing folder",
-        ));
     }
+    let contents = if one_rename && !job.children_planned {
+        unplanned_contents(env, plan).await?
+    } else {
+        Vec::new()
+    };
     match env.dst.make_dir(&plan.dst.path, !mode.merge).await {
-        Ok(()) => Ok(Outcome::Done),
+        Ok(()) if contents.is_empty() => Ok(Outcome::Done),
+        Ok(()) => Ok(Outcome::Unpacked(contents)),
         Err(e) if e.kind == ErrorKind::AlreadyExists => match stat_dst(env, &plan.dst.path).await {
             Ok(Some(d)) => Ok(Outcome::Ask(build_conflict(
                 plan, &d, false, can_resume, add_only,
@@ -918,8 +927,17 @@ fn unanswered(plan: &PlanItem) -> bool {
     plan.conflict.is_none() && plan.resolution.is_none()
 }
 
-async fn is_empty_dir(env: &ItemEnv, plan: &PlanItem) -> Result<bool> {
-    Ok(list_all(&*env.src, &plan.src.path, Lane::Bulk).await?.is_empty())
+async fn unplanned_contents(env: &ItemEnv, plan: &PlanItem) -> Result<Vec<PlanItem>> {
+    commit(env, false)?;
+    let contents = plan_contents(env.op, plan, &*env.resolver).await?;
+    if plan.link_target.is_some() && !contents.is_empty() {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "a link to a folder cannot be moved to another drive",
+        ));
+    }
+    commit(env, true)?;
+    Ok(contents)
 }
 
 async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
@@ -1836,13 +1854,97 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_folder_whose_rename_crosses_devices_is_not_done_without_its_contents() {
+    async fn a_file_is_copied_when_a_server_refuses_its_rename_without_saying_why() {
+        for replace in [false, true] {
+            let p = MemoryProvider::default();
+            p.add_file("a", b"data", 1);
+            let mut it = item("a", "b", Kind::File, 4);
+            if replace {
+                p.add_file("b", b"old", 1);
+                it.resolution = Some(ConflictChoice::Replace);
+            }
+            p.fail_next("rename", "a", Error::kind(ErrorKind::ProtocolError));
+            let e = env(&p, &p, true, OperationKind::Move);
+            run_item(&e, &job(it)).await.unwrap();
+            assert!(!p.exists("a"));
+            assert_eq!(p.read_file("b").unwrap(), b"data");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_rename_is_an_error_when_the_file_is_gone_or_the_name_was_taken_meanwhile() {
+        for (gone, taken) in [(true, false), (false, true)] {
+            let p = MemoryProvider::default();
+            p.add_file("a", b"data", 1);
+            p.fail_next("rename", "a", Error::kind(ErrorKind::ProtocolError));
+            let meanwhile = p.clone();
+            p.call_on_next("rename", "a", move || {
+                if gone {
+                    meanwhile.fail_next("stat", "a", Error::kind(ErrorKind::NotFound));
+                }
+                if taken {
+                    meanwhile.add_file("b", b"other", 1);
+                }
+            });
+            let e = env(&p, &p, true, OperationKind::Move);
+            let out = run_item(&e, &job(item("a", "b", Kind::File, 4))).await;
+            assert_eq!(out.unwrap_err().kind, ErrorKind::ProtocolError);
+            assert_eq!(p.exists("b"), taken);
+        }
+    }
+
+    fn at_home(p: &MemoryProvider) -> ItemEnv {
+        let resolver = crate::provider::StaticResolver::default()
+            .with("a", Arc::new(p.clone()))
+            .with("b", Arc::new(p.clone()));
+        ItemEnv {
+            resolver: Arc::new(resolver),
+            ..env(p, p, true, OperationKind::Move)
+        }
+    }
+
+    fn unpacked(out: Result<Outcome>) -> Vec<(String, String, Kind)> {
+        match out {
+            Ok(Outcome::Unpacked(items)) => items
+                .iter()
+                .map(|i| (i.src.path.display(), i.dst.path.display(), i.kind))
+                .collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_whose_rename_is_refused_is_made_and_hands_back_its_contents() {
+        for kind in [
+            ErrorKind::CrossesDevice,
+            ErrorKind::Unsupported,
+            ErrorKind::ProtocolError,
+        ] {
+            let p = MemoryProvider::default();
+            p.add_file("d/sub/f", b"data", 1);
+            p.fail_next("rename", "d", Error::kind(kind));
+            let out = run_item(&at_home(&p), &job(item("d", "e", Kind::Dir, 0))).await;
+            assert_eq!(
+                unpacked(out),
+                [
+                    ("d/sub".into(), "e/sub".into(), Kind::Dir),
+                    ("d/sub/f".into(), "e/sub/f".into(), Kind::File),
+                ]
+            );
+            assert!(p.exists("d/sub/f"));
+            assert!(p.exists("e"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_followed_folder_link_that_cannot_be_renamed_stays_where_it_is() {
         let p = MemoryProvider::default();
         p.add_file("d/f", b"data", 1);
         p.fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
-        let e = env(&p, &p, true, OperationKind::Move);
-        let out = run_item(&e, &job(item("d", "e", Kind::Dir, 0))).await;
-        assert_eq!(out.unwrap_err().kind, ErrorKind::CrossesDevice);
+        let mut it = item("d", "e", Kind::Dir, 0);
+        it.link_target = Some(b"/elsewhere".to_vec());
+        let out = run_item(&at_home(&p), &job(it)).await;
+        assert_eq!(out.unwrap_err().kind, ErrorKind::Unsupported);
         assert!(p.exists("d/f"));
         assert!(!p.exists("e"));
     }
@@ -1856,31 +1958,33 @@ mod tests {
                 p.add_file(f, b"data", 1);
             }
             p.fail_next("rename", "d", Error::kind(ErrorKind::CrossesDevice));
-            let e = env(&p, &p, true, OperationKind::Move);
             let j = ItemJob {
                 children_planned,
                 ..job(item("d", "e", Kind::Dir, 0))
             };
-            assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);
+            assert_eq!(run_item(&at_home(&p), &j).await.unwrap(), Outcome::Done);
             assert!(p.exists("e"));
         }
     }
 
     #[tokio::test]
-    async fn merging_a_folder_moved_within_one_place_needs_its_children_planned() {
-        for (children_planned, merged) in [(false, false), (true, true)] {
+    async fn merging_a_folder_moved_within_one_place_hands_back_contents_nobody_planned() {
+        for children_planned in [false, true] {
             let p = MemoryProvider::default();
             p.add_file("d/f", b"data", 1);
             p.add_dir("e");
-            let e = env(&p, &p, true, OperationKind::Move);
             let mut it = item("d", "e", Kind::Dir, 0);
             it.resolution = Some(ConflictChoice::Merge);
             let j = ItemJob {
                 children_planned,
                 ..job(it)
             };
-            let out = run_item(&e, &j).await;
-            assert_eq!(out.is_ok(), merged, "{out:?}");
+            let out = run_item(&at_home(&p), &j).await;
+            if children_planned {
+                assert_eq!(out.unwrap(), Outcome::Done);
+            } else {
+                assert_eq!(unpacked(out), [("d/f".into(), "e/f".into(), Kind::File)]);
+            }
             assert!(p.exists("d/f"));
         }
     }

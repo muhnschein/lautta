@@ -490,7 +490,7 @@ async fn same_location_folder_move_is_a_single_rename() {
 }
 
 #[tokio::test]
-async fn a_folder_move_whose_rename_crosses_devices_moves_its_planned_children_or_fails() {
+async fn a_folder_move_whose_rename_crosses_devices_moves_its_children_planned_or_not() {
     for planned in [true, false] {
         let r = rig();
         r.local.add_file("d/f1", b"11111", 1);
@@ -503,19 +503,73 @@ async fn a_folder_move_whose_rename_crosses_devices_moves_its_planned_children_o
         }
         let id = begin(&r, plan(OperationKind::Move, LOCAL, items)).await;
         let s = settled(&r.engine, id).await;
-        if planned {
-            assert_eq!(s.state, TransferState::Completed);
-            assert_eq!(r.local.read_file("target/d/f1").unwrap(), b"11111");
-            assert!(!r.local.exists("d"));
-        } else {
-            assert_eq!(
-                s.state,
-                TransferState::Failed,
-                "nothing moved, so the move is not done"
-            );
-            assert_eq!(r.local.read_file("d/f1").unwrap(), b"11111");
-        }
+        assert_eq!((s.state, s.items_done), (TransferState::Completed, 2));
+        assert_eq!(r.local.read_file("target/d/f1").unwrap(), b"11111");
+        assert!(!r.local.exists("d"));
     }
+}
+
+fn two_folders_for_another_disk(server: &MemoryProvider) -> Plan {
+    server.add_file("films/a.mkv", b"aaaa", 1);
+    server.add_file("films/old/b.mkv", b"bb", 1);
+    server.add_file("songs/c.mp3", b"c", 1);
+    server.add_dir("video");
+    for refused in ["films", "films/a.mkv", "films/old", "films/old/b.mkv", "songs"] {
+        server.fail_next("rename", refused, Error::kind(ErrorKind::ProtocolError));
+    }
+    let folders = ["films", "songs"].map(|n| item(REMOTE, n, REMOTE, &format!("video/{n}"), Kind::Dir, 0));
+    plan(OperationKind::Move, REMOTE, folders.to_vec())
+}
+
+#[tokio::test]
+async fn folders_go_to_another_disk_of_the_same_server() {
+    let r = rig();
+    let id = begin(&r, two_folders_for_another_disk(&r.remote)).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r.engine.items(id));
+    assert_eq!((s.items_total, s.items_done, s.bytes_done), (6, 6, 7));
+    assert_eq!(r.remote.read_file("video/films/a.mkv").unwrap(), b"aaaa");
+    assert_eq!(r.remote.read_file("video/films/old/b.mkv").unwrap(), b"bb");
+    assert_eq!(r.remote.read_file("video/songs/c.mp3").unwrap(), b"c");
+    assert!(!r.remote.exists("films") && !r.remote.exists("songs"));
+    let changed = r.engine.items_since(id, 1).unwrap().items;
+    assert_eq!(changed.len(), 6, "every row is news to an open page");
+}
+
+#[tokio::test]
+async fn a_folder_on_its_way_to_another_disk_goes_on_after_the_app_was_closed() {
+    let db = Db::open_in_memory().unwrap();
+    let r = rig_on(db.clone(), MemoryProvider::default(), MemoryProvider::default());
+    let copying = r.remote.hold_next("server_copy", "films/a.mkv");
+    let id = begin(&r, two_folders_for_another_disk(&r.remote)).await;
+    reached(copying.reached).await;
+    r.engine.halt();
+    r.engine.flush().await;
+    let r = rig_on(db, r.local, r.remote);
+    r.engine.load(true).await.unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!(s.state, TransferState::Completed, "{:?}", r.engine.items(id));
+    assert_eq!((s.items_total, s.items_done), (6, 6));
+    assert_eq!(r.remote.read_file("video/films/a.mkv").unwrap(), b"aaaa");
+    assert!(!r.remote.exists("films") && !r.remote.exists("songs"));
+}
+
+#[tokio::test]
+async fn a_file_that_stays_behind_on_the_other_disk_can_be_tried_again() {
+    let r = rig();
+    r.remote.fail_next(
+        "server_copy",
+        "films/a.mkv",
+        Error::kind(ErrorKind::PermissionDenied),
+    );
+    let id = begin(&r, two_folders_for_another_disk(&r.remote)).await;
+    let s = settled(&r.engine, id).await;
+    assert_eq!((s.state, s.items_failed), (TransferState::Failed, 1));
+    assert!(r.remote.exists("films/a.mkv"));
+    r.engine.retry_failed(id).unwrap();
+    let s = settled(&r.engine, id).await;
+    assert_eq!((s.state, s.items_done), (TransferState::Completed, 6));
+    assert_eq!(r.remote.read_file("video/films/a.mkv").unwrap(), b"aaaa");
 }
 
 #[tokio::test(start_paused = true)]

@@ -340,6 +340,41 @@ async fn plan_transfer(
     Ok(scan.items)
 }
 
+pub(crate) async fn plan_contents(
+    kind: OperationKind,
+    folder: &PlanItem,
+    resolver: &dyn ProviderResolver,
+) -> Result<Vec<PlanItem>> {
+    let dst = resolver.provider(&folder.dst.location)?;
+    let dst_caps = dst.known_capabilities().await;
+    let cannot_be_named = || Error::new(ErrorKind::InvalidArgument, "destination has no parent");
+    let parent = folder.dst.parent().ok_or_else(cannot_be_named)?;
+    let name = folder.dst.name().ok_or_else(cannot_be_named)?;
+    let mut scan = Scan {
+        resolver,
+        opts: &PlanOptions::default(),
+        cancel: &AtomicBool::new(false),
+        progress: &|_| {},
+        kind,
+        dst,
+        rules: NameRules::from_capabilities(&dst_caps),
+        dst_caps,
+        as_links: false,
+        rename_move: false,
+        items: Vec::new(),
+        planned: HashMap::new(),
+        linked: 0,
+        root: VPath::root(),
+        hidden_links: false,
+        above: Vec::new(),
+    };
+    scan.start_at(&folder.src, &parent).await?;
+    let entry = Entry::new(name, Kind::Dir);
+    scan.add_node(Node::at(&folder.src, entry), parent, Frame::TOP)
+        .await?;
+    Ok(scan.items.split_off(1))
+}
+
 struct Node {
     src: Uri,
     real: VPath,
@@ -360,6 +395,27 @@ struct Frame {
     link_depth: usize,
     through_link: bool,
     keep_source: bool,
+}
+
+impl Node {
+    fn at(src: &Uri, entry: Entry) -> Node {
+        Node {
+            src: src.clone(),
+            real: src.path.clone(),
+            entry,
+            seen: Seen::Path(src.path.clone()),
+            link: None,
+        }
+    }
+}
+
+impl Frame {
+    const TOP: Frame = Frame {
+        check_dst: true,
+        link_depth: 0,
+        through_link: false,
+        keep_source: false,
+    };
 }
 
 struct Added {
@@ -431,24 +487,18 @@ impl Scan<'_> {
             && !self
                 .crosses_device(&*provider, &src.path, &destination.path)
                 .await;
+        self.start_at(src, destination).await?;
+        let node = Node::at(src, Entry { name, ..entry });
+        self.add_node(node, destination.clone(), Frame::TOP).await
+    }
+
+    async fn start_at(&mut self, src: &Uri, destination: &Uri) -> Result<()> {
+        let provider = self.resolver.provider(&src.location)?;
         self.as_links = self.links_as_links(src, destination);
         self.root = src.path.clone();
         self.hidden_links = hides_links(&*provider).await;
         self.above = prints_above(&*provider, &src.path, self.hidden_links).await;
-        let node = Node {
-            src: src.clone(),
-            real: src.path.clone(),
-            entry: Entry { name, ..entry },
-            seen: Seen::Path(src.path.clone()),
-            link: None,
-        };
-        let frame = Frame {
-            check_dst: true,
-            link_depth: 0,
-            through_link: false,
-            keep_source: false,
-        };
-        self.add_node(node, destination.clone(), frame).await
+        Ok(())
     }
 
     async fn crosses_device(&self, provider: &dyn Provider, src: &VPath, destination: &VPath) -> bool {

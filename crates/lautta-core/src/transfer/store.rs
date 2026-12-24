@@ -125,6 +125,12 @@ impl Store {
             match w {
                 Write::Summary(s) => write_summary(&tx, s)?,
                 Write::Item(id, item) => write_item(&tx, *id, item)?,
+                Write::Unpacked(id, folder, contents) => {
+                    write_item(&tx, *id, folder)?;
+                    for item in contents {
+                        insert_item(&tx, *id, item)?;
+                    }
+                }
                 Write::Delete(id) => {
                     tx.execute("DELETE FROM transfers WHERE id=?", [id])?;
                 }
@@ -193,6 +199,7 @@ impl Store {
 pub enum Write {
     Summary(TransferSummary),
     Item(TransferId, Box<TransferItem>),
+    Unpacked(TransferId, Box<TransferItem>, Vec<TransferItem>),
     Delete(TransferId),
 }
 
