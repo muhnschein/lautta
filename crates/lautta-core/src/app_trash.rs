@@ -54,7 +54,7 @@ impl TrashWatch<'_> {
     }
 
     async fn claim(&self, space: Space, size: u64) -> Result<Arc<Claim>> {
-        if let Some(claim) = space.try_claim(size).await? {
+        if let Ok(Some(claim)) = space.try_claim(size).await {
             return Ok(claim);
         }
         (self.waiting)(true);
@@ -725,6 +725,17 @@ mod tests {
         copy_now(trash, path, doc(), claim(trash).await, &mut out).await;
         assert_eq!(out.left, [doc()]);
         assert_eq!(out.error.map(|e| e.kind), Some(ErrorKind::Locked));
+    }
+
+    #[tokio::test]
+    async fn an_item_that_is_gone_before_it_is_planned_counts_as_vanished() {
+        let home = tempfile::tempdir().unwrap();
+        let core = core_in(home.path()).await;
+        let mut out = Outcome::default();
+        let plan = core.trash_plan(&[doc()], &HashMap::new(), &mut out).await;
+        assert!(plan.unwrap().is_none());
+        assert_eq!(out.vanished.map(|e| e.kind), Some(ErrorKind::NotFound));
+        assert!(out.error.is_none() && out.left.is_empty());
     }
 
     #[tokio::test]

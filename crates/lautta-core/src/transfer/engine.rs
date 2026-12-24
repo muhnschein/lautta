@@ -13,8 +13,9 @@ use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
+use crate::provider::archive::is_archive_location;
 use crate::provider::{ProgressSink, ProviderResolver};
-use crate::room::Room;
+use crate::room::{Room, Share};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -302,6 +303,30 @@ fn not_copied(t: &Transfer) -> Vec<&Uri> {
         left.extend(&t.options.archives);
     }
     left
+}
+
+fn is_on_the_phone(uri: &Uri) -> bool {
+    !is_bridge_location(&uri.location)
+}
+
+fn runs_in(room: &Room, t: &Transfer, plan: &PlanItem) -> Option<Share> {
+    let to_the_trash = t.kind == OperationKind::Delete && t.options.trash;
+    if to_the_trash || t.options.restore.is_some() {
+        return None;
+    }
+    let packs = t.kind == OperationKind::Compress;
+    let leaves = matches!(t.kind, OperationKind::Move | OperationKind::Delete) && is_on_the_phone(&plan.src);
+    let careful = packs || is_archive_location(&plan.src.location);
+    let may_return = if packs || leaves {
+        plan.size.unwrap_or(0)
+    } else {
+        0
+    };
+    (careful || leaves || is_on_the_phone(&plan.dst)).then(|| room.running(may_return, careful))
+}
+
+fn cleared_from(room: &Room, dst: &Uri, bytes: u64) -> Option<Share> {
+    is_on_the_phone(dst).then(|| room.clearing(bytes))
 }
 
 fn deletes_for_good(t: &Transfer) -> bool {
@@ -1247,8 +1272,9 @@ impl Inner {
         if let Some(h) = live.finalizer.take() {
             h.abort();
         }
-        let on_the_phone = !is_bridge_location(&live.t.dest.location);
-        let clearing = on_the_phone.then(|| self.cfg.room.clearing());
+        let left_over = |i: &&TransferItem| i.temp_name.is_some() && i.state != ItemState::Done;
+        let sizes = live.t.items.iter().filter(left_over).filter_map(|i| i.plan.size);
+        let clearing = cleared_from(&self.cfg.room, &live.t.dest, sizes.sum());
         let running: Vec<(u32, Running)> = live.running.drain().collect();
         let mut stopped = Vec::with_capacity(running.len());
         for (seq, r) in running {
@@ -1259,13 +1285,7 @@ impl Inner {
             self.write_item(live, seq);
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
-        let leftovers: Vec<TransferItem> = live
-            .t
-            .items
-            .iter()
-            .filter(|i| i.temp_name.is_some() && i.state != ItemState::Done)
-            .cloned()
-            .collect();
+        let leftovers: Vec<TransferItem> = live.t.items.iter().filter(left_over).cloned().collect();
         let op = live.t.kind;
         self.set_state(st, id, TransferState::Canceled)?;
         self.emit(TransferEvent::Finished(id));
@@ -1458,7 +1478,12 @@ impl Inner {
             };
             live.t.set_item_state(pick.seq, ItemState::Running);
             self.write_item(live, pick.seq);
-            let handle = self.rt.spawn(run_item_task(self.clone(), pick));
+            let running = runs_in(&self.cfg.room, &live.t, &live.t.items[pick.seq as usize].plan);
+            let inner = self.clone();
+            let handle = self.rt.spawn(async move {
+                run_item_task(inner, pick).await;
+                drop(running);
+            });
             live.running.insert(
                 pick.seq,
                 Running {
@@ -2130,6 +2155,8 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
                 attempt += 1;
             }
             Next::Fail(e) => {
+                let size = job.plan.size.unwrap_or(0);
+                let _clearing = cleared_from(&inner.cfg.room, &job.plan.dst, size);
                 if e.kind != ErrorKind::AlreadyExists && env.op != OperationKind::Delete {
                     if let Some(part) = exec::part_of(&job.plan.dst, &job.temp_name) {
                         inner.clean_up(part).await;
@@ -2177,6 +2204,39 @@ mod tests {
             keep_source: false,
             failure: None,
         }
+    }
+
+    #[test]
+    fn what_changes_the_space_of_the_phone_counts_while_it_runs() {
+        use OperationKind::{Compress, Copy, Delete, Extract, Move};
+        let room = Room::default();
+        let counts = |kind, src: &str, dst: &str, trash| {
+            let mut item = file_item("f", "f");
+            (item.src.location, item.dst.location) = (src.into(), dst.into());
+            let plan = Plan {
+                kind,
+                destination: item.dst.clone(),
+                items: vec![item.clone()],
+                totals: PlanTotals::default(),
+                needs_summary: false,
+                hold: Default::default(),
+            };
+            let options = TransferOptions {
+                trash,
+                ..TransferOptions::default()
+            };
+            let t = Transfer::from_plan(1, plan, "", options, 0);
+            runs_in(&room, &t, &item).is_some()
+        };
+        assert!(counts(Copy, "nv-a", "docs", true));
+        assert!(!counts(Copy, "docs", "nv-a", true));
+        assert!(counts(Move, "docs", "nv-a", true));
+        assert!(!counts(Move, "nv-a", "nv-b", true));
+        assert!(counts(Delete, "docs", "docs", false));
+        assert!(!counts(Delete, "docs", "docs", true));
+        assert!(!counts(Delete, "nv-a", "nv-a", false));
+        assert!(counts(Extract, "arc-1", "nv-a", true));
+        assert!(counts(Compress, "nv-a", "nv-a", true));
     }
 
     #[tokio::test]
