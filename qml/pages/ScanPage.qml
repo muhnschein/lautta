@@ -16,6 +16,7 @@ FullscreenContentPage {
     property int retakeIndex: -1
     property bool shown
     property bool adding
+    property bool saveFailed
     property bool flashOn
     property bool taking
     property bool cameraFailed
@@ -65,7 +66,9 @@ FullscreenContentPage {
 
     function finish() {
         adding = false
-        pageStack.push(Qt.resolvedUrl("../dialogs/ScanSaveDialog.qml"), { "parentUri": parentUri, "camera": page, "scan": scan, "name": name })
+        pageStack.push(Qt.resolvedUrl("../dialogs/ScanSaveDialog.qml"), {
+            "parentUri": parentUri, "camera": page, "scan": scan, "name": name, "saveFailed": saveFailed
+        })
     }
 
     function dismiss() {

@@ -386,6 +386,8 @@ ApplicationWindow {
                     break
                 if (win.dialog.parentUri !== win.folder)
                     return win.fail("back from the camera with the folder chosen: " + win.dialog.parentUri)
+                if (!named(win.dialog, "folderButton").visible || named(win.dialog, "folderButton").value !== App.nameOf(win.folder))
+                    return win.fail("the folder chosen is still shown")
                 if (!win.dialog.acceptDestinationInstance || !win.dialog.canAccept)
                     break
                 win.dialog.accept()

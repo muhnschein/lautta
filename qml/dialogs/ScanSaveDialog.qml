@@ -14,6 +14,7 @@ Dialog {
     property QtObject scan
     property string name
     property string failure
+    property bool saveFailed: failure.length > 0
     property bool shown
     readonly property int pages: scan ? scan.count : 0
     readonly property bool badName: Names.invalid(nameField.text)
@@ -49,6 +50,7 @@ Dialog {
     onRejected: {
         camera.name = nameField.text
         camera.parentUri = parentUri
+        camera.saveFailed = saveFailed
     }
     onAccepted: {
         var next = acceptDestinationInstance
@@ -93,7 +95,7 @@ Dialog {
 
             ValueButton {
                 objectName: "folderButton"
-                visible: dialog.failure.length > 0
+                visible: dialog.saveFailed
                 label: qsTrId("lautta-favourite-folder")
                 value: App.nameOf(dialog.parentUri)
                 onClicked: dialog.chooseFolder()
