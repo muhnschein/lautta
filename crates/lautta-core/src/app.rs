@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, RemoteLocation};
+use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, Network, RemoteLocation};
 use crate::db::Db;
 use crate::dircache::DirCache;
 use crate::entry::{Entry, Kind};
@@ -243,6 +243,12 @@ impl Core {
 
     pub fn power_save(&self) -> bool {
         self.power_save.load(Ordering::Relaxed)
+    }
+
+    pub fn on_mobile_data(&self) -> bool {
+        self.bridge
+            .as_ref()
+            .is_some_and(|b| b.network() == Network::Mobile)
     }
 
     pub fn set_app_active(self: &Arc<Self>, active: bool) {

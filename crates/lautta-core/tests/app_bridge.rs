@@ -2,10 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod bridge_support;
+#[path = "fixtures/photos.rs"]
+mod photos;
 
 use bridge_support::{config, eventually};
 use lautta_core::app::{Core, Started};
-use lautta_core::bridge::Level;
+use lautta_core::bridge::{Level, Network};
 use lautta_core::compress::ArchiveKind;
 use lautta_core::error::ErrorKind;
 use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, PathToCopy};
@@ -15,6 +17,7 @@ use lautta_core::paths::AppPaths;
 use lautta_core::transfer::{TransferState, WaitReason};
 use lautta_core::Uri;
 use netvfs_bridge_proto::fake::{FakeBridge, InfoValue};
+use photos::{jpeg, photo_with_preview, width_of};
 use std::sync::Arc;
 
 const SERVER: &str = "nv-account:1";
@@ -619,4 +622,38 @@ async fn a_scan_is_saved_at_every_level_that_allows_adding() {
             assert_eq!(written.as_deref(), Some(&b"new"[..]), "{level:?} {name}");
         }
     }
+}
+
+async fn on_network(fake: &FakeBridge, core: &Core, kind: &str, network: Network) {
+    fake.set_network(kind).await;
+    eventually(kind, || core.bridge.as_ref().unwrap().network() == network).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_mobile_data_a_photo_tile_is_its_small_preview_and_gets_sharp_on_wifi() {
+    let fake = FakeBridge::new();
+    fake.add_account(1, "sftp", "NAS", "nas.home").await;
+    let photo = photo_with_preview(1000, 750, &jpeg(160, 120));
+    fake.put_file("account:1", b"camera.jpg", &photo);
+    fake.put_file("account:1", b"plain.jpg", &jpeg(1000, 750));
+    let (_home, core, _l) = core_with(&fake, true).await;
+    eventually("server location", || core.location(SERVER).is_some()).await;
+    let previews = core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let tile = |name: &str| {
+        let uri = Uri::parse(&format!("lautta://nv-account:1/{name}")).unwrap();
+        let asked = previews.request(core.clone(), uri, 512);
+        async move { asked.rx.await.unwrap().map(|bytes| width_of(&bytes)) }
+    };
+    on_network(&fake, &core, "mobile", Network::Mobile).await;
+    assert_eq!(tile("camera.jpg").await.unwrap(), 160);
+    assert_eq!(
+        tile("plain.jpg").await.unwrap_err().kind,
+        ErrorKind::Unsupported,
+        "no preview in the photo: icon, as with battery saving"
+    );
+    on_network(&fake, &core, "wifi", Network::Wifi).await;
+    assert_eq!(tile("camera.jpg").await.unwrap(), 512);
+    assert_eq!(tile("plain.jpg").await.unwrap(), 512);
+    on_network(&fake, &core, "mobile", Network::Mobile).await;
+    assert_eq!(tile("camera.jpg").await.unwrap(), 512, "a sharp one stays sharp");
 }

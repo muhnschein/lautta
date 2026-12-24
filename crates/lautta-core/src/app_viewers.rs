@@ -803,7 +803,7 @@ impl Previews {
                 stand_in: false,
             });
         }
-        let max = if core.power_save() {
+        let max = if core.power_save() || core.on_mobile_data() {
             0
         } else {
             MAX_REMOTE_THUMB_BYTES
