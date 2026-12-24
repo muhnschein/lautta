@@ -426,6 +426,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_next_file_alone_is_announced_again() {
+        let server = noted(80);
+        let size = server.data.len() as u64;
+        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), size, None);
+        tokio::task::spawn_blocking(move || {
+            for start in [0, 40 * BLOCK] {
+                let mut r = src.reader();
+                r.seek(SeekFrom::Start(start)).unwrap();
+                r.take_out(40 * BLOCK);
+                r.take(40 * BLOCK).read_to_end(&mut Vec::new()).unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        let calls = server.calls.lock().unwrap().clone();
+        let announced = calls.iter().filter(|(what, ..)| *what == "ahead");
+        assert_eq!(
+            announced.map(|(_, at, _)| *at).collect::<Vec<_>>(),
+            [0, 16, 40, 56]
+        );
+    }
+
+    #[tokio::test]
     async fn the_block_that_came_with_the_header_is_not_read_again() {
         let server = noted(4);
         let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), 4 * BLOCK, None);
