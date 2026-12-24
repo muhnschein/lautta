@@ -249,11 +249,18 @@ impl Index {
             skipped_names: Vec::new(),
             implicit_left: IMPLICIT_DIR_BYTES,
         };
-        for raw in entries {
+        let mut first = HashMap::new();
+        for (at, raw) in entries.into_iter().enumerate() {
+            if raw.kind != Kind::Dir {
+                note_first(&mut first, &raw.name, at);
+            }
             index.add_raw(raw);
         }
-        for names in index.children.values_mut() {
-            names.sort();
+        for (dir, names) in &mut index.children {
+            names.sort_by_cached_key(|name| {
+                let at = dir.join(name).ok().and_then(|path| first.get(&path).copied());
+                (at.unwrap_or(usize::MAX), name.clone())
+            });
         }
         index
     }
@@ -340,6 +347,14 @@ impl Index {
         let name = path.name().unwrap_or_default().to_vec();
         self.children.entry(parent).or_default().push(name);
         self.nodes.insert(path.clone(), node);
+    }
+}
+
+fn note_first(first: &mut HashMap<VPath, usize>, name: &[u8], at: usize) {
+    let mut up = sanitize(name);
+    while let Some(path) = up.filter(|p| !p.is_root() && !first.contains_key(p)) {
+        up = path.parent();
+        first.insert(path, at);
     }
 }
 
@@ -473,30 +488,7 @@ impl Inner {
                 }
             }
             Loc::TarStream(offset) => {
-                let (file, at) = {
-                    let mut spill = self
-                        .spill
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let spill = match spill.as_mut() {
-                        Some(open) => open,
-                        None => {
-                            let comp = match self.format {
-                                ArchiveFormat::Tar(c) | ArchiveFormat::Single(c) => c,
-                                _ => Compression::None,
-                            };
-                            spill.insert(tarfmt::Spill::new(
-                                self.cache_file()?,
-                                comp,
-                                &self.cache_dir,
-                                &self.room,
-                            )?)
-                        }
-                    };
-                    spill.fetch(*offset, node.size, || self.cache_file(), stop)?
-                };
-                let copied = io::copy(&mut FileRange::new(file, at, node.size), out).map_err(from_io)?;
-                if copied == node.size {
+                if self.copy_streamed(*offset, node.size, out, stop)? == node.size {
                     Ok(())
                 } else {
                     Err(Error::new(ErrorKind::ProtocolError, "tar entry is truncated"))
@@ -520,6 +512,36 @@ impl Inner {
                 solid.copy(name, out, || self.cache_file(), &how)
             }
         }
+    }
+
+    fn copy_streamed(&self, offset: u64, size: u64, out: &mut dyn Write, stop: &AtomicBool) -> Result<u64> {
+        let open = || -> Result<Box<dyn Read + Send>> {
+            let comp = match self.format {
+                ArchiveFormat::Tar(c) | ArchiveFormat::Single(c) => c,
+                _ => Compression::None,
+            };
+            tarfmt::decoder(comp, io::BufReader::new(self.cache_file()?)).map_err(from_io)
+        };
+        let (file, at) = {
+            let mut spill = self
+                .spill
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let spill = match spill.as_mut() {
+                Some(open) => open,
+                None => spill.insert(tarfmt::Spill::new(
+                    open()?,
+                    &self.cache_dir,
+                    &self.room,
+                    tarfmt::SPILL_CAP,
+                )?),
+            };
+            if size > spill.cap() {
+                return spill.copy(offset, size, out, open, stop);
+            }
+            spill.fetch(offset, size, open, stop)?
+        };
+        io::copy(&mut FileRange::new(file, at, size), out).map_err(from_io)
     }
 
     fn node(&self, path: &VPath) -> Result<&Node> {
@@ -1057,6 +1079,10 @@ impl Provider for ArchiveProvider {
 
     fn left_out(&self) -> Vec<Vec<u8>> {
         self.skipped_names().to_vec()
+    }
+
+    fn lists_in_reading_order(&self) -> bool {
+        true
     }
 
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {

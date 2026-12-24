@@ -214,6 +214,10 @@ pub trait Provider: Send + Sync {
         Vec::new()
     }
 
+    fn lists_in_reading_order(&self) -> bool {
+        false
+    }
+
     async fn file_id(&self, _path: &VPath) -> Option<FileId> {
         None
     }

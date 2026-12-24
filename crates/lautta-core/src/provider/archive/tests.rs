@@ -1182,6 +1182,38 @@ async fn reading_every_entry_of_a_packed_tar_unpacks_it_about_once() {
 }
 
 #[tokio::test]
+async fn folders_list_in_the_order_the_archive_stores_their_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = compressed(
+        Compression::Gzip,
+        &tar_bytes(&[
+            ("a/", b""),
+            ("empty/", b""),
+            ("z.txt", b"1"),
+            ("b/late.txt", b"2"),
+            ("a/y.txt", b"3"),
+            ("a/x.txt", b"4"),
+            ("c.txt", b"5"),
+            ("b/early.txt", b"6"),
+        ]),
+    );
+    let p = open_named("order.tar.gz", &data, tmp.path()).await.unwrap();
+    let names = |dir: &'static str| {
+        let p = &p;
+        async move {
+            let found = crate::ops::plan::children(p, &vp(dir)).await.unwrap();
+            let names = found
+                .iter()
+                .map(|e| String::from_utf8_lossy(&e.name).into_owned());
+            names.collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(names("").await, ["z.txt", "b", "a", "c.txt", "empty"]);
+    assert_eq!(names("a").await, ["y.txt", "x.txt"]);
+    assert_eq!(names("b").await, ["late.txt", "early.txt"]);
+}
+
+#[tokio::test]
 async fn a_damaged_solid_7z_still_reads_the_entries_before_the_damage() {
     let tmp = tempfile::tempdir().unwrap();
     let blobs: Vec<Vec<u8>> = (0..20).map(|i| noise(20_000, 50 + i)).collect();
