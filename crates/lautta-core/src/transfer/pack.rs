@@ -50,6 +50,7 @@ pub(super) async fn run(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
 }
 
 async fn write(env: &ItemEnv, packing: &Packing, job: &ItemJob, part: &VPath) -> Result<()> {
+    env.room.undisturbed().await;
     let opts = options(env, packing, job);
     let wire = WriteOptions {
         disposition: Disposition::Create,

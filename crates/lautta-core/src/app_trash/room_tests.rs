@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::*;
+use crate::compress::ArchiveKind;
 use crate::db::Db;
 use crate::locations::{Location, LocationKind};
 use crate::paths::AppPaths;
 use crate::provider::memory::MemoryProvider;
-use crate::provider::no_progress;
+use crate::provider::{no_progress, Provider};
 use crate::room::Room;
+use crate::transfer::exec::temp_name_for;
 use crate::transfer::TransferState;
+use crate::vpath::VPath;
 use crate::wait::{eventually, eventually_blocking};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -197,9 +200,11 @@ impl Running {
     }
 
     async fn copy(&self, from: &str, to: &str) -> TransferId {
-        let started = self
-            .core
-            .copy_or_move(OperationKind::Copy, vec![uri(from)], uri(to));
+        self.start(OperationKind::Copy, vec![uri(from)], to).await
+    }
+
+    async fn start(&self, kind: OperationKind, from: Vec<Uri>, to: &str) -> TransferId {
+        let started = self.core.copy_or_move(kind, from, uri(to));
         match started.await.unwrap() {
             crate::app::Started::Transfer(id) => id,
             _ => panic!("a small copy starts at once"),
@@ -207,11 +212,36 @@ impl Running {
     }
 
     async fn download(&self) -> (TransferId, tokio::sync::oneshot::Sender<()>) {
-        self.nas.add_file("b", &vec![7; FILM as usize], 1);
-        let held = self.nas.hold_next("download_into", "b");
-        let id = self.copy("lautta://nv-nas/b", "lautta://user-downloads/").await;
+        self.fetch(&self.nas, "lautta://nv-nas/b").await
+    }
+
+    async fn fetch(
+        &self,
+        place: &MemoryProvider,
+        from: &str,
+    ) -> (TransferId, tokio::sync::oneshot::Sender<()>) {
+        place.add_file("b", &vec![7; FILM as usize], 1);
+        let held = place.hold_next("download_into", "b");
+        let id = self.copy(from, "lautta://user-downloads/").await;
         held.reached.await.unwrap();
         (id, held.release)
+    }
+
+    fn half_done(&self) {
+        let downloads = std::fs::read_dir(self.phone.paths.home.join("Downloads")).unwrap();
+        let part = downloads.last().unwrap().unwrap().path();
+        std::fs::write(part, vec![7; FILM as usize]).unwrap();
+    }
+
+    fn asked(&self) -> u64 {
+        self.phone.disk.asked.load(Ordering::SeqCst)
+    }
+
+    async fn delete_looked_and_waits(&self, film: &Uri) -> TransferId {
+        let asked = self.asked();
+        let waiting = self.delete_waits(film).await;
+        eventually("the film to wait for space", || self.asked() == asked + 4).await;
+        waiting
     }
 
     async fn ended(&self, id: TransferId) -> TransferState {
@@ -268,9 +298,7 @@ async fn a_film_that_waits_for_a_download_holds_up_no_other_copy_and_can_be_canc
     assert_eq!(r.documents(), FILM);
 
     let waiting = r.delete_waits(&film).await;
-    let half_done = std::fs::read_dir(r.phone.paths.home.join("Downloads")).unwrap();
-    let part = half_done.last().unwrap().unwrap().path();
-    std::fs::write(part, vec![7; FILM as usize]).unwrap();
+    r.half_done();
     r.core.engine.cancel(download).unwrap();
     assert_eq!(r.ended(waiting).await, TransferState::Completed);
     assert_eq!(r.documents(), 0);
@@ -285,12 +313,7 @@ async fn a_film_that_waits_goes_on_once_the_user_makes_space() {
             assert_eq!(r.delete(&old).await.gone, std::slice::from_ref(&old));
         }
         let (_download, _release) = r.download().await;
-        let asked = r.phone.disk.asked.load(Ordering::SeqCst);
-        let waiting = r.delete_waits(&film).await;
-        eventually("the film to wait for space", || {
-            r.phone.disk.asked.load(Ordering::SeqCst) == asked + 4
-        })
-        .await;
+        let waiting = r.delete_looked_and_waits(&film).await;
         if from_the_trash {
             let id = r.core.trash.list().unwrap()[0].id;
             r.core.trash.delete(id).unwrap();
@@ -340,4 +363,77 @@ async fn a_restore_beside_a_download_waits_and_one_without_space_says_so() {
     let id = r.core.trash.list().unwrap()[0].id;
     std::fs::write(r.phone.paths.home.join("Downloads/c"), vec![7; FILM as usize]).unwrap();
     assert_eq!(r.core.restore(id).await.unwrap_err().kind, ErrorKind::NoSpace);
+}
+
+#[tokio::test]
+async fn a_film_goes_on_once_a_download_that_failed_is_cleared_away() {
+    let r = Running::with_free(650 * KIB).await;
+    let film = r.phone.film("a");
+    let (download, release) = r.download().await;
+    let waiting = r.delete_looked_and_waits(&film).await;
+    r.half_done();
+    r.nas.remove_file(&VPath::parse(b"b").unwrap()).await.unwrap();
+    release.send(()).unwrap();
+    assert_eq!(r.ended(download).await, TransferState::Failed);
+    assert_eq!(r.ended(waiting).await, TransferState::Completed);
+    assert_eq!(r.documents(), 0);
+}
+
+#[tokio::test]
+async fn a_film_that_needs_the_reserve_waits_until_unpacking_has_ended() {
+    let r = Running::with_free(800 * KIB).await;
+    let film = r.phone.film("a");
+    let archive = MemoryProvider::default();
+    let place = Location::remote("arc-1", LocationKind::Archive, "b.zip", None);
+    r.core.locations.register(place, Arc::new(archive.clone()));
+    let (unpacking, _release) = r.fetch(&archive, "lautta://arc-1/b").await;
+    let waiting = r.delete_looked_and_waits(&film).await;
+    assert_eq!(r.documents(), FILM);
+    r.core.engine.cancel(unpacking).unwrap();
+    assert_eq!(r.ended(waiting).await, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn films_that_leave_the_phone_one_by_one_make_space_for_one_that_waits() {
+    let r = Running::with_free(2 * FILM + 10 * KIB).await;
+    r.core.engine.set_limits(1, 1);
+    let films = vec![r.phone.film("a"), r.phone.film("b"), r.phone.film("c")];
+    let part = temp_name_for(b"a", 1, 0);
+    let held = r
+        .nas
+        .hold_next("upload_from", std::str::from_utf8(&part).unwrap());
+    let moving = r.start(OperationKind::Move, films, "lautta://nv-nas/").await;
+    held.reached.await.unwrap();
+    let space = r.core.trash.space().unwrap();
+    let asked = r.asked();
+    let waiting = tokio::spawn(async move { space.claim(FILM).await });
+    eventually("it to wait for space", || r.asked() == asked + 1).await;
+    held.release.send(()).unwrap();
+    waiting.await.unwrap().unwrap();
+    assert_eq!(r.ended(moving).await, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn packing_does_not_start_while_a_film_uses_the_reserve() {
+    let r = Running::with_free(800 * KIB).await;
+    let documents = uri("lautta://user-documents/");
+    let note = r.phone.documents.path().join("note");
+    std::fs::write(note, b"some words").unwrap();
+    let (_download, _release) = r.download().await;
+    let trashing = r.core.trash.space().unwrap().claim(FILM).await.unwrap();
+    let copied = r.phone.paths.home.join("Downloads/copied");
+    std::fs::write(&copied, vec![7; 1000 * KIB as usize]).unwrap();
+    let note = [uri("lautta://user-documents/note")];
+    let packing = r
+        .core
+        .compress(&note, &documents, "notes", ArchiveKind::Zip, None);
+    let packing = packing.await.unwrap();
+    tokio::time::pause();
+    let ended = r.core.engine.wait_for(packing, |s| s.state.is_finished());
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(1), ended).await;
+    assert!(ended.is_err(), "{ended:?}");
+    tokio::time::resume();
+    std::fs::remove_file(copied).unwrap();
+    drop(trashing);
+    assert_eq!(r.ended(packing).await, TransferState::Completed);
 }

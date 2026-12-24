@@ -25,7 +25,8 @@ use lautta_core::transfer::{
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -2222,7 +2223,7 @@ async fn a_copy_started_while_a_delete_runs_gets_the_files_that_are_left() {
 }
 
 #[tokio::test]
-async fn space_on_the_phone_may_still_come_back_until_a_cancelled_copy_is_cleared_away() {
+async fn space_on_the_phone_may_still_come_back_until_a_copy_that_ended_early_is_cleared_away() {
     let full = VfsInfo {
         free: 0,
         total: 0,
@@ -2233,7 +2234,7 @@ async fn space_on_the_phone_may_still_come_back_until_a_cancelled_copy_is_cleare
     let room = Room::new(0, Arc::new(move |_| Ok(full)));
     let folder = tempfile::tempfile().unwrap();
     let may_fit = || room.may_fit(PHONE, folder.as_fd(), Need::lasting(1)).unwrap();
-    for (to, comes_back) in [(LOCAL, true), (REMOTE, false)] {
+    for (to, cancelled) in [(LOCAL, true), (LOCAL, false), (REMOTE, true), (REMOTE, false)] {
         let mut cfg = config();
         cfg.room = room.clone();
         let r = rig_cfg(cfg);
@@ -2246,12 +2247,115 @@ async fn space_on_the_phone_may_still_come_back_until_a_cancelled_copy_is_cleare
         let dst = if to == LOCAL { &r.local } else { &r.remote };
         dst.add_file(&part, b"half", 1);
         let clearing = dst.hold_next("remove_file", &part);
-        r.engine.cancel(copy).unwrap();
+        if cancelled {
+            r.engine.cancel(copy).unwrap();
+        } else {
+            r.remote.remove_file(&vp("a")).await.unwrap();
+            copying.release.send(()).unwrap();
+        }
         reached(clearing.reached).await;
-        assert_eq!(may_fit(), comes_back, "{to}");
+        assert_eq!(may_fit(), to == LOCAL, "{to} {cancelled}");
         clearing.release.send(()).unwrap();
         wait::eventually("the leftover to be cleared away", || !may_fit()).await;
     }
+}
+
+#[tokio::test]
+async fn a_file_on_its_way_between_servers_counts_until_its_copy_on_the_phone_is_gone() {
+    let info = VfsInfo {
+        free: 5,
+        total: 0,
+        used: 0,
+        read_only: false,
+        name_max: 255,
+    };
+    let room = Room::new(0, Arc::new(move |_| Ok(info)));
+    let (from, to) = (MemoryProvider::default(), MemoryProvider::default());
+    from.add_file("a", b"12345", 1);
+    let part = String::from_utf8(temp_name_for(b"a", 1, 0)).unwrap();
+    let upload = to.hold_next("upload_from", &part);
+    let resolver = StaticResolver::default()
+        .with(REMOTE, Arc::new(from))
+        .with("nv-other", Arc::new(to));
+    let mut cfg = config();
+    cfg.room = room.clone();
+    let deps = EngineDeps::new(Db::open_in_memory().unwrap(), Arc::new(resolver));
+    let engine = Engine::new(deps, cfg);
+    let item = item(REMOTE, "a", "nv-other", "a", Kind::File, 5);
+    let copy = plan(OperationKind::Copy, "nv-other", vec![item]);
+    let id = engine.add(copy, "", TransferOptions::default()).await.unwrap();
+    reached(upload.reached).await;
+    let folder = tempfile::tempfile().unwrap();
+    let need = Need::until_the_original_goes(10);
+    let may_fit = || room.may_fit(PHONE, folder.as_fd(), need).unwrap();
+    assert!(may_fit());
+    upload.release.send(()).unwrap();
+    assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+    assert!(!may_fit());
+}
+
+#[tokio::test]
+async fn what_waits_for_space_waits_until_the_writer_of_a_cancelled_copy_has_closed_its_file() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("big"), vec![7u8; 9 << 20]).unwrap();
+    std::fs::create_dir(d.path().join("out")).unwrap();
+    let (reached_tx, parked) = tokio::sync::oneshot::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let (removed_tx, mut removed) = tokio::sync::mpsc::unbounded_channel();
+    let folder = Parking {
+        inner: LocalProvider::new(d.path().to_path_buf()).with_capability(cap::TRASH),
+        park: Mutex::new(Some((reached_tx, release_rx))),
+        removed: removed_tx,
+    };
+    let out = std::fs::canonicalize(d.path()).unwrap().join("out");
+    let looks = Arc::new(AtomicUsize::new(0));
+    let looked = looks.clone();
+    let being_written = move || {
+        let open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+        open.filter_map(|fd| std::fs::read_link(fd.path()).ok())
+            .any(|file| file.starts_with(&out))
+    };
+    let written = being_written.clone();
+    let probe = move |_: BorrowedFd<'_>| {
+        looked.fetch_add(1, Ordering::SeqCst);
+        Ok(VfsInfo {
+            free: if written() { 0 } else { 64 << 20 },
+            total: 0,
+            used: 0,
+            read_only: false,
+            name_max: 255,
+        })
+    };
+    let room = Room::new(0, Arc::new(probe));
+    let resolver = StaticResolver::default().with(LOCAL, Arc::new(folder));
+    let mut cfg = config();
+    cfg.room = room.clone();
+    let engine = Engine::new(
+        EngineDeps::new(Db::open_in_memory().unwrap(), Arc::new(resolver)),
+        cfg,
+    );
+    let big = item(LOCAL, "big", LOCAL, "out/big", Kind::File, 9 << 20);
+    let copy = plan(OperationKind::Copy, LOCAL, vec![big]);
+    let id = engine.add(copy, "", TransferOptions::default()).await.unwrap();
+    reached(parked).await;
+    assert!(being_written());
+    let disk = std::fs::File::open(d.path()).unwrap();
+    let waiting = tokio::spawn(async move {
+        let need = Need::until_the_original_goes(1);
+        let space = || async { room.space(disk.as_fd()) };
+        room.claim(PHONE, need, space).await.map(|_| ())
+    });
+    let looks = || looks.load(Ordering::SeqCst);
+    wait::eventually("it to wait", || looks() > 0).await;
+    let before = looks();
+    engine.cancel(id).unwrap();
+    let temp = vp("out").join(&temp_name_for(b"big", id, 0)).unwrap();
+    while removed.recv().await.unwrap() != temp {}
+    wait::eventually("it to look again", || looks() > before).await;
+    assert!(being_written() && !d.path().join("out/big").exists());
+    release.send(()).unwrap();
+    let waited = tokio::time::timeout(Duration::from_secs(10), waiting).await;
+    waited.unwrap().unwrap().unwrap();
 }
 
 #[tokio::test]
