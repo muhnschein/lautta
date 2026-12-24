@@ -141,6 +141,7 @@ pub struct SearchModel {
     recentChanged: qt_signal!(),
 
     start: qt_method!(fn(&mut self) -> bool),
+    forgetFailed: qt_method!(fn(&mut self)),
     cancel: qt_method!(fn(&mut self)),
     clear: qt_method!(fn(&mut self)),
     refreshRecent: qt_method!(fn(&mut self)),
@@ -499,6 +500,10 @@ impl SearchModel {
                 .retain(|(_, _, hit)| !departed(&hit.uri.to_string()));
         }
         self.remove_matching(|_, uri| departed(uri));
+    }
+
+    fn forgetFailed(&mut self) {
+        self.finished = self.finished.take().filter(|f| !f.has_failures());
     }
 
     fn start(&mut self) -> bool {
@@ -989,6 +994,10 @@ fn merged(old: Vec<Row>, new: Vec<Row>) -> Vec<Row> {
 }
 
 impl Finished {
+    fn has_failures(&self) -> bool {
+        self.states.iter().any(|g| g.state == "failed" || g.errors > 0)
+    }
+
     fn narrowed_by(&self, scope: &SearchScope, root: Option<&Uri>, request: &SearchRequest) -> bool {
         self.scope == *scope
             && self.root.as_ref() == root
@@ -1626,6 +1635,25 @@ mod tests {
         prior.states = vec![group("failed", "permission_denied")];
         model.show_narrowed(&core, &prior, &request);
         assert_eq!(model.errorKind.to_string(), "permission_denied");
+    }
+
+    #[test]
+    fn asking_again_drops_only_a_result_with_failures() {
+        own_process!();
+        let mut model = SearchModel::default();
+        let mut some_folders = finished(false);
+        some_folders.states[0].errors = 1;
+        let mut whole_place = finished(false);
+        whole_place.states.push(group("failed", "disconnected"));
+        for (result, kept) in [
+            (finished(false), true),
+            (some_folders, false),
+            (whole_place, false),
+        ] {
+            model.finished = Some(result);
+            model.forgetFailed();
+            assert_eq!(model.finished.is_some(), kept);
+        }
     }
 
     #[test]

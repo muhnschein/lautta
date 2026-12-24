@@ -101,6 +101,7 @@ Page {
 
     function submit() {
         typing.stop()
+        searchModel.forgetFailed()
         page.start()
         page.remember()
         searchField.focus = false
