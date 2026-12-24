@@ -327,6 +327,23 @@ async fn an_album_folder_offers_to_answer_for_what_is_inside_it() {
 }
 
 #[tokio::test]
+async fn moving_something_to_where_it_is_starts_nothing() {
+    let h = home().await;
+    write(&h.root.join("Documents/a.txt"), b"here");
+    let started = h
+        .core
+        .copy_or_move(
+            OperationKind::Move,
+            vec![uri("lautta://user-documents/a.txt")],
+            uri("lautta://user-documents/"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(started, Started::Nothing);
+    assert!(h.core.transfer_rows(&ProgressBook::default()).is_empty());
+}
+
+#[tokio::test]
 async fn unfinished_transfers_come_back_paused_or_resumed() {
     let h = home().await;
     assert_eq!(h.core.pending_at_close(), 0, "nothing to finish yet");

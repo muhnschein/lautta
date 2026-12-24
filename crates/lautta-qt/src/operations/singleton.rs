@@ -20,6 +20,7 @@ use std::sync::Arc;
 enum Launched {
     Transfer(i64),
     Summary(Box<Plan>, String),
+    Nothing,
 }
 
 #[derive(Default)]
@@ -93,6 +94,7 @@ async fn launch(core: &Core, started: Result<Started>) -> Result<Launched> {
             let summary = to_json(&core.plan_summary(&plan).await);
             Launched::Summary(plan, summary)
         }
+        Started::Nothing => Launched::Nothing,
     })
 }
 
@@ -183,6 +185,7 @@ impl Operations {
                 let id = self.pending.insert(*plan);
                 self.needsSummary(plan_id(id), QString::from(summary.as_str()));
             }
+            Ok(Launched::Nothing) => {}
             Err(e) => self.emit_failed(&e),
         }
     }

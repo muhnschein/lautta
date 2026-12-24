@@ -309,7 +309,17 @@ async fn summary_conflicts_and_start_with_options() {
     );
     assert_eq!(summary.destination, dest.to_string());
     assert_eq!(summary.destination_name, "Downloads");
-    assert!(summary.free_bytes.is_some());
+    assert!(summary.free_bytes.is_some() && summary.fits);
+    let small = plan.totals.bytes;
+    plan.totals.bytes = 1 << 60;
+    assert!(!h.core.plan_summary(&plan).await.fits, "more than the disk holds");
+    plan.kind = OperationKind::Move;
+    assert!(
+        h.core.plan_summary(&plan).await.fits,
+        "a move within the phone takes no space"
+    );
+    plan.kind = OperationKind::Copy;
+    plan.totals.bytes = small;
     assert!(!summary.options.verify_checksums);
     assert!(summary.options.preserve_mtime);
 
@@ -1085,7 +1095,7 @@ async fn extract_summary_left_unstarted_leaves_no_folder() {
         async move {
             match core.extract(&zip, None).await.unwrap() {
                 Started::NeedsSummary(plan) => *plan,
-                Started::Transfer(_) => panic!("a large extract needs the summary"),
+                Started::Transfer(_) | Started::Nothing => panic!("a large extract needs the summary"),
             }
         }
     };

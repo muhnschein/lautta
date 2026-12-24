@@ -38,6 +38,7 @@ const DIRCACHE_ENTRIES: usize = 64;
 pub enum Started {
     Transfer(TransferId),
     NeedsSummary(Box<Plan>),
+    Nothing,
 }
 
 const LIST_PARENT_FROM: usize = 64;
@@ -362,6 +363,9 @@ impl Core {
         let plan = self.plan(kind, sources, dest).await?;
         if plan.needs_summary {
             return Ok(Started::NeedsSummary(Box::new(plan)));
+        }
+        if kind == OperationKind::Move && plan.items.is_empty() {
+            return Ok(Started::Nothing);
         }
         self.start_plan(plan).await.map(Started::Transfer)
     }

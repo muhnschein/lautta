@@ -425,14 +425,16 @@ impl Transfers {
         spawn_then(
             async move {
                 match core.copy_or_move(OperationKind::Copy, uris, dest).await? {
-                    Started::Transfer(id) => Ok(id),
-                    Started::NeedsSummary(plan) => core.start_plan(*plan).await,
+                    Started::Transfer(id) => Ok(Some(id)),
+                    Started::NeedsSummary(plan) => core.start_plan(*plan).await.map(Some),
+                    Started::Nothing => Ok(None),
                 }
             },
             move |res| {
                 if let Some(p) = me.as_pinned() {
                     match res {
-                        Ok(id) => p.borrow().queued(id),
+                        Ok(Some(id)) => p.borrow().queued(id),
+                        Ok(None) => {}
                         Err(e) => {
                             p.borrow().report(Err(e));
                         }
