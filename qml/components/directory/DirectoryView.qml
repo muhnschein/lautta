@@ -233,6 +233,11 @@ Item {
         pointOut(found)
     }
 
+    function revisitShown() {
+        if (view.visible && Qt.application.state === Qt.ApplicationActive)
+            dir.revisit()
+    }
+
     function fitGridRows() {
         var wanted = gridMode ? GridRows.rowCount(dir.count, grid.columns) : 0
         if (gridRows.count > wanted)
@@ -592,7 +597,12 @@ Item {
     Connections {
         target: Transfers
         onLanded: view.landed(JSON.parse(urisJson), true)
-        onFinished: if (view.visible && Qt.application.state === Qt.ApplicationActive) dir.revisit()
+        onFinished: view.revisitShown()
+    }
+
+    Connections {
+        target: Operations
+        onRemoved: view.revisitShown()
     }
 
     ViewerPrefetch { id: prefetch }

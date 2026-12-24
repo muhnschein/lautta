@@ -132,6 +132,17 @@ Item {
         check(row("Mixed").items === 3, "the folder was counted again: " + row("Mixed").items)
     }
 
+    function testChangeInsideSeenOnReturn() {
+        var inside = root.base + "Mixed/b.txt"
+        Operations.remove(JSON.stringify([inside]))
+        until(function () { return mixed.indexOf(inside) < 0 }, "b.txt deleted")
+        counts.revisit()
+        until(counted("Mixed", 2), "Mixed counted on return")
+        install("Mixed/b.txt")
+        counts.revisit()
+        until(counted("Mixed", 3), "Mixed counted on the next return")
+    }
+
     function testAskingAgainChangesNothing() {
         var before = root.changes
         for (var i = 0; i < 3; ++i)
@@ -210,6 +221,7 @@ Item {
         testNotFolders()
         testHiddenFiles()
         testChangedFolder()
+        testChangeInsideSeenOnReturn()
         testAskingAgainChangesNothing()
         testHugeFolder()
         testOtherFolder()

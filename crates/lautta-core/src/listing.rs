@@ -69,6 +69,10 @@ impl ListingState {
         self.raw.len()
     }
 
+    pub fn has_folders(&self) -> bool {
+        self.raw.iter().any(Entry::is_dir)
+    }
+
     pub fn entry_at(&self, visible_index: usize) -> Option<&Entry> {
         let raw_index = *self.visible.get(visible_index)?;
         self.raw.get(raw_index as usize)
@@ -535,6 +539,15 @@ mod tests {
 
     fn visible(s: &ListingState) -> Vec<Entry> {
         s.visible_entries().cloned().collect()
+    }
+
+    #[test]
+    fn a_listing_knows_whether_it_holds_folders() {
+        let mut s = ListingState::default();
+        s.apply_batch(vec![file("a.txt", 1)]);
+        assert!(!s.has_folders());
+        s.apply_batch(vec![Entry::new(b".cache", Kind::Dir)]);
+        assert!(s.has_folders(), "a hidden folder counts too");
     }
 
     fn apply_to_mirror(mirror: &mut Vec<Entry>, changes: &[ListChange], s: &ListingState) {
