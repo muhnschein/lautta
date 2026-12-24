@@ -27,6 +27,7 @@ fn key(password: Option<&Password>) -> sevenz_rust2::Password {
 }
 
 const MAX_LINK: u64 = 4096;
+const CHECKED: u64 = 4096;
 const THREADS: u32 = 1;
 const HEADER_MEMORY_KIB: usize = (DECODER_MEMORY / 1024) as usize;
 
@@ -127,17 +128,7 @@ fn check_password<R: Read + Seek>(reader: &mut ArchiveReader<R>) -> Result<()> {
         if !entry.has_stream() {
             return Ok(true);
         }
-        let mut buf = [0u8; 4096];
-        let want = buf.len().min(usize::try_from(entry.size()).unwrap_or(usize::MAX));
-        let mut got = 0;
-        while got < want {
-            match data.read(&mut buf[got..want]) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => got += n,
-            }
-        }
-        let whole = want as u64 == entry.size();
-        failed = got < want || (whole && data.read(&mut [0u8; 1]).is_err());
+        failed = io::copy(&mut data.take(CHECKED), &mut io::sink()).is_err();
         Ok(false)
     });
     if failed || res.is_err() {
