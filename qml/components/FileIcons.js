@@ -63,6 +63,11 @@ function source(name, pixelRatio) {
     return "image://lautta-icon" + path + "?stroke=" + 2 * pixelRatio
 }
 
+function revision(source) {
+    var stamp = /#(\d*)\.(\d*)\./.exec(source)
+    return stamp ? (Number(stamp[1]) + Number(stamp[2])) % 7 : 0
+}
+
 var pageSizes = {}
 var pageSizeCount = 0
 

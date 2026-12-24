@@ -58,6 +58,12 @@ Item {
              ["file-pdf-28", "file-folder-32", "file-archive-28"], "the glyph of an item at a size")
     }
 
+    function testRevision() {
+        var of = function (stamp) { return FileIcons.revision("file:///a%231.2.jpg" + stamp) }
+        same([of("#1000.5."), of("#1000.6."), of("#2000.5.")], [4, 5, 3], "follows date and size")
+        same([of(""), of("#.5."), of("#1000..")], [0, 5, 6], "what isn't known counts nothing")
+    }
+
     Image {
         id: drawn
     }
@@ -81,6 +87,7 @@ Item {
         testSnap()
         testKinds()
         testTokens()
+        testRevision()
         reachedEnd = true
     }
 }

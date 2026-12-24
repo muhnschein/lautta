@@ -5,6 +5,7 @@ import Lautta 1.0
 import Nemo.Thumbnailer 1.0
 import "../../qml/components"
 import "../../qml/components/directory"
+import "../../qml/components/FileIcons.js" as FileIcons
 import "wait.js" as Wait
 
 ApplicationWindow {
@@ -99,8 +100,8 @@ ApplicationWindow {
             expect(String(system.source) === icon.thumbnailSource && system.mimeType === "application/pdf",
                    "for that file, with the PDF type: " + system.source + " " + system.mimeType)
             expect(system.fillMode === Thumbnail.PreserveAspectFit, "the whole page, not Nemo's middle crop")
-            expect(system.sourceSize.width > 0 && Math.abs(system.sourceSize.width - icon.width) < 1
-                   && system.sourceSize.height === 2 * system.sourceSize.width,
+            expect(near(system.sourceSize.width, icon.width - FileIcons.revision(icon.thumbnailSource))
+                   && near(system.sourceSize.height, 2 * icon.height),
                    "as wide as the icon, up to twice as tall: " + system.sourceSize + ", icon " + icon.width)
             checkPageFrame(icon, system)
         }
@@ -111,9 +112,20 @@ ApplicationWindow {
         var icon = iconOf(view, "image", "photo.jpg")
         var system = icon ? systemThumbnailOf(icon) : null
         if (expect(system, "a photo asks the system thumbnailer"))
-            expect(system.fillMode === Thumbnail.PreserveAspectCrop && system.sourceSize.height === system.sourceSize.width
+            expect(system.fillMode === Thumbnail.PreserveAspectCrop && near(system.sourceSize.height, icon.height)
                    && Math.abs(system.height - icon.height) < 1 && system.y === 0 && !system.parent.clip,
                    "a photo stays cropped to the tile: " + system.sourceSize + " " + system.height)
+    }
+
+    function checkEditedPhoto() {
+        var icon = twinIcon.createObject(window.contentItem, { "width": 100, "height": 100, "size": 100, "category": "image",
+                                                               "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg#1000.5." })
+        var system = systemThumbnailOf(icon)
+        var before = system.sourceSize.width
+        icon.thumbnailSource = "file:///a.jpg#2000.5."
+        expect(system.sourceSize.width !== before,
+               "an edited photo asks for another size: the system thumbnailer keeps pictures by path and size")
+        icon.destroy()
     }
 
     function near(a, b) {
@@ -198,6 +210,7 @@ ApplicationWindow {
 
         checkLocal(view)
         checkPhoto(view)
+        checkEditedPhoto()
         App.setSetting("view_mode", JSON.stringify("list"))
         expect(until(function () { return !view.gridMode }), "a list")
         checkLocal(view)
