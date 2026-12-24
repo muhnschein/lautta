@@ -189,7 +189,7 @@ pub fn from_extension(ext: &str) -> Option<(&'static str, FileCategory)> {
         "ogg" | "oga" => ("audio/ogg", Audio),
         "opus" => ("audio/opus", Audio),
         "wav" => ("audio/x-wav", Audio),
-        "m4a" => ("audio/mp4", Audio),
+        "m4a" | "m4b" => ("audio/mp4", Audio),
         "aac" => ("audio/aac", Audio),
         "wma" => ("audio/x-ms-wma", Audio),
         "mid" | "midi" => ("audio/midi", Audio),
@@ -1384,7 +1384,8 @@ mod tests {
             ),
             (
                 &[
-                    "mka", "aif", "aiff", "aifc", "ac3", "caf", "au", "snd", "spx", "w64", "voc",
+                    "m4a", "m4b", "mka", "aif", "aiff", "aifc", "ac3", "caf", "au", "snd", "spx", "w64",
+                    "voc",
                 ],
                 Audio,
                 Viewer::Audio,
