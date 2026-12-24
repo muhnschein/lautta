@@ -2038,6 +2038,36 @@ async fn a_copy_started_while_a_delete_runs_gets_the_files_that_are_left() {
     assert!(!r.remote.exists("p/1") && !r.remote.exists("p/2"));
 }
 
+#[tokio::test]
+async fn a_cancelled_copy_leaves_another_copy_of_the_same_files_alone() {
+    let r = rig_with_photos();
+    let hold = r.remote.hold_next("stat", "p/1");
+    let first = begin(&r, photos(REMOTE, LOCAL, &["1"])).await;
+    reached(hold.reached).await;
+    r.engine.set_remote_limit(REMOTE, 1);
+    let second = begin(&r, photos(REMOTE, REMOTE, &["1"])).await;
+    assert_eq!(state(&r, second), TransferState::Queued);
+    r.engine.cancel(first).unwrap();
+    assert_eq!(settled(&r.engine, second).await.state, TransferState::Completed);
+    assert_eq!(r.remote.read_file("q/1").unwrap(), b"1");
+}
+
+#[tokio::test]
+async fn uploads_take_slots_of_their_server_only() {
+    let r = rig_with_photos();
+    let holds = ["p/1", "p/2"].map(|p| r.local.hold_next("stat", p));
+    let uploads = begin(&r, photos(LOCAL, REMOTE, &["1", "2"])).await;
+    let items = r.engine.items(uploads).unwrap();
+    assert!(items.iter().all(|i| i.state == ItemState::Running));
+    let here = begin(&r, photos(LOCAL, LOCAL, &["3"])).await;
+    assert_eq!(settled(&r.engine, here).await.state, TransferState::Completed);
+    for hold in holds {
+        reached(hold.reached).await;
+        hold.release.send(()).unwrap();
+    }
+    assert_eq!(settled(&r.engine, uploads).await.state, TransferState::Completed);
+}
+
 struct Archives(StaticResolver);
 
 impl ProviderResolver for Archives {
