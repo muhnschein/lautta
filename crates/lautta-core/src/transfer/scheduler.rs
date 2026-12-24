@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::model::TransferId;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub const LOCAL_LIMIT: usize = 2;
 pub const DEFAULT_REMOTE_LIMIT: usize = 2;
@@ -117,13 +117,10 @@ impl Scheduler {
 
     pub fn requeue(&mut self, id: TransferId, items: impl IntoIterator<Item = (u32, bool)>) {
         if let Some(e) = self.entry_mut(id) {
-            for item in items {
-                if e.pending.iter().any(|p| p.0 == item.0) {
-                    continue;
-                }
-                let at = e.pending.iter().take_while(|p| p.0 < item.0).count();
-                e.pending.insert(at, item);
-            }
+            let mut known: HashSet<u32> = e.pending.iter().map(|p| p.0).collect();
+            e.pending
+                .extend(items.into_iter().filter(|item| known.insert(item.0)));
+            e.pending.make_contiguous().sort_by_key(|p| p.0);
         }
     }
 

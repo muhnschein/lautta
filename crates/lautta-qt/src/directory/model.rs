@@ -216,6 +216,7 @@ pub struct DirectoryModel {
     listing: u64,
     task: Option<Running>,
     making_way: bool,
+    cut_short: bool,
     pending: Option<Vec<Entry>>,
     dirty: bool,
     listing_started: Option<std::time::Instant>,
@@ -334,6 +335,7 @@ impl DirectoryModel {
         self.watcher = None;
         self.pending = None;
         self.dirty = false;
+        self.cut_short = false;
         self.quiet_until = None;
     }
 
@@ -596,6 +598,7 @@ impl DirectoryModel {
     fn make_way(&mut self, listing: u64) {
         if self.making_way && self.listing == listing && self.loading {
             self.stopLoading();
+            self.cut_short = true;
         }
     }
 
@@ -629,16 +632,7 @@ impl DirectoryModel {
                 self.pending = Some(Vec::new());
                 self.maybe_suggest_grid();
             }
-            ListEvent::Batch(batch) => match self.pending.as_mut() {
-                Some(p) => p.extend(batch),
-                None => {
-                    let changes = self.state.apply_batch(batch);
-                    self.apply(changes);
-                    if self.state.len() >= SUGGEST_SAMPLE {
-                        self.maybe_suggest_grid();
-                    }
-                }
-            },
+            ListEvent::Batch(batch) => self.on_batch(batch),
             ListEvent::Done(Ok(())) => self.finish_ok(),
             ListEvent::Done(Err(e)) => {
                 self.fail(&e);
@@ -650,7 +644,24 @@ impl DirectoryModel {
         self.publish();
     }
 
+    fn on_batch(&mut self, batch: Vec<Entry>) {
+        match self.pending.as_mut() {
+            Some(p) if self.cut_short => p.extend(batch.iter().cloned()),
+            Some(p) => {
+                p.extend(batch);
+                return;
+            }
+            None => {}
+        }
+        let changes = self.state.apply_batch(batch);
+        self.apply(changes);
+        if self.state.len() >= SUGGEST_SAMPLE {
+            self.maybe_suggest_grid();
+        }
+    }
+
     fn finish_ok(&mut self) {
+        self.cut_short = false;
         match self.pending.take() {
             Some(all) => {
                 let changes = self.state.replace_with_fresh(all);
@@ -1779,6 +1790,32 @@ mod tests {
         assert!(!boxed.pinned().borrow().loading);
         boxed.pinned().borrow_mut().revisit();
         assert!(boxed.pinned().borrow().loading, "lists again on return");
+    }
+
+    #[test]
+    fn a_folder_cut_short_shows_the_rest_as_it_arrives_on_return() {
+        own_process!();
+        qt_app();
+        let (boxed, task) = covered(true);
+        let pinned = boxed.pinned();
+        let mut m = pinned.borrow_mut();
+        m.pending = None;
+        live_batch(&mut m, photos(1));
+        drop(m);
+        stopped("the covered listing", &task);
+        let mut m = pinned.borrow_mut();
+        let again = relist(&mut m);
+        let generation = m.generation;
+        m.on_event(generation, again, ListEvent::Batch(photos(3)));
+        assert_eq!(m.count, 3, "shown before the listing is done");
+        m.on_event(generation, again, ListEvent::Batch(photos(2)));
+        m.on_event(generation, again, ListEvent::Done(Ok(())));
+        assert_eq!(m.count, 3);
+        let later = relist(&mut m);
+        m.on_event(generation, later, ListEvent::Batch(photos(5)));
+        assert_eq!(m.count, 3, "a refresh replaces the rows in one go");
+        m.on_event(generation, later, ListEvent::Done(Ok(())));
+        assert_eq!(m.count, 5);
     }
 
     #[test]

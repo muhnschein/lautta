@@ -244,7 +244,7 @@ async fn plan_delete(
             .stat(&src.path, false, Lane::Interactive)
             .await
             .map_err(|e| e.about(src))?;
-        if provider.known_capabilities().await.has(cap::TREE_DELETE) {
+        if provider.known_capabilities().await.has(cap::RECURSIVE_DELETE) {
             scan.emit(src.clone(), &entry, None);
             continue;
         }
@@ -1251,7 +1251,7 @@ mod tests {
     async fn a_folder_the_server_deletes_in_one_go_is_one_item() {
         for (flags, items) in [
             (&[cap::WRITE][..], vec!["a/f", "a/sub/g", "a/sub", "a", "x"]),
-            (&[cap::WRITE, cap::TREE_DELETE], vec!["a", "x"]),
+            (&[cap::WRITE, cap::RECURSIVE_DELETE], vec!["a", "x"]),
         ] {
             let mem = MemoryProvider::new(Capabilities::with(flags));
             for f in ["a/f", "a/sub/g", "x"] {

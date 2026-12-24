@@ -1665,7 +1665,7 @@ async fn a_running_file_shows_how_far_it_is() {
 
 #[tokio::test]
 async fn a_server_that_deletes_whole_folders_is_asked_once() {
-    let remote = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::TREE_DELETE]));
+    let remote = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::RECURSIVE_DELETE]));
     remote.add_file("album/2025/a.jpg", b"1", 1);
     remote.add_file("album.txt", b"1", 1);
     let r = rig_on(Db::open_in_memory().unwrap(), MemoryProvider::default(), remote);
@@ -1705,6 +1705,58 @@ async fn deleting_and_moving_on_a_server_do_not_wait_for_the_files_on_their_way_
     }
     assert!(!r.remote.exists("old") && r.remote.exists("b/moved"));
     assert!(!r.remote.exists("f") && !r.remote.exists("g"));
+}
+
+#[tokio::test]
+async fn deleting_or_moving_files_that_are_still_being_copied_waits_for_the_copy() {
+    let moved = item(REMOTE, "a", REMOTE, "c", Kind::Dir, 0);
+    let deleted = item(REMOTE, "a/y", REMOTE, "a/y", Kind::File, 1);
+    for (kind, item_after) in [(OperationKind::Delete, deleted), (OperationKind::Move, moved)] {
+        let r = rig();
+        r.engine.set_remote_limit(REMOTE, 1);
+        r.remote.add_file("a/x", b"x", 1);
+        r.remote.add_file("a/y", b"y", 1);
+        r.remote.add_dir("b");
+        let hold = r.remote.hold_next("server_copy", "a/x");
+        let copies = ["x", "y"].map(|n| {
+            let (from, to) = (format!("a/{n}"), format!("b/{n}"));
+            item(REMOTE, &from, REMOTE, &to, Kind::File, 1)
+        });
+        let copy = begin(&r, plan(OperationKind::Copy, REMOTE, copies.to_vec())).await;
+        reached(hold.reached).await;
+        let after = begin(&r, plan(kind, REMOTE, vec![item_after])).await;
+        assert_eq!(
+            r.engine.get(after).unwrap().state,
+            TransferState::Queued,
+            "{kind:?}"
+        );
+        hold.release.send(()).unwrap();
+        for id in [copy, after] {
+            assert_eq!(
+                settled(&r.engine, id).await.state,
+                TransferState::Completed,
+                "{kind:?}"
+            );
+        }
+        assert!(r.remote.exists("b/x") && r.remote.exists("b/y"));
+        assert!(!r.remote.exists("a/y"));
+    }
+}
+
+#[tokio::test]
+async fn a_move_on_a_server_never_asks_on_the_connections_of_running_uploads() {
+    let r = rig();
+    r.remote.add_file("a/f", b"x", 1);
+    r.remote.add_file("d/g", b"y", 1);
+    r.remote.add_dir("b");
+    let moves = vec![
+        item(REMOTE, "a/f", REMOTE, "b/f", Kind::File, 1),
+        item(REMOTE, "d", REMOTE, "b/d", Kind::Dir, 0),
+    ];
+    let id = begin(&r, plan(OperationKind::Move, REMOTE, moves)).await;
+    assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
+    let lanes = r.remote.lanes();
+    assert!(!lanes.is_empty() && !lanes.contains(&Lane::Bulk), "{lanes:?}");
 }
 
 #[tokio::test]

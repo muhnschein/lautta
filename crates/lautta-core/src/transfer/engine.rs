@@ -16,6 +16,7 @@ use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::provider::{ProgressSink, ProviderResolver};
 use crate::room::Room;
 use crate::uri::Uri;
+use crate::vpath::VPath;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -234,6 +235,42 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
         ErrorKind::ConnectionLost | ErrorKind::BridgeUnavailable => Some(WaitReason::Bridge),
         ErrorKind::NetworkUnreachable => Some(WaitReason::Network),
         _ => None,
+    }
+}
+
+fn paths_on<'a>(t: &'a Transfer, server: &'a str) -> impl Iterator<Item = &'a VPath> {
+    t.items
+        .iter()
+        .flat_map(|i| [&i.plan.src, &i.plan.dst])
+        .filter(move |uri| uri.location == server)
+        .map(|uri| &uri.path)
+}
+
+fn some_inside<'a>(
+    mut paths: impl Iterator<Item = &'a VPath>,
+    others: impl Iterator<Item = &'a VPath>,
+) -> bool {
+    let others: HashSet<&VPath> = others.collect();
+    paths.any(|p| others.contains(p) || p.ancestors().iter().any(|a| others.contains(a)))
+}
+
+fn shares_files(a: &Transfer, b: &Transfer, server: &str) -> bool {
+    some_inside(paths_on(a, server), paths_on(b, server))
+        || some_inside(paths_on(b, server), paths_on(a, server))
+}
+
+fn queue_among(st: &State, t: &Transfer) -> String {
+    let server = &t.dest.location;
+    let queue = queue_of(t);
+    let waits = queue != *server
+        && st
+            .live
+            .values()
+            .any(|l| l.t.id != t.id && !l.t.state.is_finished() && shares_files(&l.t, t, server));
+    if waits {
+        server.clone()
+    } else {
+        queue
     }
 }
 
@@ -821,8 +858,8 @@ impl Inner {
     fn register(&self, st: &mut State, t: Transfer) {
         let live = Live::new(t, self.next_rev());
         let op = live.t.kind;
-        st.sched
-            .add(live.t.id, &queue_of(&live.t), live.pending_items(op));
+        let queue = queue_among(st, &live.t);
+        st.sched.add(live.t.id, &queue, live.pending_items(op));
         st.live.insert(live.t.id, live);
     }
 
@@ -1047,8 +1084,12 @@ impl Inner {
         }
         live.t.error = None;
         live.t.finished_ms = None;
-        let (op, queue) = (live.t.kind, queue_of(&live.t));
-        let pending = live.pending_items(op);
+        let pending = live.pending_items(live.t.kind);
+        let queue = st
+            .live
+            .get(&id)
+            .map(|l| queue_among(st, &l.t))
+            .unwrap_or_default();
         self.set_state(st, id, TransferState::Queued)?;
         st.sched.add(id, &queue, pending);
         self.apply_gates(st);

@@ -157,7 +157,7 @@ pub async fn run_item(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
 }
 
 pub(super) async fn stat_opt(p: &dyn Provider, path: &VPath) -> Result<Option<Entry>> {
-    match p.stat(path, false, Lane::Bulk).await {
+    match p.stat(path, false, Lane::Interactive).await {
         Ok(e) => Ok(Some(e)),
         Err(e) if e.kind == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
@@ -311,11 +311,11 @@ async fn remove_unless_it_is_the_target(
 }
 
 async fn still_the_file_that_was_placed(env: &ItemEnv, plan: &PlanItem) -> Result<()> {
-    let src = match env.src.stat(&plan.src.path, true, Lane::Bulk).await {
+    let src = match env.src.stat(&plan.src.path, true, Lane::Interactive).await {
         Err(e) if e.kind == ErrorKind::NotFound => return Ok(()),
         found => found?,
     };
-    let dst = env.dst.stat(&plan.dst.path, false, Lane::Bulk).await?;
+    let dst = env.dst.stat(&plan.dst.path, false, Lane::Interactive).await?;
     if src.size != dst.size || src.modified_ms() != plan.mtime_ms {
         return Err(source_changed(plan));
     }
@@ -397,7 +397,7 @@ async fn placed_before(env: &ItemEnv, job: &ItemJob, found: &Entry) -> bool {
 
 async fn place_file(env: &ItemEnv, job: &ItemJob, mode: WriteMode) -> Result<()> {
     let plan = &job.plan;
-    let src_entry = env.src.stat(&plan.src.path, true, Lane::Bulk).await?;
+    let src_entry = env.src.stat(&plan.src.path, true, Lane::Interactive).await?;
     if src_entry.is_dir() {
         return Err(Error::kind(ErrorKind::IsADirectory));
     }
@@ -1010,7 +1010,7 @@ async fn run_delete(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
         return Ok(Outcome::Subtree);
     }
     let removed = match plan.kind {
-        Kind::Dir if env.src.capabilities().has(cap::TREE_DELETE) => {
+        Kind::Dir if env.src.capabilities().has(cap::RECURSIVE_DELETE) => {
             env.src.remove_tree(&plan.src.path).await
         }
         Kind::Dir => env.src.remove_dir(&plan.src.path).await,
