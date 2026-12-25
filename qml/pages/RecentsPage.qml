@@ -296,10 +296,10 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "recentGridTile"
-                    x: (index - row.first) * width - gap
-                    width: page.cellWidth
+                    x: gridMetrics.columnX(index - row.first, page.width, page.columns)
+                    width: gridMetrics.columnX(index - row.first + 1, page.width, page.columns) - x
                     height: cells.height
-                    implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + place.height)
+                    implicitHeight: gridMetrics.cellHeight(Math.floor(page.cellWidth), caption.implicitHeight + place.height)
                     onPressed: if (model.kind !== "transferred") prefetch.start(model.uri, model.mimeType)
                     onClicked: page.openRecent(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
                     onPressAndHold: {
@@ -315,7 +315,7 @@ Page {
                         x: cell.gap
                         y: cell.gap
                         width: cell.width - 2 * cell.gap
-                        height: width
+                        height: gridMetrics.tileHeight(page.cellWidth)
 
                         Rectangle {
                             anchors.fill: parent

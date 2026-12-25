@@ -18,6 +18,14 @@ Item {
         return (width + 2 * gap) / columns
     }
 
+    function columnX(column, width, columns) {
+        return Math.round(column * cellWidth(width, columns)) - gap
+    }
+
+    function tileHeight(cellWidth) {
+        return Math.floor(cellWidth) - 2 * gap
+    }
+
     function cellHeight(cellWidth, textHeight) {
         return cellWidth + textHeight + Theme.paddingSmall
     }

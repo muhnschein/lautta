@@ -16,11 +16,24 @@ function problem(tiles, names, page, padding) {
     var fine = row.length > 1 && spaces.every(function (space, n) { return Math.abs(space - wanted[n]) < 0.1 })
     if (!fine)
         return "spaces beside the tiles " + spaces + ", not " + wanted
+    var sizes = tiles.map(function (tile) { return [tile.mapToItem(page, 0, 0).x, tile.width, tile.height] })
+    if (!sizes.every(function (size) { return size.every(function (px) { return px === Math.round(px) }) && size[2] === sizes[0][2] }))
+        return "tiles off whole pixels or of uneven height " + JSON.stringify(sizes)
     var text = names.reduce(function (least, name) {
         var x = name.mapToItem(page, 0, 0).x
         return Math.min(least, x, page.width - x - name.width)
     }, page.width)
     return Math.abs(text - padding / 2) < 0.1 ? "" : "names keep " + text + " to the screen's edge, not " + padding / 2
+}
+
+function problemAtWidths(tiles, names, page, padding) {
+    var found = problem(tiles, names, page, padding)
+    for (var wider = 1; wider < 3 && found === ""; ++wider) {
+        page.width += 1
+        found = problem(tiles, names, page, padding)
+    }
+    page.width -= wider - 1
+    return found
 }
 
 function overhang(icon) {

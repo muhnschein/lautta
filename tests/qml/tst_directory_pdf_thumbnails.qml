@@ -100,9 +100,8 @@ ApplicationWindow {
             expect(String(system.source) === icon.thumbnailSource && system.mimeType === "application/pdf",
                    "for that file, with the PDF type: " + system.source + " " + system.mimeType)
             expect(system.fillMode === Thumbnail.PreserveAspectFit, "the whole page, not Nemo's middle crop")
-            var revision = FileIcons.revision(icon.thumbnailSource)
-            expect(near(system.sourceSize.width, icon.width - revision.width)
-                   && near(system.sourceSize.height, 2 * icon.height - revision.height),
+            var asked = FileIcons.request(icon.thumbnailSource, icon.width, 2 * icon.height)
+            expect(system.sourceSize.width === icon.width && system.sourceSize.height === asked.height && asked.height > 1.6 * icon.height,
                    "as wide as the icon, up to twice as tall: " + system.sourceSize + ", icon " + icon.width)
             checkPageFrame(icon, system)
         }
@@ -113,23 +112,34 @@ ApplicationWindow {
         var icon = iconOf(view, "image", "photo.jpg")
         var system = icon ? systemThumbnailOf(icon) : null
         if (expect(system, "a photo asks the system thumbnailer"))
-            expect(system.fillMode === Thumbnail.PreserveAspectCrop && near(system.sourceSize.height, icon.height - FileIcons.revision(icon.thumbnailSource).height)
+            expect(system.fillMode === Thumbnail.PreserveAspectCrop && system.sourceSize.width === system.sourceSize.height && system.sourceSize.height === icon.height
                    && Math.abs(system.height - icon.height) < 1 && system.y === 0 && !system.parent.clip,
                    "a photo stays cropped to the tile: " + system.sourceSize + " " + system.height)
     }
 
-    function checkEditedPhoto() {
-        var icon = twinIcon.createObject(window.contentItem, { "width": 100, "height": 100, "size": 100, "category": "image",
-                                                               "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg#1000.5." })
-        var system = systemThumbnailOf(icon)
-        var before = Qt.size(system.sourceSize.width, system.sourceSize.height)
-        icon.thumbnailSource = "file:///a.jpg#1007.5."
-        expect(system.sourceSize.width === before.width && system.sourceSize.height !== before.height,
-               "an edited photo asks for another height")
-        icon.thumbnailSource = "file:///a.jpg#1008.5."
-        expect(system.sourceSize.width !== before.width,
-               "or another width: the system thumbnailer keeps pictures by path and size")
-        icon.destroy()
+    function photoIcon(side, stamp) {
+        return twinIcon.createObject(window.contentItem, { "width": side, "height": side, "size": side, "category": "image",
+                                                           "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg" + stamp })
+    }
+
+    function checkSharedPhoto() {
+        var row = photoIcon(58, "#1000.5.")
+        var tile = photoIcon(152, "#1000.5.")
+        var edited = photoIcon(152, "#1000.5.")
+        edited.thumbnailSource = "file:///a.jpg#1007.5."
+        var asked = [row, tile, edited].map(function (icon) { return systemThumbnailOf(icon).sourceSize })
+        var keys = asked.map(function (size) { return size.width ^ size.height })
+        expect(keys[0] !== keys[1] && keys[1] !== keys[2] && keys[0] !== keys[2],
+               "a list icon, a tile and an edited photo's tile get their own pictures: " + asked)
+        var clips = [row, tile, edited].map(function (icon) { return systemThumbnailOf(icon).parent.clip })
+        expect(JSON.stringify(clips) === JSON.stringify(asked.map(function (size) { return size.width !== size.height })),
+               "a picture that isn't square is cut to its tile, a square one needs no cutting: " + clips + " for " + asked)
+        expect(clips[0] === false && clips[1] === true, "the first is square, the second is not: " + clips)
+        var again = photoIcon(152, "#1000.5.")
+        expect(String(systemThumbnailOf(again).sourceSize) === String(asked[1]),
+               "the same tile again asks for the same picture")
+        var icons = [row, tile, edited, again]
+        icons.forEach(function (icon) { icon.destroy() })
     }
 
     function near(a, b) {
@@ -214,7 +224,7 @@ ApplicationWindow {
 
         checkLocal(view)
         checkPhoto(view)
-        checkEditedPhoto()
+        checkSharedPhoto()
         App.setSetting("view_mode", JSON.stringify("list"))
         expect(until(function () { return !view.gridMode }), "a list")
         checkLocal(view)

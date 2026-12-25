@@ -743,10 +743,10 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "searchGridTile"
-                    x: (index - row.first) * width - gap
-                    width: page.cellWidth
+                    x: gridMetrics.columnX(index - row.first, page.width, page.columns)
+                    width: gridMetrics.columnX(index - row.first + 1, page.width, page.columns) - x
                     height: tiles.height
-                    implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + place.height)
+                    implicitHeight: gridMetrics.cellHeight(Math.floor(page.cellWidth), caption.implicitHeight + place.height)
                     onPressed: page.pressed(model)
                     onClicked: page.tapped(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
                     onPressAndHold: {
@@ -771,7 +771,7 @@ Page {
                         x: cell.gap
                         y: cell.gap
                         width: cell.width - 2 * cell.gap
-                        height: width
+                        height: gridMetrics.tileHeight(page.cellWidth)
 
                         Rectangle {
                             anchors.fill: parent

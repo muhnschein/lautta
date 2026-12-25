@@ -274,7 +274,7 @@ ApplicationWindow {
         var icons = []
         for (var t = 0; t < tiles.length; ++t)
             icons = icons.concat(findAll(tiles[t], function(x) { return x.thumbnailReady !== undefined }))
-        var edges = Edges.problem(icons, findAll(win.page, function(x) { return x.objectName === "gridName" }), win.page,
+        var edges = Edges.problemAtWidths(icons, findAll(win.page, function(x) { return x.objectName === "gridName" }), win.page,
                                   Theme.paddingSmall)
         if (edges !== "")
             return fail("thumbnails reach the screen's edges: " + edges)

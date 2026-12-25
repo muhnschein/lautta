@@ -80,7 +80,7 @@ ApplicationWindow {
     function checkEdges() {
         var tiles = findAll(list.contentItem, function (x) { return x.thumbnailReady !== undefined }, [])
         var names = findAll(list.contentItem, function (x) { return x.objectName === "gridName" }, [])
-        var problem = Edges.problem(tiles, names, page, Theme.paddingSmall)
+        var problem = Edges.problemAtWidths(tiles, names, page, Theme.paddingSmall)
         expect(problem === "", "thumbnails reach the screen's edges: " + problem)
         tiles[0].selected = true
         expect(Edges.overhang(tiles[0]) === 0, "a selected tile's frame stays on the tile: " + Edges.overhang(tiles[0]))

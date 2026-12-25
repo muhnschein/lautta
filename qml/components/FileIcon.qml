@@ -49,7 +49,7 @@ Item {
             readonly property bool ready: thumbnail.status === Thumbnail.Ready
             readonly property bool failed: thumbnail.status === Thumbnail.Error
 
-            clip: thumbnail.page
+            clip: thumbnail.page || thumbnail.request.height < thumbnail.wanted
 
             Thumbnail {
                 id: thumbnail
@@ -66,17 +66,17 @@ Item {
                         pageSize = FileIcons.pageSize(pageKey, implicitWidth, implicitHeight)
                 }
 
-                width: page ? pageSize.width * pageZoom : parent.width
-                height: page ? pageSize.height * pageZoom : parent.height
+                width: page ? FileIcons.whole(pageSize.width * pageZoom) : parent.width
+                height: page ? FileIcons.whole(pageSize.height * pageZoom) : parent.height
                 Component.onCompleted: measure()
                 onStatusChanged: measure()
                 onImplicitWidthChanged: measure()
                 onImplicitHeightChanged: measure()
                 source: icon.thumbnailSource
                 mimeType: icon.mimeType
-                readonly property var revision: FileIcons.revision(source.toString())
-                sourceSize.width: icon.width - revision.width
-                sourceSize.height: (page ? 2 * icon.height : icon.height) - revision.height
+                readonly property int wanted: page ? 2 * icon.height : icon.height
+                readonly property var request: FileIcons.request(source.toString(), Math.floor(icon.width), wanted)
+                sourceSize: Qt.size(request.width, request.height)
                 fillMode: page ? Thumbnail.PreserveAspectFit : Thumbnail.PreserveAspectCrop
                 visible: parent.ready
             }

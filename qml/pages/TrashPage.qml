@@ -390,10 +390,10 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "trashGridTile"
-                    x: (index - row.first) * width - gap
-                    width: page.cellWidth
+                    x: gridMetrics.columnX(index - row.first, page.width, page.columns)
+                    width: gridMetrics.columnX(index - row.first + 1, page.width, page.columns) - x
                     height: cells.height
-                    implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + left.height)
+                    implicitHeight: gridMetrics.cellHeight(Math.floor(page.cellWidth), caption.implicitHeight + left.height)
                     onPressAndHold: openMenu()
 
                     function openMenu() {
@@ -407,7 +407,7 @@ Page {
                         x: cell.gap
                         y: cell.gap
                         width: cell.width - 2 * cell.gap
-                        height: width
+                        height: gridMetrics.tileHeight(page.cellWidth)
 
                         Rectangle {
                             objectName: "trashTileBackground"
