@@ -6,15 +6,17 @@ use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::*;
 use lautta_core::app_transfers::split_error;
 use lautta_core::compress::ArchiveKind;
-use lautta_core::entry::{cap, Capabilities, Kind};
+use lautta_core::entry::{cap, ms_to_system_time, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::{ConflictChoice, OperationKind, PlanHold};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::local::LocalProvider;
 use lautta_core::provider::memory::{Hold, MemoryProvider};
+use lautta_core::provider::Lane;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
+use lautta_core::vpath::VPath;
 use lautta_core::{Error, ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
@@ -2885,7 +2887,10 @@ async fn zip_on_the_nas(h: &Home, mem: &MemoryProvider, path: &str, files: &[(&s
     let sources: Vec<Uri> = files
         .iter()
         .map(|(name, content)| {
-            write(&h.root.join("Documents").join(name), content);
+            let file = h.root.join("Documents").join(name);
+            write(&file, content);
+            let file = std::fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(ms_to_system_time(1_600_000_000_000)).unwrap();
             uri(&format!("lautta://user-documents/{name}"))
         })
         .collect();
@@ -2998,13 +3003,12 @@ async fn a_copy_out_of_an_archive_in_an_archive_goes_on_after_the_next_start() {
     }
 }
 
-async fn copied_out_of_nested_archives_once_every_page_is_left(
+async fn copied_to_the_clipboard_from_nested_archives(
     h: &Home,
-    mem: &Arc<MemoryProvider>,
     outermost: &str,
     password: Option<Password>,
     depth: usize,
-) -> TransferId {
+) -> (String, ArchiveHold) {
     let (mut id, hold) = h.core.open_archive(&uri(outermost), password).await.unwrap();
     let mut pages = vec![hold];
     for _ in 1..depth {
@@ -3020,7 +3024,10 @@ async fn copied_out_of_nested_archives_once_every_page_is_left(
         .location;
     drop(pages);
     until_closed(h, &outer, changed).await;
+    (id, clipboard)
+}
 
+async fn pasted_on_the_nas(h: &Home, mem: &MemoryProvider, id: &str) -> TransferId {
     mem.add_dir("out");
     let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{id}/{n}")));
     let out = uri("lautta://nas/out/");
@@ -3028,7 +3035,6 @@ async fn copied_out_of_nested_archives_once_every_page_is_left(
     let Started::Transfer(copy) = copying.await.unwrap() else {
         panic!("small copies start at once");
     };
-    drop(clipboard);
     copy
 }
 
@@ -3047,10 +3053,12 @@ async fn a_copy_pasted_after_leaving_the_archives_around_it_goes_on_after_the_ne
         let h = home().await;
         let mem = nas(&h);
         nested_zips(&h, &mem, depth).await;
-        let outermost = "lautta://nas/outer.zip";
         let uploading = first_upload(&mem);
-        let id =
-            copied_out_of_nested_archives_once_every_page_is_left(&h, &mem, outermost, None, depth).await;
+        let outermost = "lautta://nas/outer.zip";
+        let (inner, clipboard) =
+            copied_to_the_clipboard_from_nested_archives(&h, outermost, None, depth).await;
+        let id = pasted_on_the_nas(&h, &mem, &inner).await;
+        drop(clipboard);
         let h = closed_and_opened(h, &mem, uploading).await;
         h.core.start_transfers(true).await.unwrap();
         let s = ended(&h.core, id).await;
@@ -3073,6 +3081,97 @@ async fn a_copy_pasted_after_leaving_the_archives_around_it_goes_on_after_the_ne
 }
 
 #[tokio::test]
+async fn deleting_an_archive_waits_for_a_copy_out_of_the_one_inside_it() {
+    for goes_on in [true, false] {
+        let h = home().await;
+        let mem = nas(&h);
+        nested_zips(&h, &mem, 3).await;
+        let outermost = "lautta://nas/outer.zip";
+        let (inner, _clipboard) = copied_to_the_clipboard_from_nested_archives(&h, outermost, None, 3).await;
+
+        let first = uri(&format!("lautta://{inner}/a.txt"));
+        let preparing = h.core.engine.reading(OperationKind::Copy, &[first]);
+        let delete = deleting(&h, outermost).await;
+        assert_eq!(state(&h, delete), COPYING);
+
+        let uploading = first_upload(&mem);
+        let copy = pasted_on_the_nas(&h, &mem, &inner).await;
+        let mut hold = uploading.await.unwrap();
+        (&mut hold.reached).await.unwrap();
+        preparing.hand_over();
+        assert_eq!(state(&h, delete), COPYING);
+        h.core.engine.pause(copy).unwrap();
+        assert_eq!(state(&h, delete), COPYING);
+
+        if goes_on {
+            h.core.engine.resume(copy).unwrap();
+            drop(hold);
+            assert_eq!(ended(&h.core, copy).await.state, TransferState::Completed);
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+        } else {
+            h.core.engine.cancel(copy).unwrap();
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+        }
+        assert_eq!(mem.exists("outer.zip"), !goes_on);
+    }
+}
+
+async fn export_on_the_nas(h: &Home, mem: &MemoryProvider, a: &[u8], date: i64) -> usize {
+    zip_on_the_nas(h, mem, "outer.zip", &[("a.txt", a), ("b.txt", b"b")], date).await;
+    let inner = mem.read_file("outer.zip").unwrap();
+    zip_on_the_nas(h, mem, "outer.zip", &[("inner.zip", &inner)], date).await;
+    inner.len()
+}
+
+#[tokio::test]
+async fn an_archive_that_looks_the_same_in_a_replaced_one_is_opened_again() {
+    let h = home().await;
+    let mem = nas(&h);
+    let outer = uri("lautta://nas/outer.zip");
+    let mut lengths = Vec::new();
+    let mut pages = Vec::new();
+    for (a, date) in [(b"old", 1_000), (b"new", 2_000)] {
+        lengths.push(export_on_the_nas(&h, &mem, a, date).await);
+        let (id, page) = h.core.open_archive(&outer, None).await.unwrap();
+        pages.push(page);
+        let inner = uri(&format!("lautta://{id}/inner.zip"));
+        let (id, page) = h.core.open_archive(&inner, None).await.unwrap();
+        pages.push(page);
+        let provider = h.core.provider(&id).unwrap();
+        let shown = provider
+            .open_read(&VPath::parse(b"a.txt").unwrap(), Lane::Interactive)
+            .await
+            .unwrap()
+            .read_at(0, 10)
+            .await
+            .unwrap();
+        assert_eq!(shown, a);
+    }
+    assert_eq!(lengths[0], lengths[1], "the inner ones look the same");
+}
+
+#[tokio::test]
+async fn a_copy_never_goes_on_from_an_archive_that_looks_the_same_in_a_replaced_one() {
+    let h = home().await;
+    let mem = nas(&h);
+    let before = export_on_the_nas(&h, &mem, b"old", 1_000).await;
+    let uploading = first_upload(&mem);
+    let outermost = "lautta://nas/outer.zip";
+    let (inner, clipboard) = copied_to_the_clipboard_from_nested_archives(&h, outermost, None, 2).await;
+    let id = pasted_on_the_nas(&h, &mem, &inner).await;
+    drop(clipboard);
+    let h = closed_and_opened(h, &mem, uploading).await;
+    let after = export_on_the_nas(&h, &mem, b"new", 2_000).await;
+    assert_eq!(before, after, "the inner ones look the same");
+    let (outer, _page) = h.core.open_archive(&uri(outermost), None).await.unwrap();
+    let shown = uri(&format!("lautta://{outer}/inner.zip"));
+    let (_, _inner_page) = h.core.open_archive(&shown, None).await.unwrap();
+    h.core.start_transfers(true).await.unwrap();
+    failed_because_changed(&h, id, outermost).await;
+    assert_ne!(mem.read_file("out/a.txt").as_deref(), Some(b"new".as_slice()));
+}
+
+#[tokio::test]
 async fn a_copy_out_of_an_archive_in_a_locked_one_goes_on_once_that_is_unlocked() {
     let h = home().await;
     let mem = nas(&h);
@@ -3090,14 +3189,10 @@ async fn a_copy_out_of_an_archive_in_a_locked_one_goes_on_once_that_is_unlocked(
 
     let zip = uri("lautta://nas/locked.zip");
     let uploading = first_upload(&mem);
-    let id = copied_out_of_nested_archives_once_every_page_is_left(
-        &h,
-        &mem,
-        "lautta://nas/locked.zip",
-        pw("pw"),
-        2,
-    )
-    .await;
+    let outermost = "lautta://nas/locked.zip";
+    let (inner, clipboard) = copied_to_the_clipboard_from_nested_archives(&h, outermost, pw("pw"), 2).await;
+    let id = pasted_on_the_nas(&h, &mem, &inner).await;
+    drop(clipboard);
     let h = closed_and_opened(h, &mem, uploading).await;
     h.core.start_transfers(true).await.unwrap();
     assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);

@@ -2388,19 +2388,28 @@ async fn uploads_take_slots_of_their_server_only() {
     assert_eq!(settled(&r.engine, uploads).await.state, TransferState::Completed);
 }
 
-struct Archives(StaticResolver);
+struct Nested;
 
-impl ProviderResolver for Archives {
-    fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
-        self.0.provider(location)
+#[async_trait::async_trait]
+impl ArchiveOpener for Nested {
+    fn source(&self, location: &str) -> Option<ArchiveSource> {
+        let source = |location: &str, file, inside| ArchiveSource {
+            location: location.into(),
+            file,
+            version: None,
+            inside,
+        };
+        let outer = source("arc-outer", Uri::new(REMOTE, vp("p/outer.zip")), None);
+        let inner = Uri::new("arc-outer", vp("inner.zip"));
+        (location == "arc-inner").then(|| source("arc-inner", inner, Some(Box::new(outer))))
     }
 
-    fn archive(&self, location: &str) -> Option<Uri> {
-        match location {
-            "arc-inner" => Some(Uri::new("arc-outer", vp("inner.zip"))),
-            "arc-outer" => Some(Uri::new(REMOTE, vp("p/outer.zip"))),
-            _ => None,
-        }
+    fn is_open(&self, _: &ArchiveSource) -> bool {
+        true
+    }
+
+    async fn reopen(&self, _: &Engine, _: &ArchiveSource) -> Result<ArchiveHold> {
+        Ok(ArchiveHold::default())
     }
 }
 
@@ -2416,7 +2425,8 @@ async fn unpacking_an_archive_inside_another_reads_the_outer_one_from_its_server
         .with(REMOTE, Arc::new(remote.clone()))
         .with("arc-inner", Arc::new(inner));
     let db = Db::open_in_memory().unwrap();
-    let deps = EngineDeps::new(db, Arc::new(Archives(resolver)));
+    let mut deps = EngineDeps::new(db, Arc::new(resolver));
+    deps.archives = Some(Arc::new(Nested));
     let engine = Engine::new(deps, config());
     engine.set_remote_limit(REMOTE, 1);
     let options = TransferOptions::default;
@@ -4537,6 +4547,10 @@ impl ProviderResolver for Shelf {
 
 #[async_trait::async_trait]
 impl ArchiveOpener for Shelf {
+    fn source(&self, _: &str) -> Option<ArchiveSource> {
+        None
+    }
+
     fn is_open(&self, _: &ArchiveSource) -> bool {
         *self.open.lock().unwrap()
     }

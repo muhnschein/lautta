@@ -1023,15 +1023,11 @@ impl Drop for Reading {
 impl Inner {
     fn archives_of<'a>(&self, sources: impl IntoIterator<Item = &'a Uri>) -> Vec<Uri> {
         let locations: HashSet<&str> = sources.into_iter().map(|uri| uri.location.as_str()).collect();
-        let mut archives = Vec::new();
-        for location in locations {
-            let mut archive = self.deps.resolver.archive(location);
-            while let Some(uri) = archive {
-                archive = self.deps.resolver.archive(&uri.location);
-                archives.push(uri);
-            }
-        }
-        archives
+        let opener = self.deps.archives.iter();
+        let sources = opener.flat_map(|opener| locations.iter().filter_map(|l| opener.source(l)));
+        sources
+            .flat_map(|source| source.files().cloned().collect::<Vec<_>>())
+            .collect()
     }
 
     fn keep(self: &Arc<Self>, st: &mut State, files: &Files<'_>) {

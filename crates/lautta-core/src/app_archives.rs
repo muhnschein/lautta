@@ -150,7 +150,7 @@ impl OpenArchives {
     ) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
         let source = self.locations.provider(&uri.location)?;
-        let inside = self.source_of(uri).map(Box::new);
+        let inside = self.source(&uri.location).map(Box::new);
         let now = source.stat(&uri.path, true, Lane::Interactive).await;
         let stamp = now.as_ref().ok().map(Stamp::of);
         if let Some(planned) = planned {
@@ -159,9 +159,15 @@ impl OpenArchives {
                 return Err(Error::kind(ErrorKind::SourceChanged).about(uri));
             }
         }
+        let opened = ArchiveSource {
+            location: id.clone(),
+            file: uri.clone(),
+            version: stamp,
+            inside,
+        };
         let held = self.hold_if_open(engine, &id);
         if let Some(hold) = &held {
-            if self.with(|m| m.sources.get(&id).is_some_and(|open| open.version == stamp)) {
+            if self.is_open(&opened) {
                 return Ok((id, hold.clone()));
             }
         }
@@ -189,13 +195,7 @@ impl OpenArchives {
             }
         };
         self.with(|m| {
-            let source = ArchiveSource {
-                location: id.clone(),
-                file: uri.clone(),
-                version: stamp,
-                inside,
-            };
-            m.sources.insert(id.clone(), source);
+            m.sources.insert(id.clone(), opened);
             self.locations.register(location, Arc::new(provider));
         });
         Ok((id, hold))
@@ -214,20 +214,16 @@ impl OpenArchives {
             runtime: Handle::current(),
         })))
     }
-
-    pub(crate) fn source_of(&self, item: &Uri) -> Option<ArchiveSource> {
-        self.with(|m| m.sources.get(&item.location).cloned())
-    }
 }
 
 #[async_trait]
 impl ArchiveOpener for OpenArchives {
+    fn source(&self, location: &str) -> Option<ArchiveSource> {
+        self.with(|m| m.sources.get(location).cloned())
+    }
+
     fn is_open(&self, archive: &ArchiveSource) -> bool {
-        self.with(|m| {
-            m.sources
-                .get(&archive.location)
-                .is_some_and(|open| archive.version.is_none() || open.version == archive.version)
-        })
+        self.with(|m| m.sources.get(&archive.location) == Some(archive))
     }
 
     async fn reopen(&self, engine: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold> {

@@ -24,7 +24,9 @@ use crate::search::RecentSearches;
 use crate::settings::{LocationPrefsStore, Settings};
 use crate::sort::SortKey;
 use crate::transfer::clock::SystemClock;
-use crate::transfer::{Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions};
+use crate::transfer::{
+    ArchiveOpener, Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions,
+};
 use crate::trash::Trash;
 use crate::uri::{LocationId, Uri};
 use crate::viewprefs::{ViewMode, ViewPrefs};
@@ -484,7 +486,7 @@ impl Core {
             }
         }
         let first = plan.items.first();
-        let archive = first.and_then(|it| self.open_archives.source_of(&it.src));
+        let archive = first.and_then(|it| self.open_archives.source(&it.src.location));
         let options = TransferOptions {
             verify_checksums: settings.verify_checksums,
             preserve_mtime: settings.preserve_mtimes,
