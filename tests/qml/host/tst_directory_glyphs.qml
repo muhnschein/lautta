@@ -84,6 +84,8 @@ Item {
         same(asks, 22, "every size of every version was asked for")
         same(ask("file:///a%231.2.jpg#1000.5.", 152), ask("file:///a%231.2.jpg#1000.5.", 152), "the same picture is asked for the same way")
         same(ask("file:///a%232.jpg", 152), { "width": 152, "height": 152 }, "another file's first picture is exactly the tile")
+        same(FileIcons.request("file:///cover.jpg", 240, 384), { "width": 240, "height": 385 },
+             "a picture that isn't square is asked for taller, so the row the system may leave black is cut off")
         same(FileIcons.request("file:///a.jpg", 0, 152), { "width": 0, "height": 0 }, "a tile of no width asks for nothing")
         same(FileIcons.request("file:///tiny.jpg", 3, 2), { "width": 3, "height": 2 }, "a tiny one still gets an answer")
     }

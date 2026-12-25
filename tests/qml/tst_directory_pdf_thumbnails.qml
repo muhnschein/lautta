@@ -143,7 +143,9 @@ ApplicationWindow {
         expect(String(system.sourceSize) === String(asked[1]) && system.parent.clip,
                "a tile in a column one pixel narrower shows the same picture, cut: " + system.sourceSize)
         var uneven = photoIcon(107.5, "#1000.5.")
-        var shown = [row, tile, edited, narrow, uneven]
+        var cover = photoIcon(384, "#1000.5.", 240)
+        var shown = [row, tile, edited, narrow, uneven, cover]
+        expect(systemThumbnailOf(cover).height > 384, "the cover's photo is taller than the cover")
         shown.forEach(function (icon) {
             var drawn = systemThumbnailOf(icon)
             expect(drawn.width === drawn.sourceSize.width && drawn.height === drawn.sourceSize.height,
@@ -157,7 +159,7 @@ ApplicationWindow {
         first.thumbnailSource = "file:///b.jpg"
         expect(systemThumbnailOf(first).sourceSize.height === 152 && systemThumbnailOf(first).parent.clip,
                "so does a file's first picture: " + systemThumbnailOf(first).sourceSize)
-        var icons = [row, tile, edited, again, narrow, uneven, first]
+        var icons = [row, tile, edited, again, narrow, uneven, cover, first]
         icons.forEach(function (icon) { icon.destroy() })
     }
 

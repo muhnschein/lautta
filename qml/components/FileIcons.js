@@ -79,7 +79,7 @@ function request(source, width, height) {
         askedCount = 1
     }
     asked[path] = taken
-    for (var extra = 0; extra <= height / 4; ++extra) {
+    for (var extra = width === height ? 0 : 1; extra <= height / 4; ++extra) {
         var key = width ^ (height + extra)
         if (taken[key] === undefined)
             taken[key] = wish
