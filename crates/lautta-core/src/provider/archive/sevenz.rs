@@ -252,7 +252,7 @@ fn position(archive: &Archive, name: &str) -> Result<usize> {
     archive
         .files
         .iter()
-        .position(|e| e.name() == name)
+        .rposition(|e| e.name() == name)
         .ok_or_else(|| Error::new(ErrorKind::NotFound, "entry vanished from archive"))
 }
 
@@ -436,9 +436,7 @@ impl Solid {
                     }
                     at += n as u64;
                 }
-                members
-                    .entry(entry.name().to_owned())
-                    .or_insert((start, at - start));
+                members.insert(entry.name().to_owned(), (start, at - start));
                 Ok(true)
             });
         if stop.load(Ordering::Relaxed) {

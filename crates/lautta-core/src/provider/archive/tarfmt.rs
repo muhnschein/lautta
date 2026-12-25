@@ -33,22 +33,40 @@ pub fn decoder<'a, R: Read + Send + 'a>(
     })
 }
 
-fn raw_entry<R: Read>(entry: &tar::Entry<'_, R>, loc: Loc) -> Option<RawEntry> {
+fn sparse_name<R: Read>(entry: &mut tar::Entry<'_, R>) -> Option<Vec<u8>> {
+    let mut sparse = entry.header().entry_type().is_gnu_sparse();
+    let mut name = entry.path_bytes().into_owned();
+    if let Ok(Some(fields)) = entry.pax_extensions() {
+        for field in fields.flatten() {
+            sparse |= field.key_bytes().starts_with(b"GNU.sparse.");
+            if field.key_bytes() == b"GNU.sparse.name" {
+                name = field.value_bytes().to_vec();
+            }
+        }
+    }
+    sparse.then_some(name)
+}
+
+fn raw_entry<R: Read>(entry: &mut tar::Entry<'_, R>, loc: Loc) -> Option<RawEntry> {
     use tar::EntryType as T;
-    let header = entry.header();
-    let kind = match header.entry_type() {
-        T::Regular | T::Continuous | T::Link => Kind::File,
+    let kind = match entry.header().entry_type() {
+        T::Regular | T::Continuous | T::Link | T::GNUSparse => Kind::File,
         T::Directory => Kind::Dir,
         T::Symlink => Kind::Symlink,
         T::Char | T::Block | T::Fifo => Kind::Special,
         _ => return None,
     };
+    let (name, loc) = match sparse_name(entry) {
+        Some(name) => (name, Loc::TarSparse),
+        None => (entry.path_bytes().into_owned(), loc),
+    };
+    let header = entry.header();
     let mtime = header
         .mtime()
         .ok()
         .and_then(|s| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(s)));
     Some(RawEntry {
-        name: entry.path_bytes().into_owned(),
+        name,
         kind,
         size: if kind == Kind::File { entry.size() } else { 0 },
         mtime,
@@ -146,9 +164,9 @@ pub fn index_seek(reader: BlockReader, limit: usize) -> Result<Vec<RawEntry>> {
     loop {
         left.set(MAX_HEADER_BYTES);
         let Some(entry) = entries.next() else { break };
-        let entry = entry.map_err(tar_err)?;
+        let mut entry = entry.map_err(tar_err)?;
         let loc = Loc::TarAt(entry.raw_file_position());
-        push_entry(&mut out, raw_entry(&entry, loc), limit)?;
+        push_entry(&mut out, raw_entry(&mut entry, loc), limit)?;
     }
     Ok(out)
 }
@@ -163,7 +181,7 @@ pub fn index_stream(input: impl Read, limit: usize) -> Result<Vec<RawEntry>> {
         let Some(entry) = entries.next() else { break };
         let mut entry = entry.map_err(tar_err)?;
         let loc = Loc::TarStream(entry.raw_file_position());
-        push_entry(&mut out, raw_entry(&entry, loc), limit)?;
+        push_entry(&mut out, raw_entry(&mut entry, loc), limit)?;
         left.set(u64::MAX);
         io::copy(&mut entry, &mut io::sink()).map_err(tar_err)?;
     }
