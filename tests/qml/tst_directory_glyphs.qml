@@ -182,7 +182,9 @@ ApplicationWindow {
         var glyph = named(icon, "fileGlyph")
         var disc = named(icon, "videoBadge")
         same(glyphBox(icon), glyphBox(plain), what + ": the glyph over the thumbnail is the plain glyph's size and centre")
-        same(glyphBox(plain).slice(2), [plain.width / 2, plain.height / 2], what + ": the plain glyph is centred in its icon")
+        var centre = glyphBox(plain).slice(2)
+        expect(Math.abs(centre[0] - plain.width / 2) <= 0.5 && Math.abs(centre[1] - plain.height / 2) <= 0.5,
+               what + ": the plain glyph is centred in its icon, on whole pixels: " + centre + " in " + plain.width)
         same(String(glyph.source), String(named(plain, "fileGlyph").source), what + ": the same glyph file")
         expect(glyph.visible && glyph.status === Image.Ready, what + ": the glyph shows over the thumbnail")
         expect(disc.visible && disc.width === plain.glyphSize - 2 * Math.floor(plain.glyphSize / 10) && disc.width > plain.glyphSize * 0.79,

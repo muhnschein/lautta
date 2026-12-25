@@ -149,11 +149,13 @@ ApplicationWindow {
                "the tile cuts the page: " + frame.width + "x" + frame.height)
         expect(framed(system, 0, 0, w, system.implicitHeight),
                "a portrait page shows from its top, unscaled: " + system.x + "," + system.y + " " + system.width + "x" + system.height)
-        system.implicitHeight = Math.round(w / 2)
+        var half = Math.round(w / 2)
+        system.implicitWidth = 2 * half
+        system.implicitHeight = half
         expect(framed(system, 0, 0, 2 * w, w),
                "a landscape page shows from its left, as tall as the tile: " + system.x + "," + system.y + " " + system.width + "x" + system.height)
-        system.implicitWidth = Math.round(w / 2)
-        system.implicitHeight = 2 * w
+        system.implicitWidth = half
+        system.implicitHeight = 4 * half
         expect(framed(system, 0, 0, w, 4 * w),
                "a page over twice as tall as wide shows from its top, as wide as the tile: " + system.x + "," + system.y + " " + system.width + "x" + system.height)
         system.implicitWidth = 0
