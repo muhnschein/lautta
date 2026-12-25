@@ -76,6 +76,7 @@ PagedView {
                 }
 
                 source: slot.loadAllowed ? slot.source : ""
+                uri: slot.itemUri
                 placeholder: slot.itemUri.length > 0 ? ViewerImage.placeholder(App, slot.itemUri) : ""
                 tile: slot.itemUri === root.tileUri ? ViewerImage.tile(App, slot.itemUri, root.tileSize) : ""
                 tileSize: root.tileSize

@@ -125,7 +125,9 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
 
 pub(crate) async fn children(provider: &dyn Provider, dir: &VPath) -> Result<Vec<Entry>> {
     let mut entries = list_all(provider, dir, Lane::Interactive).await?;
-    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    if !provider.lists_in_reading_order() {
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     Ok(entries)
 }
 

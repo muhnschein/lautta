@@ -3,10 +3,15 @@
 use crate::app::{check_name, Core};
 use crate::app_operations::free_name;
 use crate::error::{Error, ErrorKind, Result};
-use crate::provider::{list_all, Disposition, Lane, ProgressSink, RenameMode, WriteOptions};
+use crate::org::RecentKind;
+use crate::provider::{list_all, no_progress, Disposition, Lane, ProgressSink, RenameMode, WriteOptions};
 use crate::uri::Uri;
 use std::collections::HashSet;
+use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
+use std::io::{Seek, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 const EXTENSION: &str = ".pdf";
@@ -25,6 +30,22 @@ pub fn pdf_file_name(name: &str) -> String {
     }
 }
 
+fn opened(path: &Path) -> Result<File> {
+    Ok(File::open(path)?)
+}
+
+fn spooled(path: &Path, text: &str) -> Result<File> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    std::fs::remove_file(path)?;
+    file.write_all(text.as_bytes())?;
+    file.rewind()?;
+    Ok(file)
+}
+
 impl Core {
     pub async fn save_scan(
         &self,
@@ -33,11 +54,39 @@ impl Core {
         name: &str,
         progress: ProgressSink,
     ) -> Result<Uri> {
+        let source = pdf.to_path_buf();
+        self.save_new(move || opened(&source), dest_dir, &pdf_file_name(name), progress)
+            .await
+    }
+
+    pub async fn save_shared_text(&self, text: String, dest_dir: &Uri, name: &str) -> Result<Uri> {
+        let spool = self
+            .paths
+            .cache_dir()
+            .join(OsStr::from_bytes(&scan_part_name(b"shared")));
+        let saved = self
+            .save_new(
+                move || spooled(&spool, &text),
+                dest_dir,
+                &name.replace('/', "-"),
+                no_progress(),
+            )
+            .await?;
+        self.note_viewed(&saved, RecentKind::Transferred);
+        Ok(saved)
+    }
+
+    async fn save_new(
+        &self,
+        open: impl FnOnce() -> Result<File> + Send + 'static,
+        dest_dir: &Uri,
+        file_name: &str,
+        progress: ProgressSink,
+    ) -> Result<Uri> {
         let provider = self.provider(&dest_dir.location)?;
         if !provider.capabilities().writable() {
             return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
         }
-        let file_name = pdf_file_name(name);
         check_name(&*provider, file_name.as_bytes()).await?;
         let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
@@ -46,9 +95,8 @@ impl Core {
             .collect();
         let final_name = free_name(file_name.as_bytes(), &taken);
         let part = dest_dir.join(&scan_part_name(&final_name))?;
-        let source = pdf.to_path_buf();
-        let (file, size) = tokio::task::spawn_blocking(move || -> Result<(std::fs::File, u64)> {
-            let file = std::fs::File::open(source)?;
+        let (file, size) = tokio::task::spawn_blocking(move || -> Result<(File, u64)> {
+            let file = open()?;
             let size = file.metadata()?.len();
             Ok((file, size))
         })

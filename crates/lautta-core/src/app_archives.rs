@@ -5,32 +5,30 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::locations::{Location, LocationKind, LocationRegistry};
 use crate::password::Password;
 use crate::provider::archive::{archive_location_id, ArchiveProvider};
-use crate::provider::Lane;
+use crate::provider::{Lane, ProviderResolver};
 use crate::room::Room;
-use crate::transfer::{Engine, TransferId};
+use crate::thumbs_stamp::Stamp;
+use crate::transfer::{ArchiveOpener, ArchiveSource, Engine, TransferId};
 use crate::uri::Uri;
+use async_trait::async_trait;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 use tokio::runtime::Handle;
-
-type Stamp = Option<(Option<u64>, Option<SystemTime>)>;
 
 #[derive(Default)]
 pub(crate) struct Opened {
     holds: HashMap<String, usize>,
-    stamps: HashMap<String, Stamp>,
+    sources: HashMap<String, ArchiveSource>,
     waiting: HashSet<String>,
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct OpenArchives(Arc<Mutex<Opened>>);
-
-impl OpenArchives {
-    fn with<R>(&self, f: impl FnOnce(&mut Opened) -> R) -> R {
-        f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
-    }
+#[derive(Clone)]
+pub(crate) struct OpenArchives {
+    opened: Arc<Mutex<Opened>>,
+    locations: LocationRegistry,
+    cache: PathBuf,
 }
 
 #[derive(Clone, Default)]
@@ -64,7 +62,6 @@ struct Held {
     id: String,
     open: OpenArchives,
     engine: Engine,
-    locations: LocationRegistry,
     runtime: Handle,
 }
 
@@ -76,7 +73,7 @@ impl Drop for Held {
             }
         });
         let _runtime = self.runtime.enter();
-        close_idle(&self.open, &self.engine, &self.locations);
+        self.open.close_idle(&self.engine);
     }
 }
 
@@ -85,73 +82,105 @@ fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
         .list()
         .into_iter()
         .filter(|s| engine.may_still_run(s.id))
-        .filter(|s| engine.first_item(s.id).is_some_and(|p| p.src.location == id))
+        .filter(|s| engine.reads_from(s.id, id))
         .map(|s| s.id)
         .collect()
 }
 
-fn close_idle(open: &OpenArchives, engine: &Engine, locations: &LocationRegistry) {
-    let idle: Vec<String> = open.with(|m| {
-        m.holds
-            .iter()
-            .filter(|(_, holds)| **holds == 0)
-            .map(|(id, _)| id.clone())
-            .collect()
-    });
-    for id in idle {
-        let busy = readers(engine, &id);
-        if busy.is_empty() {
-            open.with(|m| {
-                if m.holds.get(&id) == Some(&0) {
-                    m.holds.remove(&id);
-                    m.stamps.remove(&id);
-                    locations.unregister(&id);
-                }
-            });
-            continue;
-        }
-        if !open.with(|m| m.waiting.insert(id.clone())) {
-            continue;
-        }
-        let (open, engine, locations) = (open.clone(), engine.clone(), locations.clone());
-        tokio::spawn(async move {
-            for t in busy {
-                let _ = engine.wait_for(t, |s| !engine.may_still_run(s.id)).await;
-            }
-            open.with(|m| m.waiting.remove(&id));
-            close_idle(&open, &engine, &locations);
-        });
-    }
-}
-
-fn about_archive(e: Error, uri: &Uri) -> Error {
+fn about(e: Error, archive: &Uri) -> Error {
     if e.kind == ErrorKind::NoSpace {
-        e
-    } else {
-        e.about(uri)
+        return e;
     }
+    e.about(archive)
 }
 
-impl Core {
-    pub async fn open_archive(&self, uri: &Uri, password: Option<Password>) -> Result<(String, ArchiveHold)> {
+impl OpenArchives {
+    pub(crate) fn new(locations: LocationRegistry, cache: PathBuf) -> OpenArchives {
+        OpenArchives {
+            opened: Arc::default(),
+            locations,
+            cache,
+        }
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut Opened) -> R) -> R {
+        f(&mut self.opened.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn close_idle(&self, engine: &Engine) {
+        let idle: Vec<String> = self.with(|m| {
+            m.holds
+                .iter()
+                .filter(|(_, holds)| **holds == 0)
+                .map(|(id, _)| id.clone())
+                .collect()
+        });
+        for id in idle {
+            let busy = readers(engine, &id);
+            if busy.is_empty() {
+                self.with(|m| {
+                    if m.holds.get(&id) == Some(&0) {
+                        m.holds.remove(&id);
+                        m.sources.remove(&id);
+                        self.locations.unregister(&id);
+                    }
+                });
+                continue;
+            }
+            if !self.with(|m| m.waiting.insert(id.clone())) {
+                continue;
+            }
+            let (open, engine) = (self.clone(), engine.clone());
+            tokio::spawn(async move {
+                for t in busy {
+                    let _ = engine.wait_for(t, |s| !engine.may_still_run(s.id)).await;
+                }
+                open.with(|m| m.waiting.remove(&id));
+                open.close_idle(&engine);
+            });
+        }
+    }
+
+    async fn open(
+        &self,
+        engine: &Engine,
+        uri: &Uri,
+        password: Option<Password>,
+        planned: Option<&Stamp>,
+    ) -> Result<(String, ArchiveHold)> {
         let id = archive_location_id(uri);
-        let source = self.provider(&uri.location)?;
-        let stamp = source
-            .stat(&uri.path, true, Lane::Interactive)
-            .await
-            .ok()
-            .map(|e| (e.size, e.modified));
-        let held = self.hold_if_open(&id);
+        let source = self.locations.provider(&uri.location)?;
+        let inside = self.source(&uri.location).map(Box::new);
+        let now = source.stat(&uri.path, true, Lane::Interactive).await;
+        let stamp = now.as_ref().ok().map(Stamp::of);
+        if let Some(planned) = planned {
+            now.map_err(|e| about(e, uri))?;
+            if stamp.as_ref() != Some(planned) {
+                return Err(Error::kind(ErrorKind::SourceChanged).about(uri));
+            }
+        }
+        let opened = ArchiveSource {
+            location: id.clone(),
+            file: uri.clone(),
+            version: stamp,
+            inside,
+        };
+        let held = self.hold_if_open(engine, &id);
         if let Some(hold) = &held {
-            if self.open_archives.with(|m| m.stamps.get(&id) == Some(&stamp)) {
+            if self.is_open(&opened) {
                 return Ok((id, hold.clone()));
             }
         }
-        let cache = self.paths.cache_dir().join("archives");
-        tokio::fs::create_dir_all(&cache).await?;
-        let provider = ArchiveProvider::open(source, uri.path.clone(), cache, Room::default(), password)
-            .await
-            .map_err(|e| about_archive(e, uri))?;
+        tokio::fs::create_dir_all(&self.cache).await?;
+        let provider = ArchiveProvider::open(
+            source,
+            uri.path.clone(),
+            self.cache.clone(),
+            Room::default(),
+            password,
+        )
+        .await
+        .map_err(|e| about(e, uri))?;
         let name = uri
             .path
             .name()
@@ -161,36 +190,62 @@ impl Core {
         let hold = match held {
             Some(hold) => hold,
             None => {
-                self.open_archives
-                    .with(|m| *m.holds.entry(id.clone()).or_insert(0) += 1);
-                self.held(&id)
+                self.with(|m| *m.holds.entry(id.clone()).or_insert(0) += 1);
+                self.held(engine, &id)
             }
         };
-        self.open_archives.with(|m| {
-            m.stamps.insert(id.clone(), stamp);
+        self.with(|m| {
+            m.sources.insert(id.clone(), opened);
             self.locations.register(location, Arc::new(provider));
         });
         Ok((id, hold))
     }
 
-    pub fn hold_archive(&self, id: &str) -> ArchiveHold {
-        self.hold_if_open(id).unwrap_or_default()
+    fn hold_if_open(&self, engine: &Engine, id: &str) -> Option<ArchiveHold> {
+        self.with(|m| m.holds.get_mut(id).map(|holds| *holds += 1))
+            .map(|()| self.held(engine, id))
     }
 
-    fn hold_if_open(&self, id: &str) -> Option<ArchiveHold> {
-        self.open_archives
-            .with(|m| m.holds.get_mut(id).map(|holds| *holds += 1))
-            .map(|()| self.held(id))
-    }
-
-    fn held(&self, id: &str) -> ArchiveHold {
+    fn held(&self, engine: &Engine, id: &str) -> ArchiveHold {
         ArchiveHold(Some(Arc::new(Held {
             id: id.to_owned(),
-            open: self.open_archives.clone(),
-            engine: self.engine.clone(),
-            locations: self.locations.clone(),
+            open: self.clone(),
+            engine: engine.clone(),
             runtime: Handle::current(),
         })))
+    }
+}
+
+#[async_trait]
+impl ArchiveOpener for OpenArchives {
+    fn source(&self, location: &str) -> Option<ArchiveSource> {
+        self.with(|m| m.sources.get(location).cloned())
+    }
+
+    fn is_open(&self, archive: &ArchiveSource) -> bool {
+        self.with(|m| m.sources.get(&archive.location) == Some(archive))
+    }
+
+    async fn reopen(&self, engine: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold> {
+        let _outer = match &archive.inside {
+            Some(outer) => Some(self.reopen(engine, outer).await?),
+            None => None,
+        };
+        let version = archive.version.as_ref();
+        let (_, hold) = self.open(engine, &archive.file, None, version).await?;
+        Ok(hold)
+    }
+}
+
+impl Core {
+    pub async fn open_archive(&self, uri: &Uri, password: Option<Password>) -> Result<(String, ArchiveHold)> {
+        self.open_archives.open(&self.engine, uri, password, None).await
+    }
+
+    pub fn hold_archive(&self, id: &str) -> ArchiveHold {
+        self.open_archives
+            .hold_if_open(&self.engine, id)
+            .unwrap_or_default()
     }
 }
 
@@ -199,10 +254,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_archive_is_not_blamed_for_a_full_phone() {
-        let archive = Uri::parse("lautta://vol-CARD/a.7z").unwrap();
-        let of = |kind| about_archive(Error::kind(kind), &archive).subject;
-        assert_eq!(of(ErrorKind::NoSpace), None);
-        assert_eq!(of(ErrorKind::ProtocolError), Some(archive.clone()));
+    fn a_full_phone_is_not_blamed_on_the_place_of_the_archive() {
+        let archive = Uri::parse("lautta://nv-nas/a.7z").unwrap();
+        let subject = |kind| about(Error::kind(kind), &archive).subject;
+        assert_eq!(subject(ErrorKind::NoSpace), None);
+        assert_eq!(subject(ErrorKind::ConnectionLost), Some(archive.clone()));
     }
 }

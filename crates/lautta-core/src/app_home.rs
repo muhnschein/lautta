@@ -14,6 +14,7 @@ use crate::org::{self, Recent, RecentsFilter};
 use crate::provider::SpaceInfo;
 use crate::settings::{LocationPrefs, Settings};
 use crate::thumbs::{app_thumbnail_url, thumbnail_source, ThumbSettings, ThumbSource};
+use crate::thumbs_stamp::Stamp;
 use crate::thumbs_text::{thumb_monospace, type_icon};
 use crate::transfer::scheduler::is_bridge_location;
 use crate::uri::Uri;
@@ -456,7 +457,7 @@ impl Core {
 
     fn recent_tile(&self, r: Recent, shown: bool, thumbs: &ThumbSettings) -> RecentTile {
         RecentTile {
-            look: self.recent_look(&r.uri, shown, thumbs),
+            look: self.recent_look(&r.uri, AsOf::Recent(r.at_ms), shown, thumbs),
             id: r.id,
             uri: r.uri.to_string(),
             name: r.name,
@@ -465,16 +466,29 @@ impl Core {
     }
 
     pub fn item_look(&self, uri: &Uri, is_dir: bool, settings: &Settings) -> RecentLook {
+        self.look_as_of(uri, is_dir, AsOf::Unknown, settings)
+    }
+
+    pub fn entry_look(&self, uri: &Uri, entry: &Entry, settings: &Settings) -> RecentLook {
+        self.look_as_of(uri, entry.is_dir(), AsOf::Entry(entry), settings)
+    }
+
+    fn look_as_of(&self, uri: &Uri, is_dir: bool, as_of: AsOf<'_>, settings: &Settings) -> RecentLook {
         if is_dir {
             return RecentLook::default();
         }
-        self.recent_look(uri, settings.thumbnails_local, &ThumbSettings::new(settings))
+        self.recent_look(
+            uri,
+            as_of,
+            settings.thumbnails_local,
+            &ThumbSettings::new(settings),
+        )
     }
 
     pub fn file_tile(&self, uri: &Uri, settings: &Settings) -> RecentTile {
         let entry = Entry::new(uri.name().unwrap_or_default(), Kind::File);
         RecentTile {
-            look: self.recent_look(uri, settings.thumbnails_local, &ThumbSettings::new(settings)),
+            look: self.item_look(uri, false, settings),
             id: 0,
             uri: uri.to_string(),
             name: display_name(&entry.name),
@@ -482,16 +496,21 @@ impl Core {
         }
     }
 
-    fn recent_look(&self, uri: &Uri, shown: bool, thumbs: &ThumbSettings) -> RecentLook {
+    fn recent_look(&self, uri: &Uri, as_of: AsOf<'_>, shown: bool, thumbs: &ThumbSettings) -> RecentLook {
         let name = uri.name().unwrap_or_default();
         let entry = Entry::new(name, Kind::File);
         let local = self.locations.to_local_path(uri);
         let source = thumbnail_source(&entry, local.is_some(), shown, thumbs);
         let text_thumb = source == ThumbSource::Text;
-        let thumbnail_source = match (source, local) {
-            (ThumbSource::System, Some(path)) => file_url(&path),
+        let address = match (source, &local) {
+            (ThumbSource::System, Some(path)) => file_url(path),
             (ThumbSource::App, _) => app_thumbnail_url(uri),
             _ => String::new(),
+        };
+        let thumbnail_source = if address.is_empty() {
+            address
+        } else {
+            as_of.on(address, local.as_deref())
         };
         RecentLook {
             category: category_of(&entry).icon_name(),
@@ -842,7 +861,25 @@ impl Core {
             place,
             at_ms: r.at_ms,
             date_group: DateGroup::at(r.at_ms, now),
-            look: self.recent_look(&r.uri, shown, thumbs),
+            look: self.recent_look(&r.uri, AsOf::Recent(r.at_ms), shown, thumbs),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum AsOf<'a> {
+    Entry(&'a Entry),
+    Recent(i64),
+    Unknown,
+}
+
+impl AsOf<'_> {
+    fn on(self, address: String, local: Option<&Path>) -> String {
+        match (self, local) {
+            (AsOf::Entry(entry), _) => Stamp::of(entry).on(address),
+            (_, Some(path)) => Stamp::of_file(path).on(address),
+            (AsOf::Recent(at_ms), None) => format!("{address}#@{at_ms}"),
+            (AsOf::Unknown, None) => address,
         }
     }
 }

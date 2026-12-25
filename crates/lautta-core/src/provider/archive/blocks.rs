@@ -3,11 +3,13 @@
 use crate::error::{Error, ErrorKind};
 use crate::provider::ReadHandle;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const BLOCK: u64 = 64 * 1024;
 const CACHE_BLOCKS: usize = 32;
+const RUN_BLOCKS: u64 = 16;
+const READ_AHEAD: u64 = 4 * 1024 * 1024;
 
 type Cache = Vec<(u64, Arc<Vec<u8>>)>;
 
@@ -40,6 +42,20 @@ pub struct BlockSource {
     size: u64,
     cache: Mutex<Cache>,
     reads: AtomicU64,
+    takers: AtomicUsize,
+}
+
+#[derive(Default)]
+struct Run {
+    at: u64,
+    data: Vec<u8>,
+}
+
+impl Run {
+    fn from(&self, pos: u64) -> Option<&[u8]> {
+        let within = usize::try_from(pos.checked_sub(self.at)?).ok()?;
+        self.data.get(within..).filter(|rest| !rest.is_empty())
+    }
 }
 
 impl BlockSource {
@@ -61,6 +77,7 @@ impl BlockSource {
             size,
             cache: Mutex::new(cache),
             reads: AtomicU64::new(0),
+            takers: AtomicUsize::new(0),
         })
     }
 
@@ -76,6 +93,8 @@ impl BlockSource {
         BlockReader {
             src: Arc::clone(self),
             pos: 0,
+            until: None,
+            run: Run::default(),
         }
     }
 
@@ -95,9 +114,17 @@ impl BlockSource {
         Some(data)
     }
 
-    fn fetch(&self, idx: u64) -> io::Result<Arc<Vec<u8>>> {
+    fn remember(&self, idx: u64, data: Arc<Vec<u8>>) {
+        let mut cache = self.lock();
+        if cache.len() >= CACHE_BLOCKS {
+            cache.remove(0);
+        }
+        cache.push((idx, data));
+    }
+
+    fn fetch(&self, idx: u64, blocks: u64) -> io::Result<Vec<u8>> {
         let start = idx * BLOCK;
-        let want = BLOCK.min(self.size.saturating_sub(start));
+        let want = (blocks * BLOCK).min(self.size.saturating_sub(start));
         let mut data: Vec<u8> = Vec::with_capacity(usize::try_from(want).unwrap_or(0));
         while (data.len() as u64) < want {
             self.reads.fetch_add(1, Ordering::Relaxed);
@@ -111,19 +138,39 @@ impl BlockSource {
             }
             data.extend_from_slice(&chunk);
         }
-        let data = Arc::new(data);
-        let mut cache = self.lock();
-        if cache.len() >= CACHE_BLOCKS {
-            cache.remove(0);
-        }
-        cache.push((idx, Arc::clone(&data)));
         Ok(data)
+    }
+
+    fn run(&self, pos: u64, until: u64) -> io::Result<Option<Run>> {
+        let first = pos / BLOCK;
+        let end = until.min(self.size).div_ceil(BLOCK);
+        let blocks = end.saturating_sub(first).min(RUN_BLOCKS);
+        if blocks < 2 || self.cached(first).is_some() {
+            return Ok(None);
+        }
+        let (at, last) = (first * BLOCK, first + blocks - 1);
+        if last + 1 < end && self.takers.load(Ordering::Relaxed) == 1 {
+            let ahead = READ_AHEAD.min(until - at);
+            if let Err(e) = self.rt.block_on(self.handle.read_ahead(at, ahead)) {
+                log::debug!("no read ahead: {e}");
+            }
+        }
+        let data = self.fetch(first, blocks)?;
+        let tail = usize::try_from((last - first) * BLOCK).unwrap_or(usize::MAX);
+        if let Some(tail) = data.get(tail..).filter(|_| last + 1 == end) {
+            self.remember(last, Arc::new(tail.to_vec()));
+        }
+        Ok(Some(Run { at, data }))
     }
 
     fn block(&self, idx: u64) -> io::Result<Arc<Vec<u8>>> {
         match self.cached(idx) {
             Some(b) => Ok(b),
-            None => self.fetch(idx),
+            None => {
+                let data = Arc::new(self.fetch(idx, 1)?);
+                self.remember(idx, Arc::clone(&data));
+                Ok(data)
+            }
         }
     }
 }
@@ -131,9 +178,25 @@ impl BlockSource {
 pub struct BlockReader {
     src: Arc<BlockSource>,
     pos: u64,
+    until: Option<u64>,
+    run: Run,
+}
+
+impl Drop for BlockReader {
+    fn drop(&mut self) {
+        if self.until.is_some() {
+            self.src.takers.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
 }
 
 impl BlockReader {
+    pub fn take_out(&mut self, bytes: u64) {
+        if self.until.replace(self.pos.saturating_add(bytes)).is_none() {
+            self.src.takers.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     pub fn size(&self) -> u64 {
         self.src.size
     }
@@ -151,9 +214,20 @@ impl Read for BlockReader {
         if out.is_empty() || self.pos >= self.src.size {
             return Ok(0);
         }
-        let block = self.src.block(self.pos / BLOCK)?;
-        let within = usize::try_from(self.pos % BLOCK).unwrap_or(0);
-        let avail = block.get(within..).unwrap_or(&[]);
+        if let (Some(until), None) = (self.until, self.run.from(self.pos)) {
+            if let Some(run) = self.src.run(self.pos, until)? {
+                self.run = run;
+            }
+        }
+        let block;
+        let avail = match self.run.from(self.pos) {
+            Some(rest) => rest,
+            None => {
+                block = self.src.block(self.pos / BLOCK)?;
+                let within = usize::try_from(self.pos % BLOCK).unwrap_or(0);
+                block.get(within..).unwrap_or(&[])
+            }
+        };
         if avail.is_empty() {
             return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
         }
@@ -242,6 +316,164 @@ mod tests {
         assert_eq!(out.1, data[69_990..]);
         assert!(out.2);
         assert_eq!(out.3, 70_000);
+    }
+
+    #[derive(Default)]
+    struct Noted {
+        data: Vec<u8>,
+        calls: Mutex<Vec<(&'static str, u64, u64)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ReadHandle for Noted {
+        fn size(&self) -> Option<u64> {
+            Some(self.data.len() as u64)
+        }
+
+        async fn read_at(&self, offset: u64, max: usize) -> crate::error::Result<Vec<u8>> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(("read", offset / BLOCK, max as u64));
+            let start = usize::try_from(offset).unwrap().min(self.data.len());
+            let end = start.saturating_add(max).min(self.data.len());
+            Ok(self.data[start..end].to_vec())
+        }
+
+        async fn read_ahead(&self, offset: u64, bytes: u64) -> crate::error::Result<()> {
+            self.calls.lock().unwrap().push(("ahead", offset / BLOCK, bytes));
+            Err(Error::kind(ErrorKind::Unsupported))
+        }
+    }
+
+    fn noted(blocks: u64) -> Arc<Noted> {
+        Arc::new(Noted {
+            data: (0..blocks * BLOCK).map(|i| (i % 251) as u8).collect(),
+            ..Noted::default()
+        })
+    }
+
+    async fn taken_out(server: &Arc<Noted>, from: u64, to: u64, readers: usize) -> Arc<BlockSource> {
+        let size = server.data.len() as u64;
+        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), size, None);
+        let expected = server.data[from as usize..to as usize].to_vec();
+        let shared = Arc::clone(&src);
+        tokio::task::spawn_blocking(move || {
+            let mut open: Vec<BlockReader> = (0..readers).map(|_| shared.reader()).collect();
+            open.iter_mut().for_each(|r| r.take_out(1));
+            let mut r = open.remove(0);
+            r.seek(SeekFrom::Start(from)).unwrap();
+            r.take_out(to - from);
+            let mut out = Vec::new();
+            r.take(to - from).read_to_end(&mut out).unwrap();
+            assert!(out == expected);
+        })
+        .await
+        .unwrap();
+        src
+    }
+
+    const MIB: u64 = 1024 * 1024;
+
+    #[tokio::test]
+    async fn a_file_is_taken_out_a_mebibyte_at_a_time_with_the_rest_announced() {
+        let server = noted(100);
+        let (from, to) = (3 * BLOCK + 100, 90 * BLOCK + 5);
+        let src = taken_out(&server, from, to, 1).await;
+        let calls = server.calls.lock().unwrap().clone();
+        let expected = [
+            ("ahead", 3, 4 * MIB),
+            ("read", 3, MIB),
+            ("ahead", 19, 4 * MIB),
+            ("read", 19, MIB),
+            ("ahead", 35, 55 * BLOCK + 5),
+            ("read", 35, MIB),
+            ("ahead", 51, 39 * BLOCK + 5),
+            ("read", 51, MIB),
+            ("ahead", 67, 23 * BLOCK + 5),
+            ("read", 67, MIB),
+            ("read", 83, 8 * BLOCK),
+        ];
+        assert_eq!(calls, expected);
+        let kept = tokio::task::spawn_blocking(move || src.reader().read_exact_at(to, 100).unwrap());
+        assert_eq!(kept.await.unwrap(), server.data[to as usize..][..100]);
+        assert_eq!(
+            server.calls.lock().unwrap().len(),
+            calls.len(),
+            "the last block is kept"
+        );
+    }
+
+    #[tokio::test]
+    async fn files_taken_out_side_by_side_announce_nothing() {
+        let server = noted(40);
+        taken_out(&server, 0, 40 * BLOCK, 2).await;
+        let calls = server.calls.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            [("read", 0, MIB), ("read", 16, MIB), ("read", 32, 8 * BLOCK)]
+        );
+    }
+
+    #[tokio::test]
+    async fn small_files_share_blocks_and_two_blocks_come_in_one_go() {
+        let server = noted(4);
+        let src = taken_out(&server, 10, 20, 1).await;
+        assert_eq!(src.read_count(), 1);
+        let server = noted(4);
+        taken_out(&server, 10, 2 * BLOCK, 1).await;
+        assert_eq!(*server.calls.lock().unwrap(), [("read", 0, 2 * BLOCK)]);
+    }
+
+    #[tokio::test]
+    async fn the_next_file_alone_is_announced_again() {
+        let server = noted(80);
+        let size = server.data.len() as u64;
+        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), size, None);
+        tokio::task::spawn_blocking(move || {
+            for start in [0, 40 * BLOCK] {
+                let mut r = src.reader();
+                r.seek(SeekFrom::Start(start)).unwrap();
+                r.take_out(40 * BLOCK);
+                r.take(40 * BLOCK).read_to_end(&mut Vec::new()).unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        let calls = server.calls.lock().unwrap().clone();
+        let announced = calls.iter().filter(|(what, ..)| *what == "ahead");
+        assert_eq!(
+            announced.map(|(_, at, _)| *at).collect::<Vec<_>>(),
+            [0, 16, 40, 56]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_block_that_came_with_the_header_is_not_read_again() {
+        let server = noted(4);
+        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), 4 * BLOCK, None);
+        tokio::task::spawn_blocking(move || {
+            let mut r = src.reader();
+            r.read_exact_at(0, 30).unwrap();
+            r.take_out(3 * BLOCK - 30);
+            r.take(3 * BLOCK - 30).read_to_end(&mut Vec::new()).unwrap();
+        })
+        .await
+        .unwrap();
+        let calls = server.calls.lock().unwrap().clone();
+        assert_eq!(calls, [("read", 0, BLOCK), ("read", 1, 2 * BLOCK)]);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_ends_early_on_the_server_is_an_error() {
+        let server = noted(4);
+        let src = BlockSource::new(server, tokio::runtime::Handle::current(), 40 * BLOCK, None);
+        let read = tokio::task::spawn_blocking(move || {
+            let mut r = src.reader();
+            r.take_out(40 * BLOCK);
+            r.read_to_end(&mut Vec::new()).map_err(|e| e.kind())
+        });
+        assert_eq!(read.await.unwrap(), Err(io::ErrorKind::UnexpectedEof));
     }
 
     struct Trickle(Vec<u8>);

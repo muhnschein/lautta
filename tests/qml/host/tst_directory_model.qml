@@ -292,7 +292,8 @@ Item {
         until(function () { return !dir.loading && row(rep, "Doc.pdf") !== null }, "Doc.pdf listed again")
         var want = row(rep, "Doc.pdf").thumb
         var path = "/Documents/Doc.pdf"
-        check(want.indexOf("file://") === 0 && want.slice(-path.length) === path,
+        var file = want.split("#")[0]
+        check(file.indexOf("file://") === 0 && file.slice(-path.length) === path,
               "a local PDF has the system's thumbnail of its file: " + want)
         same(row(rep, "Doc.pdf").mime, "application/pdf", "with the type the system draws PDFs by")
         check(row(rep, "Beta.png").thumb.indexOf("file://") === 0, "as local pictures have")

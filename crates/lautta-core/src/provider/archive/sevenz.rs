@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::blocks::from_io;
-use super::tarfmt::{spill_file, SPILL_CAP};
+use super::blocks::{from_io, to_io};
+use super::tarfmt::{spill_file, Spill, PIECE, SPILL_CAP};
 use super::{Loc, RawEntry, StopWriter};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
@@ -10,11 +10,12 @@ use crate::room::Room;
 use sevenz_rust2::{Archive, ArchiveReader, BlockDecoder, EncoderMethod};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -30,15 +31,15 @@ const CHECKED: u64 = 4096;
 const THREADS: u32 = 1;
 const HEADER_MEMORY_KIB: usize = (DECODER_MEMORY / 1024) as usize;
 
-fn open(file: File, password: Option<&Password>) -> Result<ArchiveReader<File>> {
+fn open<R: Read + Seek>(file: R, password: Option<&Password>) -> Result<ArchiveReader<R>> {
     open_within(file, password, HEADER_MEMORY_KIB)
 }
 
-fn open_within(
-    mut file: File,
+fn open_within<R: Read + Seek>(
+    mut file: R,
     password: Option<&Password>,
     header_kib: usize,
-) -> Result<ArchiveReader<File>> {
+) -> Result<ArchiveReader<R>> {
     Archive::read_with_memory_limit(&mut file, &key(password), header_kib).map_err(map_err)?;
     let mut reader = ArchiveReader::new(file, key(password)).map_err(map_err)?;
     reader.set_thread_count(THREADS);
@@ -60,7 +61,7 @@ fn map_err(err: sevenz_rust2::Error) -> Error {
     }
 }
 
-fn locked(reader: &ArchiveReader<File>) -> bool {
+fn locked<R: Read + Seek>(reader: &ArchiveReader<R>) -> bool {
     let aes = EncoderMethod::AES256_SHA256.id();
     reader
         .archive()
@@ -121,7 +122,7 @@ fn check_memory(blocks: &[sevenz_rust2::Block]) -> Result<()> {
     Ok(())
 }
 
-fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
+fn check_password<R: Read + Seek>(reader: &mut ArchiveReader<R>) -> Result<()> {
     let mut failed = false;
     let res = reader.for_each_entries(|entry, data| {
         if !entry.has_stream() {
@@ -136,13 +137,11 @@ fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
     Ok(())
 }
 
-pub fn index(
-    file: File,
+pub fn unlock<R: Read + Seek>(
+    file: R,
     password: Option<&Password>,
     limit: usize,
-    stop: &AtomicBool,
-) -> Result<(Vec<RawEntry>, bool)> {
-    let mut source = file.try_clone()?;
+) -> Result<(ArchiveReader<R>, bool)> {
     let mut reader = open(file, password)?;
     if reader.archive().files.len() > limit {
         return Err(super::tarfmt::too_many_entries());
@@ -155,6 +154,16 @@ pub fn index(
         }
         check_password(&mut reader)?;
     }
+    Ok((reader, locked))
+}
+
+pub fn index<R: Read + Seek>(
+    file: R,
+    password: Option<&Password>,
+    limit: usize,
+    stop: &AtomicBool,
+) -> Result<(Vec<RawEntry>, bool)> {
+    let (reader, locked) = unlock(file, password, limit)?;
     let mut out = Vec::new();
     let mut links = Vec::new();
     for (at, e) in reader.archive().files.iter().enumerate() {
@@ -180,15 +189,25 @@ pub fn index(
         });
     }
     let password = password.filter(|_| locked);
-    read_links(&mut source, reader.archive(), password, &mut out, &links, stop);
+    if !links.is_empty() {
+        let archive = reader.archive().clone();
+        read_links(
+            &mut reader.into_inner(),
+            &archive,
+            password,
+            &mut out,
+            &links,
+            stop,
+        );
+    }
     if stop.load(Ordering::Relaxed) {
         return Err(Error::kind(ErrorKind::Canceled));
     }
     Ok((out, locked))
 }
 
-fn read_links(
-    source: &mut File,
+fn read_links<R: Read + Seek>(
+    source: &mut R,
     archive: &Archive,
     password: Option<&Password>,
     out: &mut [RawEntry],
@@ -237,8 +256,8 @@ fn position(archive: &Archive, name: &str) -> Result<usize> {
         .ok_or_else(|| Error::new(ErrorKind::NotFound, "entry vanished from archive"))
 }
 
-fn copy_member(
-    mut file: File,
+fn copy_member<R: Read + Seek>(
+    mut file: R,
     archive: &Archive,
     index: usize,
     out: &mut dyn Write,
@@ -266,12 +285,16 @@ fn copy_member(
             Ok(!target)
         });
     if let Some(e) = failure {
-        if password.is_some() && e.kind() == io::ErrorKind::InvalidData {
-            return Err(Error::kind(ErrorKind::WrongPassword));
-        }
-        return Err(from_io(e));
+        return Err(copy_err(e, password));
     }
     res.map_err(map_err).map(drop)
+}
+
+fn copy_err(e: io::Error, password: Option<&Password>) -> Error {
+    if password.is_some() && e.kind() == io::ErrorKind::InvalidData {
+        return Error::kind(ErrorKind::WrongPassword);
+    }
+    from_io(e)
 }
 
 struct SpilledBlock {
@@ -288,24 +311,28 @@ pub struct Unpacking<'a> {
 }
 
 pub struct Solid {
-    archive: Archive,
+    archive: Arc<Archive>,
     spilled: Option<SpilledBlock>,
+    streamed: Option<(usize, Spill)>,
+    cap: u64,
 }
 
 impl Solid {
-    pub fn open(mut file: File, password: Option<&Password>) -> Result<Solid> {
+    pub fn open(mut file: impl Read + Seek, password: Option<&Password>) -> Result<Solid> {
         let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
         Ok(Solid {
-            archive,
+            archive: Arc::new(archive),
             spilled: None,
+            streamed: None,
+            cap: SPILL_CAP,
         })
     }
 
-    pub fn copy(
+    pub fn copy<R: Read + Seek + Send + 'static>(
         &mut self,
         name: &str,
         out: &mut dyn Write,
-        archive_file: impl Fn() -> Result<File>,
+        archive_file: impl Fn() -> Result<R>,
         how: &Unpacking<'_>,
     ) -> Result<()> {
         let (password, stop) = (how.password, how.stop);
@@ -313,8 +340,11 @@ impl Solid {
         let Some(block) = self.archive.stream_map.file_block_index[index] else {
             return Ok(());
         };
-        if !self.worth_spilling(block) {
+        if self.members(block) < 2 {
             return copy_member(archive_file()?, &self.archive, index, out, password, stop);
+        }
+        if self.archive.blocks[block].get_unpack_size() > self.cap {
+            return self.copy_streamed(block, index, out, archive_file, how);
         }
         let spilled = match self.spilled.take().filter(|s| s.index == block) {
             Some(kept) => kept,
@@ -331,18 +361,56 @@ impl Solid {
         }
     }
 
-    fn worth_spilling(&self, block: usize) -> bool {
-        let members = self
-            .archive
+    fn members(&self, block: usize) -> usize {
+        self.archive
             .stream_map
             .file_block_index
             .iter()
             .filter(|b| **b == Some(block))
-            .count();
-        members > 1 && self.archive.blocks[block].get_unpack_size() <= SPILL_CAP
+            .count()
     }
 
-    fn spill(&self, block: usize, mut archive_file: File, how: &Unpacking<'_>) -> Result<SpilledBlock> {
+    fn copy_streamed<R: Read + Seek + Send + 'static>(
+        &mut self,
+        block: usize,
+        index: usize,
+        out: &mut dyn Write,
+        archive_file: impl Fn() -> Result<R>,
+        how: &Unpacking<'_>,
+    ) -> Result<()> {
+        let first = self.archive.stream_map.block_first_file_index[block];
+        let before = self.archive.files[first..index].iter().filter(|e| e.has_stream());
+        let at = before.map(|e| e.size()).sum();
+        let size = self.archive.files[index].size();
+        let archive = Arc::clone(&self.archive);
+        let open = || -> Result<Box<dyn Read + Send>> {
+            let block = BlockStream::start(
+                archive_file()?,
+                Arc::clone(&archive),
+                block,
+                how.password.cloned(),
+            )?;
+            Ok(Box::new(block))
+        };
+        let mut streamed = match self.streamed.take().filter(|(b, _)| *b == block) {
+            Some((_, kept)) => kept,
+            None => Spill::new(open()?, how.dir, how.room, self.cap)?,
+        };
+        let copied = copy_range(&mut streamed, (at, size), out, open, how.stop);
+        self.streamed = Some((block, streamed));
+        if copied? == size {
+            Ok(())
+        } else {
+            Err(Error::new(ErrorKind::ProtocolError, "7z entry is truncated"))
+        }
+    }
+
+    fn spill(
+        &self,
+        block: usize,
+        mut archive_file: impl Read + Seek,
+        how: &Unpacking<'_>,
+    ) -> Result<SpilledBlock> {
         let (password, stop) = (how.password, how.stop);
         let file = spill_file(how.dir)?;
         let mut meter = how.room.meter();
@@ -384,6 +452,114 @@ impl Solid {
     }
 }
 
+fn copy_range(
+    from: &mut Spill,
+    (at, size): (u64, u64),
+    out: &mut dyn Write,
+    open: impl Fn() -> Result<Box<dyn Read + Send>>,
+    stop: &AtomicBool,
+) -> Result<u64> {
+    match from.keep(at, size, &open, stop) {
+        Ok(Some((file, start))) => {
+            io::copy(&mut super::FileRange::new(file, start, size), out).map_err(from_io)
+        }
+        Ok(None) | Err(_) => from.copy(at, size, out, open, stop),
+    }
+}
+
+fn unpack_err(e: io::Error, password: Option<&Password>) -> Error {
+    let from_the_data = e.raw_os_error().is_none() && e.kind() != io::ErrorKind::OutOfMemory;
+    let text = format!("corrupt archive: {e}");
+    match copy_err(e, password) {
+        e if from_the_data && e.kind != ErrorKind::WrongPassword => {
+            Error::new(ErrorKind::ProtocolError, text)
+        }
+        e => e,
+    }
+}
+
+const WAITING_PIECES: usize = 2;
+
+struct BlockStream {
+    pieces: Receiver<io::Result<Vec<u8>>>,
+    piece: Vec<u8>,
+    at: usize,
+    ended: bool,
+}
+
+impl BlockStream {
+    fn start(
+        file: impl Read + Seek + Send + 'static,
+        archive: Arc<Archive>,
+        block: usize,
+        password: Option<Password>,
+    ) -> Result<BlockStream> {
+        let (tx, pieces) = sync_channel(WAITING_PIECES);
+        std::thread::Builder::new()
+            .name("unpack-7z".to_owned())
+            .spawn(move || unpack_block(file, &archive, block, password.as_ref(), &tx))?;
+        Ok(BlockStream {
+            pieces,
+            piece: Vec::new(),
+            at: 0,
+            ended: false,
+        })
+    }
+}
+
+impl Read for BlockStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.at == self.piece.len() && !self.ended {
+            self.piece = self
+                .pieces
+                .recv()
+                .map_err(|_| io::Error::other("the 7z reader stopped"))??;
+            self.at = 0;
+            self.ended = self.piece.is_empty();
+        }
+        let n = buf.len().min(self.piece.len() - self.at);
+        buf[..n].copy_from_slice(&self.piece[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+fn unpack_block(
+    mut file: impl Read + Seek,
+    archive: &Archive,
+    block: usize,
+    password: Option<&Password>,
+    tx: &SyncSender<io::Result<Vec<u8>>>,
+) {
+    let mut failure = None;
+    let res = BlockDecoder::new(THREADS, block, archive, &key(password), &mut file).for_each_entries(
+        &mut |_, data| {
+            let mut ready = Vec::new();
+            loop {
+                let mut next = Vec::new();
+                if let Err(e) = data.take(PIECE as u64).read_to_end(&mut next) {
+                    failure = Some(e);
+                    return Ok(false);
+                }
+                let last = next.is_empty();
+                if !ready.is_empty() && tx.send(Ok(ready)).is_err() {
+                    return Ok(false);
+                }
+                if last {
+                    return Ok(true);
+                }
+                ready = next;
+            }
+        },
+    );
+    let end = match (failure, res) {
+        (Some(e), _) => Err(unpack_err(e, password)),
+        (None, Err(e)) => Err(map_err(e)),
+        (None, Ok(_)) => Ok(Vec::new()),
+    };
+    let _ = tx.send(end.map_err(to_io));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +573,28 @@ mod tests {
         let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
         let index = position(&archive, name)?;
         copy_member(file, &archive, index, out, password, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn a_read_larger_than_what_is_left_of_a_piece_gets_just_that() {
+        let (tx, pieces) = sync_channel(3);
+        for piece in [&b"abcde"[..], b"fg", b""] {
+            tx.send(Ok(piece.to_vec())).unwrap();
+        }
+        drop(tx);
+        let mut stream = BlockStream {
+            pieces,
+            piece: Vec::new(),
+            at: 0,
+            ended: false,
+        };
+        let mut buf = [0u8; 100];
+        let mut read = |len: usize| {
+            let n = stream.read(&mut buf[..len]).unwrap();
+            buf[..n].to_vec()
+        };
+        let reads = [2, 100, 100, 100].map(&mut read);
+        assert_eq!(reads, [&b"ab"[..], b"cde", b"fg", b""]);
     }
 
     #[test]
@@ -568,7 +766,6 @@ mod tests {
 
     #[test]
     fn only_the_units_a_read_needs_are_taken_from_a_large_7z() {
-        use std::io::Seek;
         let dir = tempfile::tempdir().unwrap();
         let (file, len, first) = in_units_of_one_mib(dir.path(), None);
         let mut out = Vec::new();
@@ -583,7 +780,6 @@ mod tests {
 
     #[test]
     fn checking_a_password_reads_only_the_start_of_a_large_7z() {
-        use std::io::Seek;
         let dir = tempfile::tempdir().unwrap();
         let (file, len, _) = in_units_of_one_mib(dir.path(), Some("pw"));
         let pw = Password::new("pw");
@@ -720,6 +916,162 @@ mod tests {
         assert_eq!(read("d"), ("delta".to_owned(), Some(1)));
         assert_eq!(read("c"), ("gamma".to_owned(), Some(1)));
         assert_eq!(read("a"), ("alpha".to_owned(), Some(0)));
+    }
+
+    fn blobs() -> Vec<(String, Vec<u8>)> {
+        (0..8u32)
+            .map(|i| {
+                let len = if i == 3 { 600_000 } else { 50_000 };
+                let mut seed = 0x9E37_79B9_7F4A_7C15 ^ u64::from(i);
+                let data = (0..len)
+                    .map(|_| {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 7;
+                        seed ^= seed << 17;
+                        (seed >> 24) as u8
+                    })
+                    .collect();
+                (format!("f{i}"), data)
+            })
+            .collect()
+    }
+
+    struct Large {
+        dir: tempfile::TempDir,
+        path: std::path::PathBuf,
+        blobs: Vec<(String, Vec<u8>)>,
+        solid: Solid,
+        password: Option<Password>,
+        free: u64,
+        opened: std::cell::Cell<u32>,
+    }
+
+    impl Large {
+        fn new(written: Option<&str>, given: Option<&str>, damage: Option<usize>) -> Large {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("large.7z");
+            let blobs = blobs();
+            let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+            let mut methods = Vec::new();
+            if let Some(pw) = written {
+                methods.push(sevenz_rust2::encoder_options::AesEncoderOptions::new(pw.into()).into());
+            }
+            methods.push(sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into());
+            w.set_content_methods(methods);
+            w.set_encrypt_header(false);
+            let entries = blobs
+                .iter()
+                .map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n))
+                .collect();
+            let readers = blobs.iter().map(|(_, b)| b.as_slice().into()).collect();
+            w.push_archive_entries(entries, readers).unwrap();
+            w.finish().unwrap();
+            if let Some(at) = damage {
+                let mut bytes = std::fs::read(&path).unwrap();
+                bytes[at] ^= 0xFF;
+                std::fs::write(&path, bytes).unwrap();
+            }
+            let password = given.and_then(Password::new);
+            let mut solid = Solid::open(File::open(&path).unwrap(), password.as_ref()).unwrap();
+            solid.cap = 125_000;
+            Large {
+                dir,
+                path,
+                blobs,
+                solid,
+                password,
+                free: 1 << 40,
+                opened: Default::default(),
+            }
+        }
+
+        fn read(&mut self, i: usize) -> Result<Vec<u8>> {
+            let free = self.free;
+            let room = Room::new(
+                0,
+                Arc::new(move |_| {
+                    Ok(crate::sys::VfsInfo {
+                        free,
+                        total: 1 << 40,
+                        used: 0,
+                        read_only: false,
+                        name_max: 255,
+                    })
+                }),
+            );
+            let how = Unpacking {
+                dir: self.dir.path(),
+                room: &room,
+                password: self.password.as_ref(),
+                stop: &AtomicBool::new(false),
+            };
+            let mut out = Vec::new();
+            let open = || {
+                self.opened.set(self.opened.get() + 1);
+                Ok(File::open(&self.path)?)
+            };
+            self.solid.copy(&self.blobs[i].0, &mut out, open, &how)?;
+            Ok(out)
+        }
+
+        fn reads(&mut self, i: usize) {
+            let got = self.read(i).unwrap();
+            assert!(got == self.blobs[i].1, "entry {i}: {} bytes", got.len());
+        }
+    }
+
+    #[test]
+    fn a_large_solid_block_is_unpacked_once_for_all_its_entries() {
+        for password in [None, Some("pw")] {
+            let mut large = Large::new(password, password, None);
+            for i in [0, 1, 2, 3, 5, 4, 6, 7] {
+                large.reads(i);
+            }
+            assert_eq!(large.opened.get(), 1);
+            large.reads(0);
+            assert_eq!(large.opened.get(), 2, "far back starts over");
+        }
+    }
+
+    #[test]
+    fn a_large_solid_block_unpacks_without_room_for_a_copy() {
+        let mut large = Large::new(None, None, None);
+        large.free = 0;
+        for i in 0..8 {
+            large.reads(i);
+        }
+        assert_eq!(large.opened.get(), 1);
+    }
+
+    #[test]
+    fn damage_in_a_large_solid_block_fails_the_entries_from_there_on() {
+        let mut large = Large::new(None, None, Some(400_000));
+        let kinds: Vec<Option<ErrorKind>> = (0..8).map(|i| large.read(i).err().map(|e| e.kind)).collect();
+        assert_eq!(kinds[..3], [None; 3]);
+        assert_eq!(kinds[3..], [Some(ErrorKind::ProtocolError); 5]);
+        assert_eq!(large.opened.get(), 1, "the damage is known after the first try");
+        large.reads(1);
+    }
+
+    #[test]
+    fn only_errors_the_data_causes_count_as_damage() {
+        let pw = Password::new("pw");
+        let kind = |e: io::Error, locked: bool| unpack_err(e, pw.as_ref().filter(|_| locked)).kind;
+        let eio = || io::Error::from_raw_os_error(5);
+        assert_eq!(kind(io::Error::other("bad"), false), ErrorKind::ProtocolError);
+        assert_eq!(
+            kind(io::ErrorKind::InvalidInput.into(), true),
+            ErrorKind::ProtocolError
+        );
+        assert_eq!(
+            kind(io::ErrorKind::InvalidData.into(), true),
+            ErrorKind::WrongPassword
+        );
+        assert_eq!(kind(eio(), false), from_io(eio()).kind);
+        assert_eq!(
+            kind(io::ErrorKind::OutOfMemory.into(), false),
+            ErrorKind::TooMuchMemory
+        );
     }
 
     #[test]

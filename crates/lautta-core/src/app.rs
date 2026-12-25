@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::app_archives::OpenArchives;
+use crate::app_reach::{Reach, ServerStates};
 use crate::app_trash::LocalTrasher;
 use crate::bridge::{Attention, BridgeClient, BridgeConfig, BridgeStatus, Network, RemoteLocation};
 use crate::db::Db;
@@ -22,7 +24,9 @@ use crate::search::RecentSearches;
 use crate::settings::{LocationPrefsStore, Settings};
 use crate::sort::SortKey;
 use crate::transfer::clock::SystemClock;
-use crate::transfer::{Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions};
+use crate::transfer::{
+    ArchiveOpener, Engine, EngineConfig, EngineDeps, MoveListener, TransferId, TransferOptions,
+};
 use crate::trash::Trash;
 use crate::uri::{LocationId, Uri};
 use crate::viewprefs::{ViewMode, ViewPrefs};
@@ -98,10 +102,11 @@ pub struct Core {
     _volume_watch: Option<VolumeWatcher>,
     dir_watcher: Mutex<Option<DirWatcher>>,
     power_save: AtomicBool,
+    pub(crate) reach: Reach,
     app_active: AtomicBool,
     heap_trims: AtomicU64,
     pub(crate) shown_images: crate::app_viewers::ShownImages,
-    pub(crate) open_archives: crate::app_archives::OpenArchives,
+    pub(crate) open_archives: OpenArchives,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -133,6 +138,15 @@ impl MoveListener for FollowChanges {
             let _ = self.recents.forget(uri);
         }
     }
+}
+
+fn clear_playback_copies(paths: &AppPaths) {
+    let copies = paths.cache_dir().join("media");
+    tokio::task::spawn_blocking(move || {
+        if let Err(e) = crate::trash::remove_tree(&copies) {
+            log::warn!("old playback copies not removed: {e}");
+        }
+    });
 }
 
 impl Core {
@@ -169,6 +183,7 @@ impl Core {
         let db = tokio::task::spawn_blocking(move || Db::open(&db_path))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
+        clear_playback_copies(&paths);
         locations.refresh();
         let volume_watch = watch_volumes(&locations);
         let trash = Trash::new(paths.trash_dir(), db.clone()).sharing(room.clone());
@@ -191,6 +206,8 @@ impl Core {
         let (archive_parts, requests) =
             crate::app_operations::parts::Cleanup::new(db.clone(), locations.clone());
         deps.leftovers = Some(Arc::new(archive_parts.clone()));
+        let open_archives = OpenArchives::new(locations.clone(), paths.cache_dir().join("archives"));
+        deps.archives = Some(Arc::new(open_archives.clone()));
         let cfg = EngineConfig {
             scratch_dir: paths.cache_dir(),
             room,
@@ -227,10 +244,11 @@ impl Core {
             _volume_watch: volume_watch,
             dir_watcher: Mutex::default(),
             power_save: AtomicBool::new(false),
+            reach: Reach::default(),
             app_active: AtomicBool::new(true),
             heap_trims: AtomicU64::new(0),
             shown_images: Default::default(),
-            open_archives: Default::default(),
+            open_archives,
             paths,
             db,
             locations,
@@ -256,6 +274,12 @@ impl Core {
 
     pub fn power_save(&self) -> bool {
         self.power_save.load(Ordering::Relaxed)
+    }
+
+    pub fn on_mobile_data(&self) -> bool {
+        self.bridge
+            .as_ref()
+            .is_some_and(|b| b.network() == Network::Mobile)
     }
 
     pub fn set_app_active(self: &Arc<Self>, active: bool) {
@@ -331,9 +355,16 @@ impl Core {
         }
         let provider = self.provider(&dir.location)?;
         let fresh = list_all(provider.as_ref(), &dir.path, Lane::Interactive).await?;
-        let _ = self.dircache.put(dir, &fresh);
-        self.archive_parts.listed(dir);
+        self.listed(&*provider, dir, &fresh);
         Ok(fresh)
+    }
+
+    pub(crate) fn listed(&self, provider: &dyn Provider, dir: &Uri, entries: &[Entry]) {
+        if !provider.opened_with_password() {
+            let _ = self.dircache.put(dir, entries);
+        }
+        self.archive_parts.listed(dir);
+        self.server_returned(&dir.location);
     }
 
     pub async fn stat(&self, uri: &Uri) -> Result<Entry> {
@@ -454,11 +485,14 @@ impl Core {
                 self.invalidate(&parent);
             }
         }
+        let first = plan.items.first();
+        let archive = first.and_then(|it| self.open_archives.source(&it.src.location));
         let options = TransferOptions {
             verify_checksums: settings.verify_checksums,
             preserve_mtime: settings.preserve_mtimes,
             preserve_mode: settings.preserve_permissions,
             trash: settings.recently_deleted,
+            archive: archive.map(Box::new),
             ..TransferOptions::default()
         };
         let title = self.plan_title(&plan);
@@ -508,6 +542,9 @@ fn spawn_network_sync(core: &Arc<Core>, client: &BridgeClient) {
             let Some(core) = weak.upgrade() else { return };
             let now = *network.borrow_and_update();
             core.index_set_conditions(|c| c.network = now);
+            if now.is_online() {
+                core.network_returned();
+            }
             let there = !matches!(now, Network::Unknown | Network::Offline);
             if there && before.is_some_and(|b| b != now) {
                 core.engine.network_available(true);
@@ -568,6 +605,7 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
     let weak = Arc::downgrade(core);
     let mut locations = client.watch_locations();
     let mut status = client.watch_status();
+    let mut states = ServerStates::default();
     tokio::spawn(async move {
         let mut news = BridgeNews::default();
         loop {
@@ -575,10 +613,14 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
             let current = *status.borrow_and_update();
             let ready = current == BridgeStatus::Ready;
             let remote = locations.borrow_and_update().clone();
-            core.locations
-                .set_remote(remote_entries(&client, &remote, current));
+            let entries = remote_entries(&client, &remote, current);
+            let returned = states.returned(entries.iter().map(|(location, _)| location));
+            core.locations.set_remote(entries);
             if news.bridge_changed(ready) {
                 core.engine.bridge_available(ready);
+            }
+            for location in returned {
+                core.server_returned(&location);
             }
             for server in news.newly_connected(&remote) {
                 core.engine.server_connected(&server);

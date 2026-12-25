@@ -6,6 +6,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::password::Password;
+use crate::thumbs_stamp::Stamp;
 use crate::uri::Uri;
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +215,25 @@ pub struct TransferOptions {
     pub packing: Option<Box<Packing>>,
     #[serde(with = "crate::ops::uris_serde", skip_serializing_if = "Vec::is_empty")]
     pub archives: Vec<Uri>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive: Option<Box<ArchiveSource>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveSource {
+    pub location: String,
+    #[serde(with = "crate::ops::uri_serde")]
+    pub file: Uri,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<Box<ArchiveSource>>,
+}
+
+impl ArchiveSource {
+    pub fn files(&self) -> impl Iterator<Item = &Uri> + Clone {
+        std::iter::successors(Some(self), |source| source.inside.as_deref()).map(|source| &source.file)
+    }
 }
 
 impl Default for TransferOptions {
@@ -227,6 +247,7 @@ impl Default for TransferOptions {
             trash: false,
             restore: None,
             packing: None,
+            archive: None,
             archives: Vec::new(),
         }
     }

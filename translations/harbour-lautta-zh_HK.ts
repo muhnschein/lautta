@@ -2360,10 +2360,6 @@
         <source>Showing the first 1 MB</source>
         <translation>正在顯示首 1 MB</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>正在從 %1 下載</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>正在從 %1 串流</translation>
@@ -2375,10 +2371,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>曲目 %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>播放前正在取得檔案</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2443,10 +2435,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>此檔案不是有效的 UTF-8。部分字元已被取代。</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>無法播放音軌</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2800,6 +2788,17 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>版本資料會被複製，供你報告時使用。</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>無法完整播放此檔案。</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>要刪除 %n 頁掃描嗎？</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

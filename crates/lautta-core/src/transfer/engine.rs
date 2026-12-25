@@ -7,7 +7,7 @@ use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
 use super::store::{ProgressThrottle, Store, Write, DEFAULT_RETENTION_DAYS};
-use super::{LeftoverKeeper, MoveListener, TransferEvent, Trasher};
+use super::{ArchiveOpener, LeftoverKeeper, MoveListener, TransferEvent, Trasher};
 use crate::db::Db;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
@@ -75,6 +75,7 @@ pub struct EngineDeps {
     pub trasher: Option<Arc<dyn Trasher>>,
     pub moves: Option<Arc<dyn MoveListener>>,
     pub leftovers: Option<Arc<dyn LeftoverKeeper>>,
+    pub archives: Option<Arc<dyn ArchiveOpener>>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -86,6 +87,7 @@ impl EngineDeps {
             trasher: None,
             moves: None,
             leftovers: None,
+            archives: None,
             clock: Arc::new(SystemClock),
         }
     }
@@ -102,6 +104,7 @@ struct Live {
     finalizer: Option<AbortHandle>,
     locations: HashSet<String>,
     waits: u32,
+    opening: Arc<tokio::sync::Mutex<()>>,
     round: u32,
 }
 
@@ -115,6 +118,8 @@ impl Live {
         locations.insert(t.dest.location.clone());
         let packed = t.options.packing.iter().flat_map(|p| &p.sources);
         locations.extend(packed.map(|uri| uri.location.clone()));
+        let archives = t.options.archive.iter().flat_map(|a| a.files());
+        locations.extend(archives.map(|file| file.location.clone()));
         let revs = vec![born; t.items.len()];
         Live {
             t,
@@ -127,6 +132,7 @@ impl Live {
             finalizer: None,
             locations,
             waits: 0,
+            opening: Arc::default(),
             round: 0,
         }
     }
@@ -696,6 +702,18 @@ impl Engine {
         })
     }
 
+    pub fn reads_from(&self, id: TransferId, location: &str) -> bool {
+        let st = self.inner.lock();
+        st.live.get(&id).is_some_and(|l| {
+            let first = l.t.items.first().map(|i| &i.plan.src);
+            let around = l.t.options.archive.iter().flat_map(|a| a.files());
+            first
+                .into_iter()
+                .chain(around)
+                .any(|uri| uri.location == location)
+        })
+    }
+
     pub fn first_item(&self, id: TransferId) -> Option<PlanItem> {
         let st = self.inner.lock();
         st.live.get(&id)?.t.items.first().map(|i| i.plan.clone())
@@ -1017,15 +1035,11 @@ impl Drop for Reading {
 impl Inner {
     fn archives_of<'a>(&self, sources: impl IntoIterator<Item = &'a Uri>) -> Vec<Uri> {
         let locations: HashSet<&str> = sources.into_iter().map(|uri| uri.location.as_str()).collect();
-        let mut archives = Vec::new();
-        for location in locations {
-            let mut archive = self.deps.resolver.archive(location);
-            while let Some(uri) = archive {
-                archive = self.deps.resolver.archive(&uri.location);
-                archives.push(uri);
-            }
-        }
-        archives
+        let opener = self.deps.archives.iter();
+        let sources = opener.flat_map(|opener| locations.iter().filter_map(|l| opener.source(l)));
+        sources
+            .flat_map(|source| source.files().cloned().collect::<Vec<_>>())
+            .collect()
     }
 
     fn keep(self: &Arc<Self>, st: &mut State, files: &Files<'_>) {
@@ -2025,7 +2039,9 @@ impl Inner {
         let Some(live) = st.live.get_mut(&pick.transfer) else {
             return;
         };
-        let chosen = live.t.options.packing.iter().flat_map(|p| &p.sources);
+        let options = &live.t.options;
+        let chosen = options.packing.iter().flat_map(|p| &p.sources);
+        let chosen = chosen.chain(options.archive.iter().flat_map(|a| a.files()));
         let from_chosen = |uri: &&Uri| chosen.clone().any(|source| uri.is_inside(source));
         let unreadable = e.subject.as_ref().filter(from_chosen).cloned();
         if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
@@ -2042,32 +2058,103 @@ impl Inner {
         }
     }
 
-    fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
-        let (plan, temp_name, fresh, placed, children_planned, op, options) = {
-            let mut st = self.lock();
-            let live = st.live.get_mut(&pick.transfer)?;
-            let op = live.t.kind;
-            let item = live.t.items.get_mut(pick.seq as usize)?;
-            let fresh = item.temp_name.is_none();
-            if fresh {
-                let name = item.plan.dst.name().unwrap_or(b"item").to_vec();
-                item.temp_name = Some(temp_name(op, &name, pick));
-                self.write_item(live, pick.seq);
-            }
-            let item = &live.t.items[pick.seq as usize];
-            (
-                item.plan.clone(),
-                item.temp_name.clone().unwrap_or_default(),
-                fresh,
-                item.placed,
-                live.t
-                    .items
-                    .get(pick.seq as usize + 1)
-                    .is_some_and(|next| next.plan.src.is_inside(&item.plan.src)),
-                op,
-                live.t.options.clone(),
-            )
+    fn job_of(&self, pick: ItemRef) -> Option<(ItemJob, OperationKind, TransferOptions)> {
+        let mut st = self.lock();
+        let live = st.live.get_mut(&pick.transfer)?;
+        let op = live.t.kind;
+        let item = live.t.items.get_mut(pick.seq as usize)?;
+        let fresh = item.temp_name.is_none();
+        if fresh {
+            let name = item.plan.dst.name().unwrap_or(b"item").to_vec();
+            item.temp_name = Some(temp_name(op, &name, pick));
+            self.write_item(live, pick.seq);
+        }
+        let item = &live.t.items[pick.seq as usize];
+        let next = live.t.items.get(pick.seq as usize + 1);
+        let job = ItemJob {
+            plan: item.plan.clone(),
+            temp_name: item.temp_name.clone().unwrap_or_default(),
+            fresh,
+            children_planned: next.is_some_and(|next| next.plan.src.is_inside(&item.plan.src)),
+            placed: item.placed,
         };
+        Some((job, op, live.t.options.clone()))
+    }
+
+    async fn wait_if_silent(
+        &self,
+        pick: ItemRef,
+        job: &ItemJob,
+        options: &TransferOptions,
+        e: &mut Error,
+        attempt: &mut u32,
+    ) {
+        if self.asks_whether_the_server_answers(pick, e, *attempt)
+            && exec::a_server_is_silent(&*self.deps.resolver, options, job).await
+        {
+            e.kind = ErrorKind::NetworkUnreachable;
+            *attempt = self.cfg.max_retries;
+        }
+    }
+
+    async fn fail(self: &Arc<Self>, pick: ItemRef, op: OperationKind, job: &ItemJob, e: Error) {
+        let size = job.plan.size.unwrap_or(0);
+        let _clearing = cleared_from(&self.cfg.room, &job.plan.dst, size);
+        if e.kind != ErrorKind::AlreadyExists && op != OperationKind::Delete {
+            if let Some(part) = exec::part_of(&job.plan.dst, &job.temp_name) {
+                self.clean_up(part).await;
+            }
+            self.renew_temp_name(pick);
+        }
+        self.note_unreadable(pick, &e);
+        self.settle(pick, ItemState::Failed, Some(e.to_string()));
+    }
+
+    async fn open_source(
+        self: &Arc<Self>,
+        pick: ItemRef,
+        op: OperationKind,
+        job: &ItemJob,
+        options: &TransferOptions,
+    ) -> bool {
+        let (Some(archive), Some(opener)) = (&options.archive, &self.deps.archives) else {
+            return true;
+        };
+        let location = &job.plan.src.location;
+        if *location != archive.location {
+            return true;
+        }
+        let Some(opening) = self.lock().live.get(&pick.transfer).map(|l| l.opening.clone()) else {
+            return false;
+        };
+        let _turn = opening.lock().await;
+        let engine = Engine { inner: self.clone() };
+        let mut attempt = 0;
+        while !opener.is_open(archive) {
+            let Err(mut e) = opener.reopen(&engine, archive).await else {
+                return true;
+            };
+            self.wait_if_silent(pick, job, options, &mut e, &mut attempt)
+                .await;
+            match self.on_error(pick, e, attempt) {
+                Next::Retry(delay) => tokio::time::sleep(delay).await,
+                Next::Fail(e) => {
+                    self.fail(pick, op, job, e).await;
+                    return false;
+                }
+                Next::Rerun | Next::Stop => return false,
+            }
+            attempt += 1;
+        }
+        true
+    }
+
+    async fn prepare(self: &Arc<Self>, pick: ItemRef) -> Option<Prepared> {
+        let (job, op, options) = self.job_of(pick)?;
+        if !self.open_source(pick, op, &job, &options).await {
+            return None;
+        }
+        let plan = &job.plan;
         let providers = (
             self.deps.resolver.provider(&plan.src.location),
             self.deps.resolver.provider(&plan.dst.location),
@@ -2107,21 +2194,12 @@ impl Inner {
             checked,
             server_copies: self.server_copies.clone(),
         };
-        Some(Prepared {
-            env,
-            job: ItemJob {
-                plan,
-                temp_name,
-                fresh,
-                children_planned,
-                placed,
-            },
-        })
+        Some(Prepared { env, job })
     }
 }
 
 async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
-    let Some(Prepared { env, mut job }) = inner.prepare(pick) else {
+    let Some(Prepared { env, mut job }) = inner.prepare(pick).await else {
         return;
     };
     env.src.known_capabilities().await;
@@ -2133,12 +2211,9 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         }
         let mut res = exec::run_item(&env, &job).await;
         if let Err(e) = &mut res {
-            if inner.asks_whether_the_server_answers(pick, e, attempt)
-                && exec::a_server_is_silent(&env, &job).await
-            {
-                e.kind = ErrorKind::NetworkUnreachable;
-                attempt = inner.cfg.max_retries;
-            }
+            inner
+                .wait_if_silent(pick, &job, &env.options, e, &mut attempt)
+                .await;
         }
         job.fresh = false;
         inner.note_placed(pick, &mut job);
@@ -2150,16 +2225,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
                 attempt += 1;
             }
             Next::Fail(e) => {
-                let size = job.plan.size.unwrap_or(0);
-                let _clearing = cleared_from(&inner.cfg.room, &job.plan.dst, size);
-                if e.kind != ErrorKind::AlreadyExists && env.op != OperationKind::Delete {
-                    if let Some(part) = exec::part_of(&job.plan.dst, &job.temp_name) {
-                        inner.clean_up(part).await;
-                    }
-                    inner.renew_temp_name(pick);
-                }
-                inner.note_unreadable(pick, &e);
-                inner.settle(pick, ItemState::Failed, Some(e.to_string()));
+                inner.fail(pick, env.op, &job, e).await;
                 return;
             }
         }

@@ -10,20 +10,21 @@ use crate::preview::exif::{self, ExifInfo};
 use crate::preview::highlight::{self, ColourJob, ColouredText};
 use crate::preview::markdown;
 use crate::preview::text::{self as ptext, TextDoc};
-use crate::provider::{list_all, read_all, Lane, ProgressSink, Provider, ReadHandle, ReadOptions};
+use crate::provider::{list_all, read_all, Lane, Provider, ReadHandle};
 use crate::sort::sort_permutation;
 use crate::thumbs::{
     is_svg, remote_thumb, render_glow, render_thumbnail, thumb_bucket, thumb_key, thumbnail_source,
     RemoteThumb, ThumbJobs, ThumbSettings, ThumbSource, ThumbnailCache, MAX_REMOTE_THUMB_BYTES,
-    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES, THUMB_SIZES,
+    MAX_SVG_THUMB_BYTES, THUMB_CACHE_BYTES,
 };
 use crate::thumbs_embedded::{embedded_preview, embedded_thumbnail};
+use crate::thumbs_kept::{file_key, KeptTiles};
 use crate::thumbs_pdf::PdfThumbs;
+use crate::thumbs_stamp::Stamp;
 use crate::thumbs_text::{thumb_text, TEXT_THUMB_BYTES};
 use crate::uri::Uri;
 use crate::vpath::VPath;
 use std::collections::{HashMap, VecDeque};
-use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -216,6 +217,7 @@ pub struct ThumbId {
     pub size: u32,
     pub cached: bool,
     pub embedded: bool,
+    pub stamp: Option<Stamp>,
 }
 
 pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
@@ -227,8 +229,10 @@ pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
         None => (query, false, false),
     };
     let size: u32 = size.strip_prefix("size=")?.parse().ok()?;
+    let (uri_part, stamp) = uri_part.split_once('#').unwrap_or((uri_part, ""));
     Some(ThumbId {
         uri: parse_image_uri(uri_part)?,
+        stamp: Stamp::parse(stamp),
         size: size.clamp(MIN_THUMB, MAX_THUMB),
         cached,
         embedded,
@@ -550,7 +554,74 @@ impl ThumbCancel {
     }
 }
 
+struct CancelOnDrop(ThumbCancel);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 impl Previews {
+    pub async fn show(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
+        if kind != PreviewKind::Thumb || asked.cached {
+            return self.ask(core, asked, kind).await;
+        }
+        let name = asked.uri.name().unwrap_or_default();
+        if let Some(entry) = asked.stamp.as_ref().map(|s| s.entry(name)) {
+            if let Some(kept) = self.kept_of(&asked.uri, &entry, asked.size).await {
+                return Ok(kept);
+            }
+        }
+        core.once_reached(&asked.uri, false, || self.ask_or_kept(core, asked))
+            .await
+    }
+
+    async fn ask_or_kept(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId) -> ThumbResult {
+        let error = match self.ask(core, asked, PreviewKind::Thumb).await {
+            Err(e) if e.kind.is_connectivity() => e,
+            done => return done,
+        };
+        let kept = match listed_file(core, &asked.uri) {
+            Some(entry) => self.kept_of(&asked.uri, &entry, asked.size).await,
+            None => None,
+        };
+        kept.ok_or(error)
+    }
+
+    async fn ask(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
+        let ticket = self.request_as(
+            Arc::clone(core),
+            asked.uri.clone(),
+            asked.size,
+            asked.cached,
+            kind,
+        );
+        let _cancel = CancelOnDrop(ticket.cancel);
+        ticket
+            .rx
+            .await
+            .unwrap_or_else(|_| Err(Error::kind(ErrorKind::Canceled)))
+    }
+
+    async fn kept_of(&self, uri: &Uri, entry: &Entry, size: u32) -> Option<Arc<Vec<u8>>> {
+        let kept = KeptTiles::of(&uri.to_string(), entry, false);
+        let bytes = self.kept_tile(&kept, thumb_bucket(size)).await.ok()??;
+        Some(Arc::new(bytes))
+    }
+
+    async fn kept_tile(&self, kept: &KeptTiles, size: u32) -> Result<Option<Vec<u8>>> {
+        if let Some(hit) = kept.get(&self.cache, size) {
+            return Ok(Some(hit));
+        }
+        let Some(larger) = kept.larger(&self.cache, size) else {
+            return Ok(None);
+        };
+        let bytes = spawn_render(move || render_thumbnail(&larger, size, 1)).await?;
+        self.store(&kept.key(size), &bytes);
+        Ok(Some(bytes))
+    }
+
     pub fn cache(&self) -> &ThumbnailCache {
         &self.cache
     }
@@ -650,12 +721,7 @@ impl Previews {
         if thumbnail_source(entry, file.local, true, &settings) != ThumbSource::Text {
             return None;
         }
-        let key = thumb_key(
-            &file.key_uri,
-            TEXT_KEY_SIZE,
-            entry.modified_ms(),
-            entry.etag.as_deref(),
-        );
+        let key = Self::key_of(&file, TEXT_KEY_SIZE);
         if let Some(hit) = self.cache.get(&key).filter(|_| !file.local) {
             return thumb_text(&hit);
         }
@@ -666,9 +732,7 @@ impl Previews {
             .ok()?;
         let head = read_all(handle.as_ref(), TEXT_THUMB_BYTES).await.ok()?;
         if !file.local {
-            if let Err(e) = self.cache.put(&key, &head) {
-                log::warn!("text thumbnail not cached: {e}");
-            }
+            self.put(&file, &key, &head);
         }
         thumb_text(&head)
     }
@@ -726,24 +790,18 @@ impl Previews {
         }
         let pdf = category_of(entry) == FileCategory::Pdf;
         let embedded = embedded_preview(entry);
-        let version = thumb_key(&file.key_uri, 0, entry.modified_ms(), entry.etag.as_deref());
+        let version = Self::key_of(&file, 0);
         if pdf && self.pdf.is_refused(&version) {
             return Err(Error::new(ErrorKind::Unsupported, "PDF cannot be drawn"));
         }
-        let key_of = |s: u32| thumb_key(&file.key_uri, s, entry.modified_ms(), entry.etag.as_deref());
-        let key = key_of(size);
-        if let Some(hit) = self.cache.get(&key) {
+        let kept = KeptTiles::of(&file.key_uri, entry, file.local);
+        if let Some(hit) = self.kept_tile(&kept, size).await? {
             return Ok(Arc::new(hit));
         }
-        let larger = THUMB_SIZES.iter().filter(|s| **s > size);
-        let bytes = if let Some(hit) = larger.filter_map(|s| self.cache.get(&key_of(*s))).next() {
-            tokio::task::spawn_blocking(move || render_thumbnail(&hit, size, 1))
-                .await
-                .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))??
-        } else if cached {
-            let mut smaller = THUMB_SIZES.iter().rev().filter(|s| **s < size);
-            return smaller
-                .find_map(|s| self.cache.get(&key_of(*s)))
+        let key = kept.key(size);
+        let bytes = if cached {
+            return kept
+                .smaller(&self.cache, size)
                 .map(Arc::new)
                 .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"));
         } else if pdf && core.power_save() {
@@ -765,7 +823,7 @@ impl Previews {
         } else if audio {
             let (bytes, own) = self.audio_cover(core, &file, size).await?;
             if own {
-                self.put(&key, &bytes);
+                self.put(&file, &key, &bytes);
             }
             return Ok(Arc::new(bytes));
         } else {
@@ -775,7 +833,7 @@ impl Previews {
             }
             made.bytes
         };
-        self.put(&key, &bytes);
+        self.put(&file, &key, &bytes);
         Ok(Arc::new(bytes))
     }
 
@@ -804,7 +862,7 @@ impl Previews {
                 stand_in: false,
             });
         }
-        let max = if core.power_save() {
+        let max = if core.power_save() || core.on_mobile_data() {
             0
         } else {
             MAX_REMOTE_THUMB_BYTES
@@ -812,19 +870,20 @@ impl Previews {
         remote_thumb(handle.as_ref(), size, max).await
     }
 
-    fn put(&self, key: &str, bytes: &[u8]) {
+    fn put(&self, file: &ThumbFile, key: &str, bytes: &[u8]) {
+        if !file.provider.opened_with_password() {
+            self.store(key, bytes);
+        }
+    }
+
+    fn store(&self, key: &str, bytes: &[u8]) {
         if let Err(e) = self.cache.put(key, bytes) {
             log::warn!("thumbnail not cached: {e}");
         }
     }
 
     fn key_of(file: &ThumbFile, size: u32) -> String {
-        thumb_key(
-            &file.key_uri,
-            size,
-            file.entry.modified_ms(),
-            file.entry.etag.as_deref(),
-        )
+        file_key(&file.key_uri, size, &file.entry)
     }
 
     async fn audio_cover(&self, core: &Core, file: &ThumbFile, size: u32) -> Result<(Vec<u8>, bool)> {
@@ -845,7 +904,7 @@ impl Previews {
                     return Ok((done, true));
                 }
             }
-            self.put(&none_key, &[]);
+            self.put(file, &none_key, &[]);
         }
         match self.folder_cover(core, file, size).await {
             Some(bytes) => Ok((bytes, false)),
@@ -863,13 +922,8 @@ impl Previews {
         };
         let picture = audio::folder_cover(&entries)?.clone();
         let uri = folder.join(&picture.name).ok()?;
-        let key = thumb_key(
-            &uri.to_string(),
-            size,
-            picture.modified_ms(),
-            picture.etag.as_deref(),
-        );
-        if let Some(hit) = self.cache.get(&key) {
+        let kept = KeptTiles::of(&uri.to_string(), &picture, file.local);
+        if let Some(hit) = kept.get(&self.cache, size) {
             return Some(hit);
         }
         if picture.size.is_some_and(|s| s > MAX_FOLDER_COVER_BYTES) {
@@ -883,7 +937,7 @@ impl Previews {
         let rendered = spawn_render(move || render_thumbnail(&bytes, size, exif::orientation(&bytes)))
             .await
             .ok()?;
-        self.put(&key, &rendered);
+        self.put(file, &kept.key(size), &rendered);
         Some(rendered)
     }
 
@@ -898,7 +952,7 @@ impl Previews {
             None => self.audio_cover(core, file, GLOW_FROM).await?.0,
         };
         let glow = spawn_render(move || render_glow(&base)).await?;
-        self.put(&key, &glow);
+        self.put(file, &key, &glow);
         Ok(Arc::new(glow))
     }
 
@@ -913,17 +967,25 @@ async fn spawn_render<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send
         .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
 }
 
-async fn read_audio_of(handle: Arc<dyn ReadHandle>, want_cover: bool) -> Result<Option<AudioRead>> {
+async fn read_audio_of(
+    handle: Arc<dyn ReadHandle>,
+    want_cover: bool,
+) -> Result<(Option<AudioRead>, Option<Error>)> {
     let Some(size) = handle.size() else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let rt = Handle::current();
     tokio::task::spawn_blocking(move || {
+        let mut lost = None;
         let fetch = |offset: u64, max: usize| {
-            rt.block_on(handle.read_at(offset, max))
-                .map_err(|e| std::io::Error::other(e.message))
+            rt.block_on(handle.read_at(offset, max)).map_err(|e| {
+                let told = std::io::Error::other(e.message.clone());
+                lost.get_or_insert(e);
+                told
+            })
         };
-        audio::read_audio(RangeReader::new(size, audio::READ_BUDGET, fetch), want_cover)
+        let read = audio::read_audio(RangeReader::new(size, audio::READ_BUDGET, fetch), want_cover);
+        (read, lost)
     })
     .await
     .map_err(|e| Error::new(ErrorKind::Internal, format!("audio reader failed: {e}")))
@@ -931,9 +993,11 @@ async fn read_audio_of(handle: Arc<dyn ReadHandle>, want_cover: bool) -> Result<
 
 async fn read_cover(file: &ThumbFile) -> Result<Option<Vec<u8>>> {
     let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
-    Ok(read_audio_of(Arc::from(handle), true)
-        .await?
-        .and_then(|r| r.cover))
+    let (read, lost) = read_audio_of(Arc::from(handle), true).await?;
+    match (read.and_then(|r| r.cover), lost) {
+        (None, Some(e)) => Err(e),
+        (cover, _) => Ok(cover),
+    }
 }
 
 async fn svg_thumbnail(core: &Core, file: &ThumbFile) -> Result<Vec<u8>> {
@@ -1080,10 +1144,13 @@ impl Core {
         let provider = self.provider(&uri.location)?;
         let entry = provider.stat(&uri.path, true, Lane::Interactive).await?;
         let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
-        let read = read_audio_of(Arc::from(handle), true).await?.unwrap_or_default();
+        let read = read_audio_of(Arc::from(handle), true)
+            .await?
+            .0
+            .unwrap_or_default();
         let has_cover = read.cover.is_some();
         let previews = self.previews(&Handle::current())?;
-        let version = thumb_key(&uri.to_string(), 0, entry.modified_ms(), entry.etag.as_deref());
+        let version = file_key(&uri.to_string(), 0, &entry);
         previews.remember_cover(version, read.cover);
         let cover = if has_cover {
             CoverFrom::File
@@ -1158,6 +1225,10 @@ impl Core {
             .map_err(|e| Error::new(ErrorKind::Internal, format!("thumbnail worker failed: {e}")))?
     }
 
+    pub async fn shown_image(&self, uri: &Uri) -> Result<FullImage> {
+        self.once_reached(uri, true, || self.full_image(uri)).await
+    }
+
     pub async fn full_image(&self, uri: &Uri) -> Result<FullImage> {
         let provider = self.provider(&uri.location)?;
         let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
@@ -1213,35 +1284,6 @@ impl Core {
         });
         list.push((dir, Arc::clone(&previews)));
         Ok(previews)
-    }
-
-    pub async fn download_for_playback(&self, uri: &Uri, progress: ProgressSink) -> Result<PathBuf> {
-        let provider = self.provider(&uri.location)?;
-        let dir = self.paths.cache_dir().join("media");
-        let name = display(uri);
-        let key = thumb_key(&uri.to_string(), 0, None, None);
-        let target = dir.join(&key[..16]).join(&name);
-        let parent = target.parent().map(PathBuf::from).unwrap_or_default();
-        let file = tokio::task::spawn_blocking({
-            let (parent, target) = (parent.clone(), target.clone());
-            move || {
-                std::fs::create_dir_all(&parent)?;
-                std::fs::File::create(&target).map_err(Error::from)
-            }
-        })
-        .await
-        .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))??;
-        let done = provider
-            .download_into(&uri.path, OwnedFd::from(file), ReadOptions::default(), progress)
-            .await;
-        if done.is_err() {
-            let _ = tokio::fs::remove_file(&target).await;
-        }
-        done.map(|()| target)
-    }
-
-    pub fn clear_playback_cache(&self) {
-        let _ = std::fs::remove_dir_all(self.paths.cache_dir().join("media"));
     }
 }
 
@@ -1584,6 +1626,12 @@ mod tests {
             parse_thumb_id("lautta://nv-a/x.jpg?size=99999").unwrap().size,
             MAX_THUMB
         );
+        assert_eq!(t.stamp, None);
+        let t = parse_thumb_id("lautta://nv-a/p/a%20b.jpg#7.9.65?size=128").unwrap();
+        assert_eq!(t.uri.name(), Some(&b"a b.jpg"[..]));
+        assert_eq!(t.stamp, Stamp::parse("7.9.65"));
+        let t = parse_thumb_id("lautta://nv-a/x.jpg#@7?size=128").unwrap();
+        assert_eq!((t.uri.name(), t.stamp), (Some(&b"x.jpg"[..]), None));
         assert!(parse_thumb_id("lautta://nv-a/x.jpg").is_none());
         assert!(parse_thumb_id("lautta://nv-a/x.jpg?size=big").is_none());
         assert!(parse_thumb_id("http://x/y?size=3").is_none());

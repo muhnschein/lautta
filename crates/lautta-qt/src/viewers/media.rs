@@ -4,11 +4,10 @@ use super::{parse_uri, qstr, run_then};
 use crate::runtime::{core, spawn_then};
 use cpp::cpp;
 use lautta_core::app_viewers::ReadAhead;
-use lautta_core::error::{Error, Result};
+use lautta_core::error::{Error, ErrorKind, Result};
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::boxes::nested_too_deeply;
-use lautta_core::provider::local::read_file;
-use lautta_core::provider::{ProgressSink, ReadHandle};
+use lautta_core::provider::ReadHandle;
 use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, QPointer};
 use std::mem::ManuallyDrop;
@@ -38,6 +37,10 @@ cpp! {{
     #include <QtCore/QVariant>
     #include <QtQml/QQmlEngine>
     #include <QtQuick/QQuickItem>
+    #include <chrono>
+    #include <condition_variable>
+    #include <mutex>
+    #include <thread>
 
     class LauttaMediaDevice : public QIODevice {
     public:
@@ -58,6 +61,7 @@ cpp! {{
             return QIODevice::seek(pos);
         }
         void hold() { m_held = true; }
+        void end() { emit destroyed(this); }
         void *context() const { return m_ctx; }
         void releaseLater() { QCoreApplication::postEvent(this, new QEvent(releaseEvent())); }
         bool held() const { return m_held; }
@@ -99,7 +103,9 @@ cpp! {{
         qint64 m_size;
         bool m_held = false;
     };
+}}
 
+cpp! {{
     class LauttaPlayer : public QMediaPlayer {
     public:
         LauttaPlayer() : QMediaPlayer(nullptr, QMediaPlayer::StreamPlayback)
@@ -129,6 +135,7 @@ cpp! {{
     struct LauttaMedia {
         LauttaPlayer *player = nullptr;
         LauttaMediaDevice *device = nullptr;
+        QMetaObject::Connection moved;
     };
 
     static LauttaMedia *lauttaMediaNew()
@@ -138,19 +145,84 @@ cpp! {{
         return m;
     }
 
-    static void lauttaMediaDropDevice(LauttaMedia *m)
+    static QObject *lauttaAppSrc(QMediaPlayer *player)
     {
-        if (m->device) {
-            m->player->stop();
-            m->player->setMedia(QMediaContent());
-            delete m->device;
-            m->device = nullptr;
+        if (QMediaService *service = player->service()) {
+            for (QObject *o : service->findChildren<QObject *>()) {
+                if (qstrcmp(o->metaObject()->className(), "QGstAppSrc") == 0)
+                    return o;
+            }
         }
+        return nullptr;
+    }
+
+    static void lauttaEndStream(QObject *appSrc)
+    {
+        QMetaObject::invokeMethod(appSrc, "streamDestroyed", Qt::DirectConnection);
+    }
+
+    class LauttaStreamEnd {
+    public:
+        explicit LauttaStreamEnd(QObject *appSrc) : m_repeat([this, appSrc]() { repeat(appSrc); }) {}
+        ~LauttaStreamEnd()
+        {
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_stopped = true;
+            }
+            m_changed.notify_one();
+            m_repeat.join();
+        }
+
+    private:
+        void repeat(QObject *appSrc)
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            while (!m_changed.wait_for(lock, std::chrono::milliseconds(50), [this]() { return m_stopped; }))
+                lauttaEndStream(appSrc);
+        }
+
+        std::mutex m_mutex;
+        std::condition_variable m_changed;
+        bool m_stopped = false;
+        std::thread m_repeat;
+    };
+
+    static void lauttaEndLoading(QMediaPlayer *player)
+    {
+        if (player->mediaStatus() != QMediaPlayer::LoadingMedia)
+            return;
+        auto *repeat = new QTimer(player);
+        QObject::connect(repeat, &QTimer::timeout, player, [player, repeat]() {
+            QObject *appSrc = lauttaAppSrc(player);
+            if (appSrc && player->mediaStatus() == QMediaPlayer::LoadingMedia)
+                lauttaEndStream(appSrc);
+            else
+                repeat->deleteLater();
+        });
+        repeat->start(50);
+    }
+
+    static void lauttaMediaStop(LauttaMedia *m)
+    {
+        LauttaMediaDevice *device = m->device;
+        m->device = nullptr;
+        if (device)
+            device->end();
+        if (QObject *appSrc = device ? lauttaAppSrc(m->player) : nullptr) {
+            LauttaStreamEnd end(appSrc);
+            m->player->stop();
+        } else {
+            m->player->stop();
+        }
+        if (device)
+            lauttaEndLoading(m->player);
+        delete device;
     }
 
     static void lauttaMediaStream(LauttaMedia *m, void *ctx, qint64 size)
     {
-        lauttaMediaDropDevice(m);
+        lauttaMediaStop(m);
         m->player->refused = QMediaPlayer::NoError;
         m->device = new LauttaMediaDevice(ctx, size);
         m->player->setMedia(QMediaContent(), m->device);
@@ -162,15 +234,22 @@ cpp! {{
             m->player->setPosition(ms);
             return;
         }
-        if (QMediaService *service = m->player->service()) {
-            for (QObject *o : service->findChildren<QObject *>()) {
-                if (qstrcmp(o->metaObject()->className(), "QGstAppSrc") == 0)
-                    QCoreApplication::sendPostedEvents(o, QEvent::MetaCall);
-            }
-        }
+        if (QObject *appSrc = lauttaAppSrc(m->player))
+            QCoreApplication::sendPostedEvents(appSrc, QEvent::MetaCall);
         m->device->hold();
         m->player->setPosition(ms);
         m->device->releaseLater();
+    }
+}}
+
+cpp! {{
+    static void lauttaMediaFollow(LauttaMedia *m, QObject *source)
+    {
+        if (!source)
+            return;
+        m->moved = QObject::connect(m->player, &QMediaPlayer::stateChanged, source, [source]() {
+            QMetaObject::invokeMethod(source, "playerMoved", Qt::QueuedConnection);
+        });
     }
 
     static int lauttaEnumValue(const QVariant &v)
@@ -206,14 +285,11 @@ cpp! {{
 
     static void lauttaMediaFree(LauttaMedia *m)
     {
-        m->player->stop();
-        if (lauttaKeepWhileLoading(m->player, m->player)) {
-            if (m->device)
-                m->device->setParent(m->player);
-        } else {
+        QObject::disconnect(m->moved);
+        lauttaMediaStop(m);
+        if (!lauttaKeepWhileLoading(m->player, m->player)) {
             m->player->setMedia(QMediaContent());
             delete m->player;
-            delete m->device;
         }
         delete m;
     }
@@ -325,14 +401,14 @@ const FORMAT_ERROR: i32 = 2;
 const LOADING_MEDIA: i32 = 2;
 const MEDIA_IS_PLAYLIST: i32 = 6;
 
-fn plays_without_sound(code: i32, status: i32) -> bool {
+fn plays_in_part(code: i32, status: i32) -> bool {
     code == FORMAT_ERROR && (3..=7).contains(&status)
 }
 
 pub fn error_kind(code: i32, status: i32) -> &'static str {
     match code {
         0 => "",
-        _ if plays_without_sound(code, status) => "NoSound",
+        _ if plays_in_part(code, status) => "PartlyPlayable",
         FORMAT_ERROR if status == LOADING_MEDIA => "",
         1 | 2 | 5 | MEDIA_IS_PLAYLIST => "NotPlayable",
         3 => "ConnectionLost",
@@ -363,6 +439,7 @@ fn due_seek(pending: &mut Option<i64>, state: &str, before: i64, now: i64) -> Op
 
 const STALLED: i32 = 4;
 const BUFFERING: i32 = 5;
+const END_OF_MEDIA: i32 = 7;
 
 fn stuck_at_start(state: &str, position: i64, duration: i64, status: i32) -> bool {
     state == "playing" && position <= 0 && duration <= 0 && !matches!(status, STALLED | BUFFERING)
@@ -380,18 +457,8 @@ fn gives_up_after(polls: u32) -> bool {
     POLL.saturating_mul(polls) >= START_LIMIT
 }
 
-fn keeps_polling(busy: bool, state: &str, waits_to_play: bool, polls_left: u32) -> bool {
-    busy || state == "playing" || waits_to_play || polls_left > 0
-}
-
-fn fallback_applies(local: bool, code: i32, status: i32) -> bool {
-    !local && matches!(code, 1 | 2) && error_kind(code, status) == "NotPlayable"
-}
-
-#[derive(Default)]
-struct Progress {
-    done: AtomicU64,
-    total: AtomicU64,
+fn keeps_polling(loading: bool, state: &str, waits_to_play: bool, polls_left: u32) -> bool {
+    loading || state == "playing" || waits_to_play || polls_left > 0
 }
 
 struct PlayerReading {
@@ -414,24 +481,23 @@ pub struct MediaSource {
     position: qt_property!(f64; NOTIFY changed),
     duration: qt_property!(f64; NOTIFY changed),
     loading: qt_property!(bool; NOTIFY changed),
-    mode: qt_property!(QString; NOTIFY changed),
     local: qt_property!(bool; NOTIFY changed),
-    preferDownload: qt_property!(bool; WRITE setPreferDownload NOTIFY changed),
-    downloading: qt_property!(bool; NOTIFY changed),
-    downloadProgress: qt_property!(f64; NOTIFY changed),
     errorKind: qt_property!(QString; NOTIFY changed),
     errorMessage: qt_property!(QString; NOTIFY changed),
+    canRetry: qt_property!(bool; READ getCanRetry NOTIFY changed),
+    suspended: qt_property!(bool; WRITE setSuspended NOTIFY changed),
     changed: qt_signal!(),
 
     play: qt_method!(fn(&mut self)),
     pause: qt_method!(fn(&mut self)),
     stop: qt_method!(fn(&mut self)),
     seek: qt_method!(fn(&mut self, ms: f64)),
+    playerMoved: qt_method!(fn(&mut self)),
     playerErrorKind: qt_method!(fn(&self, code: i32, status: i32) -> QString),
 
     media: usize,
     want_play: bool,
-    fell_back: bool,
+    goes_on: bool,
     opened: bool,
     seek_once_playing: Option<i64>,
     player_position: i64,
@@ -440,7 +506,6 @@ pub struct MediaSource {
     polling: bool,
     polls_left: u32,
     generation: u64,
-    progress: Arc<Progress>,
 }
 
 impl MediaSource {
@@ -483,6 +548,8 @@ impl MediaSource {
         if self.media == 0 {
             let m = cpp!(unsafe [] -> *mut c_void as "LauttaMedia*" { return lauttaMediaNew(); });
             self.media = m as usize;
+            let source = self.get_cpp_object();
+            cpp!(unsafe [m as "LauttaMedia*", source as "QObject*"] { lauttaMediaFollow(m, source); });
             self.mediaObjectChanged();
         }
     }
@@ -495,10 +562,19 @@ impl MediaSource {
         }
     }
 
+    fn playerMoved(&mut self) {
+        self.wake();
+    }
+
     fn should_poll(&self) -> bool {
-        let busy = self.loading || self.downloading || self.seek_once_playing.is_some();
         let waits_to_play = self.want_play && !self.opened && self.errorKind.is_empty();
-        self.media != 0 && keeps_polling(busy, &self.state.to_string(), waits_to_play, self.polls_left)
+        self.media != 0
+            && keeps_polling(
+                self.loading,
+                &self.state.to_string(),
+                waits_to_play,
+                self.polls_left,
+            )
     }
 
     fn schedule_poll(&self) {
@@ -547,6 +623,9 @@ impl MediaSource {
         self.duration = duration;
         self.state = qstr(state);
         self.playing = state == "playing";
+        if self.opened && state == "stopped" && status == END_OF_MEDIA {
+            self.want_play = false;
+        }
         let stuck = self.opened && stuck_at_start(state, self.player_position, duration as i64, status);
         let waits_for = self.current_read().and_then(MediaRead::waits_for);
         let same_read = waits_for.is_some() && waits_for == self.waited_for;
@@ -558,9 +637,6 @@ impl MediaSource {
             changed |= self.player_failed(code, status);
         } else if gives_up_after(self.stuck_polls) && self.errorKind.is_empty() {
             changed |= self.never_started();
-        }
-        if self.downloading {
-            changed |= self.update_progress();
         }
         if changed {
             self.changed();
@@ -574,26 +650,7 @@ impl MediaSource {
         true
     }
 
-    fn update_progress(&mut self) -> bool {
-        let done = self.progress.done.load(Ordering::Relaxed) as f64;
-        let total = self.progress.total.load(Ordering::Relaxed) as f64;
-        let value = if total > 0.0 {
-            (done / total).min(1.0)
-        } else {
-            -1.0
-        };
-        let changed = value != self.downloadProgress;
-        self.downloadProgress = value;
-        changed
-    }
-
     fn player_failed(&mut self, code: i32, status: i32) -> bool {
-        if self.mode.to_string() == "stream" && !self.fell_back && fallback_applies(self.local, code, status)
-        {
-            self.fell_back = true;
-            self.start_download();
-            return true;
-        }
         let kind = qstr(error_kind(code, status));
         if kind == self.errorKind {
             return false;
@@ -628,8 +685,20 @@ impl MediaSource {
         }
         self.errorKind = kind;
         self.errorMessage = qstr(&e.message);
+        self.seek_once_playing = Some(self.position as i64).filter(|ms| *ms > 0);
         self.stop();
         true
+    }
+
+    fn getCanRetry(&self) -> bool {
+        ErrorKind::from_name(&self.errorKind.to_string()).is_transient()
+    }
+
+    fn open_again(&mut self) {
+        self.opened = false;
+        self.errorKind = QString::default();
+        self.errorMessage = QString::default();
+        self.open();
     }
 
     fn playerErrorKind(&self, code: i32, status: i32) -> QString {
@@ -643,7 +712,6 @@ impl MediaSource {
         self.uri = value;
         self.uriChanged();
         self.generation += 1;
-        self.fell_back = false;
         self.opened = false;
         self.seek_once_playing = None;
         self.position = 0.0;
@@ -651,8 +719,7 @@ impl MediaSource {
         self.local = false;
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
-        self.downloading = false;
-        self.downloadProgress = 0.0;
+        self.loading = false;
         if parse_uri(&self.uri).is_none() {
             self.changed();
             return;
@@ -662,29 +729,12 @@ impl MediaSource {
         self.wake();
     }
 
-    fn setPreferDownload(&mut self, on: bool) {
-        if self.preferDownload == on {
-            return;
-        }
-        self.preferDownload = on;
-        if on && self.opened && self.mode.to_string() == "stream" {
-            self.fell_back = true;
-            self.start_download();
-        }
-        self.changed();
-    }
-
     fn open(&mut self) {
         let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {
             return;
         };
         self.local = core.locations.to_local_path(&uri).is_some();
-        if self.preferDownload {
-            self.start_download();
-            return;
-        }
         self.loading = true;
-        self.mode = qstr("stream");
         self.changed();
         let gen = self.generation;
         run_then(
@@ -719,44 +769,6 @@ impl MediaSource {
         self.wake();
     }
 
-    fn start_download(&mut self) {
-        let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {
-            return;
-        };
-        self.mode = qstr("download");
-        self.downloading = true;
-        self.loading = false;
-        self.downloadProgress = -1.0;
-        self.errorKind = QString::default();
-        self.progress = Arc::new(Progress::default());
-        let progress = Arc::clone(&self.progress);
-        let sink: ProgressSink = Arc::new(move |done, total| {
-            progress.done.store(done, Ordering::Relaxed);
-            progress.total.store(total.unwrap_or(0), Ordering::Relaxed);
-        });
-        self.wake();
-        let gen = self.generation;
-        run_then(
-            self,
-            async move {
-                core.note_viewed(&uri, RecentKind::Previewed);
-                let path = core.download_for_playback(&uri, sink).await?;
-                playable(Arc::from(read_file(path).await?)).await
-            },
-            move |me, res| {
-                if me.generation != gen {
-                    return;
-                }
-                me.downloading = false;
-                if res.as_ref().is_ok_and(Option::is_some) {
-                    me.downloadProgress = 1.0;
-                }
-                me.opened_with(res);
-                me.changed();
-            },
-        );
-    }
-
     fn opened_with(&mut self, res: Result<Option<Arc<ReadAhead>>>) {
         match res {
             Ok(Some(reader)) => {
@@ -776,8 +788,13 @@ impl MediaSource {
     }
 
     fn play(&mut self) {
+        if let Some(e) = self.opened.then(|| self.read_failure()).flatten() {
+            self.read_failed(&e);
+        }
         self.want_play = true;
-        if self.media != 0 && self.opened {
+        if self.getCanRetry() {
+            self.open_again();
+        } else if self.media != 0 && self.opened {
             let m = self.player_ptr();
             cpp!(unsafe [m as "LauttaMedia*"] { m->player->play(); });
         }
@@ -788,16 +805,37 @@ impl MediaSource {
         self.want_play = false;
         if self.media != 0 {
             let m = self.player_ptr();
-            cpp!(unsafe [m as "LauttaMedia*"] { m->player->pause(); });
+            cpp!(unsafe [m as "LauttaMedia*"] {
+                if (m->device)
+                    m->player->pause();
+            });
         }
         self.wake();
     }
 
+    fn setSuspended(&mut self, on: bool) {
+        if self.suspended == on {
+            return;
+        }
+        self.suspended = on;
+        if on {
+            self.goes_on =
+                self.want_play && matches!(self.errorKind.to_string().as_str(), "" | "PartlyPlayable");
+            if self.goes_on {
+                self.pause();
+            }
+        } else if std::mem::take(&mut self.goes_on) {
+            self.play();
+        }
+        self.changed();
+    }
+
     fn stop(&mut self) {
         self.want_play = false;
+        self.opened = false;
         if self.media != 0 {
             let m = self.player_ptr();
-            cpp!(unsafe [m as "LauttaMedia*"] { m->player->stop(); });
+            cpp!(unsafe [m as "LauttaMedia*"] { lauttaMediaStop(m); });
         }
         self.wake();
     }
@@ -808,7 +846,10 @@ impl MediaSource {
         }
         self.wake();
         let ms = ms.max(0.0) as i64;
-        if waits_for_playback(self.opened, &self.state.to_string()) {
+        if self.seek_once_playing.is_some()
+            || self.getCanRetry()
+            || waits_for_playback(self.opened, &self.state.to_string())
+        {
             self.seek_once_playing = Some(ms);
             self.position = ms as f64;
             self.changed();
@@ -916,10 +957,7 @@ mod tests {
         assert!(!keeps_polling(false, "paused", false, 0), "paused");
         assert!(!keeps_polling(false, "stopped", false, 0), "ended or stopped");
         assert!(keeps_polling(false, "playing", false, 0));
-        assert!(
-            keeps_polling(true, "stopped", false, 0),
-            "loading, downloading or a seek waits"
-        );
+        assert!(keeps_polling(true, "stopped", false, 0), "loading");
         assert!(
             keeps_polling(false, "stopped", true, 0),
             "asked to play, not open yet"
@@ -954,7 +992,7 @@ mod tests {
     fn a_missing_decoder_while_the_rest_plays_is_not_a_failure() {
         own_process!();
         for status in [3, 4, 5, 6, 7] {
-            assert_eq!(error_kind(2, status), "NoSound", "status {status}");
+            assert_eq!(error_kind(2, status), "PartlyPlayable", "status {status}");
         }
         for status in [0, 1, 8] {
             assert_eq!(error_kind(2, status), "NotPlayable", "status {status}");
@@ -988,11 +1026,10 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_taken_for_a_playlist_is_not_playable_and_not_downloaded() {
+    fn a_stream_taken_for_a_playlist_is_not_playable() {
         own_process!();
         for status in [1, 2, 3, 6, 8] {
             assert_eq!(error_kind(6, status), "NotPlayable", "status {status}");
-            assert!(!fallback_applies(false, 6, status), "status {status}");
         }
     }
 
@@ -1136,33 +1173,6 @@ mod tests {
         assert_eq!(state_name(1), "playing");
         assert_eq!(state_name(2), "paused");
         assert_eq!(state_name(7), "stopped");
-    }
-
-    #[test]
-    fn only_device_failures_fall_back_to_a_download() {
-        own_process!();
-        assert!(fallback_applies(false, 1, 8) && fallback_applies(false, 2, 8));
-        assert!(
-            !fallback_applies(false, 3, 8)
-                && !fallback_applies(false, 4, 8)
-                && !fallback_applies(false, 5, 8)
-        );
-    }
-
-    #[test]
-    fn a_stream_without_sound_or_still_loading_is_not_downloaded() {
-        own_process!();
-        assert!(
-            !fallback_applies(false, 2, 6),
-            "a download lacks the same decoder"
-        );
-        assert!(!fallback_applies(false, 2, 2), "wait for loading to decide");
-    }
-
-    #[test]
-    fn a_device_file_is_never_copied_to_play_it() {
-        own_process!();
-        assert!(!fallback_applies(true, 1, 8) && !fallback_applies(true, 2, 8));
     }
 
     #[test]
@@ -1650,29 +1660,16 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_the_player_cannot_open_falls_back_to_a_download_once() {
+    fn a_server_stream_the_player_refuses_is_said_at_once() {
         own_process!();
         app();
-        let mut source = MediaSource::default();
-        source.ensure_player();
-        source.opened = true;
-        source.mode = qstr("stream");
-        source.apply_poll(&reading(0, 0, 0, 1, 0));
-        assert!(source.fell_back, "the stream falls back");
-        assert_eq!(source.errorKind.to_string(), "", "and shows no error");
-        source.apply_poll(&reading(0, 0, 0, 1, 0));
-        assert_eq!(
-            source.errorKind.to_string(),
-            "NotPlayable",
-            "a second failure shows"
-        );
-        let mut copy = MediaSource::default();
-        copy.ensure_player();
-        copy.opened = true;
-        copy.mode = qstr("download");
-        copy.apply_poll(&reading(0, 0, 0, 1, 0));
-        assert!(!copy.fell_back, "a downloaded copy has nothing to fall back to");
-        assert_eq!(copy.errorKind.to_string(), "NotPlayable");
+        for code in [1, 2] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.opened = true;
+            source.apply_poll(&reading(0, 0, 0, code, 0));
+            assert_eq!(source.errorKind.to_string(), "NotPlayable", "code {code}");
+        }
     }
 
     #[test]
@@ -1730,28 +1727,6 @@ mod tests {
     }
 
     #[test]
-    fn a_download_shows_its_share_done_or_minus_one_without_a_size() {
-        own_process!();
-        app();
-        let boxed = QObjectBox::new(MediaSource::default());
-        let source = boxed.pinned();
-        let listener = listen_for_changes(source.get_or_create_cpp_object());
-        source.borrow_mut().ensure_player();
-        source.borrow_mut().downloading = true;
-        let poll = |done: u64, total: u64| {
-            let progress = &source.borrow().progress;
-            progress.done.store(done, Ordering::Relaxed);
-            progress.total.store(total, Ordering::Relaxed);
-            source.borrow_mut().apply_poll(&quiet());
-            (source.borrow().downloadProgress, heard(listener))
-        };
-        assert_eq!(poll(50, 200), (0.25, 1));
-        assert_eq!(poll(50, 200), (0.25, 1), "the same share is no news");
-        assert_eq!(poll(300, 200), (1.0, 2), "never more than all");
-        assert_eq!(poll(10, 0), (-1.0, 3), "no size yet");
-    }
-
-    #[test]
     fn the_player_is_polled_while_it_loads_seeks_or_waits_to_play() {
         own_process!();
         app();
@@ -1772,12 +1747,11 @@ mod tests {
         assert!(s.should_poll(), "loading");
         let mut s = fresh();
         s.ensure_player();
-        s.downloading = true;
-        assert!(s.should_poll(), "downloading");
-        let mut s = fresh();
-        s.ensure_player();
         s.seek_once_playing = Some(10);
-        assert!(s.should_poll(), "a seek waits for playback");
+        assert!(
+            !s.should_poll(),
+            "a waiting seek is looked at once playback starts"
+        );
         let mut s = fresh();
         s.ensure_player();
         s.want_play = true;
@@ -1790,6 +1764,28 @@ mod tests {
         s.want_play = false;
         s.opened = false;
         assert!(!s.should_poll(), "a file nobody wants to play waits for nothing");
+    }
+
+    #[test]
+    fn a_player_the_system_resumed_is_shown_as_it_is_without_a_tap() {
+        own_process!();
+        app();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        listen_for_changes(source.get_or_create_cpp_object());
+        source.borrow_mut().ensure_player();
+        source.borrow_mut().state = qstr("paused");
+        assert!(!source.borrow().polling, "a paused player is not watched");
+        let m = source.borrow().player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*"] { emit m->player->stateChanged(QMediaPlayer::PlayingState); });
+        crate::wait::eventually_blocking("the player's own state", || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(); });
+            source.borrow().state.to_string() == "stopped"
+        });
+        crate::wait::eventually_blocking("the polls to end", || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(); });
+            !source.borrow().polling
+        });
     }
 
     #[test]
@@ -1874,6 +1870,337 @@ mod tests {
         assert_eq!(read_at(device, 0, 100).0, 0);
         assert!(wait_ready(device, 1));
         assert!(source.read_failure().is_some(), "the stream has failed");
+    }
+
+    const FILM: &str = "lautta://nv-qt-media/film.mp4";
+
+    fn nas_with_a_film() -> (tempfile::TempDir, lautta_core::provider::memory::MemoryProvider) {
+        use lautta_core::locations::{Location, LocationKind};
+        app();
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let nas = lautta_core::provider::memory::MemoryProvider::default();
+        nas.add_file("film.mp4", &[0u8; 1000], 1);
+        let kind = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        core.locations.register(
+            Location::remote("nv-qt-media", kind, "NAS", None),
+            Arc::new(nas.clone()),
+        );
+        (home, nas)
+    }
+
+    fn eventually(what: &str, cond: impl Fn() -> bool) {
+        crate::wait::eventually_blocking(what, || {
+            cpp!(unsafe [] { QCoreApplication::processEvents(); });
+            cond()
+        });
+    }
+
+    #[test]
+    fn play_after_the_server_was_gone_goes_on_where_it_stopped() {
+        own_process!();
+        let (_home, nas) = nas_with_a_film();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        source.get_or_create_cpp_object();
+        source.borrow_mut().uri = qstr(FILM);
+        failed_stream(&mut source.borrow_mut());
+        source.borrow_mut().apply_poll(&reading(1, 61_000, 90_000, 0, 0));
+        source.borrow_mut().apply_poll(&reading(0, 0, 90_000, 0, 0));
+        assert_eq!(source.borrow().errorKind.to_string(), "ConnectionLost");
+        assert!(source.borrow().getCanRetry());
+        assert_eq!(source.borrow().position, 61_000.0, "the place stays");
+
+        nas.fail_next(
+            "open_read",
+            "film.mp4",
+            Error::kind(ErrorKind::NetworkUnreachable),
+        );
+        source.borrow_mut().play();
+        assert_eq!(source.borrow().errorKind.to_string(), "", "the error goes away");
+        assert!(source.borrow().loading, "the file is opened again");
+        eventually("the server still gone", || !source.borrow().loading);
+        assert_eq!(source.borrow().errorKind.to_string(), "NetworkUnreachable");
+        assert_eq!(source.borrow().position, 61_000.0, "the place stays");
+
+        source.borrow_mut().play();
+        eventually("the file open", || source.borrow().opened);
+        assert!(source.borrow().read_failure().is_none(), "a new stream");
+        assert!(source.borrow().want_play);
+        source.borrow_mut().apply_poll(&reading(1, 0, 90_000, 0, 0));
+        assert_eq!(source.borrow().position, 61_000.0, "the place stays");
+        source.borrow_mut().apply_poll(&reading(1, 200, 90_000, 0, 0));
+        assert_eq!(source.borrow().seek_once_playing, None);
+        let m = source.borrow().player_ptr();
+        assert!(
+            cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" { return m->device->held(); }),
+            "the player was sent to the place"
+        );
+    }
+
+    fn player_page() -> *mut c_void {
+        crate::register_types();
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qml/components/viewers/MediaPlayback.qml"
+        );
+        let file = QString::from(file);
+        cpp!(unsafe [file as "QString"] -> *mut c_void as "QObject *" {
+            QQmlComponent component(new QQmlEngine, QUrl::fromLocalFile(file));
+            QObject *page = component.create();
+            if (!page)
+                qWarning("%s", qPrintable(component.errorString()));
+            return page;
+        })
+    }
+
+    fn set(page: *mut c_void, name: &str, value: impl Into<QVariant>) {
+        let (name, value): (QString, QVariant) = (name.into(), value.into());
+        cpp!(unsafe [page as "QObject *", name as "QString", value as "QVariant"] {
+            page->setProperty(name.toLatin1().constData(), value);
+        });
+    }
+
+    fn shows(page: *mut c_void, name: &str) -> String {
+        let name = QString::from(name);
+        cpp!(unsafe [page as "QObject *", name as "QString"] -> QString as "QString" {
+            return page->property(name.toLatin1().constData()).toString();
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_page_offers_play_again_only_when_the_server_was_out_of_reach() {
+        own_process!();
+        let (_home, nas) = nas_with_a_film();
+        nas.fail_next(
+            "open_read",
+            "film.mp4",
+            Error::kind(ErrorKind::NetworkUnreachable),
+        );
+        let page = player_page();
+        assert!(!page.is_null());
+        set(page, "uri", qstr(FILM));
+        eventually("the server out of reach", || !shows(page, "errorKind").is_empty());
+        assert_eq!(shows(page, "errorKind"), "NetworkUnreachable");
+        assert_eq!(
+            (shows(page, "canRetry"), shows(page, "failed")),
+            ("true".into(), "false".into())
+        );
+        cpp!(unsafe [page as "QObject *"] { QMetaObject::invokeMethod(page, "toggle"); });
+        assert_eq!(
+            (shows(page, "errorKind"), shows(page, "loading")),
+            ("".into(), "true".into())
+        );
+
+        set(page, "uri", qstr("lautta://nv-qt-media/none.mp4"));
+        eventually("the missing file", || shows(page, "errorKind") == "NotFound");
+        assert_eq!(
+            (shows(page, "canRetry"), shows(page, "failed")),
+            ("false".into(), "true".into())
+        );
+    }
+
+    #[test]
+    fn play_on_a_stream_that_broke_while_paused_opens_it_again_at_once() {
+        own_process!();
+        let (_home, _nas) = nas_with_a_film();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        source.borrow_mut().uri = qstr(FILM);
+        failed_stream(&mut source.borrow_mut());
+        source.borrow_mut().position = 5_000.0;
+        source.borrow_mut().play();
+        assert!(source.borrow().loading && source.borrow().want_play);
+        assert_eq!(source.borrow().errorKind.to_string(), "");
+        assert_eq!(source.borrow().seek_once_playing, Some(5_000));
+    }
+
+    #[test]
+    fn a_place_picked_while_the_server_is_away_is_kept_for_when_it_is_back() {
+        own_process!();
+        let (_home, _nas) = nas_with_a_film();
+        let boxed = QObjectBox::new(MediaSource::default());
+        let source = boxed.pinned();
+        source.borrow_mut().uri = qstr(FILM);
+        failed_stream(&mut source.borrow_mut());
+        source.borrow_mut().apply_poll(&reading(0, 0, 90_000, 0, 0));
+        assert!(source.borrow().getCanRetry());
+        assert_eq!(source.borrow().seek_once_playing, None, "it failed at the start");
+        source.borrow_mut().seek(30_000.0);
+        assert_eq!(source.borrow().position, 30_000.0);
+        source.borrow_mut().play();
+        assert_eq!(source.borrow().seek_once_playing, Some(30_000));
+    }
+
+    fn has_stream(source: &MediaSource) -> bool {
+        let m = source.player_ptr();
+        cpp!(unsafe [m as "LauttaMedia*"] -> bool as "bool" { return m->device != nullptr; })
+    }
+
+    #[test]
+    fn a_stopped_player_has_no_stream_left_to_wait_for() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        let reader = lost_reader();
+        source.attach(reader.clone());
+        assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (true, 2));
+        source.stop();
+        assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (false, 1));
+        source.attach(reader.clone());
+        assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (true, 2));
+        source.attach(lost_reader());
+        assert_eq!(Arc::strong_count(&reader), 1, "a new stream ends the old one");
+    }
+
+    #[test]
+    fn what_the_player_says_after_it_was_stopped_is_not_shown_as_an_error() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        failed_stream(&mut source);
+        source.apply_poll(&reading(1, 61_000, 90_000, 0, 0));
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        source.apply_poll(&reading(0, 0, 90_000, 1, 8));
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        assert!(source.getCanRetry(), "Play can still go on");
+    }
+
+    #[test]
+    fn play_is_still_wanted_while_the_stopped_player_says_the_film_ended() {
+        own_process!();
+        let mut source = MediaSource::default();
+        source.want_play = true;
+        source.apply_poll(&reading(0, 0, 90_000, 0, END_OF_MEDIA));
+        assert!(source.want_play, "the file is being opened again");
+        source.opened = true;
+        source.apply_poll(&reading(0, 0, 90_000, 0, END_OF_MEDIA));
+        assert!(!source.want_play, "the film itself ended");
+    }
+
+    #[test]
+    fn play_does_not_open_a_file_again_that_failed_for_another_reason() {
+        own_process!();
+        let (_home, _nas) = nas_with_a_film();
+        for kind in ["", "NotPlayable", "PartlyPlayable", "NotFound"] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.uri = qstr(FILM);
+            source.errorKind = qstr(kind);
+            source.play();
+            assert!(!source.loading, "{kind}");
+            assert_eq!(source.errorKind.to_string(), kind);
+        }
+    }
+
+    #[test]
+    fn a_stream_that_breaks_at_the_very_start_has_no_place_to_go_back_to() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        failed_stream(&mut source);
+        source.apply_poll(&reading(1, 0, 90_000, 0, 0));
+        assert_eq!(source.errorKind.to_string(), "ConnectionLost");
+        assert_eq!(source.seek_once_playing, None);
+    }
+
+    #[test]
+    fn a_suspended_film_goes_on_later_only_if_it_played() {
+        own_process!();
+        app();
+        for (want_play, kind, goes_on) in [
+            (true, "", true),
+            (true, "PartlyPlayable", true),
+            (true, "NotPlayable", false),
+            (true, "ConnectionLost", false),
+            (false, "", false),
+        ] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.want_play = want_play;
+            source.errorKind = qstr(kind);
+            source.setSuspended(true);
+            assert!(source.suspended);
+            assert_eq!(
+                source.want_play,
+                want_play && !goes_on,
+                "{want_play} {kind}: paused"
+            );
+            source.want_play = false;
+            source.setSuspended(false);
+            assert!(!source.suspended);
+            assert_eq!(source.want_play, goes_on, "{want_play} {kind}");
+        }
+    }
+
+    #[test]
+    fn a_film_suspended_twice_goes_on_and_one_paused_in_between_does_not() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.want_play = true;
+        source.setSuspended(true);
+        source.setSuspended(true);
+        source.setSuspended(false);
+        assert!(source.want_play, "the same news twice changes nothing");
+        source.pause();
+        source.setSuspended(true);
+        source.setSuspended(false);
+        assert!(!source.want_play);
+    }
+
+    #[test]
+    fn a_film_that_ended_does_not_start_over() {
+        own_process!();
+        app();
+        for (state, status, wanted) in [(0, 7, false), (1, 7, true), (2, 7, true), (0, 6, true)] {
+            let mut source = MediaSource::default();
+            source.ensure_player();
+            source.opened = true;
+            source.want_play = true;
+            source.apply_poll(&reading(state, 500, 500, 0, status));
+            assert_eq!(source.want_play, wanted, "state {state}, status {status}");
+        }
+    }
+
+    #[test]
+    fn only_a_page_with_a_picture_is_suspended_in_the_background() {
+        own_process!();
+        app();
+        let page = player_page();
+        assert!(!page.is_null());
+        let suspended = || {
+            cpp!(unsafe [page as "QObject *"] -> bool as "bool" {
+                return page->property("videoSource").value<QObject *>()->property("suspended").toBool();
+            })
+        };
+        set(page, "appActive", false);
+        assert!(!suspended(), "sound plays on");
+        cpp!(unsafe [page as "QObject *"] {
+            page->setProperty("output", QVariant::fromValue(page));
+        });
+        assert!(suspended(), "a film does not");
+        set(page, "appActive", true);
+        assert!(!suspended(), "back in front");
+    }
+
+    #[test]
+    fn a_later_seek_takes_the_place_of_a_waiting_one() {
+        own_process!();
+        app();
+        let mut source = MediaSource::default();
+        source.ensure_player();
+        source.opened = true;
+        source.state = qstr("playing");
+        source.seek_once_playing = Some(61_000);
+        source.seek(3_000.0);
+        assert_eq!(source.seek_once_playing, Some(3_000));
+        assert_eq!(source.position, 3_000.0);
     }
 
     #[test]

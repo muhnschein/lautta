@@ -252,11 +252,19 @@ pub struct Block {
     pub anchor: Option<String>,
 }
 
+const NUMBER: &str = "<td width=\"40\" align=\"right\" style=\"white-space: nowrap\">";
+const STEP_GOES_ON: &str = "<tr><td></td><td>";
+
+fn numbered_list(margins: &str) -> String {
+    format!("<table cellspacing=\"0\" cellpadding=\"0\"{margins}>")
+}
+
 enum Open {
     Quote(String),
     Bullets(String),
     Numbers { next: u64, margins: String },
     Item,
+    Step,
     Table(String),
     Paragraph(String),
 }
@@ -267,18 +275,23 @@ impl Open {
             Open::Quote(html) | Open::Bullets(html) | Open::Table(html) | Open::Paragraph(html) => {
                 html.clone()
             }
-            Open::Numbers { next, margins } => format!("<ol start=\"{next}\"{margins}>"),
+            Open::Numbers { margins, .. } => numbered_list(margins),
             Open::Item => "<li>".to_owned(),
+            Open::Step => STEP_GOES_ON.to_owned(),
         }
+    }
+
+    fn shows_when_empty(&self) -> bool {
+        !matches!(self, Open::Numbers { .. } | Open::Step | Open::Paragraph(_))
     }
 
     fn close(&self) -> &'static str {
         match self {
             Open::Quote(_) => "</blockquote>",
             Open::Bullets(_) => "</ul>",
-            Open::Numbers { .. } => "</ol>",
             Open::Item => "</li>",
-            Open::Table(_) => "</table>",
+            Open::Step => "</td></tr>",
+            Open::Numbers { .. } | Open::Table(_) => "</table>",
             Open::Paragraph(_) => "</p>",
         }
     }
@@ -409,13 +422,17 @@ impl<'s> Renderer<'s> {
     }
 
     fn pop_open(&mut self) {
-        if let Some(open) = self.open.pop() {
+        let Some(open) = self.open.pop() else { return };
+        let start = open.reopen();
+        if open.shows_when_empty() || !self.out.ends_with(&start) {
             self.out.push_str(open.close());
+        } else {
+            self.out.truncate(self.out.len() - start.len());
         }
     }
 
     fn nest(&mut self, html: &str, open: Open) {
-        let item = matches!(open, Open::Item);
+        let item = matches!(open, Open::Item | Open::Step);
         if self.flat > 0 || (!item && self.nesting() >= MAX_NESTING) {
             self.flat += 1;
             if item && !self.out.ends_with('>') {
@@ -430,7 +447,7 @@ impl<'s> Renderer<'s> {
     fn nesting(&self) -> usize {
         self.open
             .iter()
-            .filter(|open| !matches!(open, Open::Item))
+            .filter(|open| !matches!(open, Open::Item | Open::Step))
             .count()
     }
 
@@ -635,13 +652,13 @@ impl<'s> Renderer<'s> {
                 let html = format!("<ul{margins}>");
                 self.nest(&html, Open::Bullets(html.clone()));
             }
-            (_, Some(n)) if n != 1 => {
-                self.nest(
-                    &format!("<ol start=\"{n}\"{margins}>"),
-                    Open::Numbers { next: n, margins },
-                );
-            }
-            _ => self.nest(&format!("<ol{margins}>"), Open::Numbers { next: 1, margins }),
+            _ => self.nest(
+                &numbered_list(&margins),
+                Open::Numbers {
+                    next: first.unwrap_or(1),
+                    margins,
+                },
+            ),
         }
         self.lists.push(kind);
     }
@@ -655,9 +672,12 @@ impl<'s> Renderer<'s> {
     fn start_item(&mut self) {
         if !self.in_tasks() {
             if let Some(Open::Numbers { next, .. }) = self.open.last_mut() {
+                let number = *next;
                 *next += 1;
+                self.nest(&format!("<tr>{NUMBER}{number}.&nbsp;</td><td>"), Open::Step);
+            } else {
+                self.nest("<li>", Open::Item);
             }
-            self.nest("<li>", Open::Item);
             return;
         }
         let gap = self.style.gap;
@@ -1178,14 +1198,19 @@ mod tests {
             ),
             "{html}"
         );
+        let row = |number: u64, text: &str| format!("<tr>{NUMBER}{number}.&nbsp;</td><td>{text}</td></tr>");
+        let table = |bottom: u32, rows: &str| {
+            let style = format!("margin-top: 0px; margin-bottom: {bottom}px");
+            format!("<table cellspacing=\"0\" cellpadding=\"0\" style=\"{style}\">{rows}</table>")
+        };
+        assert!(html.contains(&table(16, &(row(3, "x") + &row(4, "y")))), "{html}");
+        assert_eq!(plain("1. one\n"), table(12, &row(1, "one")));
+        let nested = plain("1. a\n   1. b\n   - c\n2. d\n");
         assert!(
-            html.contains(
-                "<ol start=\"3\" style=\"margin-top: 0px; margin-bottom: 16px\"><li>x</li><li>y</li></ol>"
-            ),
-            "{html}"
+            nested.contains(&("a".to_owned() + &table(0, &row(1, "b")) + "<ul")),
+            "{nested}"
         );
-        assert!(plain("1. one\n")
-            .contains("<ol style=\"margin-top: 0px; margin-bottom: 12px\"><li>one</li></ol>"));
+        assert!(nested.ends_with(&(row(2, "d") + "</table>")), "{nested}");
     }
 
     #[test]
@@ -1598,7 +1623,7 @@ mod tests {
             ("<tr", "</tr>"),
             ("<p ", "</p>"),
             ("<ul", "</ul>"),
-            ("<ol", "</ol>"),
+            ("<td", "</td>"),
             ("<li>", "</li>"),
             ("<pre", "</pre>"),
             ("<span", "</span>"),
@@ -1676,11 +1701,8 @@ mod tests {
             near(&split),
             near(&single)
         );
-        let numbered = blocks
-            .iter()
-            .filter(|b| b.html.starts_with("<ol start=\""))
-            .count();
-        assert!(numbered > 1, "a split numbered list counts on: {numbered}");
+        let numbered: Vec<usize> = blocks.iter().flat_map(|b| numbers(&b.html)).collect();
+        assert_eq!(numbered, (1..=2000).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1819,23 +1841,54 @@ mod tests {
         assert_eq!(blocks.len(), 1, "{} blocks", blocks.len());
     }
 
+    fn numbers(html: &str) -> Vec<usize> {
+        html.split(NUMBER)
+            .skip(1)
+            .map(|rest| rest.split('.').next().unwrap().parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn steps_count_on_after_code_between_them() {
+        let html = plain("1. get\n\n```\ncurl\n```\n\n2. build\n\n```\nmake\n```\n\n3. run\n");
+        assert_eq!(numbers(&html), [1, 2, 3], "{html}");
+    }
+
+    #[test]
+    fn an_item_without_text_keeps_its_mark() {
+        let html = plain("- a\n-\n- c\n");
+        assert_eq!(html.matches("<li>").count(), 3, "{html}");
+        let html = plain("1. a\n2.\n3. c\n");
+        assert_eq!(numbers(&html), [1, 2, 3], "{html}");
+    }
+
+    #[test]
+    fn a_split_numbered_list_with_gaps_has_no_empty_or_repeated_step() {
+        let mut split_steps = 0;
+        for size in 250..350 {
+            let md = (1..=60)
+                .map(|n| format!("{n}. item\n\n   more\n\n"))
+                .collect::<String>();
+            let blocks = render_in(&md, &Style::default(), size);
+            assert!(blocks.len() > 10);
+            let html = html(&blocks);
+            assert_eq!(numbers(&html), (1..=60).collect::<Vec<_>>());
+            split_steps += html.matches(STEP_GOES_ON).count();
+            for empty in ["<td></td></tr>", "\"></p>", "\"></table>"] {
+                assert!(!html.contains(empty), "{size}: {empty} in {html}");
+            }
+            blocks.iter().for_each(|block| balanced(&block.html));
+            assert!(!blocks.last().unwrap().joined, "{size}");
+        }
+        assert!(split_steps > 0);
+    }
+
     #[test]
     fn a_split_numbered_list_continues_its_numbers() {
         let md = (1..=300).map(|n| format!("{n}. item\n")).collect::<String>();
         let blocks = render_in(&md, &Style::default(), 1024);
         assert!(blocks.len() > 2);
-        let mut expected = 1;
-        for block in &blocks {
-            if expected > 1 {
-                assert!(
-                    block.html.starts_with(&format!("<ol start=\"{expected}\"")),
-                    "{}",
-                    block.html
-                );
-            }
-            expected += block.html.matches("<li>").count();
-        }
-        assert_eq!(expected, 301);
+        assert_eq!(numbers(&html(&blocks)), (1..=300).collect::<Vec<_>>());
     }
 
     #[test]

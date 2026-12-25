@@ -11,6 +11,7 @@ pub mod scheduler;
 pub mod store;
 pub mod throttle;
 
+use crate::app_archives::ArchiveHold;
 use crate::error::{Error, ErrorKind, Result};
 use crate::provider::ProgressSink;
 use crate::uri::Uri;
@@ -19,8 +20,8 @@ use async_trait::async_trait;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges, Reading};
 pub use model::{
-    Check, ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState,
-    TransferSummary, WaitReason,
+    ArchiveSource, Check, ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions,
+    TransferState, TransferSummary, WaitReason,
 };
 pub use scheduler::Scheduler;
 pub use store::Store;
@@ -43,6 +44,13 @@ pub struct TrashWatch<'a> {
 #[async_trait]
 pub trait LeftoverKeeper: Send + Sync {
     async fn keep(&self, part: Uri);
+}
+
+#[async_trait]
+pub trait ArchiveOpener: Send + Sync {
+    fn source(&self, location: &str) -> Option<ArchiveSource>;
+    fn is_open(&self, archive: &ArchiveSource) -> bool;
+    async fn reopen(&self, engine: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold>;
 }
 
 pub trait MoveListener: Send + Sync {

@@ -15,6 +15,7 @@ use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, QPointer};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tokio::task::AbortHandle;
 
 pub fn register() {
     qml_register_type::<PdfDocument>(&crate::qml_uri(), 1, 0, &crate::cstr("PdfDocument"));
@@ -64,6 +65,7 @@ pub struct PdfDocument {
     pages: Vec<PageSize>,
     hold: Option<Arc<PdfHold>>,
     generation: u64,
+    opening: Option<AbortHandle>,
     results: PdfSearchResults,
     search_generation: u64,
     search_cancel: Option<Arc<AtomicBool>>,
@@ -74,10 +76,17 @@ impl Drop for PdfDocument {
         if let Some(flag) = &self.search_cancel {
             flag.store(true, Ordering::Relaxed);
         }
+        self.stop_opening();
     }
 }
 
 impl PdfDocument {
+    fn stop_opening(&mut self) {
+        if let Some(opening) = self.opening.take() {
+            opening.abort();
+        }
+    }
+
     fn setUri(&mut self, value: QString) {
         if self.uri == value {
             return;
@@ -105,6 +114,7 @@ impl PdfDocument {
     fn open(&mut self, password: String) {
         self.generation += 1;
         let gen = self.generation;
+        self.stop_opening();
         self.clear();
         self.stop();
         self.publish();
@@ -116,7 +126,7 @@ impl PdfDocument {
         let attempt = !password.is_empty();
         self.loading = true;
         self.stateChanged();
-        run_then(
+        let opening = run_then(
             self,
             async move { Ok(core.open_pdf(&uri, attempt.then_some(password.as_str())).await) },
             move |me, res| {
@@ -127,6 +137,7 @@ impl PdfDocument {
                 }
             },
         );
+        self.opening = Some(opening);
     }
 
     fn rememberPage(&self, index: i32) -> bool {
@@ -422,29 +433,63 @@ mod tests {
         assert_eq!((doc.size, doc.lastPage), (-1.0, -1));
     }
 
-    #[test]
-    fn a_document_of_unknown_size_shows_none() {
-        own_process!();
-        let home = tempfile::tempdir().unwrap();
-        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
-        let nas = MemoryProvider::default();
+    const NAS_PDF: &str = "lautta://nv-qt-pdf/a.pdf";
+
+    fn nas_with_pdf(core: &Core) -> Arc<MemoryProvider> {
+        let nas = Arc::new(MemoryProvider::default());
         nas.add_file(
             "a.pdf",
             &lautta_pdf::sample::build(&[lautta_pdf::sample::page(100, 100, "")]),
             1,
         );
-        core.locations.register(
-            Location::remote(
-                "nv-qt-pdf",
-                LocationKind::Server {
-                    provider: "sftp".into(),
-                },
-                "NAS",
-                None,
-            ),
-            Arc::new(nas),
-        );
-        let uri = lautta_core::Uri::parse("lautta://nv-qt-pdf/a.pdf").unwrap();
+        let kind = LocationKind::Server {
+            provider: "sftp".into(),
+        };
+        core.locations
+            .register(Location::remote("nv-qt-pdf", kind, "NAS", None), nas.clone());
+        nas
+    }
+
+    fn leaving_stops_the_read(leave: impl FnOnce(PdfDocument) -> Option<PdfDocument>) {
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let nas = nas_with_pdf(&core);
+        let hold = nas.hold_next("stat", "a.pdf");
+        let mut doc = PdfDocument::default();
+        doc.setUri(qstr(NAS_PDF));
+        handle().block_on(hold.reached).unwrap();
+        let reading = doc.opening.clone().unwrap();
+        assert!(!reading.is_finished());
+        let _kept = leave(doc);
+        crate::wait::eventually_blocking("the read stopped", || reading.is_finished());
+        drop(hold.release);
+    }
+
+    #[test]
+    fn a_closed_document_stops_its_read() {
+        own_process!();
+        leaving_stops_the_read(|doc| {
+            drop(doc);
+            None
+        });
+    }
+
+    #[test]
+    fn another_file_stops_the_read_of_the_first() {
+        own_process!();
+        leaving_stops_the_read(|mut doc| {
+            doc.setUri(qstr(""));
+            Some(doc)
+        });
+    }
+
+    #[test]
+    fn a_document_of_unknown_size_shows_none() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        nas_with_pdf(&core);
+        let uri = lautta_core::Uri::parse(NAS_PDF).unwrap();
         let mut opened = handle().block_on(core.open_pdf(&uri, None)).unwrap();
         opened.size = None;
         let mut doc = PdfDocument::default();

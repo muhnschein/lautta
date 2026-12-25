@@ -2516,10 +2516,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Prikazan je prvi 1 MB</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Prenašanje iz %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Pretakanje iz %1</translation>
@@ -2531,10 +2527,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Skladba %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Pridobivanje datoteke pred predvajanjem</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2599,10 +2591,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Ta datoteka ni veljaven UTF-8. Nekateri znaki so zamenjani.</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Zvočnega posnetka ni mogoče predvajati</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2980,6 +2968,20 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Različice se kopirajo za tvojo prijavo.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Te datoteke ni mogoče predvajati v celoti.</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Želiš izbrisati %n skenirano stran?</numerusform>
+            <numerusform>Želiš izbrisati %n skenirani strani?</numerusform>
+            <numerusform>Želiš izbrisati %n skenirane strani?</numerusform>
+            <numerusform>Želiš izbrisati %n skeniranih strani?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

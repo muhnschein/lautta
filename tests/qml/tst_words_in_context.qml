@@ -59,9 +59,9 @@ ApplicationWindow {
              qsTrId("lautta-err-wrong-password-unnamed"), "wrong password unnamed")
     }
 
-    function checkNoSound() {
-        same(ErrorText.message("NoSound", { "item": "a.mkv", "location": "Videos", "open": true }),
-             qsTrId("lautta-err-no-sound"), "no file name, the header shows it")
+    function checkPartlyPlayable() {
+        same(ErrorText.message("PartlyPlayable", { "item": "a.mkv", "location": "Videos", "open": true }),
+             qsTrId("lautta-err-partly-playable"), "no file name, the header shows it")
     }
 
     function checkItemStates() {
@@ -258,7 +258,7 @@ ApplicationWindow {
                 test.checkConnectionLost()
                 test.checkNoSpace()
                 test.checkPasswords()
-                test.checkNoSound()
+                test.checkPartlyPlayable()
                 test.checkItemStates()
                 test.checkCanceledItems()
                 test.checkPending()

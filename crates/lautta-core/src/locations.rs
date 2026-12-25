@@ -636,11 +636,6 @@ impl ProviderResolver for LocationRegistry {
             None => Error::new(ErrorKind::NotFound, format!("unknown location {location}")),
         })
     }
-
-    fn archive(&self, location: &str) -> Option<Uri> {
-        let location = self.get(location).filter(|l| l.kind == LocationKind::Archive)?;
-        Uri::parse(location.url.as_deref()?).ok()
-    }
 }
 
 pub(crate) fn strip_secrets(url: &str) -> String {

@@ -2464,10 +2464,6 @@
         <source>Showing the first 1 MB</source>
         <translation>Zobrazen první 1 MB</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>Stahování z %1</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>Streamování z %1</translation>
@@ -2479,10 +2475,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>Stopa %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>Soubor se před přehráním načítá</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2547,10 +2539,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>Tento soubor není platné UTF-8. Některé znaky jsou nahrazeny.</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>Zvukovou stopu nelze přehrát</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2920,6 +2908,19 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Verze se zkopírují pro tvé hlášení.</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>Tento soubor nelze přehrát celý.</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>Smazat %n naskenovanou stránku?</numerusform>
+            <numerusform>Smazat %n naskenované stránky?</numerusform>
+            <numerusform>Smazat %n naskenovaných stránek?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

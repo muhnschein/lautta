@@ -2412,10 +2412,6 @@
         <source>Showing the first 1 MB</source>
         <translation>ਪਹਿਲਾ 1 MB ਦਿਖਾਇਆ ਜਾ ਰਿਹਾ ਹੈ</translation>
     </message>
-    <message id="lautta-viewers-media-downloading">
-        <source>Downloading from %1</source>
-        <translation>%1 ਤੋਂ ਡਾਊਨਲੋਡ ਹੋ ਰਿਹਾ ਹੈ</translation>
-    </message>
     <message id="lautta-viewers-media-streaming">
         <source>Streaming from %1</source>
         <translation>%1 ਤੋਂ ਸਟ੍ਰੀਮ ਹੋ ਰਿਹਾ ਹੈ</translation>
@@ -2427,10 +2423,6 @@
     <message id="lautta-viewers-media-track">
         <source>Track %1</source>
         <translation>ਟਰੈਕ %1</translation>
-    </message>
-    <message id="lautta-viewers-media-getting">
-        <source>Getting the file before playing</source>
-        <translation>ਚਲਾਉਣ ਤੋਂ ਪਹਿਲਾਂ ਫ਼ਾਈਲ ਲਿਆਂਦੀ ਜਾ ਰਹੀ ਹੈ</translation>
     </message>
     <message id="lautta-viewers-pdf-contents">
         <source>Contents</source>
@@ -2495,10 +2487,6 @@
     <message id="lautta-viewers-not-utf8">
         <source>This file isn&apos;t valid UTF-8. Some characters are replaced.</source>
         <translation>ਇਹ ਫ਼ਾਈਲ ਵਾਜਬ UTF-8 ਨਹੀਂ ਹੈ। ਕੁਝ ਅੱਖਰ ਬਦਲੇ ਗਏ ਹਨ।</translation>
-    </message>
-    <message id="lautta-err-no-sound">
-        <source>Cannot play the audio track</source>
-        <translation>ਆਡੀਓ ਟ੍ਰੈਕ ਚਲਾਇਆ ਨਹੀਂ ਜਾ ਸਕਦਾ</translation>
     </message>
     <message id="lautta-xfr-remorse-remove">
         <source>Removing</source>
@@ -2860,6 +2848,18 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>ਤੁਹਾਡੀ ਰਿਪੋਰਟ ਲਈ ਵਰਜਨ ਕਾਪੀ ਕੀਤੇ ਜਾਂਦੇ ਹਨ।</translation>
+    </message>
+    <message id="lautta-err-partly-playable">
+        <source>Can&apos;t play all of this file.</source>
+        <translation>ਇਹ ਫ਼ਾਈਲ ਪੂਰੀ ਤਰ੍ਹਾਂ ਚਲਾਈ ਨਹੀਂ ਜਾ ਸਕਦੀ।</translation>
+    </message>
+    <message id="lautta-scan-delete-title" numerus="yes">
+        <source>Delete %n scanned pages?</source>
+        <oldsource>Delete scan?</oldsource>
+        <translation>
+            <numerusform>ਸਕੈਨ ਕੀਤਾ %n ਸਫ਼ਾ ਹਟਾਉਣਾ ਹੈ?</numerusform>
+            <numerusform>ਸਕੈਨ ਕੀਤੇ %n ਸਫ਼ੇ ਹਟਾਉਣੇ ਹਨ?</numerusform>
+        </translation>
     </message>
     <message id="lautta-err-file-too-large">
         <source>Files over 4 GB don&apos;t fit on %1.</source>

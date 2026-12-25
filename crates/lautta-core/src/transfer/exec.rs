@@ -896,16 +896,22 @@ pub fn keep_both_guess(plan: &PlanItem) -> Vec<u8> {
     }
 }
 
-pub async fn a_server_is_silent(env: &ItemEnv, job: &ItemJob) -> bool {
-    let packed = env.options.packing.iter().flat_map(|p| &p.sources);
+pub async fn a_server_is_silent(
+    resolver: &dyn ProviderResolver,
+    options: &TransferOptions,
+    job: &ItemJob,
+) -> bool {
+    let packed = options.packing.iter().flat_map(|p| &p.sources);
+    let archive = options.archive.iter().flat_map(|a| a.files());
     let servers: BTreeSet<&str> = [&job.plan.src, &job.plan.dst]
         .into_iter()
         .chain(packed)
+        .chain(archive)
         .map(|uri| uri.location.as_str())
         .filter(|location| is_bridge_location(location))
         .collect();
     for server in servers {
-        let Ok(provider) = env.resolver.provider(server) else {
+        let Ok(provider) = resolver.provider(server) else {
             continue;
         };
         if let Err(e) = provider.stat(&VPath::root(), true, Lane::Bulk).await {

@@ -21,8 +21,8 @@ They are copied, not imported: `Sailfish.Gallery`, `com.jolla.gallery` and
 - A video shows its poster (system thumbnailer frame, asked with the
   file's type as the Gallery does; none on a server)
   and a play button; nothing plays until tapped. Its player is lautta's
-  `../MediaPlayback.qml` (device file, or server stream or download through
-  the bridge) in the slot, instead of the Gallery's one player per view: made
+  `../MediaPlayback.qml` (device file, or server stream through the
+  bridge) in the slot, instead of the Gallery's one player per view: made
   at the first tap on play, gone once the video is no longer current. The
   overlay carries the position slider with elapsed and total time; details
   are for images only. As there, a playing video without its controls holds
@@ -42,6 +42,11 @@ They are copied, not imported: `Sailfish.Gallery`, `com.jolla.gallery` and
   the rest of the photo's shape (`../TileFill.qml`): a tile missing from the
   cache is made on Qt's one image thread and holds back the photo. Server images: the
   cached grid thumbnail.
+- While a server is out of reach the photo says so in the connection's own
+  words (`ServerWait`, `../../ErrorText.js`), over the dimmed placeholder,
+  and loads by itself once the server is back.
+- SVGs are drawn at the screen's size, and at the zoomed photo's when zoomed
+  in, on light grey: black shapes show on the black page.
 - Neighbours load only once the current image has, so it gets the cores
   first.
 - The overlay's buttons are lautta's actions, signalled to the page

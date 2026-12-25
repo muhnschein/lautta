@@ -3,6 +3,7 @@
 
 mod wait;
 
+use lautta_core::app_archives::ArchiveHold;
 use lautta_core::db::Db;
 use lautta_core::entry::Entry;
 use lautta_core::entry::{cap, Capabilities, Kind};
@@ -18,9 +19,9 @@ use lautta_core::room::{Need, Room, PHONE};
 use lautta_core::sys::VfsInfo;
 use lautta_core::transfer::exec::temp_name_for;
 use lautta_core::transfer::{
-    Check, Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper, ManualClock, MoveListener, Store,
-    TransferEvent, TransferId, TransferOptions, TransferState, TransferSummary, TrashWatch, Trasher,
-    WaitReason,
+    ArchiveOpener, ArchiveSource, Check, Engine, EngineConfig, EngineDeps, ItemState, LeftoverKeeper,
+    ManualClock, MoveListener, Store, TransferEvent, TransferId, TransferOptions, TransferState,
+    TransferSummary, TrashWatch, Trasher, WaitReason,
 };
 use lautta_core::Result;
 use lautta_core::{Uri, VPath};
@@ -2387,19 +2388,28 @@ async fn uploads_take_slots_of_their_server_only() {
     assert_eq!(settled(&r.engine, uploads).await.state, TransferState::Completed);
 }
 
-struct Archives(StaticResolver);
+struct Nested;
 
-impl ProviderResolver for Archives {
-    fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
-        self.0.provider(location)
+#[async_trait::async_trait]
+impl ArchiveOpener for Nested {
+    fn source(&self, location: &str) -> Option<ArchiveSource> {
+        let source = |location: &str, file, inside| ArchiveSource {
+            location: location.into(),
+            file,
+            version: None,
+            inside,
+        };
+        let outer = source("arc-outer", Uri::new(REMOTE, vp("p/outer.zip")), None);
+        let inner = Uri::new("arc-outer", vp("inner.zip"));
+        (location == "arc-inner").then(|| source("arc-inner", inner, Some(Box::new(outer))))
     }
 
-    fn archive(&self, location: &str) -> Option<Uri> {
-        match location {
-            "arc-inner" => Some(Uri::new("arc-outer", vp("inner.zip"))),
-            "arc-outer" => Some(Uri::new(REMOTE, vp("p/outer.zip"))),
-            _ => None,
-        }
+    fn is_open(&self, _: &ArchiveSource) -> bool {
+        true
+    }
+
+    async fn reopen(&self, _: &Engine, _: &ArchiveSource) -> Result<ArchiveHold> {
+        Ok(ArchiveHold::default())
     }
 }
 
@@ -2415,7 +2425,8 @@ async fn unpacking_an_archive_inside_another_reads_the_outer_one_from_its_server
         .with(REMOTE, Arc::new(remote.clone()))
         .with("arc-inner", Arc::new(inner));
     let db = Db::open_in_memory().unwrap();
-    let deps = EngineDeps::new(db, Arc::new(Archives(resolver)));
+    let mut deps = EngineDeps::new(db, Arc::new(resolver));
+    deps.archives = Some(Arc::new(Nested));
     let engine = Engine::new(deps, config());
     engine.set_remote_limit(REMOTE, 1);
     let options = TransferOptions::default;
@@ -4513,4 +4524,158 @@ async fn replace_all_retried_after_a_transient_error_still_replaces() {
     let s = settled(&r.engine, id).await;
     assert_eq!(s.state, TransferState::Completed);
     assert_eq!(r.remote.read_file("f").unwrap(), b"new!!");
+}
+
+#[derive(Default)]
+struct Shelf {
+    places: StaticResolver,
+    archive: MemoryProvider,
+    server: MemoryProvider,
+    troubles: Mutex<Vec<ErrorKind>>,
+    tries: Mutex<Vec<Uri>>,
+    open: Mutex<bool>,
+}
+
+impl ProviderResolver for Shelf {
+    fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
+        if location == "arc-1" && *self.open.lock().unwrap() {
+            return Ok(Arc::new(self.archive.clone()));
+        }
+        self.places.provider(location)
+    }
+}
+
+#[async_trait::async_trait]
+impl ArchiveOpener for Shelf {
+    fn source(&self, _: &str) -> Option<ArchiveSource> {
+        None
+    }
+
+    fn is_open(&self, _: &ArchiveSource) -> bool {
+        *self.open.lock().unwrap()
+    }
+
+    async fn reopen(&self, _: &Engine, archive: &ArchiveSource) -> Result<ArchiveHold> {
+        let archive = &archive.file;
+        self.tries.lock().unwrap().push(archive.clone());
+        tokio::task::yield_now().await;
+        if let Some(kind) = self.troubles.lock().unwrap().pop() {
+            return Err(Error::kind(kind).about(archive));
+        }
+        *self.open.lock().unwrap() = true;
+        Ok(ArchiveHold::default())
+    }
+}
+
+fn shelf(troubles: &[ErrorKind], cfg: EngineConfig) -> (Engine, Arc<Shelf>, MemoryProvider) {
+    let local = MemoryProvider::default();
+    let server = MemoryProvider::default();
+    let shelf = Arc::new(Shelf {
+        places: StaticResolver::default()
+            .with(LOCAL, Arc::new(local.clone()))
+            .with(REMOTE, Arc::new(server.clone())),
+        server,
+        troubles: Mutex::new(troubles.to_vec()),
+        ..Shelf::default()
+    });
+    for name in ["a", "b", "c"] {
+        shelf.archive.add_file(name, b"12345", 1_000);
+    }
+    let mut deps = EngineDeps::new(Db::open_in_memory().unwrap(), shelf.clone());
+    deps.archives = Some(shelf.clone());
+    (Engine::new(deps, cfg), shelf, local)
+}
+
+async fn extract_abc(e: &Engine) -> TransferId {
+    let items = ["a", "b", "c"].map(|n| item("arc-1", n, LOCAL, n, Kind::File, 5));
+    let options = TransferOptions {
+        archive: Some(Box::new(ArchiveSource {
+            location: "arc-1".into(),
+            file: Uri::new(REMOTE, vp("photos.zip")),
+            version: None,
+            inside: None,
+        })),
+        ..TransferOptions::default()
+    };
+    let p = plan(OperationKind::Extract, LOCAL, items.to_vec());
+    e.add(p, "", options).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_closed_archive_is_opened_again_once_for_all_its_files() {
+    let (engine, shelf, local) = shelf(&[], config());
+    let id = extract_abc(&engine).await;
+    assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+    assert_eq!(local.paths(), ["a", "b", "c"]);
+    assert_eq!(*shelf.tries.lock().unwrap(), [Uri::new(REMOTE, vp("photos.zip"))]);
+}
+
+#[tokio::test]
+async fn an_archive_on_a_server_that_drops_is_tried_again_and_then_waited_for() {
+    let lost = [ErrorKind::ConnectionLost; 3];
+    let cfg = EngineConfig {
+        max_retries: 2,
+        wait_retry: Duration::from_secs(3600),
+        wait_retry_max: Duration::from_secs(3600),
+        ..config()
+    };
+    let (engine, shelf, local) = shelf(&lost, cfg);
+    let id = extract_abc(&engine).await;
+    in_state(&engine, id, TransferState::Waiting(WaitReason::Bridge)).await;
+    assert_eq!(shelf.tries.lock().unwrap().len(), 3);
+    engine.resume(id).unwrap();
+    assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+    assert_eq!(local.paths(), ["a", "b", "c"]);
+}
+
+#[tokio::test]
+async fn an_archive_that_cannot_be_opened_again_is_named_and_leaves_no_part() {
+    let (engine, _shelf, local) = shelf(&[ErrorKind::PasswordRequired; 3], config());
+    let part = String::from_utf8(temp_name_for(b"a", 1, 0)).unwrap();
+    local.add_file(&part, b"123", 1_000);
+    let id = extract_abc(&engine).await;
+    assert_eq!(settled(&engine, id).await.state, TransferState::Failed);
+    for it in engine.items(id).unwrap() {
+        assert_eq!(it.error.as_deref(), Some("PasswordRequired"));
+        assert_eq!(it.unreadable, Some(Uri::new(REMOTE, vp("photos.zip"))));
+    }
+    assert!(local.paths().is_empty(), "{:?}", local.paths());
+    engine.retry_failed(id).unwrap();
+    assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn unpacking_waits_for_the_server_that_has_the_archive() {
+    let (engine, shelf, _local) = shelf(&[], config());
+    engine.bridge_available(false);
+    let id = extract_abc(&engine).await;
+    let state = engine.get(id).unwrap().state;
+    assert_eq!(state, TransferState::Waiting(WaitReason::Bridge));
+    assert!(shelf.tries.lock().unwrap().is_empty());
+    engine.bridge_available(true);
+    assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn unpacking_waits_for_a_server_that_stops_answering() {
+    for opened in [false, true] {
+        let troubles: &[ErrorKind] = if opened { &[] } else { &[ErrorKind::TimedOut] };
+        let cfg = EngineConfig {
+            max_retries: 0,
+            wait_retry: Duration::from_secs(3600),
+            wait_retry_max: Duration::from_secs(3600),
+            ..config()
+        };
+        let (engine, shelf, local) = shelf(troubles, cfg);
+        let late = || Error::kind(ErrorKind::TimedOut);
+        shelf.server.fail_next("stat", "", late());
+        if opened {
+            shelf.archive.fail_next("stat", "a", late());
+        }
+        let id = extract_abc(&engine).await;
+        in_state(&engine, id, TransferState::Waiting(WaitReason::Network)).await;
+        engine.server_connected(REMOTE);
+        assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
+        assert_eq!(local.paths(), ["a", "b", "c"]);
+    }
 }

@@ -123,6 +123,52 @@ fn table_edge_beyond_the_sheet_is_no_side() {
     assert_close(find_page(&img), square, 0.004);
 }
 
+fn on_a_desk_that_ends(corners: [(f32, f32); 4], gap: f32) -> RgbImage {
+    let mut img = photo(480, 640, corners, PAPER, TABLE);
+    let end = corners[2].1.max(corners[3].1) + gap;
+    fill(&mut img, 0..480, (end * 640.0) as u32..640, [60, 55, 50]);
+    img
+}
+
+#[test]
+fn desk_that_ends_just_below_the_sheet_is_not_part_of_the_page() {
+    let straight = [(0.2, 0.12), (0.8, 0.12), (0.8, 0.8), (0.2, 0.8)];
+    let leaning = [(0.27, 0.14), (0.75, 0.13), (0.83, 0.79), (0.18, 0.8)];
+    for (corners, gap) in [
+        (straight, 0.03),
+        (straight, 0.08),
+        (leaning, 0.05),
+        (leaning, 0.1),
+    ] {
+        assert_close(find_page(&on_a_desk_that_ends(corners, gap)), corners, 0.005);
+    }
+    let mut img = on_a_desk_that_ends(straight, 0.1);
+    fill(&mut img, 96..102, 530..542, [60, 55, 50]);
+    fill(&mut img, 378..384, 530..542, [60, 55, 50]);
+    assert_close(find_page(&img), straight, 0.005);
+}
+
+#[test]
+fn desk_that_ends_just_beside_or_above_the_sheet_is_not_part_of_the_page() {
+    let below = [(0.2, 0.12), (0.8, 0.12), (0.8, 0.8), (0.2, 0.8)];
+    let mut img = on_a_desk_that_ends(below, 0.06);
+    let mut corners = below;
+    for _ in 0..3 {
+        img = imageops::rotate90(&img);
+        corners = corners.map(|(x, y)| (1.0 - y, x));
+        corners.rotate_right(1);
+        assert_close(find_page(&img), corners, 0.005);
+    }
+}
+
+#[test]
+fn line_printed_across_the_whole_sheet_is_not_its_end() {
+    let square = [(0.2, 0.12), (0.8, 0.12), (0.8, 0.8), (0.2, 0.8)];
+    let mut img = photo(480, 640, square, PAPER, TABLE);
+    fill(&mut img, 96..384, 470..474, [20, 20, 20]);
+    assert_close(find_page(&img), square, 0.005);
+}
+
 #[test]
 fn corners_on_a_large_photo_are_found_to_the_pixel() {
     let corners = [(0.213, 0.161), (0.788, 0.192), (0.842, 0.851), (0.157, 0.803)];

@@ -403,6 +403,45 @@ fn judge(sides: [&Track; 4], w: f32, h: f32) -> Result<([V; 4], f32), Miss> {
     Ok((corners, size))
 }
 
+fn opposite(a: &Line, b: &Line, w: f32, h: f32) -> bool {
+    let inside = |p: V| (0.0..=w).contains(&p.0) && (0.0..=h).contains(&p.1);
+    angle_gap(a.angle(), b.angle()) <= MAX_LEAN && !a.meet(b).is_some_and(inside)
+}
+
+struct Outline<'a> {
+    sides: [&'a Track; 4],
+    corners: [V; 4],
+    size: f32,
+}
+
+impl<'a> Outline<'a> {
+    fn bare_beyond(&self, k: usize, corners: &[V; 4]) -> bool {
+        [((k + 3) % 4, (k + 3) % 4), ((k + 1) % 4, k)]
+            .into_iter()
+            .all(|(side, corner)| {
+                let (len, found) = self.sides[side].between(self.corners[corner], corners[corner]);
+                (found as f32) < MIN_END * len
+            })
+    }
+
+    fn closer(&self, tracks: &'a [Track], w: f32, h: f32) -> Option<Outline<'a>> {
+        (0..4)
+            .flat_map(|k| tracks.iter().map(move |track| (k, track)))
+            .filter(|(k, track)| opposite(&track.line, &self.sides[(k + 2) % 4].line, w, h))
+            .filter_map(|(k, track)| {
+                let mut sides = self.sides;
+                sides[k] = track;
+                let (corners, size) = judge(sides, w, h).ok()?;
+                (size < self.size && self.bare_beyond(k, &corners)).then_some(Outline {
+                    sides,
+                    corners,
+                    size,
+                })
+            })
+            .max_by(|a, b| a.size.total_cmp(&b.size))
+    }
+}
+
 fn best_quad(edges: &Edges) -> Option<[V; 4]> {
     let tracks: Vec<Track> = edges
         .lines()
@@ -410,30 +449,33 @@ fn best_quad(edges: &Edges) -> Option<[V; 4]> {
         .filter_map(|l| Track::new(edges, l))
         .collect();
     let (w, h) = (edges.w as f32, edges.h as f32);
-    let inside = |p: V| (0.0..=w).contains(&p.0) && (0.0..=h).contains(&p.1);
     let mut pairs = Vec::new();
     for i in 0..tracks.len() {
         for j in i + 1..tracks.len() {
-            let (a, b) = (&tracks[i].line, &tracks[j].line);
-            if angle_gap(a.angle(), b.angle()) <= MAX_LEAN && !a.meet(b).is_some_and(inside) {
+            if opposite(&tracks[i].line, &tracks[j].line, w, h) {
                 pairs.push((i, j));
             }
         }
     }
-    let mut best: Option<([V; 4], f32)> = None;
+    let mut best: Option<Outline> = None;
     for (x, &(a, b)) in pairs.iter().enumerate() {
         for &(c, d) in &pairs[x + 1..] {
             if [c, d].contains(&a) || [c, d].contains(&b) {
                 continue;
             }
-            if let Ok((corners, size)) = judge([a, c, b, d].map(|k| &tracks[k]), w, h) {
-                if best.is_none_or(|(_, top)| size > top) {
-                    best = Some((corners, size));
+            let sides = [a, c, b, d].map(|k| &tracks[k]);
+            if let Ok((corners, size)) = judge(sides, w, h) {
+                if best.as_ref().is_none_or(|top| size > top.size) {
+                    best = Some(Outline { sides, corners, size });
                 }
             }
         }
     }
-    best.map(|(corners, _)| corners)
+    let mut found = best?;
+    while let Some(closer) = found.closer(&tracks, w, h) {
+        found = closer;
+    }
+    Some(found.corners)
 }
 
 fn sample(img: &RgbImage, p: V) -> [f32; 3] {

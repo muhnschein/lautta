@@ -6,15 +6,17 @@ use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::*;
 use lautta_core::app_transfers::split_error;
 use lautta_core::compress::ArchiveKind;
-use lautta_core::entry::{cap, Capabilities, Kind};
+use lautta_core::entry::{cap, ms_to_system_time, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::ops::{ConflictChoice, OperationKind, PlanHold};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::local::LocalProvider;
 use lautta_core::provider::memory::{Hold, MemoryProvider};
+use lautta_core::provider::Lane;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
+use lautta_core::vpath::VPath;
 use lautta_core::{Error, ErrorKind, Uri};
 use std::path::Path;
 use std::sync::Arc;
@@ -665,18 +667,18 @@ async fn summary_shows_origin_and_destination_as_tiles() {
     assert_eq!(origin.uri, "lautta://user-documents/pics/pic.jpg");
     assert_eq!(origin.look.category, "image");
     assert!(origin.look.thumbnail_source.starts_with("file://"));
-    assert!(origin.look.thumbnail_source.ends_with("/Documents/pics/pic.jpg"));
+    assert!(origin.look.thumbnail_source.contains("/Documents/pics/pic.jpg#"));
 
     let list = h.core.unresolved_conflicts(&one);
     assert_eq!(list.len(), 1);
     assert!(list[0]
         .source_look
         .thumbnail_source
-        .ends_with("/Documents/pics/pic.jpg"));
+        .contains("/Documents/pics/pic.jpg#"));
     assert!(list[0]
         .destination_look
         .thumbnail_source
-        .ends_with("/Downloads/in/pic.jpg"));
+        .contains("/Downloads/in/pic.jpg#"));
 
     let many = h
         .core
@@ -1692,10 +1694,10 @@ fn archive_copies(h: &Home) -> usize {
 #[tokio::test]
 async fn an_idle_compressed_archive_releases_its_cache_copy() {
     let h = home().await;
-    write(&h.root.join("Documents/notes.txt.gz"), &gz(b"some notes"));
+    nas(&h).add_file("notes.txt.gz", &gz(b"some notes"), 0);
     let (id, hold) = h
         .core
-        .open_archive(&uri("lautta://user-documents/notes.txt.gz"), None)
+        .open_archive(&uri("lautta://nas/notes.txt.gz"), None)
         .await
         .unwrap();
     assert_eq!(archive_copies(&h), 1, "opened through a cache copy");
@@ -1707,12 +1709,12 @@ async fn an_idle_compressed_archive_releases_its_cache_copy() {
 #[tokio::test]
 async fn clear_cache_keeps_the_copy_of_an_archive_still_open() {
     let h = home().await;
-    write(&h.root.join("Documents/notes.txt.gz"), &gz(b"notes"));
+    nas(&h).add_file("notes.txt.gz", &gz(b"notes"), 0);
     let stale = h.core.paths.cache_dir().join("archives/archive-1-1");
     write(&stale, &[0u8; 7]);
     let (id, hold) = h
         .core
-        .open_archive(&uri("lautta://user-documents/notes.txt.gz"), None)
+        .open_archive(&uri("lautta://nas/notes.txt.gz"), None)
         .await
         .unwrap();
     assert_eq!(archive_copies(&h), 1, "the stale copy is swept on open");
@@ -1934,22 +1936,23 @@ async fn a_failed_transfer_that_cannot_be_retried_leaves_its_archive_closed() {
 #[tokio::test]
 async fn reopening_a_held_archive_that_changed_shows_its_new_contents() {
     let h = home().await;
-    let path = h.root.join("Documents/notes.txt.gz");
-    let archive = uri("lautta://user-documents/notes.txt.gz");
-    write(&path, &gz(b"old"));
+    let server = nas(&h);
+    let archive = uri("lautta://nas/notes.txt.gz");
+    server.add_file("notes.txt.gz", &gz(b"old"), 0);
     let (id, first) = h.core.open_archive(&archive, None).await.unwrap();
     let opened = Arc::as_ptr(&h.core.provider(&id).unwrap()).cast::<()>();
     let (_, unchanged) = h.core.open_archive(&archive, None).await.unwrap();
     let reused = Arc::as_ptr(&h.core.provider(&id).unwrap()).cast::<()>();
     assert_eq!(reused, opened, "an unchanged archive is not opened twice");
     assert_eq!(archive_copies(&h), 1);
-    write(&path, &gz(b"the new text"));
+    server.add_file("notes.txt.gz", &gz(b"the new text"), 1000);
     let (again, second) = h.core.open_archive(&archive, None).await.unwrap();
     assert_eq!(again, id);
     let inner = Uri::root(id.clone()).join(b"notes.txt").unwrap();
     assert_eq!(h.core.stat(&inner).await.unwrap().size, Some(12));
     assert_eq!(archive_copies(&h), 1, "the old copy goes with the old contents");
-    std::fs::remove_file(&path).unwrap();
+    use lautta_core::provider::Provider;
+    server.remove_file(&archive.path).await.unwrap();
     let gone = h.core.open_archive(&archive, None).await.err().map(|e| e.kind);
     assert_eq!(gone, Some(ErrorKind::NotFound));
     drop((first, unchanged, second));
@@ -2028,6 +2031,29 @@ async fn a_locked_archive_stays_open_until_a_transfer_from_it_ends() {
     assert_eq!(s.state, TransferState::Completed);
     assert_eq!(std::fs::read(h.root.join("Downloads/a.txt")).unwrap(), b"alpha");
     until_closed(&h, &id, changed).await;
+}
+
+#[tokio::test]
+async fn an_archive_closes_while_a_copy_of_something_else_runs() {
+    let h = home().await;
+    let mem = nas(&h);
+    nested_zips(&h, &mem, 1).await;
+    let uploading = first_upload(&mem);
+    let other = vec![uri("lautta://user-documents/a.txt")];
+    let copying = h
+        .core
+        .copy_or_move(OperationKind::Copy, other, uri("lautta://nas/"));
+    let Started::Transfer(copy) = copying.await.unwrap() else {
+        panic!("small copies start at once");
+    };
+    let mut hold = uploading.await.unwrap();
+    (&mut hold.reached).await.unwrap();
+    let zip = uri("lautta://nas/outer.zip");
+    let (id, page) = h.core.open_archive(&zip, None).await.unwrap();
+    drop(page);
+    assert!(h.core.location(&id).is_none(), "nothing reads it");
+    drop(hold);
+    assert_eq!(ended(&h.core, copy).await.state, TransferState::Completed);
 }
 
 #[tokio::test]
@@ -2838,4 +2864,460 @@ async fn a_compress_that_cannot_read_a_file_names_that_file() {
         None,
         "writing failed, not reading"
     );
+}
+
+async fn extract_cut_off_by_closing(h: Home, mem: &Arc<MemoryProvider>, zip: &str) -> (Home, TransferId) {
+    let uploading = first_upload(mem);
+    let password = zip.starts_with("in/locked").then(|| pw("pw")).flatten();
+    let zip = uri(&format!("lautta://nas/{zip}"));
+    let Started::Transfer(id) = h.core.extract(&zip, password).await.unwrap() else {
+        panic!("a small extract starts at once");
+    };
+    let h = closed_and_opened(h, mem, uploading).await;
+    h.core.start_transfers(true).await.unwrap();
+    (h, id)
+}
+
+fn first_upload(mem: &Arc<MemoryProvider>) -> tokio::sync::oneshot::Receiver<Hold> {
+    let server = mem.clone();
+    let (started, uploading) = tokio::sync::oneshot::channel();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
+        let _ = started.send(server.hold_next("upload_from", part));
+    });
+    uploading
+}
+
+async fn closed_and_opened(
+    h: Home,
+    mem: &Arc<MemoryProvider>,
+    uploading: tokio::sync::oneshot::Receiver<Hold>,
+) -> Home {
+    let mut hold = uploading.await.unwrap();
+    (&mut hold.reached).await.unwrap();
+    h.core.engine.halt();
+    h.core.engine.flush().await;
+    let place = h.core.location("nas").unwrap();
+    let Home { _dir, root, core } = h;
+    drop(core);
+    let paths = AppPaths::new(&root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
+    registry.register(place, mem.clone());
+    let core = Core::open_with(paths, registry).await.unwrap();
+    Home { _dir, root, core }
+}
+
+async fn zip_on_the_nas(h: &Home, mem: &MemoryProvider, path: &str, files: &[(&str, &[u8])], date: i64) {
+    let sources: Vec<Uri> = files
+        .iter()
+        .map(|(name, content)| {
+            let file = h.root.join("Documents").join(name);
+            write(&file, content);
+            let file = std::fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(ms_to_system_time(1_600_000_000_000)).unwrap();
+            uri(&format!("lautta://user-documents/{name}"))
+        })
+        .collect();
+    let made = uri("lautta://user-downloads/");
+    let zip = compressed(&h.core, &sources, &made, "made", ArchiveKind::Zip, None);
+    zip.await.unwrap();
+    let zip = h.root.join("Downloads/made.zip");
+    mem.add_file(path, &std::fs::read(&zip).unwrap(), date);
+    std::fs::remove_file(zip).unwrap();
+}
+
+async fn failed_because_changed(h: &Home, id: TransferId, changed: &str) {
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
+    let items = h.core.engine.items(id).unwrap();
+    let errors: Vec<_> = items
+        .into_iter()
+        .filter_map(|i| Some((i.error?, i.unreadable)))
+        .collect();
+    assert!(!errors.is_empty());
+    for (error, unreadable) in errors {
+        assert_eq!(split_error(&error).0, "SourceChanged");
+        assert_eq!(unreadable, Some(uri(changed)));
+    }
+}
+
+#[tokio::test]
+async fn an_extract_never_goes_on_from_an_archive_that_was_replaced() {
+    let yesterday: [(&str, &[u8]); 2] = [("a.txt", b"old a"), ("b.txt", b"old b")];
+    let today: [(&str, &[u8]); 2] = [("a.txt", b"new a"), ("b.txt", b"new b")];
+    for opened_before in [false, true] {
+        let h = home().await;
+        let mem = nas(&h);
+        zip_on_the_nas(&h, &mem, "in/export.zip", &yesterday, 1_000).await;
+        let zip = uri("lautta://nas/in/export.zip");
+        let uploading = first_upload(&mem);
+        let Started::Transfer(id) = h.core.extract(&zip, None).await.unwrap() else {
+            panic!("a small extract starts at once");
+        };
+        let h = closed_and_opened(h, &mem, uploading).await;
+        zip_on_the_nas(&h, &mem, "in/export.zip", &today, 2_000).await;
+        let _shown = match opened_before {
+            true => Some(h.core.open_archive(&zip, None).await.unwrap()),
+            false => None,
+        };
+        h.core.start_transfers(true).await.unwrap();
+        failed_because_changed(&h, id, "lautta://nas/in/export.zip").await;
+        let new = |path: &String| mem.read_file(path).is_some_and(|c| c.starts_with(b"new"));
+        assert!(!mem.paths().iter().any(new), "{:?}", mem.paths());
+    }
+}
+
+#[tokio::test]
+async fn an_open_archive_is_not_looked_at_again_for_every_file_out_of_it() {
+    let h = home().await;
+    let mem = nas(&h);
+    zip_on_the_nas(&h, &mem, "in.zip", &[("a.txt", b"a"), ("b.txt", b"b")], 1_000).await;
+    let zip = uri("lautta://nas/in.zip");
+    let (id, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let looks = || mem.calls().iter().filter(|c| *c == "stat in.zip").count();
+    let before = looks();
+    let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{id}/{n}")));
+    let out = uri("lautta://user-downloads/");
+    let copying = h.core.copy_or_move(OperationKind::Copy, sources.to_vec(), out);
+    let Started::Transfer(id) = copying.await.unwrap() else {
+        panic!("small copies start at once");
+    };
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    assert_eq!(looks(), before);
+}
+
+#[tokio::test]
+async fn a_copy_out_of_an_archive_in_an_archive_goes_on_after_the_next_start() {
+    for replaced in [false, true] {
+        let h = home().await;
+        let mem = nas(&h);
+        zip_on_the_nas(&h, &mem, "inner.zip", &[("a.txt", b"a"), ("b.txt", b"b")], 1_000).await;
+        let inner = mem.read_file("inner.zip").unwrap();
+        zip_on_the_nas(&h, &mem, "outer.zip", &[("inner.zip", &inner)], 1_000).await;
+        let (outer, outer_hold) = h
+            .core
+            .open_archive(&uri("lautta://nas/outer.zip"), None)
+            .await
+            .unwrap();
+        let inner = uri(&format!("lautta://{outer}/inner.zip"));
+        let (inner, inner_hold) = h.core.open_archive(&inner, None).await.unwrap();
+        mem.add_dir("out");
+        let uploading = first_upload(&mem);
+        let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{inner}/{n}")));
+        let out = uri("lautta://nas/out/");
+        let copying = h.core.copy_or_move(OperationKind::Copy, sources.to_vec(), out);
+        let Started::Transfer(id) = copying.await.unwrap() else {
+            panic!("small copies start at once");
+        };
+        drop((outer_hold, inner_hold));
+        let h = closed_and_opened(h, &mem, uploading).await;
+        if replaced {
+            zip_on_the_nas(&h, &mem, "outer.zip", &[("c.txt", b"c")], 2_000).await;
+        }
+        let changed = h.core.locations.subscribe();
+        h.core.start_transfers(true).await.unwrap();
+        if replaced {
+            failed_because_changed(&h, id, "lautta://nas/outer.zip").await;
+            continue;
+        }
+        let s = ended(&h.core, id).await;
+        assert_eq!((s.state, s.items_done), (TransferState::Completed, 2));
+        assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
+        until_closed(&h, &inner, changed).await;
+        assert!(h.core.location(&outer).is_none(), "the outer one closes too");
+    }
+}
+
+async fn copied_to_the_clipboard_from_nested_archives(
+    h: &Home,
+    outermost: &str,
+    password: Option<Password>,
+    depth: usize,
+) -> (String, ArchiveHold) {
+    let (mut id, hold) = h.core.open_archive(&uri(outermost), password).await.unwrap();
+    let mut pages = vec![hold];
+    for _ in 1..depth {
+        let next = uri(&format!("lautta://{id}/inner.zip"));
+        let (inner, hold) = h.core.open_archive(&next, None).await.unwrap();
+        pages.push(hold);
+        id = inner;
+    }
+    let clipboard = h.core.hold_archive(&id);
+    let changed = h.core.locations.subscribe();
+    let outer = Uri::parse(&h.core.location(&id).unwrap().url.unwrap())
+        .unwrap()
+        .location;
+    drop(pages);
+    until_closed(h, &outer, changed).await;
+    (id, clipboard)
+}
+
+async fn pasted_on_the_nas(h: &Home, mem: &MemoryProvider, id: &str) -> TransferId {
+    mem.add_dir("out");
+    let sources = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://{id}/{n}")));
+    let out = uri("lautta://nas/out/");
+    let copying = h.core.copy_or_move(OperationKind::Copy, sources.to_vec(), out);
+    let Started::Transfer(copy) = copying.await.unwrap() else {
+        panic!("small copies start at once");
+    };
+    copy
+}
+
+async fn nested_zips(h: &Home, mem: &MemoryProvider, depth: usize) -> Vec<u8> {
+    zip_on_the_nas(h, mem, "outer.zip", &[("a.txt", b"a"), ("b.txt", b"b")], 1_000).await;
+    for _ in 1..depth {
+        let inner = mem.read_file("outer.zip").unwrap();
+        zip_on_the_nas(h, mem, "outer.zip", &[("inner.zip", &inner)], 1_000).await;
+    }
+    mem.read_file("outer.zip").unwrap()
+}
+
+#[tokio::test]
+async fn a_copy_pasted_after_leaving_the_archives_around_it_goes_on_after_the_next_start() {
+    for depth in [2, 3] {
+        let h = home().await;
+        let mem = nas(&h);
+        nested_zips(&h, &mem, depth).await;
+        let uploading = first_upload(&mem);
+        let outermost = "lautta://nas/outer.zip";
+        let (inner, clipboard) =
+            copied_to_the_clipboard_from_nested_archives(&h, outermost, None, depth).await;
+        let id = pasted_on_the_nas(&h, &mem, &inner).await;
+        drop(clipboard);
+        let h = closed_and_opened(h, &mem, uploading).await;
+        h.core.start_transfers(true).await.unwrap();
+        let s = ended(&h.core, id).await;
+        let failed: Vec<_> = h
+            .core
+            .engine
+            .items(id)
+            .unwrap()
+            .into_iter()
+            .filter_map(|i| i.error)
+            .collect();
+        assert_eq!(
+            (s.state, s.items_done),
+            (TransferState::Completed, 2),
+            "{depth}: {failed:?}"
+        );
+        assert_eq!(mem.read_file("out/a.txt").unwrap(), b"a");
+        assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
+    }
+}
+
+#[tokio::test]
+async fn deleting_an_archive_waits_for_a_copy_out_of_the_one_inside_it() {
+    for goes_on in [true, false] {
+        let h = home().await;
+        let mem = nas(&h);
+        nested_zips(&h, &mem, 3).await;
+        let outermost = "lautta://nas/outer.zip";
+        let (inner, _clipboard) = copied_to_the_clipboard_from_nested_archives(&h, outermost, None, 3).await;
+
+        let first = uri(&format!("lautta://{inner}/a.txt"));
+        let preparing = h.core.engine.reading(OperationKind::Copy, &[first]);
+        let delete = deleting(&h, outermost).await;
+        assert_eq!(state(&h, delete), COPYING);
+
+        let uploading = first_upload(&mem);
+        let copy = pasted_on_the_nas(&h, &mem, &inner).await;
+        let mut hold = uploading.await.unwrap();
+        (&mut hold.reached).await.unwrap();
+        preparing.hand_over();
+        assert_eq!(state(&h, delete), COPYING);
+        h.core.engine.pause(copy).unwrap();
+        assert_eq!(state(&h, delete), COPYING);
+
+        if goes_on {
+            h.core.engine.resume(copy).unwrap();
+            drop(hold);
+            assert_eq!(ended(&h.core, copy).await.state, TransferState::Completed);
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+        } else {
+            h.core.engine.cancel(copy).unwrap();
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+        }
+        assert_eq!(mem.exists("outer.zip"), !goes_on);
+    }
+}
+
+#[tokio::test]
+async fn what_failed_out_of_an_archive_is_asked_again_once_the_server_around_it_is_back() {
+    for depth in [1, 2] {
+        let h = home().await;
+        let mem = nas(&h);
+        nested_zips(&h, &mem, depth).await;
+        let mut place = uri("lautta://nas/outer.zip");
+        let mut pages = Vec::new();
+        for _ in 0..depth {
+            let (id, page) = h.core.open_archive(&place, None).await.unwrap();
+            pages.push(page);
+            place = uri(&format!("lautta://{id}/inner.zip"));
+        }
+        let photo = Uri::root(place.location.clone()).join(b"a.txt").unwrap();
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let shown = h.core.once_reached(&photo, true, || async {
+            match tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => Err(Error::kind(ErrorKind::ConnectionLost)),
+                _ => Ok(()),
+            }
+        });
+        let returns = async {
+            let mut away = h.core.watch_out_of_reach();
+            away.wait_for(|list| !list.is_empty()).await.unwrap();
+            h.core.server_returned("nas");
+        };
+        let both = async { tokio::join!(shown, returns).0 };
+        let shown = tokio::time::timeout(std::time::Duration::from_secs(10), both).await;
+        assert!(matches!(shown, Ok(Ok(()))), "{depth}: {shown:?}");
+    }
+}
+
+async fn export_on_the_nas(h: &Home, mem: &MemoryProvider, a: &[u8], date: i64) -> usize {
+    zip_on_the_nas(h, mem, "outer.zip", &[("a.txt", a), ("b.txt", b"b")], date).await;
+    let inner = mem.read_file("outer.zip").unwrap();
+    zip_on_the_nas(h, mem, "outer.zip", &[("inner.zip", &inner)], date).await;
+    inner.len()
+}
+
+#[tokio::test]
+async fn an_archive_that_looks_the_same_in_a_replaced_one_is_opened_again() {
+    let h = home().await;
+    let mem = nas(&h);
+    let outer = uri("lautta://nas/outer.zip");
+    let mut lengths = Vec::new();
+    let mut pages = Vec::new();
+    for (a, date) in [(b"old", 1_000), (b"new", 2_000)] {
+        lengths.push(export_on_the_nas(&h, &mem, a, date).await);
+        let (id, page) = h.core.open_archive(&outer, None).await.unwrap();
+        pages.push(page);
+        let inner = uri(&format!("lautta://{id}/inner.zip"));
+        let (id, page) = h.core.open_archive(&inner, None).await.unwrap();
+        pages.push(page);
+        let provider = h.core.provider(&id).unwrap();
+        let shown = provider
+            .open_read(&VPath::parse(b"a.txt").unwrap(), Lane::Interactive)
+            .await
+            .unwrap()
+            .read_at(0, 10)
+            .await
+            .unwrap();
+        assert_eq!(shown, a);
+    }
+    assert_eq!(lengths[0], lengths[1], "the inner ones look the same");
+}
+
+#[tokio::test]
+async fn a_copy_never_goes_on_from_an_archive_that_looks_the_same_in_a_replaced_one() {
+    let h = home().await;
+    let mem = nas(&h);
+    let before = export_on_the_nas(&h, &mem, b"old", 1_000).await;
+    let uploading = first_upload(&mem);
+    let outermost = "lautta://nas/outer.zip";
+    let (inner, clipboard) = copied_to_the_clipboard_from_nested_archives(&h, outermost, None, 2).await;
+    let id = pasted_on_the_nas(&h, &mem, &inner).await;
+    drop(clipboard);
+    let h = closed_and_opened(h, &mem, uploading).await;
+    let after = export_on_the_nas(&h, &mem, b"new", 2_000).await;
+    assert_eq!(before, after, "the inner ones look the same");
+    let (outer, _page) = h.core.open_archive(&uri(outermost), None).await.unwrap();
+    let shown = uri(&format!("lautta://{outer}/inner.zip"));
+    let (_, _inner_page) = h.core.open_archive(&shown, None).await.unwrap();
+    h.core.start_transfers(true).await.unwrap();
+    failed_because_changed(&h, id, outermost).await;
+    assert_ne!(mem.read_file("out/a.txt").as_deref(), Some(b"new".as_slice()));
+}
+
+#[tokio::test]
+async fn a_copy_out_of_an_archive_in_a_locked_one_goes_on_once_that_is_unlocked() {
+    let h = home().await;
+    let mem = nas(&h);
+    let inner = nested_zips(&h, &mem, 1).await;
+    write(&h.root.join("Documents/inner.zip"), &inner);
+    let sources = [uri("lautta://user-documents/inner.zip")];
+    let made = uri("lautta://user-downloads/");
+    let locked = compressed(&h.core, &sources, &made, "locked", ArchiveKind::Zip, pw("pw"));
+    locked.await.unwrap();
+    mem.add_file(
+        "locked.zip",
+        &std::fs::read(h.root.join("Downloads/locked.zip")).unwrap(),
+        0,
+    );
+
+    let zip = uri("lautta://nas/locked.zip");
+    let uploading = first_upload(&mem);
+    let outermost = "lautta://nas/locked.zip";
+    let (inner, clipboard) = copied_to_the_clipboard_from_nested_archives(&h, outermost, pw("pw"), 2).await;
+    let id = pasted_on_the_nas(&h, &mem, &inner).await;
+    drop(clipboard);
+    let h = closed_and_opened(h, &mem, uploading).await;
+    h.core.start_transfers(true).await.unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
+    let items = h.core.engine.items(id).unwrap().into_iter();
+    let blamed: Vec<_> = items
+        .filter_map(|i| Some((split_error(&i.error?).0.to_owned(), i.unreadable)))
+        .collect();
+    assert!(
+        blamed.contains(&("PasswordRequired".to_owned(), Some(zip.clone()))),
+        "{blamed:?}"
+    );
+
+    let (locked, page) = h.core.open_archive(&zip, pw("pw")).await.unwrap();
+    let changed = h.core.locations.subscribe();
+    drop(page);
+    h.core.engine.retry_failed(id).unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    until_closed(&h, &locked, changed).await;
+    assert_eq!(mem.read_file("out/a.txt").unwrap(), b"a");
+    assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
+}
+
+#[tokio::test]
+async fn an_extract_cut_off_by_closing_lautta_goes_on_after_the_next_start() {
+    let h = home().await;
+    let mem = nas(&h);
+    plain_zip(&h).await;
+    let bytes = std::fs::read(h.root.join("Documents/plain.zip")).unwrap();
+    mem.add_file("in/plain.zip", &bytes, 0);
+
+    let (h, id) = extract_cut_off_by_closing(h, &mem, "in/plain.zip").await;
+    let changed = h.core.locations.subscribe();
+    let s = ended(&h.core, id).await;
+    let errors: Vec<_> = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .into_iter()
+        .map(|i| i.error)
+        .collect();
+    assert_eq!(s.state, TransferState::Completed, "{errors:?}");
+    assert_eq!(mem.read_file("in/src/a.txt").unwrap(), b"alpha");
+    let opened = h.core.engine.first_item(id).unwrap().src.location;
+    until_closed(&h, &opened, changed).await;
+}
+
+#[tokio::test]
+async fn a_locked_extract_cut_off_by_closing_goes_on_once_its_archive_is_unlocked() {
+    let h = home().await;
+    let mem = nas(&h);
+    locked_zip(&h, "pw").await;
+    let bytes = std::fs::read(h.root.join("Documents/locked.zip")).unwrap();
+    mem.add_file("in/locked.zip", &bytes, 0);
+
+    let (h, id) = extract_cut_off_by_closing(h, &mem, "in/locked.zip").await;
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
+    let zip = uri("lautta://nas/in/locked.zip");
+    let blamed = h
+        .core
+        .engine
+        .items(id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| i.unreadable);
+    assert!(blamed.collect::<Vec<_>>().contains(&zip));
+
+    drop(h.core.open_archive(&zip, pw("pw")).await.unwrap());
+    h.core.engine.retry_failed(id).unwrap();
+    assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    assert_eq!(mem.read_file("in/src/a.txt").unwrap(), b"alpha");
+    assert_eq!(mem.read_file("in/src/b.txt").unwrap(), b"beta");
 }

@@ -7,16 +7,14 @@ Page {
     id: page
 
     property string parentUri
-    property Item owner
+    property Item camera
     property QtObject scan
     property string name
     property bool started
-    property bool handedOver
 
     function failed(kind) {
-        handedOver = true
         pageStack.replace(Qt.resolvedUrl("../dialogs/ScanSaveDialog.qml"), {
-            "parentUri": parentUri, "owner": owner, "scan": scan, "name": name, "failure": kind
+            "parentUri": parentUri, "camera": camera, "scan": scan, "name": name, "failure": kind
         })
     }
 
@@ -29,18 +27,10 @@ Page {
             scan.save(parentUri, name)
         }
     }
-    Component.onDestruction: {
-        if (scan && owner && !handedOver)
-            owner.endScan(scan, false)
-    }
 
     Connections {
         target: page.started ? page.scan : null
-        onSaved: {
-            page.handedOver = true
-            page.owner.endScan(page.scan, uri)
-            pageStack.pop()
-        }
+        onSaved: page.camera.savedAs(uri)
         onFailed: page.failed(kind)
     }
 

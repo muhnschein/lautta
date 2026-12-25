@@ -89,7 +89,7 @@ fn gap(last: Placed, origin: Point) -> Gap {
 fn advance(glyph: &Glyph<'_>) -> f64 {
     let width = match glyph {
         Glyph::Outline(g) => g.advance_width(),
-        Glyph::Type3(_) => None,
+        Glyph::Type3(g) => g.advance_width(),
     };
     f64::from(width.unwrap_or(DEFAULT_ADVANCE))
 }
@@ -169,11 +169,25 @@ impl<'a> Device<'a> for TextSink {
     fn pop_transparency_group(&mut self) {}
 }
 
+fn ligature(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{FB00}' => "ff",
+        '\u{FB01}' => "fi",
+        '\u{FB02}' => "fl",
+        '\u{FB03}' => "ffi",
+        '\u{FB04}' => "ffl",
+        '\u{FB05}' | '\u{FB06}' => "st",
+        _ => return None,
+    })
+}
+
 fn fold(chars: impl Iterator<Item = char>, mut out: impl FnMut(char, usize)) {
     let mut after_space = false;
     for (i, c) in chars.enumerate() {
         let space = c.is_whitespace();
-        if !space {
+        if let Some(letters) = ligature(c) {
+            letters.chars().for_each(|l| out(l, i));
+        } else if !space {
             c.to_lowercase().for_each(|l| out(l, i));
         } else if !after_space {
             out(' ', i);

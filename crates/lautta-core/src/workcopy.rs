@@ -227,7 +227,7 @@ impl WorkingCopies {
         let unfinished = Unfinished(Some(dir));
         let file = self.with_room(file, entry.size.unwrap_or(0)).await?;
         download(provider, remote, file, &path, entry.size, cancel).await?;
-        if let Some(unedited) = self.reuse(remote).await? {
+        if let Some(unedited) = self.reuse(remote, &path).await? {
             blocking(move || Ok(std::fs::rename(path, unedited.local_path)?)).await?; // NOSONAR
             return self.refetched(unedited.id).await;
         }
@@ -241,10 +241,14 @@ impl WorkingCopies {
         blocking(move || room.ensure(file.as_fd(), size).map(|()| file)).await
     }
 
-    async fn reuse(&self, remote: &Uri) -> Result<Option<WorkingCopy>> {
+    async fn reuse(&self, remote: &Uri, downloaded: &Path) -> Result<Option<WorkingCopy>> {
         let Some(c) = self.find(remote).await? else {
             return Ok(None);
         };
+        if c.local_path == downloaded {
+            self.delete_row(c.id).await?;
+            return Ok(None);
+        }
         let (path, stored) = (c.local_path.clone(), c.clone());
         let edited = blocking(move || {
             Ok(match local_stamp(&path) {
@@ -895,6 +899,19 @@ mod tests {
         let fresh = r.wc.open_for_view(&r.remote, &uri("f")).await.unwrap();
         assert!(fresh.local_path.exists(), "downloaded again");
         assert_eq!(r.wc.list().await.unwrap(), vec![fresh]);
+    }
+
+    #[tokio::test]
+    async fn a_new_download_is_never_taken_for_the_lost_copy_at_the_same_path() {
+        let r = rig();
+        r.remote.add_file("f", b"x", 1);
+        let c = r.wc.open_for_view(&r.remote, &uri("f")).await.unwrap();
+        let elsewhere = r.home.path().join("f");
+        let kept = r.wc.reuse(&uri("f"), &elsewhere).await.unwrap();
+        assert_eq!(kept, Some(c.clone()));
+        let lost = r.wc.reuse(&uri("f"), &c.local_path).await.unwrap();
+        assert_eq!(lost, None);
+        assert_eq!(r.wc.list().await.unwrap(), vec![]);
     }
 
     #[tokio::test]

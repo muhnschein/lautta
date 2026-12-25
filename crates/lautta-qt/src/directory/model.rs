@@ -7,7 +7,7 @@ use crate::runtime::{self, core, spawn_then};
 use cpp::cpp;
 use lautta_core::app::Core;
 use lautta_core::app_directory::{file_url, forward_coalesced, ListEvent};
-use lautta_core::bridge::{Level, Network};
+use lautta_core::bridge::Level;
 use lautta_core::entry::{system_time_to_ms, Capabilities, Entry, EntryFlags};
 use lautta_core::error::ErrorKind;
 use lautta_core::filter::FilterOptions;
@@ -17,6 +17,7 @@ use lautta_core::locations::{ConnectionState, LocationKind, LocationStatus};
 use lautta_core::mime;
 use lautta_core::sort::SortKey;
 use lautta_core::thumbs::{app_thumbnail_url, thumbnail_source, ThumbSettings, ThumbSource};
+use lautta_core::thumbs_stamp::Stamp;
 use lautta_core::thumbs_text::{thumb_monospace, type_icon};
 use lautta_core::viewprefs::{suggest_grid, ViewMode, ViewPrefs};
 use lautta_core::watch::DirWatch;
@@ -69,25 +70,11 @@ const ROLES: [&str; 26] = [
     "typeIcon",
 ];
 
-fn is_connectivity(kind: ErrorKind) -> bool {
-    matches!(
-        kind,
-        ErrorKind::NetworkUnreachable
-            | ErrorKind::TimedOut
-            | ErrorKind::ConnectionLost
-            | ErrorKind::BridgeUnavailable
-    )
-}
-
 #[derive(Clone, Copy)]
 enum BridgeChange {
     Ready,
     Locations,
     Online,
-}
-
-fn online(network: Network) -> bool {
-    !matches!(network, Network::Offline | Network::Unknown)
 }
 
 fn lost_bridge(kind: ErrorKind) -> bool {
@@ -451,7 +438,7 @@ impl DirectoryModel {
                     }
                     r = network.changed() => {
                         if r.is_err() { return }
-                        if online(*network.borrow_and_update()) {
+                        if network.borrow_and_update().is_online() {
                             cb(BridgeChange::Online);
                         }
                     }
@@ -705,13 +692,13 @@ impl DirectoryModel {
         self.pending = None;
         self.loading = false;
         self.state.finish();
-        if is_connectivity(e.kind) && self.state.total_len() > 0 && self.cachedAt >= 0.0 {
+        if e.kind.is_connectivity() && self.state.total_len() > 0 && self.cachedAt >= 0.0 {
             self.offline = true;
             self.state.set_stale(true);
         }
         self.errorKind = qs(e.kind.name());
         self.errorMessage = qs(&e.message);
-        self.unreachable = is_connectivity(e.kind);
+        self.unreachable = e.kind.is_connectivity();
         self.publish();
     }
 
@@ -826,16 +813,15 @@ impl DirectoryModel {
     }
 
     fn thumbnail_source(&self, e: &Entry) -> String {
-        match self.thumb_source(e) {
-            ThumbSource::Icon | ThumbSource::Text => String::new(),
+        let address = match self.thumb_source(e) {
+            ThumbSource::Icon | ThumbSource::Text => None,
             ThumbSource::System => self
                 .local_dir
                 .as_ref()
-                .map_or_else(String::new, |dir| file_url(&dir.join(OsStr::from_bytes(&e.name)))),
-            ThumbSource::App => self
-                .entry_uri(e)
-                .map_or_else(String::new, |u| app_thumbnail_url(&u)),
-        }
+                .map(|dir| file_url(&dir.join(OsStr::from_bytes(&e.name)))),
+            ThumbSource::App => self.entry_uri(e).map(|u| app_thumbnail_url(&u)),
+        };
+        address.map_or_else(String::new, |a| Stamp::of(e).on(a))
     }
 
     fn preview_stamp(e: &Entry) -> PreviewStamp {
@@ -1463,14 +1449,6 @@ mod tests {
         assert!(!m.loading);
     }
 
-    #[test]
-    fn only_a_known_network_counts_as_online() {
-        own_process!();
-        assert!(online(Network::Wifi) && online(Network::Mobile) && online(Network::Ethernet));
-        assert!(online(Network::Other));
-        assert!(!online(Network::Offline) && !online(Network::Unknown));
-    }
-
     fn timed_out() -> ListEvent {
         ListEvent::Done(Err(Error::new(ErrorKind::TimedOut, "no answer")))
     }
@@ -1974,6 +1952,35 @@ mod tests {
         );
         live_batch(&mut m, photos(lautta_core::listing::LARGE_FOLDER_THRESHOLD + 1));
         assert_eq!(m.thumbnail_source(&small), "");
+    }
+
+    #[test]
+    fn a_tile_has_another_address_once_its_file_changed() {
+        own_process!();
+        let mut server = on_server();
+        server.thumb_settings = Some(ThumbSettings::new(&lautta_core::settings::Settings::default()));
+        let phone = DirectoryModel {
+            local_dir: Some("/p".into()),
+            thumb_settings: server.thumb_settings,
+            ..opened()
+        };
+        let mut photo = Entry::new(b"a #1?.jpg", Kind::File);
+        photo.size = Some(10);
+        photo.modified = Some(lautta_core::entry::ms_to_system_time(5));
+        photo.etag = Some(b"e".to_vec());
+        assert_eq!(
+            server.thumbnail_source(&photo),
+            "image://lautta-thumb/lautta://nv-account:1/a%20%231%3F.jpg#5.10.65"
+        );
+        assert_eq!(
+            phone.thumbnail_source(&photo),
+            "file:///p/a%20%231%3F.jpg#5.10.65"
+        );
+        photo.size = Some(11);
+        assert_eq!(
+            phone.thumbnail_source(&photo),
+            "file:///p/a%20%231%3F.jpg#5.11.65"
+        );
     }
 
     fn with_core() -> (tempfile::TempDir, std::sync::Arc<Core>) {

@@ -216,6 +216,12 @@ fn record(core: &Core, name: &str, kind: RecentKind, at_ms: i64) {
     core.recents.record_at(&at, name, kind, at_ms).unwrap();
 }
 
+fn stamped(core: &Core, at: &str, address: &str) -> String {
+    let path = core.locations.to_local_path(&uri(at)).unwrap();
+    let ms = lautta_core::entry::system_time_to_ms(path.metadata().unwrap().modified().unwrap());
+    format!("{address}#{ms}.1.")
+}
+
 fn strip(rows: &[Row]) -> Vec<RecentTile> {
     match of(rows, "recents").as_slice() {
         [] => Vec::new(),
@@ -346,13 +352,19 @@ async fn tiles_get_thumbnails_as_folders_do() {
             .collect()
     };
     let local = format!("file://{}/Documents/a%20b.jpg", e.home.path().display());
+    let local = stamped(core, "lautta://user-documents/a b.jpg", &local);
+    let song = stamped(
+        core,
+        "lautta://user-documents/c.ogg",
+        "image://lautta-thumb/lautta://user-documents/c.ogg",
+    );
     assert_eq!(
         sources(&Settings::default()),
         [
-            "image://lautta-thumb/lautta://user-documents/c.ogg",
+            song.as_str(),
             local.as_str(),
             "",
-            "image://lautta-thumb/lautta://nv-account:1/far.jpg",
+            "image://lautta-thumb/lautta://nv-account:1/far.jpg#@1",
         ],
         "audio: app; local picture: system thumbnailer; text: glyph; server picture: app"
     );
@@ -385,6 +397,7 @@ async fn recents_rows_look_as_their_tiles_under_the_thumbnail_settings() {
     record(core, "note.txt", RecentKind::Opened, 3);
     record(core, "a b.jpg", RecentKind::Previewed, 4);
     let local = format!("file://{}/Documents/a%20b.jpg", e.home.path().display());
+    let local = stamped(core, "lautta://user-documents/a b.jpg", &local);
     let looks = |settings: Settings| {
         core.apply_settings(settings.clone());
         let rows: Vec<RecentLook> = core
@@ -404,7 +417,7 @@ async fn recents_rows_look_as_their_tiles_under_the_thumbnail_settings() {
             .map(|l| (l.thumbnail_source, l.text_thumb))
             .collect::<Vec<_>>()
     };
-    let server = "image://lautta-thumb/lautta://nv-account:1/far.jpg".to_owned();
+    let server = "image://lautta-thumb/lautta://nv-account:1/far.jpg#@1".to_owned();
     let none = || (String::new(), false);
     let text = || (String::new(), true);
     assert_eq!(
@@ -1728,4 +1741,31 @@ async fn restore_defaults_switches_both_sections_on() {
     let layout = core.home_layout_rows().await;
     assert_eq!(section_of(&layout, "servers")[0], switch(true));
     assert_eq!(section_of(&layout, "volumes")[0], switch(true));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_found_file_s_tile_is_as_old_as_the_search_says() {
+    let e = env(None, &["Documents"]).await;
+    let mut found = lautta_core::entry::Entry::new(b"a.jpg", lautta_core::entry::Kind::File);
+    found.size = Some(4);
+    let settings = Settings::default();
+    let local = e
+        .core
+        .entry_look(&uri("lautta://user-documents/a.jpg"), &found, &settings);
+    assert_eq!(
+        local.thumbnail_source,
+        format!("file://{}/Documents/a.jpg#.4.", e.home.path().display())
+    );
+    let far = uri("lautta://nv-account:1/a.jpg");
+    assert_eq!(
+        e.core.entry_look(&far, &found, &settings).thumbnail_source,
+        "image://lautta-thumb/lautta://nv-account:1/a.jpg#.4."
+    );
+    assert_eq!(
+        e.core.item_look(&far, false, &settings).thumbnail_source,
+        "image://lautta-thumb/lautta://nv-account:1/a.jpg",
+        "nothing known of it"
+    );
+    let folder = lautta_core::entry::Entry::new(b"a.jpg", lautta_core::entry::Kind::Dir);
+    assert_eq!(e.core.entry_look(&far, &folder, &settings), RecentLook::default());
 }
