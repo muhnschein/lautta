@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>更早</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>来自 %1</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -54,14 +50,6 @@
         <translation>
             <numerusform>已复制 %n 个项目</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>粘贴到此处</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>清空剪贴板</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -762,14 +750,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta 需要你做出决定</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>决定</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>查看</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>正在取消</translation>
@@ -958,10 +938,6 @@
         <source>%1/s</source>
         <translation>%1/秒</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>大约剩余 %1</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>正在等待网络</translation>
@@ -1073,12 +1049,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%1 / %2 个项目</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>还有 %n 个</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2863,6 +2833,64 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>点按即可查看详情。</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1。下拉即可粘贴。</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>正在等待网络</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>正在等待存储卡或 U 盘</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>正在等待连接</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>正在等待</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>需要你决定</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>已暂停</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n 个项目失败</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>失败</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n 个任务失败</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n 个任务</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1：%2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>剩余 %1</translation>
     </message>
 </context>
 </TS>

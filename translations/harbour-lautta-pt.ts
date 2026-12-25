@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>Mais antigos</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>de %1</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -56,14 +52,6 @@
             <numerusform>%n item copiado</numerusform>
             <numerusform>%n itens copiados</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>Colar aqui</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>Limpar área de transferência</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -778,14 +766,6 @@
         <source>Lautta needs an answer</source>
         <translation>O Lautta precisa de uma resposta</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>Responder</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>Mostrar</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>A cancelar</translation>
@@ -986,10 +966,6 @@
         <source>%1/s</source>
         <translation>%1/s</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>faltam cerca de %1</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>À espera da rede</translation>
@@ -1105,13 +1081,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%1 de %2 itens</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>mais %n</numerusform>
-            <numerusform>mais %n</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2926,6 +2895,67 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>Toque para ver os detalhes.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. Puxe para baixo para colar.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>à espera da rede</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>à espera do cartão ou da unidade</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>à espera da ligação</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>à espera</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>precisa de resposta</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>em pausa</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n item falhou</numerusform>
+            <numerusform>%n itens falharam</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>falhou</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n tarefa falhou</numerusform>
+            <numerusform>%n tarefas falharam</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n tarefa</numerusform>
+            <numerusform>%n tarefas</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>faltam %1</translation>
     </message>
 </context>
 </TS>

@@ -811,10 +811,6 @@
         <source>%1/s</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation type="unfinished"></translation>
@@ -1096,10 +1092,6 @@
         <oldsource>Files you open, edit or transfer show up here</oldsource>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -1113,14 +1105,6 @@
             <numerusform>%n item copied</numerusform>
             <numerusform>%n items copied</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation type="unfinished"></translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -1358,14 +1342,6 @@
         <oldsource>Thumbnails</oldsource>
         <translation type="unfinished"></translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="lautta-xfr-title-uploaded-one">
         <source>Uploaded %1 to %2</source>
         <translation type="unfinished"></translation>
@@ -1459,13 +1435,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation type="unfinished"></translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>%n more</numerusform>
-            <numerusform>%n more</numerusform>
-        </translation>
     </message>
     <message id="lautta-viewers-pdf-page-error">
         <source>Can&apos;t show page %1</source>
@@ -2971,6 +2940,67 @@
     </message>
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n item failed</numerusform>
+            <numerusform>%n items failed</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n task failed</numerusform>
+            <numerusform>%n tasks failed</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation type="unfinished">
+            <numerusform>%n task</numerusform>
+            <numerusform>%n tasks</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

@@ -1,17 +1,185 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import Lautta 1.0
+import "../../qml/components"
 import "../../qml/components/transfers"
+import "../../qml/pages"
+import "wait.js" as Wait
 
 ApplicationWindow {
     id: test
     property bool reachedEnd
+    property var bar
+    property int ended
+
+    ViewerTools { id: tools }
+
+    OperationsHandlers {
+        id: handlers
+
+        shareEnabled: false
+    }
 
     initialPage: Component {
         Page {
+            readonly property real coveredHeight: activityBar.space
+
             ActivityBar {
-                Component.onCompleted: test.reachedEnd = true
+                id: activityBar
+
+                Component.onCompleted: test.bar = activityBar
             }
         }
+    }
+
+    Component {
+        id: activityPage
+
+        TransfersPage { }
+    }
+
+    Connections {
+        target: Transfers
+        onFinished: ++test.ended
+    }
+
+    function expect(ok, what) {
+        if (!ok)
+            console.error("FAILED: " + what)
+        return ok
+    }
+
+    function same(a, b, what) {
+        return expect(String(a) === String(b), what + ": " + a + " != " + b)
+    }
+
+    function waitFor(done, what) {
+        Wait.until(tools.pump, done)
+        return expect(done(), "timed out waiting for " + what)
+    }
+
+    function named(item, name) {
+        if (item.objectName === name)
+            return item
+        for (var i = 0; i < item.children.length; ++i) {
+            var found = named(item.children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function spread(c) {
+        return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
+    }
+
+    function checkColours() {
+        var normal = Theme.highlightBackgroundColor
+        var glows = {}
+        var looks = ["running", "waiting", "paused", "question", "failed"]
+        looks.forEach(function (look) {
+            bar.look = look
+            glows[look] = String(bar.glow)
+        })
+        same(glows.running, String(normal), "running glows in the ambience's colour")
+        same(glows.waiting, glows.paused, "waiting and paused look the same")
+        same(glows.failed, String(Theme.errorColor), "failed glows in the error colour")
+        expect(spread(bar.dull) > 0 && spread(bar.dull) < 0.2 * spread(normal),
+               "waiting is less saturated: " + bar.dull + " beside " + normal)
+        bar.look = "question"
+        var c = bar.glow
+        expect(c.r > 0.8 && c.g > 0.6 && c.g < c.r && c.b < 0.3, "a question glows yellow: " + c)
+        bar.look = "running"
+    }
+
+    function askAboutACopy() {
+        var file = "activity-bar.md"
+        expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), "lautta://user-documents/" + file)
+               && tools.installFixture(Qt.resolvedUrl("host/fixtures/line.md"), "lautta://user-downloads/" + file), "fixtures")
+        Transfers.queueCopy(JSON.stringify(["lautta://user-documents/" + file]), "lautta://user-downloads/")
+        waitFor(function () { return bar.mode === "question" }, "the question")
+    }
+
+    function noticeOf(item) {
+        for (var i = 0; i < item.resources.length; ++i) {
+            if (item.resources[i].show !== undefined && item.resources[i].text !== undefined)
+                return item.resources[i]
+        }
+        return null
+    }
+
+    function checkAQuestion() {
+        var fill = named(bar, "activityBarFill")
+        var words = named(bar, "activityBarText")
+        same(bar.space, 0, "no bar, no room")
+        askAboutACopy()
+        same(bar.space, Theme.itemSizeSmall, "one slim line")
+        same(bar.height, Theme.itemSizeSmall, "its height")
+        same(bar.look, "question", "it asks")
+        same(words.text, bar.words, "the words are on it")
+        expect(bar.words.length > 0, "and there are some")
+        waitFor(function () { return bar.opacity === 1 }, "the bar to fade in")
+        waitFor(function () { return Math.abs(fill.width - bar.width) < 1 }, "a question to fill the bar")
+        expect(Math.abs(words.x + words.width / 2 - bar.width / 2) < 1, "the words are in the middle")
+        Operations.failed("NotFound", "", "lautta://user-documents/gone.txt")
+        same(noticeOf(handlers).verticalOffset, -Theme.itemSizeSmall, "a notice stays above the bar")
+        var text = bar.words
+        Transfers.cancel(Transfers.barTransferId)
+        waitFor(function () { return bar.mode === "hidden" }, "the bar to go")
+        same(bar.space, 0, "its room is free at once")
+        same(bar.words, text, "its words stay while it fades")
+        waitFor(function () { return !bar.visible }, "the bar to fade out")
+        Operations.failed("NotFound", "", "lautta://user-documents/gone.txt")
+        same(noticeOf(handlers).verticalOffset, 0, "a notice without a bar sits at the bottom")
+    }
+
+    function checkTheFillFollowsProgress() {
+        var fill = named(bar, "activityBarFill")
+        bar.fraction = 0.25
+        waitFor(function () { return Math.abs(fill.width - bar.width / 4) < 1 }, "a quarter of the bar")
+        same(fill.height, bar.height, "the fill is as high as the bar")
+    }
+
+    function checkADoneBarLeavesFull() {
+        askAboutACopy()
+        waitFor(function () { return bar.opacity === 1 }, "the bar to fade in")
+        var words = bar.words
+        Transfers.answer(Transfers.barTransferId, 0, "Replace", false)
+        waitFor(function () { return Transfers.barMode === "done" }, "the copy to end")
+        same(bar.space, 0, "a done bar takes no room")
+        same(bar.fraction, 1, "the glow reaches the end")
+        expect(bar.words.length > 0, "with its words")
+        waitFor(function () { return !bar.visible }, "the bar to fade out")
+    }
+
+    function fail(times) {
+        for (var i = 0; i < times; ++i) {
+            var before = ended
+            Operations.compress(JSON.stringify(["lautta://user-documents/gone.txt"]), "lautta://user-documents/",
+                                "packed" + ended, "zip", "")
+            waitFor(function () { return ended === before + 1 }, "the compress to fail")
+        }
+    }
+
+    function checkFailuresLeaveOnceSeen() {
+        fail(2)
+        same([Transfers.barMode, Transfers.barCount], ["failed", 2], "both failures count")
+        same(bar.look, "failed", "the bar turns red")
+        pageStack.push(activityPage, {}, PageStackAction.Immediate)
+        waitFor(function () { return Transfers.barMode === "hidden" }, "Activity to count as seen")
+        fail(1)
+        same(Transfers.barMode, "failed", "a failure while Activity is open")
+        pageStack.pop(null, PageStackAction.Immediate)
+        waitFor(function () { return Transfers.barMode === "hidden" }, "a failure seen in Activity to stay there")
+    }
+
+    Component.onCompleted: {
+        checkColours()
+        checkTheFillFollowsProgress()
+        checkAQuestion()
+        checkADoneBarLeavesFull()
+        checkFailuresLeaveOnceSeen()
+        reachedEnd = true
     }
 }

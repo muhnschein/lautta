@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>Starejše</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>iz %1</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -60,14 +56,6 @@
             <numerusform>%n elementi kopirani</numerusform>
             <numerusform>%n elementov kopiranih</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>Prilepi sem</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>Počisti odložišče</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -810,14 +798,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta potrebuje odgovor</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>Odgovori</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>Pokaži</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>Preklicevanje</translation>
@@ -1042,10 +1022,6 @@
         <source>%1/s</source>
         <translation>%1/s</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>še približno %1</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>Čakanje na omrežje</translation>
@@ -1169,15 +1145,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%1 od %2 elementov</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>še %n</numerusform>
-            <numerusform>še %n</numerusform>
-            <numerusform>še %n</numerusform>
-            <numerusform>še %n</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -3052,6 +3019,73 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>Dotakni se za podrobnosti.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. Povleci navzdol za lepljenje.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>čakanje na omrežje</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>čakanje na kartico ali pogon</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>čakanje na povezavo</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>čakanje</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>potreben je odgovor</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>v premoru</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n element ni uspel</numerusform>
+            <numerusform>%n elementa nista uspela</numerusform>
+            <numerusform>%n elementi niso uspeli</numerusform>
+            <numerusform>%n elementov ni uspelo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>ni uspelo</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n opravilo ni uspelo</numerusform>
+            <numerusform>%n opravili nista uspeli</numerusform>
+            <numerusform>%n opravila niso uspela</numerusform>
+            <numerusform>%n opravil ni uspelo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n opravilo</numerusform>
+            <numerusform>%n opravili</numerusform>
+            <numerusform>%n opravila</numerusform>
+            <numerusform>%n opravil</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>še %1</translation>
     </message>
 </context>
 </TS>

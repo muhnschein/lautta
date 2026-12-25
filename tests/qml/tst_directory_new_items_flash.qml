@@ -201,12 +201,13 @@ ApplicationWindow {
         fixture(base + "zz-late.md")
         waitFor(function () { return !view.model.loading && view.model.indexOf(base + "zz-late.md") >= 0 }, "the late file listed")
         checkFlash(view, function () { view.landed([base + "zz-late.md"], true) }, [base + "zz-late.md"], "late word")
-        fixture(source + "zz-under-panel.md")
-        expect(App.copy(JSON.stringify([source + "zz-under-panel.md"])), "copy for the panel")
-        waitFor(function () { return view.coveredHeight >= Theme.itemSizeLarge }, "the clipboard panel's room")
-        checkFlash(view, function () { Operations.copyTo(JSON.stringify([source + "zz-under-panel.md"]), base) },
-                   [base + "zz-under-panel.md"], "paste under the clipboard panel")
-        App.clearClipboard()
+        fixture(base + "zz-under-panel.md")
+        waitFor(function () { return !view.model.loading && view.model.indexOf(base + "zz-under-panel.md") >= 0 }, "the covered file listed")
+        view.startSelection()
+        waitFor(function () { return view.coveredHeight >= Theme.itemSizeLarge }, "the selection panel's room")
+        checkFlash(view, function () { view.landed([base + "zz-under-panel.md"], true) }, [base + "zz-under-panel.md"],
+                   "landed under the selection panel")
+        view.endSelection()
         checkFlash(view, function () { Operations.compress(JSON.stringify([source + "zz-inner.md"]), base, "zz-packed", "zip", "") },
                    [base + "zz-packed.zip"], "compress")
         var one = finished(function () {

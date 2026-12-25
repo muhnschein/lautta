@@ -286,13 +286,35 @@ ApplicationWindow {
         closeDialog(2, "Compress")
     }
 
-    function checkClipboardPanel() {
-        var clip = panel("fromText")
-        App.copy(JSON.stringify([base + "a.md"]))
-        waitFor(function () { return shown(clip) }, "the paste bar")
-        expectOpaque(clip, "paste bar")
+    function noticeOf(item) {
+        var found = null
+        for (var i = 0; i < item.resources.length; ++i) {
+            var part = item.resources[i]
+            if (part.show !== undefined && part.verticalOffset !== undefined)
+                found = part
+        }
+        return found
+    }
+
+    function checkCopyAndCutSayHowToPaste() {
+        var notice = noticeOf(view)
+        if (!expect(notice, "the folder has its notice"))
+            return
+        var actions = [["copy", "lautta-dir-clip-copied"], ["cut", "lautta-dir-clip-cut"]]
+        actions.forEach(function (action) {
+            notice.text = ""
+            view.model.toggle(base + "a.md")
+            view.model.toggle(base + "b.md")
+            view.startSelection()
+            same(notice.verticalOffset, -Theme.itemSizeLarge, "a notice stays above the selection panel")
+            view.runSelectionAction(action[0])
+            same(notice.text, qsTrId("lautta-dir-clip-hint").arg(qsTrId(action[1], 2)), action[0] + " says how to paste")
+            expect(!view.selecting, action[0] + " ends the selection")
+            same(notice.verticalOffset, 0, "and the notice sits at the bottom, no bar is there")
+            same([App.clipboardCount, App.clipboardCut], [2, action[0] === "cut"], action[0] + " fills the clipboard")
+            same(findAll(view, function (x) { return x.dock !== undefined && x.open }).length, 0, "no bar for the clipboard")
+        })
         App.clearClipboard()
-        waitFor(function () { return gone(clip) }, "the paste bar to leave")
     }
 
     function checkOtherBars() {
@@ -351,7 +373,7 @@ ApplicationWindow {
                 checkMoreOfOne(sel, true)
             App.setSetting("view_mode", JSON.stringify("list"))
             waitFor(function () { return !view.gridMode }, "the folder as a list")
-            checkClipboardPanel()
+            checkCopyAndCutSayHowToPaste()
             checkArchiveIcons()
             checkNoShareForFolders(sel)
         }

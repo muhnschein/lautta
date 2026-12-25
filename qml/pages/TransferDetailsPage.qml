@@ -76,6 +76,7 @@ Page {
                     state: page.s.state, waitReason: page.s.waitReason, bytesDone: page.s.bytesDone,
                     bytesTotal: page.s.bytesTotal, rate: 0, eta: -1, itemsDone: page.s.itemsDone,
                     itemsTotal: page.s.itemsTotal, itemsFailed: page.s.itemsFailed, itemsSkipped: page.s.itemsSkipped,
+                    refusedLevel: page.s.refusedLevel, refusedName: page.s.refusedName,
                     finishedMs: page.s.finishedMs === null ? -1 : page.s.finishedMs
                 }, false) : ""
                 color: Theme.secondaryHighlightColor

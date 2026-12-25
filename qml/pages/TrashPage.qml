@@ -19,6 +19,7 @@ Page {
     readonly property int soonDays: 7
     readonly property color soonColor: Theme.presenceColor(Theme.PresenceAway)
     readonly property real sectionTextTop: Theme.paddingMedium + (Theme.itemSizeSmall - Theme.paddingMedium - sectionFont.height) / 2
+    readonly property real coveredHeight: activityBar.space
     readonly property string coverKind: gridMode ? "grid" : "list"
     //% "Trash"
     readonly property string coverTitle: qsTrId("lautta-trash-title")
@@ -136,6 +137,8 @@ Page {
 
     Notice {
         id: notice
+
+        verticalOffset: -page.coveredHeight
     }
 
     RemorsePopup {
@@ -183,7 +186,7 @@ Page {
                 left: parent.left
                 right: parent.right
                 bottom: parent.bottom
-                bottomMargin: activityBar.space
+                bottomMargin: page.coveredHeight
             }
             clip: true
 

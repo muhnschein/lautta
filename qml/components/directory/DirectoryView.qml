@@ -15,6 +15,7 @@ import "DirFormat.js" as DirFormat
 import "GridRows.js" as GridRows
 import "ContextActions.js" as Actions
 import "Selection.js" as Selection
+import "TopNotice.js" as TopNotice
 
 Item {
     id: view
@@ -44,6 +45,14 @@ Item {
     property var spotlitUris: []
     property real spotlight
     readonly property real coveredHeight: panelSpace.height
+    readonly property string topNotice: TopNotice.pick({
+        "offline": dir.offline,
+        "failed": dir.errorKind.length > 0 && dir.count > 0,
+        "large": dir.large,
+        "loading": dir.loading,
+        "restricted": dir.access.length > 0,
+        "suggestGrid": dir.suggestGrid
+    })
     readonly property real backTapWidth: Theme.itemSizeSmall
 
     signal openFolder(string uri)
@@ -379,8 +388,11 @@ Item {
     function runAction(id, uris, info, listItem) {
         switch (id) {
         case "share": share(uris); break
-        case "copy": App.copy(JSON.stringify(uris)); break
-        case "cut": App.cut(JSON.stringify(uris)); break
+        case "copy":
+        case "cut":
+            if (App[id](JSON.stringify(uris)))
+                say(Actions.pasteHint(id, uris.length))
+            break
         case "rename": rename(info); break
         case "delete": remove(uris, listItem); break
         case "more": moreActions(info); break
@@ -401,7 +413,11 @@ Item {
         if (text.length === 0)
             return
         Clipboard.text = text
-        notice.text = Actions.copiedText()
+        say(Actions.copiedText())
+    }
+
+    function say(text) {
+        notice.text = text
         notice.show()
     }
 
@@ -413,9 +429,10 @@ Item {
         var uris = dir.selectedUris()
         if (uris.length === 0)
             return
-        runAction(id, uris, selectionInfo(uris), null)
+        var info = selectionInfo(uris)
         if (Selection.endsSelection(id))
             endSelection()
+        runAction(id, uris, info, null)
     }
 
     function hiddenTitle() {
@@ -534,8 +551,8 @@ Item {
     }
 
     function notifyFailure(kind, message, item) {
-        notice.text = ErrorText.message(kind, { "location": dir.locationName, "item": item })
-        notice.show()
+        if (!TopNotice.covers(topNotice, dir.errorKind, kind))
+            say(ErrorText.message(kind, { "location": dir.locationName, "item": item }))
     }
 
     onUriChanged: listPlace.restart()
@@ -587,6 +604,8 @@ Item {
 
     Notice {
         id: notice
+
+        verticalOffset: -view.coveredHeight
     }
 
     RemorsePopup {
@@ -1111,7 +1130,7 @@ Item {
                 objectName: "folderAccessNotice"
                 anchors.top: progress.bottom
                 width: parent.width
-                visible: dir.access.length > 0
+                visible: view.topNotice === "access"
                 height: visible ? accessRow.height + Theme.paddingMedium : 0
 
                 Row {
@@ -1139,7 +1158,7 @@ Item {
                 id: offlineNotice
 
                 anchors.top: accessNotice.bottom
-                visible: dir.offline
+                visible: view.topNotice === "offline"
                 height: visible ? implicitHeight : 0
                 //% "Offline. Showing the copy from %1. Changes aren't possible."
                 text: qsTrId("lautta-dir-offline").arg(dir.cachedAt >= 0
@@ -1153,7 +1172,7 @@ Item {
                 id: largeNotice
 
                 anchors.top: offlineNotice.bottom
-                visible: dir.large
+                visible: view.topNotice === "large"
                 height: visible ? implicitHeight : 0
                 //% "%1 loaded · large folder: name order, thumbnails off"
                 text: qsTrId("lautta-dir-large").arg(dir.count)
@@ -1166,7 +1185,7 @@ Item {
                 id: gridNotice
 
                 anchors.top: largeNotice.bottom
-                visible: dir.suggestGrid
+                visible: view.topNotice === "grid"
                 height: visible ? implicitHeight : 0
                 //% "Shown as grid because most items are photos"
                 text: qsTrId("lautta-dir-grid-suggested")
@@ -1179,7 +1198,7 @@ Item {
                 id: errorNotice
 
                 anchors.top: gridNotice.bottom
-                visible: dir.errorKind.length > 0 && dir.count > 0 && !dir.offline
+                visible: view.topNotice === "error"
                 height: visible ? implicitHeight : 0
                 text: ErrorText.message(dir.errorKind, { "location": dir.locationName, "item": dir.title, "open": true })
                 actionText: qsTrId("lautta-dir-retry")
@@ -1279,7 +1298,7 @@ Item {
         id: panelSpace
 
         width: 1
-        height: (view.selecting || clipboardPanel.open ? Theme.itemSizeLarge : 0) + activityBar.space
+        height: view.selecting ? Theme.itemSizeLarge : activityBar.space
     }
 
     Item {
@@ -1329,16 +1348,9 @@ Item {
         owner: view
     }
 
-    ClipboardPanel {
-        id: clipboardPanel
-
-        owner: view
-    }
-
     ActivityBar {
         id: activityBar
 
         allowed: !view.selecting && !view.picking
-        anchors.bottomMargin: clipboardPanel.visibleSize
     }
 }

@@ -134,7 +134,7 @@ Item {
              function() {
                  check(queuedId > 0, "queued signal carried an id")
                  check(finishedId === queuedId && finishedOk, "first copy finished ok")
-                 check(Transfers.barTransferId === queuedId && Transfers.barUnfinished === 0,
+                 check(Transfers.barTransferId === queuedId && Transfers.barCount === 1,
                        "bar shows the finished copy: " + Transfers.barMode + " " + Transfers.barTransferId)
                  Transfers.barSeen()
                  check(Transfers.barMode === "hidden" && Transfers.barTransferId === 0, "seen in Activity, the bar hides")
@@ -160,8 +160,8 @@ Item {
         step("second copy finished",
              function() {
                  check(waitingSection === "inProgress", "the waiting transfer is in progress, got " + waitingSection)
-                 check(Transfers.barTransferId === queuedId && Transfers.barUnfinished === 1,
-                       "bar leads with the question: " + Transfers.barMode + " " + Transfers.barUnfinished)
+                 check(Transfers.barTransferId === queuedId && Transfers.barCount === 1,
+                       "bar leads with the question: " + Transfers.barMode + " " + Transfers.barCount)
                  Transfers.dismissBar()
                  check(Transfers.barMode === "hidden", "a swipe hides the bar, got " + Transfers.barMode)
                  check(asked[0].choices.length > 0 && asked[0].name === "src" && asked[0].dst_is_dir, "conflict " + JSON.stringify(asked[0]))
