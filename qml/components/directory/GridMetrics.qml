@@ -14,6 +14,10 @@ Item {
     readonly property real captionHeight: captionFont.lineSpacing
     readonly property real nameMargin: Theme.paddingSmall / 2
 
+    function cellWidth(width, columns) {
+        return (width + 2 * gap) / columns
+    }
+
     function cellHeight(cellWidth, textHeight) {
         return cellWidth + textHeight + Theme.paddingSmall
     }

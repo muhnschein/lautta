@@ -13,6 +13,7 @@ Item {
     property string thumbnailSource
     property bool isSymlink
     property bool selected
+    property bool flush
     property string mimeType
     property real size: Theme.iconSizeMedium
     property real glyphSize: Theme.iconSizeMedium
@@ -181,7 +182,7 @@ Item {
         anchors {
             right: parent.right
             bottom: parent.bottom
-            margins: -Theme.paddingSmall / 2
+            margins: icon.flush ? 0 : -Theme.paddingSmall / 2
         }
         width: Theme.iconSizeSmall * 0.75
         height: width
@@ -203,7 +204,7 @@ Item {
         visible: icon.selected
         anchors {
             fill: parent
-            margins: -Theme.paddingSmall / 3
+            margins: icon.flush ? 0 : -Theme.paddingSmall / 3
         }
         color: "transparent"
         border {

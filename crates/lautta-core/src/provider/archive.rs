@@ -64,6 +64,7 @@ enum Loc {
     Zip(zipdir::ZipLoc),
     TarAt(u64),
     TarStream(u64),
+    TarSparse,
     SevenZ(String),
 }
 
@@ -534,6 +535,7 @@ impl Inner {
                     Err(Error::new(ErrorKind::ProtocolError, "tar entry is truncated"))
                 }
             }
+            Loc::TarSparse => Err(Error::new(ErrorKind::UnknownPacking, "sparse file in a tar")),
             Loc::SevenZ(name) => {
                 let mut solid = self
                     .solid
@@ -1192,11 +1194,10 @@ impl Provider for ArchiveProvider {
     }
 
     async fn read_link(&self, path: &VPath) -> Result<Vec<u8>> {
-        let node = self.inner.node(path)?;
+        let (_, node) = self.resolve(path, false).await?;
         if node.kind != Kind::Symlink {
             return Err(Error::new(ErrorKind::InvalidArgument, "not a symbolic link"));
         }
-        let node = node.clone();
         self.run(move |inner, stop| inner.link_bytes(&node, stop)).await
     }
 

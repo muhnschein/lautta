@@ -758,6 +758,23 @@ fn restore_beside_a_new_item_of_the_same_name_keeps_both() {
 }
 
 #[test]
+fn restore_beside_works_for_the_longest_name_a_file_can_have() {
+    for e in both() {
+        let name = format!("{}.txt", "a".repeat(251));
+        let path = e.put(&name, "old");
+        let item = e.trash(&path, &name).unwrap();
+        e.put(&name, "new");
+        let restored = e.trash.restore(item.id, &e.resolve()).unwrap();
+        assert_eq!(
+            restored,
+            path.with_file_name(format!("{} 2.txt", "a".repeat(249)))
+        );
+        assert_eq!(std::fs::read(restored).unwrap(), b"old");
+        assert_eq!(std::fs::read(path).unwrap(), b"new");
+    }
+}
+
+#[test]
 fn restore_beside_reports_what_stops_it_other_than_a_taken_name() {
     let e = env();
     let f = e.put("doc.txt", "old");

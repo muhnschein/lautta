@@ -1976,3 +1976,107 @@ async fn uploading_into_an_archive_is_refused() {
         .map(|e| e.kind);
     assert_eq!(err, Some(ErrorKind::ReadOnlyFilesystem));
 }
+
+#[tokio::test]
+async fn a_link_reached_through_a_linked_folder_gives_its_target() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = tar::Builder::new(Vec::new());
+    tar_add(&mut b, "real/a", b"one", tar::EntryType::Regular);
+    for (name, target) in [("real/link", "a"), ("alias", "real")] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        b.append_link(&mut h, name, target).unwrap();
+    }
+    let p = open_named("x.tar", &b.into_inner().unwrap(), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(p.read_link(&vp("alias/link")).await.unwrap(), b"a");
+    assert_eq!(p.read_link(&vp("alias")).await.unwrap(), b"real");
+    let err = p.read_link(&vp("alias/a")).await.unwrap_err();
+    assert_eq!(err.kind, ErrorKind::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a_7z_with_one_name_twice_gives_the_content_of_the_entry_it_lists() {
+    let tmp = tempfile::tempdir().unwrap();
+    let solid = |files: &[(&str, &[u8])]| {
+        let mut w = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+        let entries = files
+            .iter()
+            .map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n))
+            .collect();
+        w.push_archive_entries(entries, files.iter().map(|(_, d)| (*d).into()).collect())
+            .unwrap();
+        w.finish().unwrap().into_inner()
+    };
+    for (first, last) in [(&b"first, long"[..], &b"last"[..]), (b"first", b"last, longer")] {
+        let files = [("a.txt", first), ("b.txt", b"other"), ("a.txt", last)];
+        for data in [sevenz_bytes(&files), solid(&files)] {
+            let p = open_named("x.7z", &data, tmp.path()).await.unwrap();
+            let listed = p.stat(&vp("a.txt"), false, Lane::Bulk).await.unwrap();
+            assert_eq!(listed.size, Some(last.len() as u64));
+            assert_eq!(read_entry(&p, "a.txt").await, last);
+            assert_eq!(read_entry(&p, "b.txt").await, b"other");
+        }
+    }
+}
+
+fn tar_with_sparse_files() -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_gnu();
+    h.set_entry_type(tar::EntryType::GNUSparse);
+    h.set_path("gnu.img").unwrap();
+    h.set_size(512);
+    let gnu = h.as_gnu_mut().unwrap();
+    gnu.set_real_size(65536);
+    gnu.sparse[0].set_offset(65024);
+    gnu.sparse[0].set_length(512);
+    h.set_cksum();
+    b.append(&h, &[7u8; 512][..]).unwrap();
+    b.append_pax_extensions([
+        ("GNU.sparse.major", &b"1"[..]),
+        ("GNU.sparse.minor", b"0"),
+        ("GNU.sparse.name", b"pax.img"),
+        ("GNU.sparse.realsize", b"65536"),
+    ])
+    .unwrap();
+    tar_add(
+        &mut b,
+        "GNUSparseFile.0/pax.img",
+        &[7; 1024],
+        tar::EntryType::Regular,
+    );
+    b.append_pax_extensions([("GNU.sparse.size", &b"65536"[..]), ("GNU.sparse.numblocks", b"1")])
+        .unwrap();
+    tar_add(&mut b, "old.img", &[7; 512], tar::EntryType::Regular);
+    b.append_pax_extensions([("comment", &b"plain"[..])]).unwrap();
+    tar_add(&mut b, "plain.txt", b"plain", tar::EntryType::Regular);
+    b.into_inner().unwrap()
+}
+
+#[tokio::test]
+async fn sparse_files_in_a_tar_are_listed_but_never_read_as_something_else() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tar = tar_with_sparse_files();
+    for (name, data) in [
+        ("x.tar", tar.clone()),
+        ("x.tar.gz", compressed(Compression::Gzip, &tar)),
+    ] {
+        let p = open_named(name, &data, tmp.path()).await.unwrap();
+        let root = list_all(&p, &VPath::root(), Lane::Interactive).await.unwrap();
+        assert_eq!(names(&root), ["gnu.img", "old.img", "pax.img", "plain.txt"]);
+        for sparse in ["gnu.img", "old.img", "pax.img"] {
+            let read = match p.open_read(&vp(sparse), Lane::Bulk).await {
+                Ok(h) => read_all(h.as_ref(), 1 << 20).await.map(|_| ()),
+                Err(e) => Err(e),
+            };
+            assert_eq!(
+                read.map_err(|e| e.kind),
+                Err(ErrorKind::UnknownPacking),
+                "{sparse}"
+            );
+        }
+        assert_eq!(read_entry(&p, "plain.txt").await, b"plain");
+    }
+}

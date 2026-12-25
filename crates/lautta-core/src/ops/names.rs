@@ -87,8 +87,10 @@ const KEEP_BOTH_TRIES: u32 = 100_000;
 
 pub fn numbered(name: &[u8], n: u32, is_dir: bool) -> Vec<u8> {
     let (stem, ext) = split_extension(name, is_dir);
-    let mut c = stem.to_vec();
-    c.extend_from_slice(format!(" {n}").as_bytes());
+    let number = format!(" {n}");
+    let longest = name.len().max(DEFAULT_MAX_NAME_BYTES) - number.len() - ext.len();
+    let mut c = truncate_utf8(stem, longest).to_vec();
+    c.extend_from_slice(number.as_bytes());
     c.extend_from_slice(ext);
     c
 }
@@ -257,6 +259,43 @@ mod tests {
         assert_eq!(keep_both_dir_name(b"v1.2", &never), b"v1.2 2");
         assert_eq!(keep_both_for(b"x.d", true, &never), b"x.d 2");
         assert_eq!(keep_both_for(b"x.d", false, &never), b"x 2.d");
+    }
+
+    #[test]
+    fn a_number_never_makes_a_name_longer_than_a_file_name_may_be() {
+        let numbered_len = |name: String, n, is_dir| {
+            let new = numbered(name.as_bytes(), n, is_dir);
+            (new.len(), String::from_utf8(new).unwrap())
+        };
+        let cut = |stem: usize, end: &str| (255, format!("{}{end}", "a".repeat(stem)));
+        assert_eq!(
+            numbered_len(format!("{}.txt", "a".repeat(249)), 2, false),
+            cut(249, " 2.txt")
+        );
+        assert_eq!(
+            numbered_len(format!("{}.txt", "a".repeat(250)), 2, false),
+            cut(249, " 2.txt")
+        );
+        assert_eq!(
+            numbered_len(format!("{}.txt", "a".repeat(251)), 2, false),
+            cut(249, " 2.txt")
+        );
+        assert_eq!(
+            numbered_len(format!("{}.txt", "a".repeat(251)), 10, false),
+            cut(248, " 10.txt")
+        );
+        assert_eq!(numbered_len("a".repeat(255), 2, true), cut(253, " 2"));
+        assert_eq!(
+            numbered_len(format!("{}.txt", "д".repeat(125)), 3, false),
+            (254, format!("{} 3.txt", "д".repeat(124)))
+        );
+    }
+
+    #[test]
+    fn a_number_shortens_a_name_past_the_usual_limit_only_to_its_own_length() {
+        let name = "漢".repeat(200);
+        let new = numbered(name.as_bytes(), 2, false);
+        assert_eq!(String::from_utf8(new).unwrap(), format!("{} 2", "漢".repeat(199)));
     }
 
     #[test]
