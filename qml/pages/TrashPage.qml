@@ -26,7 +26,7 @@ Page {
     readonly property bool gridMode: JSON.parse(App.settingsJson).view_mode === "grid"
     readonly property real tileWidth: Math.min(Screen.width, Screen.height) / gridMetrics.portraitColumns
     readonly property int columns: GridRows.columns(width, tileWidth, gridMetrics.portraitColumns)
-    readonly property real cellWidth: width / columns
+    readonly property real cellWidth: gridMetrics.cellWidth(width, columns)
 
     function soon(daysLeft) {
         return daysLeft <= soonDays
@@ -390,7 +390,7 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "trashGridTile"
-                    x: (index - row.first) * width
+                    x: gridMetrics.edge + (index - row.first) * width
                     width: page.cellWidth
                     height: cells.height
                     implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + left.height)

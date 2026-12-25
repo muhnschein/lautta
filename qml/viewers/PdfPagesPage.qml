@@ -26,7 +26,8 @@ Page {
         id: grid
 
         readonly property int columns: page.isLandscape ? 5 : 3
-        readonly property real sheetWidth: Math.floor(cellWidth - 2 * Theme.paddingLarge)
+        readonly property real sheetGap: 2 * Theme.paddingLarge
+        readonly property real sheetWidth: Math.floor((width - 2 * Theme.horizontalPageMargin + sheetGap) / columns - sheetGap)
         readonly property real sheetHeight: Math.ceil(sheetWidth * page.sheetRatio)
 
         objectName: "pdfPagesGrid"
@@ -55,8 +56,9 @@ Page {
             Item {
                 id: sheet
 
+                objectName: "pdfPageSheet"
+                x: Theme.horizontalPageMargin + (index % grid.columns) * (grid.sheetWidth + grid.sheetGap - grid.cellWidth)
                 anchors {
-                    horizontalCenter: parent.horizontalCenter
                     top: parent.top
                     topMargin: Theme.paddingMedium
                 }
@@ -113,7 +115,7 @@ Page {
             Label {
                 objectName: "pdfPageNumber"
                 anchors {
-                    horizontalCenter: parent.horizontalCenter
+                    horizontalCenter: sheet.horizontalCenter
                     top: sheet.bottom
                 }
                 font.pixelSize: Theme.fontSizeSmall

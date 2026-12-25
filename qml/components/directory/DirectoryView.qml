@@ -810,7 +810,7 @@ Item {
                                                                    dir.folderCounts, items, model.itemCountCapped)
             readonly property real gap: gridMetrics.gap
 
-            x: (index % grid.columns) * width
+            x: gridMetrics.edge + (index % grid.columns) * width
             y: parent ? parent.lead : 0
             width: grid.cellWidth
             height: parent ? parent.height - y : implicitHeight
@@ -1224,10 +1224,11 @@ Item {
 
             readonly property real tileWidth: Math.min(Screen.width, Screen.height) / gridMetrics.portraitColumns
             readonly property int columns: GridRows.columns(width, tileWidth, gridMetrics.portraitColumns)
-            readonly property real cellWidth: width / columns
+            readonly property real cellWidth: gridMetrics.cellWidth(width, columns)
 
             function itemIndexAt(x, y) {
-                return GridRows.indexAt(indexAt(x, y), x, cellWidth, columns, dir.count)
+                return GridRows.indexAt(indexAt(x, y), GridRows.columnAt(x, gridMetrics.edge, cellWidth, columns),
+                                        columns, dir.count)
             }
 
             anchors {

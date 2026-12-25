@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
 import "../../qml/pages"
+import "edges.js" as Edges
 
 ApplicationWindow {
     id: win
@@ -76,6 +77,16 @@ ApplicationWindow {
         return seen < page.columns ? "only " + seen + " tiles" : ""
     }
 
+    function checkEdges() {
+        var tiles = findAll(list.contentItem, function (x) { return x.thumbnailReady !== undefined }, [])
+        var problem = Edges.problem(tiles, page, page.columns, Theme.horizontalPageMargin)
+        expect(problem === "", "thumbnails keep the page's side margin: " + problem)
+        var row = findAll(list.contentItem, function (x) { return x.objectName === "searchGridRow" && x.first === page.columns }, [])[0]
+        expect(row && list.itemIndexAt(0, row.y + 1) === page.columns
+               && list.itemIndexAt(list.width - 1, row.y + 1) === 2 * page.columns - 1,
+               "a finger in a side margin is on the tile beside it")
+    }
+
     Component.onCompleted: {
         support.prepare()
         App.setSetting("view_mode", JSON.stringify("grid"))
@@ -122,6 +133,7 @@ ApplicationWindow {
                 win.expect(win.list.count === Math.ceil(win.files / win.page.columns),
                            "every result has its place in a row of tiles: " + win.list.count)
                 win.expect(win.tilesInOrder() === "", "tiles stand in rank order, each in its place: " + win.tilesInOrder())
+                win.checkEdges()
                 win.field.text = "'zq00"
                 win.next()
                 break

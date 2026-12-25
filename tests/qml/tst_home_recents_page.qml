@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
+import "edges.js" as Edges
 
 ApplicationWindow {
     id: win
@@ -255,7 +256,8 @@ ApplicationWindow {
             if (y < top(headers[g]) + headers[g].height || (g + 1 < headers.length && y >= top(headers[g + 1])))
                 return fail(name + " is not under its date group's header")
             var column = row.index % columns
-            if (Math.abs(tiles[i].mapToItem(win.page, 0, 0).x - column * win.page.cellWidth) > 1)
+            if (Math.abs(tiles[i].mapToItem(win.page, 0, 0).x - column * win.page.cellWidth
+                         - Theme.horizontalPageMargin + Theme.paddingSmall) > 1)
                 return fail(name + " is not in column " + column)
         }
         var places = findAll(win.page, function(x) { return x.iconShown !== undefined })
@@ -272,6 +274,9 @@ ApplicationWindow {
         var icons = []
         for (var t = 0; t < tiles.length; ++t)
             icons = icons.concat(findAll(tiles[t], function(x) { return x.thumbnailReady !== undefined }))
+        var edges = Edges.problem(icons, win.page, columns, Theme.horizontalPageMargin)
+        if (edges !== "")
+            return fail("thumbnails keep the page's side margin: " + edges)
         return checkIcons(icons, "grid")
     }
 

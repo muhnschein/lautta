@@ -64,7 +64,7 @@ Page {
     readonly property bool gridMode: JSON.parse(App.settingsJson).view_mode === "grid"
     readonly property real tileWidth: Math.min(Screen.width, Screen.height) / gridMetrics.portraitColumns
     readonly property int columns: GridRows.columns(width, tileWidth, gridMetrics.portraitColumns)
-    readonly property real cellWidth: width / columns
+    readonly property real cellWidth: gridMetrics.cellWidth(width, columns)
     property string locationsJson: searchModel.scopeLocationsJson()
     readonly property var scopeLocations: JSON.parse(locationsJson || "[]")
     readonly property var scopeChoices: SearchGroups.scopeChoices(rootUri.length > 0, searchModel.rootName,
@@ -533,7 +533,7 @@ Page {
                 if (!page.gridMode || at < 0)
                     return at
                 var row = gridRows.get(at)
-                var column = Math.floor(x / page.cellWidth)
+                var column = GridRows.columnAt(x, gridMetrics.edge, page.cellWidth, page.columns)
                 return column < row.count ? row.first + column : -1
             }
 
@@ -743,7 +743,7 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "searchGridTile"
-                    x: (index - row.first) * width
+                    x: gridMetrics.edge + (index - row.first) * width
                     width: page.cellWidth
                     height: tiles.height
                     implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + place.height)

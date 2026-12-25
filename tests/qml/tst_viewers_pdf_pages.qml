@@ -122,6 +122,17 @@ ApplicationWindow {
         waitFor(function () { return pageStack.currentPage === viewer && !pageStack.busy }, "back from Pages")
     }
 
+    function checkEdges(grid, label) {
+        var last = grid.columns - 1
+        var ends = [29 - last, 29].map(function (index) { return named(tileOf(grid, index), "pdfPageSheet")[0] })
+        if (!expect(29 % grid.columns === last && ends[0] && ends[1], label + ": page 30's row is on screen"))
+            return
+        var right = grid.width - last * grid.cellWidth - ends[1].x - ends[1].width
+        expect(Math.abs(ends[0].x - Theme.horizontalPageMargin) < 0.5
+               && right > Theme.horizontalPageMargin - 0.5 && right <= Theme.horizontalPageMargin + grid.columns,
+               label + ": a row keeps the page's side margin: " + ends[0].x + " left, " + right + " right")
+    }
+
     function checkPages(viewer, label) {
         var view = named(viewer, "pdfPages")[0]
         view.positionViewAtIndex(29, ListView.Beginning)
@@ -140,6 +151,7 @@ ApplicationWindow {
         var current = tileOf(grid, 29)
         if (!expect(current && onScreen(grid, current), label + ": page 30's tile is on screen"))
             return
+        checkEdges(grid, label)
         var frames = findAll(grid, function (x) { return x.border !== undefined && x.visible && x.border.color === Theme.highlightColor }, [])
         expect(frames.length === 1 && current.current && isInside(current, frames[0]),
                label + ": page 30 and only it is marked: " + frames.length)
@@ -180,8 +192,8 @@ ApplicationWindow {
         var w = shown[1]
         expect(Math.abs(w.width - grid.sheetWidth) <= 1 && w.height < grid.sheetHeight / 2,
                "the landscape page fills the tile's width: " + w.width + "x" + w.height + " in " + grid.sheetWidth + "x" + grid.sheetHeight)
-        expect(Math.abs(t.height - grid.sheetHeight) <= 1,
-               "the tall page fills the tile's height: " + t.height + " in " + grid.sheetHeight)
+        expect(Math.abs(t.height - grid.sheetHeight) <= 2,
+               "the tall page, twice as high as wide, fills the tile's height to a pixel of its width: " + t.height + " in " + grid.sheetHeight)
         expect(Math.abs(w.bottom - t.bottom) <= 0.5 && w.top > t.top + grid.sheetHeight / 2,
                "the landscape page sits on the same line as the tall one: " + JSON.stringify(shown))
         expect(Math.abs(w.number - w.bottom) <= 0.5 && Math.abs(t.number - t.bottom) <= 0.5 && w.number === t.number,
