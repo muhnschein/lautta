@@ -33,6 +33,7 @@ cpp! {{
     #include <QtCore/QEvent>
     #include <QtCore/QIODevice>
     #include <QtCore/QMetaProperty>
+    #include <QtCore/QPointer>
     #include <QtCore/QTimer>
     #include <QtCore/QVariant>
     #include <QtQml/QQmlEngine>
@@ -61,7 +62,12 @@ cpp! {{
             return QIODevice::seek(pos);
         }
         void hold() { m_held = true; }
-        void end() { emit destroyed(this); }
+        void end()
+        {
+            close();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            emit destroyed(this);
+        }
         void *context() const { return m_ctx; }
         void releaseLater() { QCoreApplication::postEvent(this, new QEvent(releaseEvent())); }
         bool held() const { return m_held; }
@@ -135,6 +141,7 @@ cpp! {{
     struct LauttaMedia {
         LauttaPlayer *player = nullptr;
         LauttaMediaDevice *device = nullptr;
+        QPointer<QTimer> ending;
         QMetaObject::Connection moved;
     };
 
@@ -188,19 +195,37 @@ cpp! {{
         std::thread m_repeat;
     };
 
-    static void lauttaEndLoading(QMediaPlayer *player)
+    template <typename Again, typename GiveUp>
+    static QTimer *lauttaRepeat(QObject *owner, int times, Again again, GiveUp giveUp)
     {
-        if (player->mediaStatus() != QMediaPlayer::LoadingMedia)
-            return;
-        auto *repeat = new QTimer(player);
-        QObject::connect(repeat, &QTimer::timeout, player, [player, repeat]() {
-            QObject *appSrc = lauttaAppSrc(player);
-            if (appSrc && player->mediaStatus() == QMediaPlayer::LoadingMedia)
-                lauttaEndStream(appSrc);
-            else
-                repeat->deleteLater();
+        auto *repeat = new QTimer(owner);
+        QObject::connect(repeat, &QTimer::timeout, owner, [repeat, times, again, giveUp]() mutable {
+            const bool goesOn = again();
+            if (goesOn && --times > 0)
+                return;
+            repeat->stop();
+            repeat->deleteLater();
+            if (goesOn)
+                giveUp();
         });
         repeat->start(50);
+        return repeat;
+    }
+
+    static QTimer *lauttaEndLoading(QMediaPlayer *player)
+    {
+        if (player->mediaStatus() != QMediaPlayer::LoadingMedia)
+            return nullptr;
+        return lauttaRepeat(player, 20, [player]() {
+            QObject *appSrc = lauttaAppSrc(player);
+            if (!appSrc || player->mediaStatus() != QMediaPlayer::LoadingMedia)
+                return false;
+            lauttaEndStream(appSrc);
+            return true;
+        }, [player]() {
+            LauttaStreamEnd end(lauttaAppSrc(player));
+            player->setMedia(QMediaContent());
+        });
     }
 
     static void lauttaMediaStop(LauttaMedia *m)
@@ -216,13 +241,14 @@ cpp! {{
             m->player->stop();
         }
         if (device)
-            lauttaEndLoading(m->player);
+            m->ending = lauttaEndLoading(m->player);
         delete device;
     }
 
     static void lauttaMediaStream(LauttaMedia *m, void *ctx, qint64 size)
     {
         lauttaMediaStop(m);
+        delete m->ending;
         m->player->refused = QMediaPlayer::NoError;
         m->device = new LauttaMediaDevice(ctx, size);
         m->player->setMedia(QMediaContent(), m->device);
@@ -1521,6 +1547,37 @@ mod tests {
         assert_eq!(Arc::strong_count(&reader), 1);
     }
 
+    fn repeated(stops_after: i32, times: i32) -> String {
+        app();
+        cpp!(unsafe [stops_after as "int", times as "int"] -> QString as "QString" {
+            QObject owner;
+            int asked = 0;
+            int gaveUp = 0;
+            QPointer<QTimer> repeat = lauttaRepeat(&owner, times, [&asked, stops_after]() {
+                return ++asked <= stops_after;
+            }, [&gaveUp]() { ++gaveUp; });
+            QEventLoop loop;
+            QObject::connect(repeat.data(), &QObject::destroyed, &loop, &QEventLoop::quit);
+            QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+            loop.exec();
+            return QStringLiteral("asked %1, gave up %2, %3")
+                .arg(asked).arg(gaveUp).arg(repeat ? QStringLiteral("goes on") : QStringLiteral("over"));
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_film_that_still_loads_after_its_end_was_told_often_enough_is_given_up_once() {
+        own_process!();
+        assert_eq!(repeated(i32::MAX, 3), "asked 3, gave up 1, over");
+        assert_eq!(repeated(2, 3), "asked 3, gave up 0, over", "the last one helped");
+        assert_eq!(
+            repeated(0, 3),
+            "asked 1, gave up 0, over",
+            "nothing loads any more"
+        );
+    }
+
     #[test]
     fn a_closed_source_frees_its_player() {
         own_process!();
@@ -1541,6 +1598,7 @@ mod tests {
     }
 
     cpp! {{
+        #include <QtCore/QEventLoop>
         #include <QtQml/QQmlComponent>
         #include <QtQml/QQmlContext>
     }}
