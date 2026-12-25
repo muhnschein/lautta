@@ -6,12 +6,13 @@ use cpp::cpp;
 use lautta_core::app_viewers::ReadAhead;
 use lautta_core::error::{Error, ErrorKind, Result};
 use lautta_core::org::recents::RecentKind;
-use lautta_core::preview::boxes::nested_too_deeply;
+use lautta_core::preview::boxes::boxes_of;
 use lautta_core::provider::ReadHandle;
 use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, QPointer};
 use std::mem::ManuallyDrop;
 use std::os::raw::c_void;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -327,11 +328,21 @@ pub(crate) fn keep_while_loading(source: &QVariant, obj: &QVariant) -> bool {
     })
 }
 
-async fn playable(file: Arc<dyn ReadHandle>) -> Result<Option<Arc<ReadAhead>>> {
-    if nested_too_deeply(file.as_ref()).await? {
-        return Ok(None);
+const HARDWARE_DECODER: &str = "/usr/lib64/gstreamer-1.0/libgstdroid.so";
+
+type Playable = std::result::Result<Arc<ReadAhead>, &'static str>;
+
+async fn playable(file: Arc<dyn ReadHandle>, hardware_decoder: &Path) -> Result<Playable> {
+    let boxes = boxes_of(file.as_ref()).await?;
+    if boxes.nested_too_deeply {
+        return Ok(Err("media nested too deeply to play"));
     }
-    Ok(Some(Arc::new(ReadAhead::new(file)?)))
+    if boxes.h264_above_8_bit && hardware_decoder.exists() {
+        return Ok(Err(
+            "H.264 with more than 8 bit per colour is beyond this device's decoder",
+        ));
+    }
+    Ok(Ok(Arc::new(ReadAhead::new(file)?)))
 }
 
 struct Answer {
@@ -766,7 +777,7 @@ impl MediaSource {
         run_then(
             self,
             async move {
-                let reader = playable(core.open_reader(&uri).await?).await?;
+                let reader = playable(core.open_reader(&uri).await?, Path::new(HARDWARE_DECODER)).await?;
                 core.note_viewed(&uri, RecentKind::Previewed);
                 Ok(reader)
             },
@@ -795,16 +806,16 @@ impl MediaSource {
         self.wake();
     }
 
-    fn opened_with(&mut self, res: Result<Option<Arc<ReadAhead>>>) {
+    fn opened_with(&mut self, res: Result<Playable>) {
         match res {
-            Ok(Some(reader)) => {
+            Ok(Ok(reader)) => {
                 self.errorKind = QString::default();
                 self.errorMessage = QString::default();
                 self.attach(reader);
             }
-            Ok(None) => {
+            Ok(Err(why)) => {
                 self.errorKind = qstr("NotPlayable");
-                self.errorMessage = qstr("media nested too deeply to play");
+                self.errorMessage = qstr(why);
             }
             Err(e) => {
                 self.errorKind = qstr(e.kind.name());
@@ -1535,6 +1546,37 @@ mod tests {
             let h = mem.open_read(&path, Lane::Interactive).await.unwrap();
             Arc::new(ReadAhead::new(Arc::from(h)).unwrap())
         })
+    }
+
+    #[test]
+    fn a_ten_bit_film_plays_only_without_a_hardware_decoder() {
+        own_process!();
+        use lautta_core::provider::memory::MemoryProvider;
+        use lautta_core::provider::{Lane, Provider};
+        let boxed = |kind: &[u8], fields: usize, body: &[u8]| {
+            let size = u32::try_from(8 + fields + body.len()).unwrap();
+            [&size.to_be_bytes(), kind, &vec![0; fields], body].concat()
+        };
+        let film = |profile: u8| {
+            let video = boxed(b"avc1", 78, &boxed(b"avcC", 0, &[1, profile, 0, 30]));
+            boxed(b"moov", 0, &boxed(b"stsd", 8, &video))
+        };
+        let mem = MemoryProvider::default();
+        mem.add_file("8.mp4", &film(100), 0);
+        mem.add_file("10.mp4", &film(110), 0);
+        let dir = tempfile::tempdir().unwrap();
+        let (there, gone) = (dir.path().to_path_buf(), dir.path().join("gone"));
+        let refused = |name: &str, decoder: &Path| {
+            let path = lautta_core::vpath::VPath::parse(name.as_bytes()).unwrap();
+            crate::runtime::handle().block_on(async {
+                let file = mem.open_read(&path, Lane::Interactive).await.unwrap();
+                playable(Arc::from(file), decoder).await.unwrap().err()
+            })
+        };
+        let beyond = "H.264 with more than 8 bit per colour is beyond this device's decoder";
+        assert_eq!(refused("10.mp4", &there), Some(beyond));
+        assert_eq!(refused("10.mp4", &gone), None);
+        assert_eq!(refused("8.mp4", &there), None);
     }
 
     #[test]
