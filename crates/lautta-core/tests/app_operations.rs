@@ -2034,6 +2034,29 @@ async fn a_locked_archive_stays_open_until_a_transfer_from_it_ends() {
 }
 
 #[tokio::test]
+async fn an_archive_closes_while_a_copy_of_something_else_runs() {
+    let h = home().await;
+    let mem = nas(&h);
+    nested_zips(&h, &mem, 1).await;
+    let uploading = first_upload(&mem);
+    let other = vec![uri("lautta://user-documents/a.txt")];
+    let copying = h
+        .core
+        .copy_or_move(OperationKind::Copy, other, uri("lautta://nas/"));
+    let Started::Transfer(copy) = copying.await.unwrap() else {
+        panic!("small copies start at once");
+    };
+    let mut hold = uploading.await.unwrap();
+    (&mut hold.reached).await.unwrap();
+    let zip = uri("lautta://nas/outer.zip");
+    let (id, page) = h.core.open_archive(&zip, None).await.unwrap();
+    drop(page);
+    assert!(h.core.location(&id).is_none(), "nothing reads it");
+    drop(hold);
+    assert_eq!(ended(&h.core, copy).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
 async fn extract_of_a_locked_archive_takes_its_password_then_closes_it() {
     let h = home().await;
     let zip = locked_zip(&h, "pw").await;
@@ -3116,6 +3139,38 @@ async fn deleting_an_archive_waits_for_a_copy_out_of_the_one_inside_it() {
     }
 }
 
+#[tokio::test]
+async fn what_failed_out_of_an_archive_is_asked_again_once_the_server_around_it_is_back() {
+    for depth in [1, 2] {
+        let h = home().await;
+        let mem = nas(&h);
+        nested_zips(&h, &mem, depth).await;
+        let mut place = uri("lautta://nas/outer.zip");
+        let mut pages = Vec::new();
+        for _ in 0..depth {
+            let (id, page) = h.core.open_archive(&place, None).await.unwrap();
+            pages.push(page);
+            place = uri(&format!("lautta://{id}/inner.zip"));
+        }
+        let photo = Uri::root(place.location.clone()).join(b"a.txt").unwrap();
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let shown = h.core.once_reached(&photo, true, || async {
+            match tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => Err(Error::kind(ErrorKind::ConnectionLost)),
+                _ => Ok(()),
+            }
+        });
+        let returns = async {
+            let mut away = h.core.watch_out_of_reach();
+            away.wait_for(|list| !list.is_empty()).await.unwrap();
+            h.core.server_returned("nas");
+        };
+        let both = async { tokio::join!(shown, returns).0 };
+        let shown = tokio::time::timeout(std::time::Duration::from_secs(10), both).await;
+        assert!(matches!(shown, Ok(Ok(()))), "{depth}: {shown:?}");
+    }
+}
+
 async fn export_on_the_nas(h: &Home, mem: &MemoryProvider, a: &[u8], date: i64) -> usize {
     zip_on_the_nas(h, mem, "outer.zip", &[("a.txt", a), ("b.txt", b"b")], date).await;
     let inner = mem.read_file("outer.zip").unwrap();
@@ -3205,9 +3260,12 @@ async fn a_copy_out_of_an_archive_in_a_locked_one_goes_on_once_that_is_unlocked(
         "{blamed:?}"
     );
 
-    let _page = h.core.open_archive(&zip, pw("pw")).await.unwrap();
+    let (locked, page) = h.core.open_archive(&zip, pw("pw")).await.unwrap();
+    let changed = h.core.locations.subscribe();
+    drop(page);
     h.core.engine.retry_failed(id).unwrap();
     assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    until_closed(&h, &locked, changed).await;
     assert_eq!(mem.read_file("out/a.txt").unwrap(), b"a");
     assert_eq!(mem.read_file("out/b.txt").unwrap(), b"b");
 }

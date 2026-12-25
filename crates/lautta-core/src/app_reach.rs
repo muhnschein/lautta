@@ -3,6 +3,7 @@
 use crate::app::Core;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locations::{ConnectionState, Location, LocationKind, LocationStatus};
+use crate::transfer::ArchiveOpener;
 use crate::uri::{LocationId, Uri};
 use std::collections::HashMap;
 use std::future::Future;
@@ -103,10 +104,12 @@ impl Core {
     where
         F: Future<Output = Result<T>>,
     {
+        let archive = self.open_archives.source(&uri.location);
+        let server = archive.as_ref().and_then(|a| a.files().last()).unwrap_or(uri);
         let mut returns = self.reach.returns.subscribe();
         let mut tries = 1;
         loop {
-            let seen = returns.borrow().get(&uri.location).copied();
+            let seen = returns.borrow().get(&server.location).copied();
             let kind = match attempt().await {
                 Err(e) => match self.unreached(uri, &e) {
                     Some(kind) => kind,
@@ -120,7 +123,7 @@ impl Core {
                 sleep(ROW_ENDS_AFTER).await;
             }
             let _ = returns
-                .wait_for(|now| now.get(&uri.location).copied() != seen)
+                .wait_for(|now| now.get(&server.location).copied() != seen)
                 .await;
             tries = if failed.elapsed() < ROW_ENDS_AFTER {
                 tries + 1

@@ -702,6 +702,18 @@ impl Engine {
         })
     }
 
+    pub fn reads_from(&self, id: TransferId, location: &str) -> bool {
+        let st = self.inner.lock();
+        st.live.get(&id).is_some_and(|l| {
+            let first = l.t.items.first().map(|i| &i.plan.src);
+            let around = l.t.options.archive.iter().flat_map(|a| a.files());
+            first
+                .into_iter()
+                .chain(around)
+                .any(|uri| uri.location == location)
+        })
+    }
+
     pub fn first_item(&self, id: TransferId) -> Option<PlanItem> {
         let st = self.inner.lock();
         st.live.get(&id)?.t.items.first().map(|i| i.plan.clone())

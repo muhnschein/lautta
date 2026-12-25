@@ -82,7 +82,7 @@ fn readers(engine: &Engine, id: &str) -> Vec<TransferId> {
         .list()
         .into_iter()
         .filter(|s| engine.may_still_run(s.id))
-        .filter(|s| engine.first_item(s.id).is_some_and(|p| p.src.location == id))
+        .filter(|s| engine.reads_from(s.id, id))
         .map(|s| s.id)
         .collect()
 }
