@@ -9,7 +9,7 @@ use lautta_core::app_home::{LayoutRow, RecentLook, RecentTile, Row, SECTION_KIND
 use lautta_core::bridge::{BridgeStatus, Level, FEATURE_DRIVES, FEATURE_STORAGE_SETTINGS};
 use lautta_core::date_group::DateGroup;
 use lautta_core::home_layout::SECTION_ITEM;
-use lautta_core::locations::LocationRegistry;
+use lautta_core::locations::{Location, LocationKind, LocationRegistry};
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::settings::{LocationPrefs, Settings};
@@ -651,6 +651,64 @@ async fn recents_rows_say_where_and_when() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_viewed_and_opened_is_one_recent_and_goes_as_one() {
+    let e = env(None, &["Documents"]).await;
+    for name in ["letter.pdf", "other.pdf"] {
+        on_disk(&e.core, &uri(&format!("lautta://user-documents/{name}")));
+    }
+    record(&e.core, "other.pdf", RecentKind::Previewed, 1);
+    record(&e.core, "letter.pdf", RecentKind::Previewed, 2);
+    record(&e.core, "letter.pdf", RecentKind::Opened, 3);
+    let names = |filter: &RecentsFilter| -> Vec<(String, &'static str)> {
+        let rows = e.core.recent_rows(filter).unwrap();
+        rows.into_iter().map(|r| (r.name, r.kind)).collect()
+    };
+    let both = [
+        ("letter.pdf".to_owned(), "opened"),
+        ("other.pdf".to_owned(), "previewed"),
+    ];
+    assert_eq!(names(&RecentsFilter::default()), both);
+    let two = RecentsFilter {
+        limit: Some(2),
+        ..RecentsFilter::default()
+    };
+    assert_eq!(names(&two), both, "a double takes no place in the limit");
+    let newest = e.core.recent_rows(&RecentsFilter::default()).unwrap()[0].id;
+    assert!(e.core.recents.remove(newest).unwrap());
+    assert_eq!(names(&RecentsFilter::default()), both[1..]);
+    assert!(!e.core.recents.remove(newest).unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recents_on_a_drive_wait_until_it_is_back() {
+    let e = env(None, &["Documents"]).await;
+    let stick = tempfile::tempdir().unwrap();
+    std::fs::write(stick.path().join("a.jpg"), b"x").unwrap();
+    let photo = uri("lautta://vol-STICK/a.jpg");
+    e.core
+        .recents
+        .record(&photo, "a.jpg", RecentKind::Previewed)
+        .unwrap();
+    let shown = || {
+        let tiles = e.core.recent_tiles(9, &Settings::default()).unwrap().len();
+        (
+            tiles,
+            e.core.recent_rows(&RecentsFilter::default()).unwrap().len(),
+        )
+    };
+    assert_eq!(shown(), (0, 0), "the drive is out");
+    let location = Location::local(
+        "vol-STICK",
+        LocationKind::Volume,
+        "STICK",
+        stick.path().to_path_buf(),
+    );
+    let provider = lautta_core::provider::local::LocalProvider::new(stick.path().to_path_buf());
+    e.core.locations.register(location, Arc::new(provider));
+    assert_eq!(shown(), (1, 1), "the drive is back");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn servers_follow_the_bridge() {
     let (fake, e) = ready_env().await;
     fake.set_attention("account:1", Some("auth-failed")).await;
@@ -740,6 +798,7 @@ async fn an_unlabelled_drive_is_named_by_kind_before_and_after_mounting() {
     e.core.locations.set_volume_words(VolumeWords {
         card: "Card".into(),
         usb: "Stick".into(),
+        any: "Drive".into(),
     });
     let rows = e.core.home_rows().await;
     assert_eq!(
@@ -764,6 +823,83 @@ async fn an_unlabelled_drive_is_named_by_kind_before_and_after_mounting() {
         e.core.place_of(&uri("lautta://vol-1234-ABCD/DCIM")),
         "Stick › DCIM"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_named_stick_keeps_its_name_once_it_is_mounted_under_its_id() {
+    let (fake, e) = drives_env().await;
+    let stick = || FakeDrive::new("sdb1", "HOLIDAY", "usb", 8).with_uuid("9C33-6BBD");
+    fake.set_drives(vec![stick()]).await;
+    let client = e.core.bridge.clone().unwrap();
+    eventually("the stick", || client.drives().len() == 1).await;
+    let before = volumes(&e.core.home_rows().await);
+    assert_eq!(before[0], volume("HOLIDAY", "unmounted", "sdb1", "vol-9C33-6BBD"));
+
+    let point = e.home.path().join("media/9C33-6BBD");
+    std::fs::create_dir_all(&point).unwrap();
+    let mut mounted = stick();
+    mounted.mount_point = point.as_os_str().as_encoded_bytes().to_vec();
+    fake.set_drives(vec![mounted]).await;
+    e.core.locations.refresh_volumes();
+    eventually("the name", || {
+        e.core
+            .location("vol-9C33-6BBD")
+            .is_some_and(|l| l.name == "HOLIDAY")
+    })
+    .await;
+    let after = volumes(&e.core.home_rows().await);
+    assert_eq!(after[0], volume("HOLIDAY", "ready", "sdb1", "vol-9C33-6BBD"));
+    assert_eq!(
+        e.core.place_of(&uri("lautta://vol-9C33-6BBD/DCIM")),
+        "HOLIDAY › DCIM"
+    );
+
+    fake.set_drives(vec![]).await;
+    eventually("no drives known", || client.drives().is_empty()).await;
+    assert_eq!(e.core.location("vol-9C33-6BBD").unwrap().name, "HOLIDAY");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stick_mounted_under_its_id_has_its_name_before_the_drives_are_listed_again() {
+    let (fake, e) = drives_env().await;
+    let stick = || FakeDrive::new("sdb1", "HOLIDAY", "usb", 8).with_uuid("9C33-6BBD");
+    let nameless = || FakeDrive::new("sdc1", "", "usb", 8).with_uuid("1234-ABCD");
+    let media = e.home.path().join("media");
+    let under_its_id = |drive: FakeDrive, id: &str| {
+        let point = media.join(id);
+        std::fs::create_dir_all(&point).unwrap();
+        drive.mounted(point.as_os_str().as_encoded_bytes())
+    };
+    let card = || under_its_id(FakeDrive::new("mmcblk1p1", "PHOTOS", "sd", 64), "5E1F-0001");
+    let mounted = card();
+    e.core.locations.refresh_volumes();
+    fake.set_drives(vec![mounted, stick(), nameless()]).await;
+    eventually("the card's name", || {
+        e.core
+            .location("vol-5E1F-0001")
+            .is_some_and(|l| l.name == "PHOTOS")
+    })
+    .await;
+
+    fake.fail_next("ListDrives", "Internal", "later");
+    fake.set_drives(vec![
+        card(),
+        under_its_id(stick(), "9C33-6BBD"),
+        under_its_id(nameless(), "1234-ABCD"),
+    ])
+    .await;
+    let root = e.core.mount_drive("sdb1").await.unwrap();
+    assert_eq!(root.to_string(), "lautta://vol-9C33-6BBD/");
+    assert_eq!(e.core.place_of(&root), "HOLIDAY");
+    let root = e.core.mount_drive("sdc1").await.unwrap();
+    assert_eq!(e.core.place_of(&root), "USB drive");
+    let listed = e.core.bridge.as_ref().unwrap().drives();
+    let mounted: Vec<&str> = listed
+        .iter()
+        .filter(|d| d.mount_point.is_some())
+        .map(|d| d.id.as_str())
+        .collect();
+    assert_eq!(mounted, ["mmcblk1p1"], "the names came with the mounting");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -981,8 +1117,8 @@ async fn before_consent_server_favourites_show_their_path_not_an_account_id() {
     assert_eq!(places(&e.core.home_rows().await), ["/Photos", "/", "/Photos"]);
     assert_eq!(
         e.core.place_of(&uri("lautta://vol-9-X/DCIM")),
-        "vol-9-X › DCIM",
-        "only server ids give way to the path"
+        "9-X › DCIM",
+        "a drive that is out keeps its name"
     );
 
     fake.set_consent(Consent::Allowed(Level::Full)).await;

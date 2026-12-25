@@ -364,12 +364,14 @@
         <translation>Serveris pateikia ne tą tapatybę, kuri jam įrašyta. Jei jo iš naujo neįdiegei ir nekeitei, kažkas gali perimti ryšį.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Serveris %1 dar nepatikrintas.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Nepavyksta patvirtinti, kad tai tikrai %1. Galbūt baigėsi jo sertifikato galiojimas arba viešasis Wi-Fi prašo pirmiausia prisijungti.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Serveris dar nepatikrintas.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Nepavyksta patvirtinti, kad tai tikrai jūsų serveris. Galbūt baigėsi jo sertifikato galiojimas arba viešasis Wi-Fi prašo pirmiausia prisijungti.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -404,12 +406,12 @@
         <translation>Elementas atvertas kitur.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Ryšys su %1 nutrūko. Bandoma iš naujo…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Ryšys su %1 nutrūko. Bandyk dar kartą.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Ryšys nutrūko. Bandoma iš naujo…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Ryšys nutrūko. Bandyk dar kartą.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1438,6 @@
         <source>Further conflicts</source>
         <translation>Kiti konfliktai</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Taikyti ir likusiam %n konfliktui</numerusform>
-            <numerusform>Taikyti ir likusiems %n konfliktams</numerusform>
-            <numerusform>Taikyti ir likusiems %n konfliktų</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Elementas „%1“ bus ištrintas iš %2. To nebus galima atšaukti.</translation>
@@ -1865,8 +1859,9 @@
         <translation>Naujausi išjungti</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Čia rodomi failai, kuriuos atveri, redaguoji ar perduodi</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Čia rodomi failai, kuriuos atveri</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2282,8 +2277,8 @@
         <translation>Tikrinti kontrolinėmis sumomis</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Perkeliant visada įjungta</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Tik tarp telefono ir SD kortelės, ten perkeliant visada įjungta. Failai serveriuose tikrinami pagal dydį.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2925,6 +2920,74 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versijos nukopijuojamos tavo pranešimui.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>%1: netelpa didesni nei 4 GB failai.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Didesni nei 4 GB failai netelpa šiame atmintuke.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Serverio nustatymai</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Nepakanka vietos %n elementui perkelti į šiukšlinę.</numerusform>
+            <numerusform>Nepakanka vietos %n elementams perkelti į šiukšlinę.</numerusform>
+            <numerusform>Nepakanka vietos %n elementų perkelti į šiukšlinę.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Abiejų data ta pati</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Su slaptažodžiu kai kuriems telefonams ir kompiuteriams reikia programėlės</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Taikyti ir visiems kitiems konfliktams</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Ruošiama</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta buvo atnaujinta. Uždaryk programą ir atverk ją iš naujo.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefonas negali nuskaityti šios laikmenos.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Atminties kortelė arba USB atmintukas</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Tai nebuvo nukopijuota, todėl Lautta tai paliko. Bandyk dar kartą, jei vis tiek nori ištrinti.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Laukiama, kol šie failai bus nukopijuoti</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Paliktas %n elementas, kuris nebuvo nukopijuotas.</numerusform>
+            <numerusform>Palikti %n elementai, kurie nebuvo nukopijuoti.</numerusform>
+            <numerusform>Palikta %n elementų, kurie nebuvo nukopijuoti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Bakstelėk, kad matytum išsamią informaciją.</translation>
     </message>
 </context>
 </TS>

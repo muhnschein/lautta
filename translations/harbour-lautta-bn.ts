@@ -356,12 +356,14 @@
         <translation>সার্ভারটি তার জন্য সংরক্ষিত পরিচয় দেখাচ্ছে না। আপনি যদি এটি আবার ইনস্টল বা পরিবর্তন না করে থাকেন, তাহলে কেউ হয়তো সংযোগে আড়ি পাতছে।</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 এখনও যাচাই করা হয়নি।</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>এটি সত্যিই %1 কি না নিশ্চিত করা যাচ্ছে না। এর সার্টিফিকেটের মেয়াদ শেষ হয়ে থাকতে পারে, অথবা কোনো পাবলিক Wi-Fi আগে সাইন ইন করতে বলছে।</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>সার্ভারটি এখনও যাচাই করা হয়নি।</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>এটি সত্যিই আপনার সার্ভার কি না নিশ্চিত করা যাচ্ছে না। এর সার্টিফিকেটের মেয়াদ শেষ হয়ে থাকতে পারে, অথবা কোনো পাবলিক Wi-Fi আগে সাইন ইন করতে বলছে।</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -396,12 +398,12 @@
         <translation>আইটেমটি অন্য কোথাও খোলা আছে।</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1-এর সাথে সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করা হচ্ছে…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1-এর সাথে সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করুন।</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করা হচ্ছে…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করুন।</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>আরও দ্বন্দ্ব</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>বাকি %nটি দ্বন্দ্বের জন্যও এটি করুন</numerusform>
-            <numerusform>বাকি %nটি দ্বন্দ্বের জন্যও এটি করুন</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>“%1” %2 থেকে মুছে ফেলা হবে। এটি পূর্বাবস্থায় ফেরানো যাবে না।</translation>
@@ -1820,8 +1815,9 @@
         <translation>সাম্প্রতিক বন্ধ আছে</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>আপনি যে ফাইল খোলেন, সম্পাদনা বা স্থানান্তর করেন, সেগুলি এখানে দেখা যাবে</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>আপনি যে ফাইল খোলেন, সেগুলি এখানে দেখা যাবে</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2231,8 +2227,8 @@
         <translation>চেকসাম দিয়ে যাচাই করুন</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>সরানোর সময় সবসময় চালু</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>শুধু ফোন ও SD কার্ডের মধ্যে, সেখানে সরানোর সময় সবসময় চালু। সার্ভারের ফাইল আকার দেখে যাচাই করা হয়।</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2860,72 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>আপনার রিপোর্টের জন্য সংস্করণগুলো কপি করা হয়।</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>%1-এ 4 GB-এর চেয়ে বড় ফাইল ধরে না।</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>এই ড্রাইভে 4 GB-এর চেয়ে বড় ফাইল ধরে না।</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>সার্ভার সেটিংস</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানোর মতো যথেষ্ট জায়গা নেই।</numerusform>
+            <numerusform>%nটি আইটেম ট্র্যাশে সরানোর মতো যথেষ্ট জায়গা নেই।</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>দুটির তারিখ একই</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>পাসওয়ার্ড থাকলে কিছু ফোন ও কম্পিউটারে একটি অ্যাপ লাগে</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>পরের সব দ্বন্দ্বের জন্যও এটি করুন</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>প্রস্তুত করা হচ্ছে</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta আপডেট হয়েছে। এটি বন্ধ করে আবার খুলুন।</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>ফোনটি এই ড্রাইভটি পড়তে পারছে না।</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>মেমরি কার্ড বা USB ড্রাইভ</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>এটি কপি হয়নি, তাই Lautta এটি রেখে দিয়েছে। তবুও মুছতে আবার চেষ্টা করুন।</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>এই ফাইলগুলি কপি হওয়ার অপেক্ষায়</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>কপি না হওয়া %nটি আইটেম রেখে দেওয়া হয়েছে।</numerusform>
+            <numerusform>কপি না হওয়া %nটি আইটেম রেখে দেওয়া হয়েছে।</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>বিস্তারিত দেখতে ট্যাপ করুন।</translation>
     </message>
 </context>
 </TS>

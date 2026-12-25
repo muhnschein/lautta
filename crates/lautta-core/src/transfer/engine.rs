@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::clock::{Clock, SystemClock};
-use super::exec::{self, ItemEnv, ItemJob, Outcome};
-use super::model::{ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
+use super::exec::{self, ItemEnv, ItemJob, Outcome, ServerCopies};
+use super::model::{Check, ItemState, Transfer, TransferId, TransferItem, TransferState, TransferSummary};
 use super::model::{TransferOptions, WaitReason};
 use super::progress::RateEstimator;
 use super::scheduler::{is_bridge_location, ItemRef, Scheduler};
@@ -13,12 +13,14 @@ use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
-use crate::provider::{ProgressSink, Provider, ProviderResolver};
-use crate::room::Room;
+use crate::provider::archive::is_archive_location;
+use crate::provider::{ProgressSink, ProviderResolver};
+use crate::room::{Room, Share};
 use crate::uri::Uri;
+use crate::vpath::VPath;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -100,6 +102,7 @@ struct Live {
     finalizer: Option<AbortHandle>,
     locations: HashSet<String>,
     waits: u32,
+    round: u32,
 }
 
 impl Live {
@@ -124,7 +127,19 @@ impl Live {
             finalizer: None,
             locations,
             waits: 0,
+            round: 0,
         }
+    }
+
+    fn shown(&self, item: &TransferItem) -> TransferItem {
+        TransferItem {
+            committed: self.item_bytes.get(&item.seq).copied().unwrap_or(item.committed),
+            ..item.clone()
+        }
+    }
+
+    fn shown_items(&self) -> Vec<TransferItem> {
+        self.t.items.iter().map(|i| self.shown(i)).collect()
     }
 
     fn is_current(&self, seq: u32) -> bool {
@@ -168,6 +183,7 @@ struct State {
     bridge_up: bool,
     network_up: bool,
     volumes_gone: HashSet<String>,
+    reading: HashMap<u64, (OperationKind, Vec<Uri>)>,
     throttle: ProgressThrottle,
     busy: bool,
     halted: bool,
@@ -187,6 +203,8 @@ struct Inner {
     writer: mpsc::UnboundedSender<Cmd>,
     rt: tokio::runtime::Handle,
     rev: AtomicU64,
+    retention_days: AtomicU32,
+    server_copies: ServerCopies,
 }
 
 #[derive(Clone)]
@@ -219,6 +237,204 @@ fn wait_reason_for(kind: ErrorKind) -> Option<WaitReason> {
         ErrorKind::ConnectionLost | ErrorKind::BridgeUnavailable => Some(WaitReason::Bridge),
         ErrorKind::NetworkUnreachable => Some(WaitReason::Network),
         _ => None,
+    }
+}
+
+#[derive(Default)]
+struct Files<'a> {
+    named: HashSet<(&'a str, &'a VPath)>,
+    above: HashSet<(&'a str, VPath)>,
+}
+
+impl<'a> Files<'a> {
+    fn of(uris: impl IntoIterator<Item = &'a Uri>) -> Files<'a> {
+        let mut files = Files::default();
+        for uri in uris {
+            if files.named.insert((&uri.location, &uri.path)) {
+                let above = uri.path.ancestors();
+                files
+                    .above
+                    .extend(above.into_iter().map(|p| (uri.location.as_str(), p)));
+            }
+        }
+        files
+    }
+
+    fn hold(&self, uri: &Uri) -> bool {
+        let at = uri.location.as_str();
+        self.named.contains(&(at, &uri.path))
+            || uri.path.ancestors().iter().any(|p| self.named.contains(&(at, p)))
+    }
+
+    fn are_in(&self, uri: &Uri) -> bool {
+        let at = uri.location.as_str();
+        self.named.contains(&(at, &uri.path)) || self.above.contains(&(at, uri.path.clone()))
+    }
+
+    fn touch(&self, uri: &Uri) -> bool {
+        self.hold(uri) || self.are_in(uri)
+    }
+}
+
+fn uris_on<'a>(t: &'a Transfer, server: &'a str) -> impl Iterator<Item = &'a Uri> {
+    t.items
+        .iter()
+        .flat_map(|i| [&i.plan.src, &i.plan.dst])
+        .filter(move |uri| uri.location == server)
+}
+
+fn shares_files(a: &Transfer, b: &Transfer, server: &str) -> bool {
+    let files = Files::of(uris_on(b, server));
+    uris_on(a, server).any(|uri| files.touch(uri))
+}
+
+fn not_copied(t: &Transfer) -> Vec<&Uri> {
+    if t.kind == OperationKind::Delete {
+        return Vec::new();
+    }
+    let mut left: Vec<&Uri> = t
+        .items
+        .iter()
+        .filter(|i| i.state != ItemState::Done)
+        .map(|i| &i.plan.src)
+        .collect();
+    if !left.is_empty() {
+        left.extend(t.options.packing.iter().flat_map(|p| &p.sources));
+        left.extend(&t.options.archives);
+    }
+    left
+}
+
+fn is_on_the_phone(uri: &Uri) -> bool {
+    !is_bridge_location(&uri.location)
+}
+
+fn runs_in(room: &Room, t: &Transfer, plan: &PlanItem) -> Option<Share> {
+    let to_the_trash = t.kind == OperationKind::Delete && t.options.trash;
+    if to_the_trash || t.options.restore.is_some() {
+        return None;
+    }
+    let leaves = matches!(t.kind, OperationKind::Move | OperationKind::Delete) && is_on_the_phone(&plan.src);
+    let careful = is_archive_location(&plan.src.location);
+    let may_return = if leaves { plan.size.unwrap_or(0) } else { 0 };
+    (careful || leaves || is_on_the_phone(&plan.dst)).then(|| room.running(may_return, careful))
+}
+
+fn cleared_from(room: &Room, dst: &Uri, bytes: u64) -> Option<Share> {
+    is_on_the_phone(dst).then(|| room.clearing(bytes))
+}
+
+fn deletes_for_good(t: &Transfer) -> bool {
+    t.kind == OperationKind::Delete && !t.options.trash
+}
+
+fn lets_copies_go_first(t: &Transfer) -> bool {
+    deletes_for_good(t) || (t.kind == OperationKind::Move && t.options.restore.is_none())
+}
+
+fn waits_for_a_copy(st: &State, live: &Live) -> bool {
+    if !lets_copies_go_first(&live.t) || live.t.state.is_finished() {
+        return false;
+    }
+    let is_move = live.t.kind == OperationKind::Move;
+    let transfers = st.live.values().filter(|l| !l.t.state.is_finished());
+    let ahead = transfers.filter(|l| !is_move || l.t.kind != OperationKind::Move || l.t.id < live.t.id);
+    let preparing = st.reading.values();
+    let reading = ahead
+        .flat_map(|l| not_copied(&l.t))
+        .chain(
+            preparing
+                .filter(|(kind, _)| !is_move || *kind != OperationKind::Move)
+                .flat_map(|(_, sources)| sources),
+        )
+        .filter(|uri| live.locations.contains(&uri.location));
+    let files = Files::of(reading);
+    live.t
+        .items
+        .iter()
+        .any(|i| !i.state.is_settled() && files.touch(&i.plan.src))
+}
+
+fn on_their_way(st: &State) -> Files<'_> {
+    let copies = st
+        .live
+        .values()
+        .map(|l| &l.t)
+        .filter(|t| matches!(t.kind, OperationKind::Copy | OperationKind::Compress))
+        .filter(|t| !t.state.is_finished());
+    Files::of(copies.flat_map(|t| {
+        let files = t.items.iter().filter(|i| i.plan.kind != Kind::Dir);
+        let packed = t.options.packing.iter().flat_map(|p| &p.sources);
+        files
+            .filter(|i| !i.state.is_settled())
+            .map(|i| &i.plan.src)
+            .chain(packed)
+    }))
+}
+
+fn was_not_copied(item: &TransferItem) -> bool {
+    let kind = item.error.as_deref().and_then(|e| e.split(':').next());
+    item.state == ItemState::Failed && kind == Some(ErrorKind::NotCopied.name())
+}
+
+fn kept(st: &State, live: &Live, agreed: &[Uri]) -> HashSet<u32> {
+    let mut asked_for = live.t.items.iter().filter(|i| was_not_copied(i)).peekable();
+    if asked_for.peek().is_none() {
+        return HashSet::new();
+    }
+    let agreed: HashSet<&Uri> = agreed.iter().collect();
+    let on_their_way = on_their_way(st);
+    let only_here = Files::of(
+        asked_for
+            .map(|i| &i.plan.src)
+            .filter(|src| !agreed.contains(src) && !on_their_way.hold(src)),
+    );
+    let failed = live.t.items.iter().filter(|i| i.state == ItemState::Failed);
+    failed
+        .filter(|i| only_here.are_in(&i.plan.src))
+        .map(|i| i.seq)
+        .collect()
+}
+
+fn servers_read(live: &Live, queue: &str) -> Vec<String> {
+    let dest = &live.t.dest.location;
+    if queue != dest {
+        return Vec::new();
+    }
+    let archives = live.t.options.archives.iter().map(|a| &a.location);
+    let read: HashSet<&String> = live.locations.iter().chain(archives).collect();
+    read.into_iter()
+        .filter(|l| *l != dest && is_bridge_location(l))
+        .cloned()
+        .collect()
+}
+
+fn queue_among(st: &State, t: &Transfer) -> String {
+    let server = &t.dest.location;
+    let queue = queue_of(t);
+    let waits = queue != *server
+        && st
+            .live
+            .values()
+            .any(|l| l.t.id != t.id && !l.t.state.is_finished() && shares_files(&l.t, t, server));
+    if waits {
+        server.clone()
+    } else {
+        queue
+    }
+}
+
+fn queue_of(t: &Transfer) -> String {
+    let server = &t.dest.location;
+    let sends_no_bytes = match t.kind {
+        OperationKind::Delete => true,
+        OperationKind::Move => t.items.iter().all(|i| i.plan.src.location == *server),
+        _ => false,
+    };
+    if sends_no_bytes && is_bridge_location(server) {
+        format!("{server} in passing")
+    } else {
+        server.clone()
     }
 }
 
@@ -307,11 +523,13 @@ impl Engine {
                 writer: spawn_writer(store.clone()),
                 rt: tokio::runtime::Handle::current(),
                 deps,
+                retention_days: AtomicU32::new(cfg.retention_days),
                 cfg,
                 store,
                 state: Mutex::new(state),
                 events,
                 rev: AtomicU64::new(0),
+                server_copies: ServerCopies::default(),
             }),
         }
     }
@@ -322,7 +540,7 @@ impl Engine {
 
     pub async fn load(&self, auto_resume: bool) -> Result<usize> {
         let store = self.inner.store.clone();
-        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
+        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         let (all, cancel_pending) = blocking(move || {
             store.purge_history(now, days)?;
             Ok((store.load_all()?, store.pending_cancels()?))
@@ -331,10 +549,14 @@ impl Engine {
         let mut st = self.inner.lock();
         let mut resumable = Vec::new();
         let mut to_cancel = Vec::new();
+        let mut waited = Vec::new();
         for t in all {
             let id = t.id;
             if st.live.contains_key(&id) {
                 continue;
+            }
+            if t.state == TransferState::Waiting(WaitReason::Copying) && deletes_for_good(&t) {
+                waited.push(id);
             }
             if !t.state.is_finished() {
                 let unlockable = t.options.packing.as_ref().is_some_and(|p| p.lost_its_password());
@@ -346,6 +568,7 @@ impl Engine {
             }
             self.inner.adopt(&mut st, t);
         }
+        self.inner.keep_what_lost_its_copy(&mut st, waited);
         for id in to_cancel {
             if let Err(e) = self.inner.cancel_locked(&mut st, id) {
                 log::warn!("cancel at start failed: {e}");
@@ -364,6 +587,9 @@ impl Engine {
 
     pub async fn add(&self, plan: Plan, title: &str, options: TransferOptions) -> Result<TransferId> {
         let mut t = Transfer::from_plan(0, plan, title, options, self.inner.deps.clock.now_ms());
+        let packed = t.options.packing.iter().flat_map(|p| &p.sources);
+        let sources = t.items.iter().map(|i| &i.plan.src).chain(packed);
+        t.options.archives = self.inner.archives_of(sources);
         let store = self.inner.store.clone();
         let t = blocking(move || {
             store.insert(&mut t)?;
@@ -381,6 +607,18 @@ impl Engine {
         Ok(id)
     }
 
+    pub fn reading(&self, kind: OperationKind, sources: &[Uri]) -> Reading {
+        let key = self.inner.next_rev();
+        let archives = self.inner.archives_of(sources);
+        let mut st = self.inner.lock();
+        st.reading.insert(key, (kind, [sources, &archives].concat()));
+        self.inner.gate_those_behind_copies(&mut st);
+        Reading {
+            inner: self.inner.clone(),
+            key,
+        }
+    }
+
     pub fn list(&self) -> Vec<TransferSummary> {
         let st = self.inner.lock();
         let mut all: Vec<TransferSummary> = st.live.values().map(Live::summary).collect();
@@ -396,7 +634,7 @@ impl Engine {
         let st = self.inner.lock();
         st.live
             .get(&id)
-            .map(|l| l.t.items.clone())
+            .map(Live::shown_items)
             .ok_or_else(|| not_found(id))
     }
 
@@ -408,7 +646,7 @@ impl Engine {
             return Ok(ItemChanges {
                 rev,
                 all: true,
-                items: live.t.items.clone(),
+                items: live.shown_items(),
             });
         }
         let items = live
@@ -416,8 +654,8 @@ impl Engine {
             .items
             .iter()
             .zip(&live.revs)
-            .filter(|(_, r)| **r > since)
-            .map(|(i, _)| i.clone())
+            .filter(|(i, r)| **r > since || live.item_bytes.contains_key(&i.seq))
+            .map(|(i, _)| live.shown(i))
             .collect();
         Ok(ItemChanges {
             rev,
@@ -470,6 +708,13 @@ impl Engine {
             let kind = i.error.as_deref()?.split(':').next()?;
             (kind == refused).then(|| i.plan.clone())
         })
+    }
+
+    pub fn weakest_check(&self, id: TransferId) -> Option<Check> {
+        let st = self.inner.lock();
+        let items = &st.live.get(&id)?.t.items;
+        let done = items.iter().filter(|i| i.state == ItemState::Done);
+        done.filter_map(|i| i.check).min()
     }
 
     pub fn questions(&self, id: TransferId) -> Result<Vec<(u32, Conflict)>> {
@@ -570,7 +815,22 @@ impl Engine {
 
     pub fn retry_failed(&self, id: TransferId) -> Result<()> {
         let mut st = self.inner.lock();
-        self.inner.retry_locked(&mut st, id)
+        self.inner.retry_locked(&mut st, id, &[])
+    }
+
+    pub fn retry_and_delete(&self, id: TransferId, agreed: &[Uri]) -> Result<()> {
+        let mut st = self.inner.lock();
+        self.inner.retry_locked(&mut st, id, agreed)
+    }
+
+    pub fn kept_files(&self, id: TransferId) -> Vec<Uri> {
+        let st = self.inner.lock();
+        let Some(live) = st.live.get(&id) else {
+            return Vec::new();
+        };
+        let kept = kept(&st, live, &[]);
+        let items = live.t.items.iter().filter(|i| kept.contains(&i.seq));
+        items.map(|i| i.plan.src.clone()).collect()
     }
 
     pub fn move_up(&self, id: TransferId) -> bool {
@@ -616,7 +876,32 @@ impl Engine {
     pub fn network_available(&self, up: bool) {
         let mut st = self.inner.lock();
         st.network_up = up;
+        for live in st.live.values_mut() {
+            live.waits = 0;
+        }
         self.inner.apply_gates(&mut st);
+        self.inner.pump(&mut st);
+    }
+
+    pub fn server_connected(&self, location: &str) {
+        let mut st = self.inner.lock();
+        let waiting: Vec<TransferId> = st
+            .live
+            .values()
+            .filter(|l| {
+                matches!(
+                    l.t.state,
+                    TransferState::Waiting(WaitReason::Bridge | WaitReason::Network)
+                )
+            })
+            .filter(|l| l.locations.contains(location) && Inner::blocked_reason(&st, l).is_none())
+            .map(|l| l.t.id)
+            .collect();
+        for id in waiting {
+            if let Err(e) = self.inner.leave_wait(&mut st, id) {
+                log::debug!("go on with {id}: {e}");
+            }
+        }
         self.inner.pump(&mut st);
     }
 
@@ -631,10 +916,28 @@ impl Engine {
         self.inner.pump(&mut st);
     }
 
+    pub fn set_limits(&self, local: usize, remote: usize) {
+        let mut st = self.inner.lock();
+        st.sched.set_limits(local, remote);
+        self.inner.pump(&mut st);
+    }
+
+    pub fn limit_for(&self, location: &str) -> usize {
+        self.inner.lock().sched.limit_for(location)
+    }
+
+    pub fn keep_history_for(&self, days: u32) {
+        self.inner.retention_days.store(days, Ordering::Relaxed);
+    }
+
     pub fn set_remote_limit(&self, location: &str, limit: usize) {
         let mut st = self.inner.lock();
         st.sched.set_remote_limit(location, limit);
         self.inner.pump(&mut st);
+    }
+
+    pub fn tell_changed(&self, id: TransferId) {
+        self.inner.emit(TransferEvent::Changed(id));
     }
 
     pub fn is_busy(&self) -> bool {
@@ -664,7 +967,7 @@ impl Engine {
 
     pub async fn purge_history(&self) -> Result<usize> {
         let store = self.inner.store.clone();
-        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.cfg.retention_days);
+        let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         self.flush().await;
         let n = blocking(move || store.purge_history(now, days)).await?;
         let cutoff = now - i64::from(days) * 86_400_000;
@@ -689,7 +992,86 @@ impl Engine {
     }
 }
 
+pub struct Reading {
+    inner: Arc<Inner>,
+    key: u64,
+}
+
+impl Reading {
+    pub fn hand_over(&self) {
+        let mut st = self.inner.lock();
+        st.reading.remove(&self.key);
+        self.inner.gate_those_behind_copies(&mut st);
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut st = self.inner.lock();
+        if let Some((_, sources)) = st.reading.remove(&self.key) {
+            self.inner.keep(&mut st, &Files::of(&sources));
+        }
+    }
+}
+
 impl Inner {
+    fn archives_of<'a>(&self, sources: impl IntoIterator<Item = &'a Uri>) -> Vec<Uri> {
+        let locations: HashSet<&str> = sources.into_iter().map(|uri| uri.location.as_str()).collect();
+        let mut archives = Vec::new();
+        for location in locations {
+            let mut archive = self.deps.resolver.archive(location);
+            while let Some(uri) = archive {
+                archive = self.deps.resolver.archive(&uri.location);
+                archives.push(uri);
+            }
+        }
+        archives
+    }
+
+    fn keep(self: &Arc<Self>, st: &mut State, files: &Files<'_>) {
+        for live in st.live.values_mut() {
+            if !deletes_for_good(&live.t) || live.t.state.is_finished() {
+                continue;
+            }
+            let kept: HashSet<u32> = live
+                .t
+                .items
+                .iter()
+                .filter(|i| i.state == ItemState::Pending && files.touch(&i.plan.src))
+                .map(|i| i.seq)
+                .collect();
+            for seq in &kept {
+                live.t.set_item_state(*seq, ItemState::Failed);
+                live.t.items[*seq as usize].error = Some(Error::kind(ErrorKind::NotCopied).to_string());
+                self.write_item(live, *seq);
+            }
+            if !kept.is_empty() {
+                st.sched.drop_pending(live.t.id, |seq| !kept.contains(&seq));
+                self.emit(TransferEvent::Changed(live.t.id));
+            }
+        }
+        self.gate_those_behind_copies(st);
+    }
+
+    fn keep_what_lost_its_copy(self: &Arc<Self>, st: &mut State, waited: Vec<TransferId>) {
+        for id in waited {
+            let lost = st.live.get(&id).filter(|l| !waits_for_a_copy(st, l));
+            let left: Vec<Uri> = lost
+                .iter()
+                .flat_map(|l| l.t.items.iter().map(|i| i.plan.src.clone()))
+                .collect();
+            self.keep(st, &Files::of(&left));
+        }
+    }
+
+    fn let_deletes_go(self: &Arc<Self>, st: &mut State, id: TransferId) {
+        let Some(live) = st.live.get(&id) else {
+            return;
+        };
+        let left: Vec<Uri> = not_copied(&live.t).into_iter().cloned().collect();
+        self.keep(st, &Files::of(&left));
+    }
+
     async fn flush(&self) {
         let (tx, rx) = oneshot::channel();
         if self.writer.send(Cmd::Flush(tx)).is_ok() {
@@ -713,7 +1095,11 @@ impl Inner {
     }
 
     fn write_summary(&self, live: &Live) {
-        self.send(Write::Summary(live.summary()));
+        self.send(Write::Summary(Box::new(live.summary())));
+    }
+
+    fn retention_days(&self) -> u32 {
+        self.retention_days.load(Ordering::Relaxed)
     }
 
     fn next_rev(&self) -> u64 {
@@ -747,8 +1133,9 @@ impl Inner {
     fn register(&self, st: &mut State, t: Transfer) {
         let live = Live::new(t, self.next_rev());
         let op = live.t.kind;
-        st.sched
-            .add(live.t.id, &live.t.dest.location, live.pending_items(op));
+        let queue = queue_among(st, &live.t);
+        st.sched.add(live.t.id, &queue, live.pending_items(op));
+        st.sched.reads_from(live.t.id, servers_read(&live, &queue));
         st.live.insert(live.t.id, live);
     }
 
@@ -880,6 +1267,9 @@ impl Inner {
         if let Some(h) = live.finalizer.take() {
             h.abort();
         }
+        let left_over = |i: &&TransferItem| i.temp_name.is_some() && i.state != ItemState::Done;
+        let sizes = live.t.items.iter().filter(left_over).filter_map(|i| i.plan.size);
+        let clearing = cleared_from(&self.cfg.room, &live.t.dest, sizes.sum());
         let running: Vec<(u32, Running)> = live.running.drain().collect();
         let mut stopped = Vec::with_capacity(running.len());
         for (seq, r) in running {
@@ -890,20 +1280,16 @@ impl Inner {
             self.write_item(live, seq);
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
-        let leftovers: Vec<TransferItem> = live
-            .t
-            .items
-            .iter()
-            .filter(|i| i.temp_name.is_some() && i.state != ItemState::Done)
-            .cloned()
-            .collect();
+        let leftovers: Vec<TransferItem> = live.t.items.iter().filter(left_over).cloned().collect();
         let op = live.t.kind;
         self.set_state(st, id, TransferState::Canceled)?;
         self.emit(TransferEvent::Finished(id));
-        self.pump(st);
+        self.let_deletes_go(st, id);
         let inner = self.clone();
-        self.rt
-            .spawn(async move { inner.remove_leftovers(op, stopped, leftovers).await });
+        self.rt.spawn(async move {
+            inner.remove_leftovers(op, stopped, leftovers).await;
+            drop(clearing);
+        });
         Ok(())
     }
 
@@ -920,34 +1306,39 @@ impl Inner {
             return;
         }
         for item in items {
-            let Some(temp_name) = item.temp_name.clone() else {
-                continue;
-            };
-            if let Ok(dst) = self.deps.resolver.provider(&item.plan.dst.location) {
-                let job = ItemJob {
-                    plan: item.plan,
-                    temp_name,
-                    fresh: false,
-                    children_planned: false,
-                    placed: false,
-                };
-                self.clean_up(op, &*dst, &job).await;
+            let part = item
+                .temp_name
+                .and_then(|name| exec::part_of(&item.plan.dst, &name));
+            if let Some(part) = part {
+                self.clean_up(part).await;
             }
         }
     }
 
-    async fn clean_up(&self, op: OperationKind, dst: &dyn Provider, job: &ItemJob) {
-        let removed = exec::cleanup_temp(dst, job).await;
-        if removed || op != OperationKind::Compress {
-            return;
-        }
-        let part = job.plan.dst.parent().and_then(|d| d.join(&job.temp_name).ok());
-        if let (Some(leftovers), Some(part)) = (&self.deps.leftovers, part) {
+    async fn clean_up(&self, part: Uri) {
+        self.server_copies.ended(&part).await;
+        let removed = match self.deps.resolver.provider(&part.location) {
+            Ok(dst) => exec::remove_part(&*dst, &part).await,
+            Err(_) => false,
+        };
+        if let (false, Some(leftovers)) = (removed, &self.deps.leftovers) {
             leftovers.keep(part).await;
         }
     }
 
-    fn retry_locked(self: &Arc<Self>, st: &mut State, id: TransferId) -> Result<()> {
+    fn renew_temp_name(&self, pick: ItemRef) {
+        let mut st = self.lock();
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize).filter(|i| !i.placed) {
+            let name = item.plan.dst.name().unwrap_or(b"item");
+            item.temp_name = Some(exec::own_temp_name(name));
+        }
+    }
+
+    fn retry_locked(self: &Arc<Self>, st: &mut State, id: TransferId, agreed: &[Uri]) -> Result<()> {
+        let kept = st.live.get(&id).map(|l| kept(st, l, agreed)).unwrap_or_default();
         let live = self.live_mut(st, id)?;
         if live.t.state != TransferState::Failed {
             return Err(bad_state("retry", live.t.state));
@@ -956,7 +1347,7 @@ impl Inner {
             .t
             .items
             .iter()
-            .filter(|i| i.state == ItemState::Failed && i.plan.failure.is_none())
+            .filter(|i| i.state == ItemState::Failed && i.plan.failure.is_none() && !kept.contains(&i.seq))
             .map(|i| i.seq)
             .collect();
         for seq in failed {
@@ -969,10 +1360,19 @@ impl Inner {
         }
         live.t.error = None;
         live.t.finished_ms = None;
-        let (op, loc) = (live.t.kind, live.t.dest.location.clone());
-        let pending = live.pending_items(op);
+        let pending = live.pending_items(live.t.kind);
+        let (queue, reads) = st
+            .live
+            .get(&id)
+            .map(|l| {
+                let queue = queue_among(st, &l.t);
+                let reads = servers_read(l, &queue);
+                (queue, reads)
+            })
+            .unwrap_or_default();
         self.set_state(st, id, TransferState::Queued)?;
-        st.sched.add(id, &loc, pending);
+        st.sched.add(id, &queue, pending);
+        st.sched.reads_from(id, reads);
         self.apply_gates(st);
         self.pump(st);
         self.maybe_finish(st, id);
@@ -987,19 +1387,31 @@ impl Inner {
         if remote && !st.network_up {
             return Some(WaitReason::Network);
         }
-        live.locations
-            .iter()
-            .any(|l| st.volumes_gone.contains(l))
-            .then_some(WaitReason::Volume)
+        if live.locations.iter().any(|l| st.volumes_gone.contains(l)) {
+            return Some(WaitReason::Volume);
+        }
+        waits_for_a_copy(st, live).then_some(WaitReason::Copying)
     }
 
     fn apply_gates(self: &Arc<Self>, st: &mut State) {
+        self.gate(st, |_| true);
+    }
+
+    fn gate_those_behind_copies(self: &Arc<Self>, st: &mut State) {
+        self.gate(st, lets_copies_go_first);
+    }
+
+    fn gate(self: &Arc<Self>, st: &mut State, which: impl Fn(&Transfer) -> bool) {
         let decisions: Vec<(TransferId, TransferState, Option<WaitReason>)> = st
             .live
             .values()
+            .filter(|l| which(&l.t))
             .map(|l| (l.t.id, l.t.state, Self::blocked_reason(st, l)))
             .collect();
         for (id, state, blocked) in decisions {
+            if st.live.get(&id).map(|l| l.t.state) != Some(state) {
+                continue;
+            }
             let outcome = match (state, blocked) {
                 (s, Some(r)) if s.is_runnable() => self.suspend(st, id, TransferState::Waiting(r)),
                 (TransferState::Waiting(cur), Some(r)) if cur != r && cur != WaitReason::Question => {
@@ -1061,7 +1473,12 @@ impl Inner {
             };
             live.t.set_item_state(pick.seq, ItemState::Running);
             self.write_item(live, pick.seq);
-            let handle = self.rt.spawn(run_item_task(self.clone(), pick));
+            let running = runs_in(&self.cfg.room, &live.t, &live.t.items[pick.seq as usize].plan);
+            let inner = self.clone();
+            let handle = self.rt.spawn(async move {
+                run_item_task(inner, pick).await;
+                drop(running);
+            });
             live.running.insert(
                 pick.seq,
                 Running {
@@ -1122,7 +1539,7 @@ impl Inner {
         }
     }
 
-    fn complete(&self, st: &mut State, id: TransferId) {
+    fn complete(self: &Arc<Self>, st: &mut State, id: TransferId) {
         let Some(live) = st.live.get_mut(&id) else {
             return;
         };
@@ -1151,6 +1568,7 @@ impl Inner {
             return;
         }
         self.emit(TransferEvent::Finished(id));
+        self.let_deletes_go(st, id);
     }
 
     fn on_progress(&self, id: TransferId, seq: u32, done: u64) {
@@ -1175,7 +1593,7 @@ impl Inner {
             });
         }
         if due {
-            self.send(Write::Summary(summary));
+            self.send(Write::Summary(Box::new(summary)));
         }
     }
 
@@ -1204,6 +1622,15 @@ impl Inner {
             r.committed = on;
         }
         true
+    }
+
+    fn step_aside(self: &Arc<Self>, pick: ItemRef, on: bool) {
+        let mut st = self.lock();
+        let live = st.live.get(&pick.transfer);
+        if live.is_some_and(|l| l.is_current(pick.seq)) {
+            st.sched.step_aside(pick, on);
+            self.pump(&mut st);
+        }
     }
 
     fn settle(self: &Arc<Self>, pick: ItemRef, state: ItemState, error: Option<String>) {
@@ -1254,7 +1681,7 @@ impl Inner {
             self.emit(TransferEvent::Changed(id));
             let summary = live.summary();
             if st.throttle.due(id, self.deps.clock.monotonic_ms()) {
-                self.send(Write::Summary(summary));
+                self.send(Write::Summary(Box::new(summary)));
             }
         }
         self.maybe_finish(st, id);
@@ -1309,6 +1736,28 @@ impl Inner {
         self.write_item(live, pick.seq);
         self.report_move(live, pick.seq);
         self.settle_subtree(&mut st, pick, ItemState::Done);
+        self.after_settle(&mut st, pick.transfer);
+    }
+
+    fn unpacked(self: &Arc<Self>, pick: ItemRef, contents: Vec<PlanItem>) {
+        let mut st = self.lock();
+        if !self.release(&mut st, pick) {
+            return;
+        }
+        let Some(live) = st.live.get_mut(&pick.transfer) else {
+            return;
+        };
+        live.waits = 0;
+        live.t.set_item_state(pick.seq, ItemState::Done);
+        let added = live.t.append(contents).to_vec();
+        live.revs.resize(live.t.items.len(), 0);
+        for seq in added.iter().map(|i| i.seq).chain([pick.seq]) {
+            live.revs[seq as usize] = self.next_rev();
+        }
+        let pending = live.pending_items(live.t.kind);
+        let folder = Box::new(live.t.items[pick.seq as usize].clone());
+        self.send(Write::Unpacked(pick.transfer, folder, added));
+        st.sched.requeue(pick.transfer, pending);
         self.after_settle(&mut st, pick.transfer);
     }
 
@@ -1375,6 +1824,7 @@ impl Inner {
             Ok(Outcome::Done) => self.settle(pick, ItemState::Done, None),
             Ok(Outcome::Skipped) => self.settle(pick, ItemState::Skipped, None),
             Ok(Outcome::Subtree) => self.subtree_done(pick),
+            Ok(Outcome::Unpacked(contents)) => self.unpacked(pick, contents),
             Ok(Outcome::Ask(c)) => self.ask(pick, c),
             Ok(Outcome::KeepBoth(uri)) => {
                 if self.rebase(pick, job, uri) {
@@ -1424,7 +1874,8 @@ impl Inner {
         };
         let delay = self.cfg.wait_delay(live.waits);
         live.waits = live.waits.saturating_add(1);
-        let round = live.waits;
+        live.round = live.round.wrapping_add(1);
+        let round = live.round;
         let me = Arc::downgrade(self);
         self.rt.spawn(async move {
             tokio::time::sleep(delay).await;
@@ -1437,7 +1888,7 @@ impl Inner {
     fn wait_over(self: &Arc<Self>, id: TransferId, reason: WaitReason, round: u32) {
         let mut st = self.lock();
         let due = st.live.get(&id).is_some_and(|live| {
-            live.waits == round
+            live.round == round
                 && live.t.state == TransferState::Waiting(reason)
                 && Self::blocked_reason(&st, live).is_none()
         });
@@ -1448,6 +1899,11 @@ impl Inner {
             log::debug!("try again {id}: {e}");
         }
         self.pump(&mut st);
+    }
+
+    fn asks_whether_the_server_answers(&self, pick: ItemRef, e: &Error, attempt: u32) -> bool {
+        let waited = || self.lock().live.get(&pick.transfer).is_some_and(|l| l.waits > 0);
+        e.kind == ErrorKind::TimedOut && (attempt >= self.cfg.max_retries || waited())
     }
 
     fn note_attempt(&self, pick: ItemRef, attempts: u32) {
@@ -1556,6 +2012,14 @@ impl Inner {
         self.write_item(live, pick.seq);
     }
 
+    fn mark_checked(&self, pick: ItemRef, check: Option<Check>) {
+        let mut st = self.lock();
+        let live = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq));
+        if let Some(item) = live.and_then(|l| l.t.items.get_mut(pick.seq as usize)) {
+            item.check = check;
+        }
+    }
+
     fn note_unreadable(&self, pick: ItemRef, e: &Error) {
         let mut st = self.lock();
         let Some(live) = st.live.get_mut(&pick.transfer) else {
@@ -1621,7 +2085,11 @@ impl Inner {
         let inner = self.clone();
         let commit = Arc::new(move |on| inner.commit(pick, on));
         let inner = self.clone();
+        let waiting = Arc::new(move |on| inner.step_aside(pick, on));
+        let inner = self.clone();
         let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
+        let inner = self.clone();
+        let checked = Arc::new(move |check| inner.mark_checked(pick, check));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
@@ -1634,7 +2102,10 @@ impl Inner {
             trasher: self.deps.trasher.clone(),
             progress,
             commit,
+            waiting,
             placed: mark_placed,
+            checked,
+            server_copies: self.server_copies.clone(),
         };
         Some(Prepared {
             env,
@@ -1660,7 +2131,15 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
         if exec::saves_start_first(&job, env.op) {
             inner.flush().await;
         }
-        let res = exec::run_item(&env, &job).await;
+        let mut res = exec::run_item(&env, &job).await;
+        if let Err(e) = &mut res {
+            if inner.asks_whether_the_server_answers(pick, e, attempt)
+                && exec::a_server_is_silent(&env, &job).await
+            {
+                e.kind = ErrorKind::NetworkUnreachable;
+                attempt = inner.cfg.max_retries;
+            }
+        }
         job.fresh = false;
         inner.note_placed(pick, &mut job);
         match inner.on_result(pick, &mut job, res, attempt) {
@@ -1671,8 +2150,13 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
                 attempt += 1;
             }
             Next::Fail(e) => {
-                if e.kind != ErrorKind::AlreadyExists {
-                    inner.clean_up(env.op, &*env.dst, &job).await;
+                let size = job.plan.size.unwrap_or(0);
+                let _clearing = cleared_from(&inner.cfg.room, &job.plan.dst, size);
+                if e.kind != ErrorKind::AlreadyExists && env.op != OperationKind::Delete {
+                    if let Some(part) = exec::part_of(&job.plan.dst, &job.temp_name) {
+                        inner.clean_up(part).await;
+                    }
+                    inner.renew_temp_name(pick);
                 }
                 inner.note_unreadable(pick, &e);
                 inner.settle(pick, ItemState::Failed, Some(e.to_string()));
@@ -1715,6 +2199,39 @@ mod tests {
             keep_source: false,
             failure: None,
         }
+    }
+
+    #[test]
+    fn what_changes_the_space_of_the_phone_counts_while_it_runs() {
+        use OperationKind::{Compress, Copy, Delete, Extract, Move};
+        let room = Room::default();
+        let counts = |kind, src: &str, dst: &str, trash| {
+            let mut item = file_item("f", "f");
+            (item.src.location, item.dst.location) = (src.into(), dst.into());
+            let plan = Plan {
+                kind,
+                destination: item.dst.clone(),
+                items: vec![item.clone()],
+                totals: PlanTotals::default(),
+                needs_summary: false,
+                hold: Default::default(),
+            };
+            let options = TransferOptions {
+                trash,
+                ..TransferOptions::default()
+            };
+            let t = Transfer::from_plan(1, plan, "", options, 0);
+            runs_in(&room, &t, &item).is_some()
+        };
+        assert!(counts(Copy, "nv-a", "docs", true));
+        assert!(!counts(Copy, "docs", "nv-a", true));
+        assert!(counts(Move, "docs", "nv-a", true));
+        assert!(!counts(Move, "nv-a", "nv-b", true));
+        assert!(counts(Delete, "docs", "docs", false));
+        assert!(!counts(Delete, "docs", "docs", true));
+        assert!(!counts(Delete, "nv-a", "nv-a", false));
+        assert!(counts(Extract, "arc-1", "nv-a", true));
+        assert!(!counts(Compress, "nv-a", "nv-a", true), "packing counts itself");
     }
 
     #[tokio::test]

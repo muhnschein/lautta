@@ -356,12 +356,14 @@
         <translation>Server ei esita sellele salvestatud identiteeti. Kui sa pole seda uuesti installinud ega muutnud, võib keegi ühendust pealt kuulata.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 pole veel kinnitatud.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Ei saa kinnitada, et see on tõesti %1. Selle sertifikaat võib olla aegunud või nõuab avalik Wi-Fi esmalt sisselogimist.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Serverit pole veel kinnitatud.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Ei saa kinnitada, et see on tõesti sinu server. Selle sertifikaat võib olla aegunud või nõuab avalik Wi-Fi esmalt sisselogimist.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -396,12 +398,12 @@
         <translation>Üksus on mujal avatud.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Ühendus asukohaga %1 katkes. Proovin uuesti…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Ühendus asukohaga %1 katkes. Proovi uuesti.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Ühendus katkes. Proovin uuesti…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Ühendus katkes. Proovi uuesti.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>Edasised konfliktid</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Tee sama ülejäänud %n konflikti puhul</numerusform>
-            <numerusform>Tee sama ülejäänud %n konflikti puhul</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>„%1“ kustutatakse asukohast %2. Seda ei saa tagasi võtta.</translation>
@@ -1820,8 +1815,9 @@
         <translation>Hiljutised on välja lülitatud</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Siin kuvatakse failid, mida avad, muudad või üle kannad</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Siin kuvatakse failid, mida avad</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2231,8 +2227,8 @@
         <translation>Kontrolli kontrollsummadega</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Teisaldamisel alati sees</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Ainult telefoni ja SD-kaardi vahel, seal teisaldamisel alati sees. Serverites olevaid faile kontrollitakse suuruse järgi.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2860,72 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versioonid kopeeritakse sinu teate jaoks.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Üle 4 GB failid ei mahu asukohta %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Üle 4 GB failid ei mahu sellele draivile.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Serveri seaded</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n üksuse prügikasti teisaldamiseks pole piisavalt ruumi.</numerusform>
+            <numerusform>%n üksuse prügikasti teisaldamiseks pole piisavalt ruumi.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Mõlemal on sama kuupäev</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Parooliga vajab mõni telefon ja arvuti rakendust</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Tee sama kõigi edasiste konfliktide puhul</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Ettevalmistamine</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta uuendati. Sulge see ja ava uuesti.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefon ei saa seda draivi lugeda.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Mälukaart või USB-draiv</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Seda ei kopeeritud, seega jättis Lautta selle alles. Kustutamiseks proovi uuesti.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Ootan, kuni need failid on kopeeritud</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Alles jäeti %n üksus, mida ei kopeeritud.</numerusform>
+            <numerusform>Alles jäeti %n üksust, mida ei kopeeritud.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Puuduta üksikasjade nägemiseks.</translation>
     </message>
 </context>
 </TS>

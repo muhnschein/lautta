@@ -348,12 +348,14 @@
         <translation>Сервер аның өчен сакланган таныклыкны күрсәтми. Аны яңадан урнаштырмаган яки үзгәртмәгән булсагыз, кемдер тоташуны тотып алырга мөмкин.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 әле тикшерелмәгән.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Моның чыннан да %1 икәнен раслап булмый. Аның сертификаты вакыты чыккан булырга мөмкин яки җәмәгать Wi-Fi челтәре башта керүне сорый.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Сервер әле тикшерелмәгән.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Моның чыннан да сезнең сервер икәнен раслап булмый. Аның сертификаты вакыты чыккан булырга мөмкин яки җәмәгать Wi-Fi челтәре башта керүне сорый.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -388,12 +390,12 @@
         <translation>Элемент башка урында ачык.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>%1 белән элемтә өзелде. Кабатлана…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>%1 белән элемтә өзелде. Яңадан сынап карагыз.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Элемтә өзелде. Кабатлана…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Элемтә өзелде. Яңадан сынап карагыз.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1364,12 +1366,6 @@
         <source>Further conflicts</source>
         <translation>Калган конфликтлар</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Калган %n конфликт өчен дә шулай эшләргә</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>«%1» %2 урыныннан бетереләчәк. Моны кире кайтарып булмый.</translation>
@@ -1775,8 +1771,9 @@
         <translation>Соңгылар сүндерелгән</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Сез ачкан, үзгәрткән яки тапшырган файллар монда күренә</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Сез ачкан файллар монда күренә</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2180,8 +2177,8 @@
         <translation>Контроль суммалар белән тикшерергә</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Күчергәндә һәрвакыт кабызылган</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Телефон белән SD карта арасында гына, анда күчергәндә һәрвакыт кабызылган. Серверлардагы файллар зурлыгы буенча тикшерелә.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2803,6 +2800,70 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версияләр сезнең хәбәрегез өчен күчерелә.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>%1: 4 ГБ-тан зуррак файллар сыймый.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>4 ГБ-тан зуррак файллар бу саклагычка сыймый.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Сервер көйләүләре</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>%n элементны Кәрзингә күчерү өчен урын җитми.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Икесенең дә датасы бер үк</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Серсүз белән кайбер телефоннарга һәм компьютерларга кушымта кирәк</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Алдагы барлык конфликтлар өчен дә шулай эшләргә</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Әзерләнә</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta яңартылды. Аны ябып, яңадан ачыгыз.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Телефон бу саклагычны укый алмый.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Хәтер картасы яки USB-саклагыч</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Бу күчерелмәде, шуңа күрә Lautta аны саклап калды. Барыбер бетерү өчен кабатлап карагыз.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Бу файлларның күчерелүе көтелә</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Күчерелмәгән %n элемент саклап калынды.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Тулырак мәгълүмат өчен басыгыз.</translation>
     </message>
 </context>
 </TS>

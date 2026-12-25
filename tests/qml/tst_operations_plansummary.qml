@@ -49,6 +49,9 @@ ApplicationWindow {
         expect(one(d, "filesFigure").value === qsTrId("lautta-plan-files", 1284)
                && one(d, "filesFigure").label === qsTrId("lautta-plan-in-folders", 37), "files and folders are counted")
         expect(one(d, "freeFigure").value === Format.formatFileSize(812000000000), "free space is shown when known")
+        expect(!one(d, "freeFigure").warn, "enough free space looks like any other figure")
+        d.summary = JSON.parse(JSON.stringify(d.summary).replace('"freeBytes":812000000000', '"freeBytes":4000000,"fits":false'))
+        expect(one(d, "freeFigure").warn, "too little free space stands out")
         var row = one(d, "conflictsRow")
         var title = one(d, "conflictsTitle")
         expect(row.enabled && title.text === qsTrId("lautta-plan-conflict-count", 12),

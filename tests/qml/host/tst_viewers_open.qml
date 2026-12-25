@@ -7,6 +7,7 @@ QtObject {
 
     property bool reachedEnd
     property var pushed: []
+    property var noted: []
 
     function same(got, want, what) {
         if (JSON.stringify(got) !== JSON.stringify(want))
@@ -21,7 +22,16 @@ QtObject {
 
     property QtObject app: QtObject {
         function viewerFor(uri, mimeType) {
-            return { "mp4": "video", "jpg": "image", "mp3": "audio", "bz2": "archive" }[uri.replace(/^.*\./, "")]
+            return { "mp4": "video", "jpg": "image", "mp3": "audio", "bz2": "archive", "docx": "external" }[uri.replace(/^.*\./, "")]
+        }
+        function noteOpened(uri) {
+            root.noted.push(uri)
+        }
+        function isLocal(uri) {
+            return uri.indexOf("lautta://user-") === 0
+        }
+        function localUrl(uri) {
+            return ""
         }
         function parentUri(uri) {
             return uri.replace(/[^\/]*$/, "")
@@ -47,6 +57,16 @@ QtObject {
         same(open("lautta://user-documents/d.tar.bz2", "", 0), { "viewer": "archive", "pushed": [{ "page": "pages/DirectoryPage.qml",
              "props": { "archiveSource": "lautta://user-documents/d.tar.bz2" } }] },
              "an archive's folder page opens at once and opens the archive itself")
+        same(noted, ["lautta://user-documents/d.tar.bz2"], "the viewers note their files, an archive is noted on opening")
+        noted = []
+        same(open("lautta://user-documents/e.docx", "", 0), { "viewer": "external", "pushed": [] },
+             "a document opens in another app")
+        same(noted, ["lautta://user-documents/e.docx"], "and shows up in recents")
+        noted = []
+        same(open("lautta://nv-nas/e.docx", "", 0), { "viewer": "external", "pushed": [{ "page": "dialogs/OpenRemoteDialog.qml",
+             "props": { "uri": "lautta://nv-nas/e.docx" } }] },
+             "a document on a server is fetched first")
+        same(noted, [], "and noted once it is there")
         reachedEnd = true
     }
 }

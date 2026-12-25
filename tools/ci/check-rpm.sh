@@ -60,6 +60,10 @@ for needed in $(readelf -d "$bin" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'
 done
 grep -q 'GNU LESSER GENERAL PUBLIC LICENSE' "$work/usr/share/harbour-lautta/LICENSE" ||
     fail "LGPL text not shipped in /usr/share/harbour-lautta/LICENSE"
+grep -qE '^[0-9a-f]{64} ' "$work/usr/share/harbour-lautta/build" ||
+    fail "checksum of the program not shipped in /usr/share/harbour-lautta/build"
+grep -q '/usr/share/harbour-lautta/build' "$bin" ||
+    fail "the program does not look at /usr/share/harbour-lautta/build"
 size=$(stat -c %s "$bin")
 [ "$size" -le 26214400 ] || fail "binary is $size bytes, over the 25 MB budget"
 

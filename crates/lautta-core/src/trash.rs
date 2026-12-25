@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+mod copying;
+
+pub use copying::{weigh, Watch, Weight};
+
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::names::numbered;
-use crate::room::Room;
+use crate::provider::local::copy::Stop;
+use crate::provider::local::restoring_sibling;
+use crate::room::{Claim, Need, Room, PHONE};
 use crate::sys;
 use crate::uri::Uri;
+use copying::{copy_tree, look, Look};
 use rusqlite::params;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -41,10 +48,17 @@ impl TrashItem {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Moved {
-    Renamed,
-    Copied,
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moved<T> {
+    Done(T),
+    NeedsCopy,
+}
+
+#[derive(Default)]
+struct Underway {
+    partials: HashSet<PathBuf>,
+    restoring: HashSet<i64>,
+    leaving: HashSet<PathBuf>,
 }
 
 type RenameFn = fn(&Path, &Path) -> Result<()>;
@@ -56,6 +70,7 @@ pub struct Trash {
     dir: PathBuf,
     db: Db,
     turn: Arc<Mutex<()>>,
+    underway: Arc<Mutex<Underway>>,
     rename: RenameFn,
     room: Room,
     sync: SyncFn,
@@ -77,6 +92,37 @@ fn unique_name(prefix: &str) -> String {
     format!("{prefix}{ms:013x}-{:x}-{n:x}", std::process::id())
 }
 
+pub struct Space {
+    room: Room,
+    dir: PathBuf,
+}
+
+impl Space {
+    fn look(&self) -> Result<(u64, u64)> {
+        self.room.space(std::fs::File::open(&self.dir)?.as_fd())
+    }
+
+    pub fn may_fit(&self, bytes: u64) -> Result<bool> {
+        let dir = std::fs::File::open(&self.dir)?;
+        self.room
+            .may_fit(PHONE, dir.as_fd(), Need::until_the_original_goes(bytes))
+    }
+
+    pub async fn try_claim(&self, bytes: u64) -> Result<Option<Arc<Claim>>> {
+        let need = Need::until_the_original_goes(bytes);
+        self.room.try_claim(PHONE, need, || async { self.look() }).await
+    }
+
+    pub async fn claim(&self, bytes: u64) -> Result<Arc<Claim>> {
+        let need = Need::until_the_original_goes(bytes);
+        self.room.claim(PHONE, need, || async { self.look() }).await
+    }
+}
+
+fn nearest_folder(path: &Path) -> &Path {
+    path.ancestors().skip(1).find(|dir| dir.is_dir()).unwrap_or(path)
+}
+
 fn is_real_dir(path: &Path) -> bool {
     sys::stat(path, false).is_ok_and(|st| st.is_dir())
 }
@@ -91,11 +137,16 @@ impl Trash {
             dir,
             db,
             turn: Arc::default(),
+            underway: Arc::default(),
             rename: move_without_replace,
             room: Room::default(),
             sync: Arc::new(|path| Ok(sys::sync_entry(path)?)),
             stat: |path| sys::stat(path, false),
         }
+    }
+
+    pub fn sharing(self, room: Room) -> Trash {
+        Trash { room, ..self }
     }
 
     pub fn dir(&self) -> &Path {
@@ -116,33 +167,113 @@ impl Trash {
         Ok(())
     }
 
-    pub fn trash(&self, path: &Path, original_uri: &Uri) -> Result<TrashItem> {
-        let st = sys::stat(path, false)?;
-        self.guard(path)?;
-        let _turn = self.turn();
+    fn underway(&self) -> MutexGuard<'_, Underway> {
+        self.underway.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_restoring(&self, id: i64) -> bool {
+        self.underway().restoring.contains(&id)
+    }
+
+    fn make_dir(&self) -> Result<()> {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)?;
-        let mut item = TrashItem {
+        Ok(())
+    }
+
+    fn can_go(&self, path: &Path) -> Result<sys::FileStat> {
+        let st = sys::stat(path, false)?;
+        self.guard(path)?;
+        if self.underway().leaving.contains(path) {
+            return Err(being_trashed());
+        }
+        self.make_dir()?;
+        Ok(st)
+    }
+
+    pub fn needs_copy(&self, path: &Path) -> Result<bool> {
+        self.can_go(path)?;
+        let onto_the_folder = (self.rename)(path, &self.dir);
+        Ok(onto_the_folder.is_err_and(|e| e.kind == ErrorKind::CrossesDevice))
+    }
+
+    pub fn move_in(&self, path: &Path, original_uri: &Uri, size: u64) -> Result<Moved<TrashItem>> {
+        let st = self.can_go(path)?;
+        let item = self.new_item(original_uri, st.is_dir(), size);
+        match self.store(item, &|to| (self.rename)(path, to)) {
+            Err(e) if e.kind == ErrorKind::CrossesDevice => Ok(Moved::NeedsCopy),
+            stored => stored.map(Moved::Done),
+        }
+    }
+
+    fn ensure_room(&self, bytes: u64) -> Result<()> {
+        self.make_dir()?;
+        self.room
+            .ensure_free(std::fs::File::open(&self.dir)?.as_fd(), bytes)
+    }
+
+    pub fn space(&self) -> Result<Space> {
+        self.make_dir()?;
+        Ok(self.space_in(&self.dir))
+    }
+
+    pub fn space_at(&self, dest: &Path) -> Space {
+        self.space_in(nearest_folder(dest))
+    }
+
+    fn space_in(&self, dir: &Path) -> Space {
+        Space {
+            room: self.room.clone(),
+            dir: dir.to_owned(),
+        }
+    }
+
+    pub fn copy_in(&self, path: &Path, original_uri: &Uri, watch: &Watch) -> Result<CopiedIn> {
+        let st = sys::stat(path, false)?;
+        self.guard(path)?;
+        if !path.parent().is_some_and(sys::can_change) {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "the folder of the item cannot be changed",
+            ));
+        }
+        let leaving = Leaving::new(self, path)?;
+        let look = look(path, &watch.stop)?;
+        let bytes = look.bytes;
+        self.ensure_room(bytes)?;
+        let partial = Partial::new(self, self.dir.join(unique_name(PARTIAL_PREFIX)));
+        copy_tree(path, &partial.path, bytes, watch)?;
+        (self.sync)(&partial.path)?;
+        Ok(CopiedIn {
+            item: self.new_item(original_uri, st.is_dir(), bytes),
+            look,
+            leaving,
+            partial,
+            stop: watch.stop.clone(),
+        })
+    }
+
+    fn new_item(&self, original_uri: &Uri, is_dir: bool, bytes: u64) -> TrashItem {
+        TrashItem {
             id: 0,
             original_uri: original_uri.clone(),
             trashed_at: now_secs(),
-            size: tree_size(path),
+            size: Some(bytes),
             stored_name: String::new(),
-            is_dir: st.is_dir(),
+            is_dir,
             dir: self.dir.clone(),
-        };
+        }
+    }
+
+    fn store(&self, mut item: TrashItem, place: &dyn Fn(&Path) -> Result<()>) -> Result<TrashItem> {
+        let _turn = self.turn();
         for _ in 0..NAME_ATTEMPTS {
             item.stored_name = unique_name("");
             let id = self.insert_row(&item)?;
-            match self.put(path, &item.stored_path()) {
-                Ok(moved) => {
-                    if moved == Moved::Copied {
-                        remove_tree(path)?;
-                    }
-                    return Ok(TrashItem { id, ..item });
-                }
+            match place(&item.stored_path()) {
+                Ok(()) => return Ok(TrashItem { id, ..item }),
                 Err(e) => {
                     let _ = self.delete_row(id);
                     if e.kind != ErrorKind::AlreadyExists {
@@ -152,34 +283,6 @@ impl Trash {
             }
         }
         Err(Error::new(ErrorKind::Internal, "no unique trash name"))
-    }
-
-    fn put(&self, from: &Path, to: &Path) -> Result<Moved> {
-        match (self.rename)(from, to) {
-            Err(e) if e.kind == ErrorKind::CrossesDevice => {}
-            other => return other.map(|()| Moved::Renamed),
-        }
-        if exists(to) {
-            return Err(Error::kind(ErrorKind::AlreadyExists));
-        }
-        if !from.parent().is_some_and(sys::can_change) {
-            return Err(Error::new(
-                ErrorKind::PermissionDenied,
-                "the folder of the item cannot be changed",
-            ));
-        }
-        let into = std::fs::File::open(to.parent().unwrap_or(to))?;
-        self.room.ensure(into.as_fd(), tree_size(from).unwrap_or(0))?;
-        let tmp = to.with_file_name(unique_name(PARTIAL_PREFIX));
-        if let Err(e) = copy_tree(from, &tmp).and_then(|()| move_without_replace(&tmp, to)) {
-            let _ = remove_stored(&tmp);
-            return Err(e);
-        }
-        if let Err(e) = (self.sync)(to) {
-            let _ = remove_tree(to);
-            return Err(e);
-        }
-        Ok(Moved::Copied)
     }
 
     fn insert_row(&self, item: &TrashItem) -> Result<i64> {
@@ -214,6 +317,10 @@ impl Trash {
         Ok(out)
     }
 
+    pub fn holds_something(&self) -> bool {
+        self.list().is_ok_and(|items| !items.is_empty())
+    }
+
     pub fn get(&self, id: i64) -> Result<TrashItem> {
         let conn = self.db.lock();
         let raw = conn
@@ -236,91 +343,101 @@ impl Trash {
         Ok(())
     }
 
-    pub fn restore(&self, id: i64, resolve: &dyn Fn(&Uri) -> Option<PathBuf>) -> Result<PathBuf> {
+    pub fn move_back(&self, id: i64, resolve: &dyn Fn(&Uri) -> Option<PathBuf>) -> Result<Moved<PathBuf>> {
+        let _turn = self.turn();
+        let (item, dest) = self.way_back(id, resolve)?;
+        let stored = item.stored_path();
+        match place_beside(&dest, item.is_dir, &|to| (self.rename)(&stored, to)) {
+            Err(e) if e.kind == ErrorKind::CrossesDevice => Ok(Moved::NeedsCopy),
+            Err(e) => Err(e),
+            Ok(at) => {
+                self.delete_row(id)?;
+                Ok(Moved::Done(at))
+            }
+        }
+    }
+
+    pub fn copy_back(
+        &self,
+        id: i64,
+        resolve: &dyn Fn(&Uri) -> Option<PathBuf>,
+        watch: &Watch,
+    ) -> Result<CopiedBack> {
+        let (restoring, item, dest) = {
+            let _turn = self.turn();
+            let (item, dest) = self.way_back(id, resolve)?;
+            (Restoring::new(self, id), item, dest)
+        };
+        let stored = item.stored_path();
+        let bytes = weigh(&stored, &watch.stop)?.bytes;
+        let into = std::fs::File::open(dest.parent().unwrap_or(&dest))?;
+        self.room.ensure_free(into.as_fd(), bytes)?;
+        let partial = Partial::new(self, restoring_sibling(&dest));
+        copy_tree(&stored, &partial.path, bytes, watch)?;
+        (self.sync)(&partial.path)?;
+        Ok(CopiedBack {
+            item,
+            dest,
+            partial,
+            restoring,
+            stop: watch.stop.clone(),
+        })
+    }
+
+    fn way_back(&self, id: i64, resolve: &dyn Fn(&Uri) -> Option<PathBuf>) -> Result<(TrashItem, PathBuf)> {
+        if self.is_restoring(id) {
+            return Err(being_restored());
+        }
         let item = self.get(id)?;
         let dest = resolve(&item.original_uri)
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "the original location is not available"))?;
-        match self.restore_to(id, &dest) {
-            Err(e) if e.kind == ErrorKind::AlreadyExists => self.restore_beside(id, &dest, item.is_dir),
-            other => other.map(|()| dest),
-        }
-    }
-
-    fn restore_beside(&self, id: i64, dest: &Path, is_dir: bool) -> Result<PathBuf> {
-        let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
-            return Err(Error::kind(ErrorKind::AlreadyExists));
-        };
-        for n in 2..RESTORE_NAME_TRIES {
-            let candidate = parent.join(OsStr::from_bytes(&numbered(name.as_bytes(), n, is_dir)));
-            match self.restore_to(id, &candidate) {
-                Err(e) if e.kind == ErrorKind::AlreadyExists => {}
-                other => return other.map(|()| candidate),
-            }
-        }
-        Err(Error::new(ErrorKind::AlreadyExists, "no free name to restore to"))
-    }
-
-    pub fn restore_to(&self, id: i64, dest: &Path) -> Result<()> {
-        let _turn = self.turn();
-        let item = self.get(id)?;
-        let stored = item.stored_path();
-        if self.is_gone(&stored)? {
+        if self.is_gone(&item.stored_path())? {
             self.delete_row(id)?;
             return Err(Error::new(ErrorKind::NotFound, "the trashed item is gone"));
         }
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let moved = self.put(&stored, dest)?;
-        self.delete_row(id)?;
-        if moved == Moved::Copied {
-            if let Err(e) = remove_stored(&stored) {
-                log::warn!("a restored trash item stays in the trash folder: {e}");
-            }
-        }
-        Ok(())
+        Ok((item, dest))
     }
 
     pub fn delete(&self, id: i64) -> Result<()> {
         let _turn = self.turn();
+        if self.is_restoring(id) {
+            return Err(being_restored());
+        }
         self.delete_unlocked(id)
     }
 
     fn delete_unlocked(&self, id: i64) -> Result<()> {
         let item = self.get(id)?;
         remove_stored(&item.stored_path())?;
+        self.room.look_again();
         self.delete_row(id)
     }
 
-    pub fn empty(&self) -> Result<usize> {
+    pub fn empty(&self, keep: &HashSet<i64>) -> Result<usize> {
         let _turn = self.turn();
-        let mut first_error = None;
-        let mut removed = 0;
-        for item in self.list()? {
-            match self.delete_unlocked(item.id) {
-                Ok(()) => removed += 1,
-                Err(e) => {
-                    first_error.get_or_insert(e);
-                }
-            }
-        }
-        let known: HashSet<PathBuf> = self.list()?.iter().map(TrashItem::stored_path).collect();
+        let removed = self.delete_all(&self.list()?, keep);
+        let mut known: HashSet<PathBuf> = self.list()?.iter().map(TrashItem::stored_path).collect();
+        known.extend(self.underway().partials.iter().cloned());
         remove_strays(&self.dir, &known)?;
-        first_error.map_or(Ok(removed), Err)
+        removed
     }
 
-    pub fn purge_before(&self, cutoff: i64) -> Result<usize> {
+    pub fn purge_before(&self, cutoff: i64, keep: &HashSet<i64>) -> Result<usize> {
         let _turn = self.turn();
-        let old: Vec<i64> = self
-            .list()?
-            .into_iter()
-            .filter(|i| i.trashed_at < cutoff)
-            .map(|i| i.id)
-            .collect();
+        let mut old = self.list()?;
+        old.retain(|i| i.trashed_at < cutoff);
+        self.delete_all(&old, keep)
+    }
+
+    fn delete_all(&self, items: &[TrashItem], keep: &HashSet<i64>) -> Result<usize> {
         let mut first_error = None;
         let mut removed = 0;
-        for id in old {
-            match self.delete_unlocked(id) {
+        let stays = |id: &i64| keep.contains(id) || self.is_restoring(*id);
+        for item in items.iter().filter(|i| !stays(&i.id)) {
+            match self.delete_unlocked(item.id) {
                 Ok(()) => removed += 1,
                 Err(e) => {
                     first_error.get_or_insert(e);
@@ -331,7 +448,7 @@ impl Trash {
     }
 
     pub fn purge_older_than(&self, days: u32) -> Result<usize> {
-        self.purge_before(now_secs() - i64::from(days) * SECS_PER_DAY)
+        self.purge_before(now_secs() - i64::from(days) * SECS_PER_DAY, &HashSet::new())
     }
 
     pub fn purge_expired(&self) -> Result<usize> {
@@ -344,7 +461,7 @@ impl Trash {
 
     pub fn tidy(&self) -> Result<()> {
         let _turn = self.turn();
-        remove_partials(&self.dir)?;
+        remove_partials(&self.dir, &self.underway().partials)?;
         for item in self.list()? {
             match self.is_gone(&item.stored_path()) {
                 Ok(true) => self.delete_row(item.id)?,
@@ -364,7 +481,158 @@ impl Trash {
     }
 }
 
-fn remove_partials(dir: &Path) -> Result<()> {
+pub(crate) fn being_restored() -> Error {
+    Error::new(ErrorKind::Locked, "the item is being restored")
+}
+
+fn being_trashed() -> Error {
+    Error::new(ErrorKind::Locked, "the item is being moved to the trash")
+}
+
+struct Leaving {
+    trash: Trash,
+    from: PathBuf,
+}
+
+impl Leaving {
+    fn new(trash: &Trash, from: &Path) -> Result<Leaving> {
+        if !trash.underway().leaving.insert(from.to_owned()) {
+            return Err(being_trashed());
+        }
+        Ok(Leaving {
+            trash: trash.clone(),
+            from: from.to_owned(),
+        })
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        self.trash.underway().leaving.remove(&self.from);
+    }
+}
+
+struct Partial {
+    trash: Trash,
+    path: PathBuf,
+}
+
+impl Partial {
+    fn new(trash: &Trash, path: PathBuf) -> Partial {
+        trash.underway().partials.insert(path.clone());
+        Partial {
+            trash: trash.clone(),
+            path,
+        }
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if let Err(e) = remove_stored(&self.path) {
+            log::warn!("a half-made copy stays: {e}");
+        }
+        self.trash.underway().partials.remove(&self.path);
+    }
+}
+
+struct Restoring {
+    trash: Trash,
+    id: i64,
+}
+
+impl Restoring {
+    fn new(trash: &Trash, id: i64) -> Restoring {
+        trash.underway().restoring.insert(id);
+        Restoring {
+            trash: trash.clone(),
+            id,
+        }
+    }
+}
+
+impl Drop for Restoring {
+    fn drop(&mut self) {
+        self.trash.underway().restoring.remove(&self.id);
+    }
+}
+
+pub struct CopiedIn {
+    item: TrashItem,
+    look: Look,
+    leaving: Leaving,
+    partial: Partial,
+    stop: Arc<Stop>,
+}
+
+impl CopiedIn {
+    pub fn finish(self) -> Result<TrashItem> {
+        let trash = &self.partial.trash;
+        let item = trash.store(self.item, &|to| move_without_replace(&self.partial.path, to))?;
+        let stored = item.stored_path();
+        let from = &self.leaving.from;
+        let safe = (trash.sync)(&stored).and_then(|()| {
+            let same = look(from, &self.stop)? == self.look;
+            same.then_some(())
+                .ok_or_else(|| Error::new(ErrorKind::Locked, "the item changed meanwhile"))
+        });
+        if let Err(e) = safe {
+            let _turn = trash.turn();
+            let _ = remove_tree(&stored);
+            let _ = trash.delete_row(item.id);
+            return Err(e);
+        }
+        remove_tree(from)?;
+        Ok(item)
+    }
+}
+
+pub struct CopiedBack {
+    item: TrashItem,
+    dest: PathBuf,
+    partial: Partial,
+    restoring: Restoring,
+    stop: Arc<Stop>,
+}
+
+impl CopiedBack {
+    pub fn finish(self) -> Result<PathBuf> {
+        let trash = &self.restoring.trash;
+        let at = place_beside(&self.dest, self.item.is_dir, &|to| {
+            move_without_replace(&self.partial.path, to)
+        })?;
+        let safe = (trash.sync)(&at).and_then(|()| Ok(self.stop.check()?));
+        if let Err(e) = safe {
+            let _ = remove_tree(&at);
+            return Err(e);
+        }
+        trash.delete_row(self.item.id)?;
+        if let Err(e) = remove_stored(&self.item.stored_path()) {
+            log::warn!("a restored trash item stays in the trash folder: {e}");
+        }
+        Ok(at)
+    }
+}
+
+fn place_beside(dest: &Path, is_dir: bool, place: &dyn Fn(&Path) -> Result<()>) -> Result<PathBuf> {
+    match place(dest) {
+        Err(e) if e.kind == ErrorKind::AlreadyExists => {}
+        placed => return placed.map(|()| dest.to_owned()),
+    }
+    let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
+        return Err(Error::kind(ErrorKind::AlreadyExists));
+    };
+    for n in 2..RESTORE_NAME_TRIES {
+        let candidate = parent.join(OsStr::from_bytes(&numbered(name.as_bytes(), n, is_dir)));
+        match place(&candidate) {
+            Err(e) if e.kind == ErrorKind::AlreadyExists => {}
+            placed => return placed.map(|()| candidate),
+        }
+    }
+    Err(Error::new(ErrorKind::AlreadyExists, "no free name to restore to"))
+}
+
+fn remove_partials(dir: &Path, underway: &HashSet<PathBuf>) -> Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -372,12 +640,14 @@ fn remove_partials(dir: &Path) -> Result<()> {
     };
     for entry in entries {
         let entry = entry?;
+        let path = entry.path();
         if entry
             .file_name()
             .as_bytes()
             .starts_with(PARTIAL_PREFIX.as_bytes())
+            && !underway.contains(&path)
         {
-            remove_stored(&entry.path())?;
+            remove_stored(&path)?;
         }
     }
     Ok(())
@@ -449,65 +719,6 @@ fn move_without_replace_with(
         }
         Err(e) => Err(e.into()),
     }
-}
-
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    let st = sys::stat(from, false)?;
-    if st.is_symlink() {
-        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
-        return Ok(());
-    }
-    if st.is_dir() {
-        std::fs::DirBuilder::new().mode(0o700).create(to)?;
-        copy_children(from, to)?;
-    } else if st.is_file() {
-        std::fs::copy(from, to)?;
-    } else {
-        return Err(Error::new(ErrorKind::Unsupported, "not a regular file"));
-    }
-    std::fs::set_permissions(to, std::fs::Permissions::from_mode(st.permissions()))?;
-    sys::set_mtime(to, st.mtime)?;
-    Ok(())
-}
-
-fn copy_children(from: &Path, to: &Path) -> Result<()> {
-    let mut entries = std::fs::read_dir(from)?.peekable();
-    if entries.peek().is_some() && !sys::can_change(from) {
-        return Err(Error::new(
-            ErrorKind::PermissionDenied,
-            "a folder inside the item cannot be emptied",
-        ));
-    }
-    for entry in entries {
-        let entry = entry?;
-        copy_tree(&entry.path(), &to.join(entry.file_name()))?;
-    }
-    Ok(())
-}
-
-fn tree_size(path: &Path) -> Option<u64> {
-    let top = sys::stat(path, false).ok()?;
-    if !top.is_dir() {
-        return Some(top.size);
-    }
-    let mut total = 0u64;
-    let mut stack = vec![path.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in rd.flatten() {
-            let Ok(st) = sys::stat(&entry.path(), false) else {
-                continue;
-            };
-            if st.is_dir() {
-                stack.push(entry.path());
-            } else {
-                total = total.saturating_add(st.size);
-            }
-        }
-    }
-    Some(total)
 }
 
 fn remove_stored(path: &Path) -> Result<()> {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{cell_data, error_parts, role_names, store_changed, Cell};
+use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::{blocking_then, core};
 use lautta_core::app::Core;
 use lautta_core::app_home::RecentRow;
@@ -24,6 +25,8 @@ const COLUMNS: [&str; 13] = [
     "textMono",
     "typeIcon",
 ];
+
+const ID_COLUMN: usize = 0;
 
 fn cells(r: RecentRow) -> Vec<Cell> {
     vec![
@@ -81,9 +84,7 @@ impl RecentsModel {
                 }
                 match res {
                     Ok(rows) => {
-                        model.begin_reset_model();
-                        model.rows = rows.into_iter().map(cells).collect();
-                        model.end_reset_model();
+                        update_rows(&mut **model, rows.into_iter().map(cells).collect());
                         model.count = model.rows.len() as i32;
                     }
                     Err(e) => {
@@ -122,6 +123,18 @@ impl RecentsModel {
 
     fn remove(&mut self, id: i32) {
         self.change(move |core| core.recents.remove(i64::from(id)).map(|_| ()));
+    }
+}
+
+impl KeyedRows for RecentsModel {
+    type Row = Vec<Cell>;
+
+    fn rows_mut(&mut self) -> &mut Vec<Vec<Cell>> {
+        &mut self.rows
+    }
+
+    fn same_item(a: &Vec<Cell>, b: &Vec<Cell>) -> bool {
+        a[ID_COLUMN] == b[ID_COLUMN]
     }
 }
 

@@ -372,12 +372,14 @@
         <translation>Strežnik ne predstavlja identitete, ki je shranjena zanj. Če ni bil znova nameščen ali spremenjen, morda nekdo prestreza povezavo.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Strežnik %1 še ni preverjen.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Ni mogoče potrditi, da je to res %1. Morda je njegovo potrdilo poteklo ali pa javno omrežje Wi-Fi zahteva, da se najprej prijavite.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Strežnik še ni preverjen.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Ni mogoče potrditi, da je to res vaš strežnik. Morda je njegovo potrdilo poteklo ali pa javno omrežje Wi-Fi zahteva, da se najprej prijavite.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -412,12 +414,12 @@
         <translation>Element je v uporabi drugje.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Povezava do %1 je prekinjena. Ponovno poskušanje…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Povezava do %1 je prekinjena. Poskusi znova.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Povezava je prekinjena. Ponovno poskušanje…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Povezava je prekinjena. Poskusi znova.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1472,15 +1474,6 @@
         <source>Further conflicts</source>
         <translation>Nadaljnji konflikti</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Naredi to za preostali %n konflikt</numerusform>
-            <numerusform>Naredi to za preostala %n konflikta</numerusform>
-            <numerusform>Naredi to za preostale %n konflikte</numerusform>
-            <numerusform>Naredi to za preostalih %n konfliktov</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Element »%1« bo izbrisan iz %2. Tega ni mogoče razveljaviti.</translation>
@@ -1910,8 +1903,9 @@
         <translation>Seznam nedavnih je izklopljen</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Tukaj se prikažejo datoteke, ki jih odpreš, urediš ali preneseš</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Tukaj se prikažejo datoteke, ki jih odpreš</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2333,8 +2327,8 @@
         <translation>Preveri s kontrolnimi vsotami</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Pri premikanju vedno vklopljeno</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Samo med telefonom in kartico SD, tam pri premikanju vedno vklopljeno. Datoteke v strežnikih se preverjajo po velikosti.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2986,6 +2980,76 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Različice se kopirajo za tvojo prijavo.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Datoteke, večje od 4 GB, ne gredo na %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Datoteke, večje od 4 GB, ne gredo na ta pogon.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Nastavitve strežnika</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Ni dovolj prostora za premik %n elementa v Smeti.</numerusform>
+            <numerusform>Ni dovolj prostora za premik %n elementov v Smeti.</numerusform>
+            <numerusform>Ni dovolj prostora za premik %n elementov v Smeti.</numerusform>
+            <numerusform>Ni dovolj prostora za premik %n elementov v Smeti.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Oba imata isti datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Z geslom nekateri telefoni in računalniki potrebujejo aplikacijo</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Naredi to za vse nadaljnje konflikte</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Pripravljanje</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Aplikacija Lautta je bila posodobljena. Zapri jo in jo znova odpri.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefon ne more prebrati tega pogona.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Pomnilniška kartica ali pogon USB</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>To ni bilo kopirano, zato je Lautta to obdržala. Poskusi znova, če želiš to vseeno izbrisati.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Čakanje, da se te datoteke kopirajo</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Ohranjen je %n element, ki ni bil kopiran.</numerusform>
+            <numerusform>Ohranjena sta %n elementa, ki nista bila kopirana.</numerusform>
+            <numerusform>Ohranjeni so %n elementi, ki niso bili kopirani.</numerusform>
+            <numerusform>Ohranjenih je %n elementov, ki niso bili kopirani.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Dotakni se za podrobnosti.</translation>
     </message>
 </context>
 </TS>

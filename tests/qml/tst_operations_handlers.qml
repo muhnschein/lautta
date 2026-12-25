@@ -130,6 +130,28 @@ ApplicationWindow {
         waitFor(function () { return !pageStack.busy }, "the page to close")
     }
 
+    function checkAFullTrashOffersToDeleteForGood() {
+        var folder = "lautta://user-documents/"
+        var film = folder + "too-big.md"
+        if (!expect(tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), film), "the file"))
+            return
+        var gone = ""
+        var record = function (uris) { gone = uris }
+        Operations.removed.connect(record)
+        Operations.trashFull(JSON.stringify([film]))
+        if (!waitFor(function () {
+            return !pageStack.busy && pageStack.currentPage.trashFull === true
+        }, "the question to open, current page: " + pageStack.currentPage))
+            return
+        expect(pageStack.currentPage.uris.length === 1 && pageStack.currentPage.uris[0] === film, "it is about the file")
+        expect(gone === "", "nothing is deleted before the answer")
+        pageStack.currentPage.accept()
+        waitFor(function () { return gone.length > 0 }, "the file to be deleted for good")
+        expect(gone === JSON.stringify([film]), "only that file: " + gone)
+        Operations.removed.disconnect(record)
+        waitFor(function () { return !pageStack.busy }, "the question to close")
+    }
+
     function noticeOf(item) {
         var parts = item.resources
         for (var i = 0; i < parts.length; ++i) {
@@ -153,6 +175,7 @@ ApplicationWindow {
         checkAStartedTaskShowsNoNotice()
         checkFailureNamesTheItemNotItsPath()
         checkLockedWhileDialogCloses()
+        checkAFullTrashOffersToDeleteForGood()
         checkSummaryWhileDialogCloses()
         checkSummaryWhenIdle()
         checkShareWhileDialogCloses()

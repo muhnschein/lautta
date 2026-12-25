@@ -364,12 +364,14 @@
         <translation>Сервер предъявляет не то удостоверение, которое для него сохранено. Если вы не переустанавливали и не меняли его, возможно, кто-то перехватывает соединение.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>Удостоверение %1 ещё не проверено.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Не удаётся подтвердить, что это действительно %1. Возможно, истёк срок его сертификата или общедоступная сеть Wi-Fi требует сначала войти.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Удостоверение сервера ещё не проверено.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Не удаётся подтвердить, что это действительно ваш сервер. Возможно, истёк срок его сертификата или общедоступная сеть Wi-Fi требует сначала войти.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -404,12 +406,12 @@
         <translation>Объект открыт в другом месте.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Соединение с %1 потеряно. Повторная попытка…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Соединение с %1 потеряно. Попробуйте ещё раз.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Соединение потеряно. Повторная попытка…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Соединение потеряно. Попробуйте ещё раз.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1436,14 +1438,6 @@
         <source>Further conflicts</source>
         <translation>Следующие конфликты</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Применить к оставшемуся %n конфликту</numerusform>
-            <numerusform>Применить к оставшимся %n конфликтам</numerusform>
-            <numerusform>Применить к оставшимся %n конфликтам</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>Объект «%1» будет удалён из %2. Это нельзя отменить.</translation>
@@ -1865,8 +1859,9 @@
         <translation>Недавние отключены</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Здесь появляются файлы, которые вы открываете, изменяете или передаёте</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Здесь появляются файлы, которые вы открываете</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2282,8 +2277,8 @@
         <translation>Проверять по контрольным суммам</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Всегда включено при перемещении</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Только между телефоном и SD-картой, там всегда включено при перемещении. Файлы на серверах проверяются по размеру.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2925,6 +2920,74 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Версии копируются для вашего сообщения.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Файлы больше 4 ГБ не помещаются в %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Файлы больше 4 ГБ не помещаются на этот накопитель.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Настройки сервера</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Недостаточно места, чтобы переместить %n объект в Корзину.</numerusform>
+            <numerusform>Недостаточно места, чтобы переместить %n объекта в Корзину.</numerusform>
+            <numerusform>Недостаточно места, чтобы переместить %n объектов в Корзину.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>У обоих одинаковая дата</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>С паролем на некоторых телефонах и компьютерах нужно приложение</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Применить ко всем следующим конфликтам</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Подготовка</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Приложение Lautta обновлено. Закройте его и откройте снова.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Телефон не может прочитать этот накопитель.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Карта памяти или USB-накопитель</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Этот объект не был скопирован, поэтому Lautta его сохранила. Повторите попытку, чтобы всё равно удалить его.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Ожидание копирования этих файлов</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Сохранён %n объект, который не был скопирован.</numerusform>
+            <numerusform>Сохранены %n объекта, которые не были скопированы.</numerusform>
+            <numerusform>Сохранено %n объектов, которые не были скопированы.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Нажмите, чтобы посмотреть подробности.</translation>
     </message>
 </context>
 </TS>

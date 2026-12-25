@@ -18,6 +18,7 @@ function open(pageStack, app, uri, isDir, mimeType, folderUri, tileSize) {
     }
     var viewer = app.viewerFor(uri, mimeType || "")
     if (viewer === "archive") {
+        app.noteOpened(uri)
         pageStack.push(Qt.resolvedUrl("../pages/DirectoryPage.qml"), { "archiveSource": uri })
         return viewer
     }
@@ -38,8 +39,10 @@ function open(pageStack, app, uri, isDir, mimeType, folderUri, tileSize) {
 }
 
 function openWith(pageStack, app, uri) {
-    if (app.isLocal(uri))
+    if (app.isLocal(uri)) {
+        app.noteOpened(uri)
         Qt.openUrlExternally(app.localUrl(uri))
-    else
+    } else {
         pageStack.push(Qt.resolvedUrl("../dialogs/OpenRemoteDialog.qml"), { "uri": uri })
+    }
 }

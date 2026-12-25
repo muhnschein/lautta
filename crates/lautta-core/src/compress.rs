@@ -4,11 +4,13 @@ mod zipstream;
 
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
-use crate::ops::plan::{children, hides_links, listing_print, repeats, Print};
+use crate::ops::plan::{
+    children, hides_links, leads_somewhere_untold, listing_print, repeats, FoldersAbove, Print,
+};
 use crate::password::Password;
 use crate::provider::archive::ArchiveProvider;
 use crate::provider::{no_progress, Lane, ProgressSink, Provider, ProviderResolver};
-use crate::room::Room;
+use crate::room::{Guarded, Room, Share};
 use crate::uri::{LocationId, Uri};
 use crate::vpath::{validate_name, VPath};
 use serde::{Deserialize, Serialize};
@@ -42,8 +44,12 @@ impl ArchiveKind {
     }
 }
 
+pub trait Spool: Read + Write + Seek + Send {}
+
+impl<T: Read + Write + Seek + Send> Spool for T {}
+
 pub trait Sink: Write + Send + 'static {
-    fn into_file(self) -> std::result::Result<std::fs::File, Self>
+    fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self>
     where
         Self: Sized,
     {
@@ -52,11 +58,17 @@ pub trait Sink: Write + Send + 'static {
 }
 
 impl Sink for std::fs::File {
-    fn into_file(mut self) -> std::result::Result<std::fs::File, Self> {
+    fn into_spool(mut self) -> std::result::Result<Box<dyn Spool>, Self> {
         match io::Seek::stream_position(&mut self) {
-            Ok(_) => Ok(self),
+            Ok(_) => Ok(Box::new(self)),
             Err(_) => Err(self),
         }
+    }
+}
+
+impl Sink for Guarded<std::fs::File> {
+    fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self> {
+        Ok(Box::new(self))
     }
 }
 
@@ -70,6 +82,7 @@ pub struct CompressOptions {
     pub progress: ProgressSink,
     pub password: Option<Password>,
     pub writing: Vec<Vec<u8>>,
+    pub uses_room: Option<Arc<Share>>,
 }
 
 impl CompressOptions {
@@ -82,6 +95,7 @@ impl CompressOptions {
             room: Room::default(),
             password: None,
             writing: Vec::new(),
+            uses_room: None,
             progress: no_progress(),
         }
     }
@@ -223,10 +237,6 @@ fn sevenz_err(e: sevenz_rust2::Error) -> io::Error {
     io::Error::new(kind, format!("7z: {e}"))
 }
 
-trait Spool: Read + Write + Seek + Send {}
-
-impl<T: Read + Write + Seek + Send> Spool for T {}
-
 struct SevenZ<W: Sink> {
     archive: sevenz_rust2::ArchiveWriter<Box<dyn Spool>>,
     level: u32,
@@ -236,8 +246,8 @@ struct SevenZ<W: Sink> {
 
 impl<W: Sink> SevenZ<W> {
     fn new(sink: W, level: u32, opts: &CompressOptions) -> io::Result<Self> {
-        let (file, forward): (Box<dyn Spool>, _) = match sink.into_file() {
-            Ok(file) => (Box::new(file), None),
+        let (file, forward): (Box<dyn Spool>, _) = match sink.into_spool() {
+            Ok(file) => (file, None),
             Err(sink) => {
                 let dir = opts.spool_dir.clone().unwrap_or_else(std::env::temp_dir);
                 std::fs::create_dir_all(&dir)?;
@@ -379,6 +389,7 @@ struct Walker<'a> {
     opts: &'a CompressOptions,
     tx: mpsc::Sender<Msg>,
     stats: CompressStats,
+    folders_above: FoldersAbove,
 }
 
 struct Item {
@@ -406,6 +417,15 @@ fn writer_gone() -> Error {
     Error::new(ErrorKind::Io, WRITER_GONE)
 }
 
+fn print_before_writing(opts: &CompressOptions, listing: &[Entry]) -> Print {
+    let before: Vec<Entry> = listing
+        .iter()
+        .filter(|e| !opts.writing.contains(&e.name))
+        .cloned()
+        .collect();
+    listing_print(&before, true)
+}
+
 impl Walker<'_> {
     async fn send(&self, msg: Msg) -> Result<()> {
         self.tx.send(msg).await.map_err(|_| writer_gone())
@@ -418,11 +438,16 @@ impl Walker<'_> {
             .await
             .map_err(|e| e.about(uri))?;
         let hidden_links = hides_links(provider.as_ref()).await;
+        let opts = self.opts;
+        let above = self
+            .folders_above
+            .prints(provider.as_ref(), uri, entry.kind, |l| {
+                print_before_writing(opts, l)
+            })
+            .await;
         let mut loops = Loops {
             hidden_links,
-            above: self
-                .prints_above(provider.as_ref(), &uri.path, hidden_links)
-                .await,
+            above,
             path: Vec::new(),
         };
         let mut stack = vec![Item {
@@ -437,36 +462,15 @@ impl Walker<'_> {
             match item.entry.kind {
                 Kind::Dir => self.add_dir(item, &mut stack, &mut loops).await?,
                 Kind::File => self.add_file(&item).await?,
-                Kind::Symlink => self.add_link(&item).await?,
+                Kind::Symlink => {
+                    if let Some(shown) = self.add_link(item).await? {
+                        stack.push(shown);
+                    }
+                }
                 _ => self.stats.skipped += 1,
             }
         }
         Ok(())
-    }
-
-    fn print(&self, listing: &[Entry], hidden_links: bool) -> Print {
-        if !hidden_links {
-            return None;
-        }
-        let before: Vec<Entry> = listing
-            .iter()
-            .filter(|e| !self.opts.writing.contains(&e.name))
-            .cloned()
-            .collect();
-        listing_print(&before, true)
-    }
-
-    async fn prints_above(&self, provider: &dyn Provider, path: &VPath, hidden_links: bool) -> Vec<Print> {
-        let mut out = Vec::new();
-        if !hidden_links {
-            return out;
-        }
-        for dir in path.ancestors() {
-            if let Ok(listing) = children(provider, &dir).await {
-                out.push(self.print(&listing, true));
-            }
-        }
-        out
     }
 
     fn meta(item: &Item) -> EntryMeta {
@@ -485,7 +489,10 @@ impl Walker<'_> {
         let children = children(item.provider.as_ref(), &item.path)
             .await
             .map_err(|e| e.about(&item.uri()))?;
-        let print = self.print(&children, loops.hidden_links);
+        let print = loops
+            .hidden_links
+            .then(|| print_before_writing(self.opts, &children))
+            .flatten();
         if repeats(print, &loops.path) || repeats(print, &loops.above) {
             self.stats.skipped += 1;
             return Ok(());
@@ -510,18 +517,24 @@ impl Walker<'_> {
         Ok(())
     }
 
-    async fn add_link(&mut self, item: &Item) -> Result<()> {
-        let mut meta = Self::meta(item);
+    async fn add_link(&mut self, mut item: Item) -> Result<Option<Item>> {
+        let link = match item.provider.read_link(&item.path).await {
+            Err(e) if leads_somewhere_untold(&item.entry, &e) => {
+                item.entry = item
+                    .provider
+                    .stat(&item.path, true, Lane::Bulk)
+                    .await
+                    .map_err(|e| e.about(&item.uri()))?;
+                return Ok(Some(item));
+            }
+            link => link.map_err(|e| e.about(&item.uri()))?,
+        };
+        let mut meta = Self::meta(&item);
         meta.size = None;
-        meta.link = Some(
-            item.provider
-                .read_link(&item.path)
-                .await
-                .map_err(|e| e.about(&item.uri()))?,
-        );
+        meta.link = Some(link);
         self.send(Msg::Entry(meta)).await?;
         self.stats.symlinks += 1;
-        Ok(())
+        Ok(None)
     }
 
     async fn add_file(&mut self, item: &Item) -> Result<()> {
@@ -634,6 +647,7 @@ async fn walk(
         opts,
         tx,
         stats: CompressStats::default(),
+        folders_above: FoldersAbove::default(),
     };
     for (uri, name) in sources.iter().zip(names) {
         walker.add_source(uri, name).await?;
@@ -659,13 +673,18 @@ pub async fn compress<W: Sink>(
     }
     let names = top_level_names(sources)?;
     let (tx, rx) = mpsc::channel(QUEUE);
-    let writer = {
+    let (writer, uses_room) = {
         let opts = opts.clone();
-        tokio::task::spawn_blocking(move || new_writer(&opts, sink))
+        tokio::task::spawn_blocking(move || (new_writer(&opts, sink), opts.uses_room))
             .await
-            .map_err(|e| Error::new(ErrorKind::Internal, format!("archive writer failed: {e}")))??
+            .map_err(|e| Error::new(ErrorKind::Internal, format!("archive writer failed: {e}")))?
     };
-    let thread = tokio::task::spawn_blocking(move || write_archive(rx, writer));
+    let writer = writer?;
+    let thread = tokio::task::spawn_blocking(move || {
+        let written = write_archive(rx, writer);
+        drop(uses_room);
+        written
+    });
     let walked = walk(resolver, sources, names, opts, tx).await;
     let written = thread
         .await

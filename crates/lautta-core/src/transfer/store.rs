@@ -125,6 +125,12 @@ impl Store {
             match w {
                 Write::Summary(s) => write_summary(&tx, s)?,
                 Write::Item(id, item) => write_item(&tx, *id, item)?,
+                Write::Unpacked(id, folder, contents) => {
+                    write_item(&tx, *id, folder)?;
+                    for item in contents {
+                        insert_item(&tx, *id, item)?;
+                    }
+                }
                 Write::Delete(id) => {
                     tx.execute("DELETE FROM transfers WHERE id=?", [id])?;
                 }
@@ -191,8 +197,9 @@ impl Store {
 
 #[derive(Debug, Clone)]
 pub enum Write {
-    Summary(TransferSummary),
+    Summary(Box<TransferSummary>),
     Item(TransferId, Box<TransferItem>),
+    Unpacked(TransferId, Box<TransferItem>, Vec<TransferItem>),
     Delete(TransferId),
 }
 
@@ -346,6 +353,7 @@ fn read_item(r: &Row<'_>) -> Result<TransferItem> {
         error: r.get(11)?,
         placed: extra.placed,
         unreadable: extra.unreadable.and_then(|u| Uri::parse(&u).ok()),
+        check: extra.check,
     })
 }
 
@@ -355,6 +363,7 @@ mod tests {
     use crate::entry::Kind;
     use crate::ops::{ConflictChoice, OperationKind};
     use crate::transfer::testutil::{plan, plan_item};
+    use crate::transfer::Check;
 
     fn sample(db: &Db, title: &str) -> Transfer {
         let items = vec![
@@ -420,6 +429,7 @@ mod tests {
         t.items[0].attempts = 3;
         t.items[0].placed = true;
         t.items[0].unreadable = Some(Uri::parse("lautta://a/x/in%20it.txt").unwrap());
+        t.items[0].check = Some(Check::Checksum);
         t.items[0].error = Some("boom".into());
         t.items[1].state = ItemState::Skipped;
         t.state = TransferState::Waiting(crate::transfer::WaitReason::Volume);
@@ -488,7 +498,7 @@ mod tests {
         t.items[1].state = ItemState::Done;
         store
             .apply(&[
-                Write::Summary(t.summary()),
+                Write::Summary(Box::new(t.summary())),
                 Write::Item(t.id, Box::new(t.items[1].clone())),
             ])
             .unwrap();

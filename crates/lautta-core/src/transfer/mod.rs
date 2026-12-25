@@ -11,22 +11,33 @@ pub mod scheduler;
 pub mod store;
 pub mod throttle;
 
-use crate::error::Result;
+use crate::error::{Error, ErrorKind, Result};
+use crate::provider::ProgressSink;
 use crate::uri::Uri;
 use async_trait::async_trait;
 
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges};
+pub use engine::{Engine, EngineConfig, EngineDeps, ItemChanges, Reading};
 pub use model::{
-    ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState, TransferSummary,
-    WaitReason,
+    Check, ItemState, Packing, Transfer, TransferId, TransferItem, TransferOptions, TransferState,
+    TransferSummary, WaitReason,
 };
 pub use scheduler::Scheduler;
 pub use store::Store;
 
 #[async_trait]
 pub trait Trasher: Send + Sync {
-    async fn trash(&self, uri: &Uri) -> Result<bool>;
+    async fn trash(&self, uri: &Uri, how: &TrashWatch<'_>) -> Result<bool>;
+
+    async fn restore(&self, _id: i64, _how: &TrashWatch<'_>) -> Result<()> {
+        Err(Error::kind(ErrorKind::Unsupported))
+    }
+}
+
+pub struct TrashWatch<'a> {
+    pub progress: ProgressSink,
+    pub commit: &'a (dyn Fn(bool) -> bool + Send + Sync),
+    pub waiting: &'a (dyn Fn(bool) + Send + Sync),
 }
 
 #[async_trait]

@@ -8,7 +8,7 @@ use lautta_core::app_transfers::split_error;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
-use lautta_core::ops::{ConflictChoice, OperationKind};
+use lautta_core::ops::{ConflictChoice, OperationKind, PlanHold};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
 use lautta_core::provider::local::LocalProvider;
@@ -172,11 +172,12 @@ fn register_remote(h: &Home) -> tempfile::TempDir {
 async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
     let h = home().await;
     let _remote = register_remote(&h);
-    let summary = |uris: &[&str]| {
+    let summary_of = |uris: &[&str], for_good: bool| {
         let items: Vec<Uri> = uris.iter().map(|u| uri(u)).collect();
-        let s = h.core.delete_summary(&items);
+        let s = h.core.delete_summary(&items, for_good);
         (s.lost, s.name, s.place, s.trashed)
     };
+    let summary = |uris: &[&str]| summary_of(uris, false);
     let named = |n: usize, name: &str, place: &str, t: usize| (n, name.to_owned(), place.to_owned(), t);
     assert_eq!(
         summary(&[
@@ -198,6 +199,11 @@ async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
         "a top folder goes by its place"
     );
     assert_eq!(summary(&["lautta://user-documents/a.txt"]), named(0, "", "", 1));
+    assert_eq!(
+        summary_of(&["lautta://user-documents/a.txt"], true),
+        named(1, "a.txt", "Documents", 0),
+        "deleted for good although there is a Trash"
+    );
     assert_eq!(summary(&[]), named(0, "", "", 0));
     let mut settings = h.core.settings();
     settings.recently_deleted = false;
@@ -211,6 +217,189 @@ async fn a_delete_summary_counts_only_what_is_lost_and_names_its_one_place() {
         summary(&["lautta://user-documents/a.txt", "lautta://user-documents/x/b.txt"]),
         named(2, "", "Documents", 0)
     );
+}
+
+const COPYING: TransferState = TransferState::Waiting(WaitReason::Copying);
+
+fn memory_nas(h: &Home) -> Arc<MemoryProvider> {
+    let mem = Arc::new(MemoryProvider::new(Capabilities::with(&[cap::WRITE])));
+    let kind = LocationKind::Server {
+        provider: "sftp".into(),
+    };
+    h.core
+        .locations
+        .register(Location::remote("nas", kind, "NAS", None), mem.clone());
+    mem
+}
+
+async fn deleting(h: &Home, name: &str) -> TransferId {
+    let deleted = h.core.delete_for_good(&[uri(name)]).await.unwrap();
+    deleted.transfer.unwrap()
+}
+
+fn state(h: &Home, id: TransferId) -> TransferState {
+    h.core.engine.get(id).unwrap().state
+}
+
+#[tokio::test]
+async fn deleting_what_is_being_compressed_waits_for_the_archive() {
+    let h = home().await;
+    write(&h.root.join("Documents/album/a.txt"), b"a");
+    let mem = memory_nas(&h);
+    h.core.engine.volume_present("nas", false);
+    let sources = [uri("lautta://user-documents/album")];
+    let compress = h
+        .core
+        .compress(&sources, &uri("lautta://nas/"), "out", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let delete = deleting(&h, "lautta://user-documents/album/a.txt").await;
+    assert_eq!(state(&h, delete), COPYING);
+    h.core.engine.volume_present("nas", true);
+    for id in [compress, delete] {
+        assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    }
+    assert!(mem.exists("out.zip"));
+    assert!(!h.root.join("Documents/album/a.txt").exists());
+}
+
+#[tokio::test]
+async fn a_kept_file_is_asked_about_unless_an_archive_is_still_being_made_of_it() {
+    let h = home().await;
+    write(&h.root.join("Documents/album/a.txt"), b"a");
+    let mem = memory_nas(&h);
+    let (sources, nas) = ([uri("lautta://user-documents/album")], uri("lautta://nas/"));
+    let compress = || h.core.compress(&sources, &nas, "out", ArchiveKind::Zip, None);
+    h.core.engine.volume_present("nas", false);
+    let canceled = compress().await.unwrap();
+    let delete = deleting(&h, "lautta://user-documents/album/a.txt").await;
+    h.core.engine.cancel(canceled).unwrap();
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+    let kept = [uri("lautta://user-documents/album/a.txt")];
+    assert_eq!(h.core.engine.kept_files(delete), kept);
+
+    let again = compress().await.unwrap();
+    assert!(h.core.engine.kept_files(delete).is_empty());
+    h.core.engine.retry_failed(delete).unwrap();
+    assert_eq!(state(&h, delete), COPYING);
+    h.core.engine.volume_present("nas", true);
+    for id in [again, delete] {
+        assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    }
+    assert!(mem.exists("out.zip") && !h.root.join("Documents/album/a.txt").exists());
+}
+
+#[tokio::test]
+async fn deleting_an_archive_waits_until_it_is_extracted() {
+    let h = home().await;
+    write(&h.root.join("Documents/one.txt"), b"one");
+    let local = [uri("lautta://user-documents/one.txt")];
+    let documents = uri("lautta://user-documents/");
+    compressed(&h.core, &local, &documents, "z", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let mem = memory_nas(&h);
+    mem.add_file(
+        "in/z.zip",
+        &std::fs::read(h.root.join("Documents/z.zip")).unwrap(),
+        1,
+    );
+    h.core.engine.volume_present("nas", false);
+    let extract = match h.core.extract(&uri("lautta://nas/in/z.zip"), None).await.unwrap() {
+        Started::Transfer(id) => id,
+        other => panic!("{other:?}"),
+    };
+    let delete = deleting(&h, "lautta://nas/in/z.zip").await;
+    h.core.engine.volume_present("nas", true);
+    assert_eq!(state(&h, delete), COPYING);
+    for id in [extract, delete] {
+        assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+    }
+    assert!(mem.exists("in/one.txt") && !mem.exists("in/z.zip"));
+}
+
+#[tokio::test]
+async fn deleting_an_archive_waits_for_a_copy_out_of_it_that_is_still_being_prepared() {
+    let h = home().await;
+    write(&h.root.join("Documents/one.txt"), b"one");
+    let local = [uri("lautta://user-documents/one.txt")];
+    let documents = uri("lautta://user-documents/");
+    let zip = compressed(&h.core, &local, &documents, "z", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let inside = Uri::root(location).join(b"one.txt").unwrap();
+    let reading = h.core.engine.reading(OperationKind::Copy, &[inside]);
+    let delete = deleting(&h, "lautta://user-documents/z.zip").await;
+    assert_eq!(state(&h, delete), COPYING);
+    reading.hand_over();
+    assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn deleting_waits_while_the_summary_of_a_big_copy_is_open() {
+    for goes_on in [true, false] {
+        let h = home().await;
+        h.core.apply_settings(Settings {
+            large_op_items: 1,
+            ..h.core.settings()
+        });
+        let mem = memory_nas(&h);
+        mem.add_file("p/1", b"1", 1);
+        let copy = h.core.copy_or_move(
+            OperationKind::Copy,
+            vec![uri("lautta://nas/p")],
+            uri("lautta://user-documents/"),
+        );
+        let Started::NeedsSummary(plan) = copy.await.unwrap() else {
+            panic!("a summary comes first");
+        };
+        let delete = deleting(&h, "lautta://nas/p/1").await;
+        assert_eq!(state(&h, delete), COPYING);
+        if goes_on {
+            let id = h.core.start_plan(*plan).await.unwrap();
+            assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Completed);
+            assert!(h.root.join("Documents/p/1").exists());
+        } else {
+            drop(plan);
+            assert_eq!(ended(&h.core, delete).await.state, TransferState::Failed);
+        }
+        assert_eq!(mem.exists("p/1"), !goes_on);
+    }
+}
+
+#[tokio::test]
+async fn deleting_what_a_copy_still_counts_waits_for_that_copy() {
+    for copy_fails in [false, true] {
+        let h = home().await;
+        let mem = memory_nas(&h);
+        mem.add_file("p/1", b"1", 1);
+        let hold = mem.hold_next("list", "p");
+        let core = h.core.clone();
+        let copy = tokio::spawn(async move {
+            let to = uri("lautta://user-documents/");
+            core.copy_or_move(OperationKind::Copy, vec![uri("lautta://nas/p")], to)
+                .await
+        });
+        hold.reached.await.unwrap();
+        let delete = deleting(&h, "lautta://nas/p/1").await;
+        assert_eq!(state(&h, delete), COPYING);
+        if copy_fails {
+            copy.abort();
+            assert!(copy.await.unwrap_err().is_cancelled());
+        } else {
+            hold.release.send(()).unwrap();
+            finish(&h, copy.await.unwrap().unwrap()).await;
+        }
+        let end = ended(&h.core, delete).await.state;
+        if copy_fails {
+            assert_eq!((end, mem.exists("p/1")), (TransferState::Failed, true));
+        } else {
+            assert_eq!((end, mem.exists("p/1")), (TransferState::Completed, false));
+            assert_eq!(std::fs::read(h.root.join("Documents/p/1")).unwrap(), b"1");
+        }
+    }
 }
 
 #[tokio::test]
@@ -303,7 +492,17 @@ async fn summary_conflicts_and_start_with_options() {
     );
     assert_eq!(summary.destination, dest.to_string());
     assert_eq!(summary.destination_name, "Downloads");
-    assert!(summary.free_bytes.is_some());
+    assert!(summary.free_bytes.is_some() && summary.fits);
+    let small = plan.totals.bytes;
+    plan.totals.bytes = 1 << 60;
+    assert!(!h.core.plan_summary(&plan).await.fits, "more than the disk holds");
+    plan.kind = OperationKind::Move;
+    assert!(
+        h.core.plan_summary(&plan).await.fits,
+        "a move within the phone takes no space"
+    );
+    plan.kind = OperationKind::Copy;
+    plan.totals.bytes = small;
     assert!(!summary.options.verify_checksums);
     assert!(summary.options.preserve_mtime);
 
@@ -605,7 +804,7 @@ async fn restoring_onto_a_taken_name_brings_the_item_back_beside_it() {
         .unwrap();
     write(&h.root.join("Documents/a.txt"), b"new");
     let id = h.core.trash.list().unwrap()[0].id;
-    let back = h.core.restore(id).await.unwrap();
+    let back = h.core.restore(id).await.unwrap().uri;
     assert_eq!(back, uri("lautta://user-documents/a%202.txt"));
     assert_eq!(std::fs::read(h.root.join("Documents/a 2.txt")).unwrap(), b"old");
     assert_eq!(std::fs::read(h.root.join("Documents/a.txt")).unwrap(), b"new");
@@ -656,6 +855,7 @@ async fn a_large_move_to_trash_runs_as_one_transfer_that_trashes_each_item_once(
         .delete(&items)
         .await
         .unwrap()
+        .transfer
         .expect("a transfer shown in Activity");
     let s = h
         .core
@@ -688,7 +888,7 @@ async fn a_move_to_trash_below_the_large_size_is_done_before_delete_returns() {
     write(&h.root.join("Documents/a.txt"), b"1");
     write(&h.root.join("Documents/b.txt"), b"2");
     let items = ["a.txt", "b.txt"].map(|n| uri(&format!("lautta://user-documents/{n}")));
-    assert_eq!(h.core.delete(&items).await.unwrap(), None);
+    assert_eq!(h.core.delete(&items).await.unwrap().transfer, None);
     assert_eq!(h.core.trash.list().unwrap().len(), 2);
 }
 
@@ -697,7 +897,13 @@ async fn a_large_move_to_trash_of_a_vanished_item_fails_and_names_it() {
     let h = home().await;
     trash_in_background_from(&h, 1);
     let gone = uri("lautta://user-documents/gone.txt");
-    let e = h.core.delete(std::slice::from_ref(&gone)).await.unwrap_err();
+    let e = h
+        .core
+        .delete(std::slice::from_ref(&gone))
+        .await
+        .unwrap()
+        .error
+        .unwrap();
     assert_eq!(e.kind, ErrorKind::NotFound);
     assert_eq!(e.subject, Some(gone));
 }
@@ -1072,7 +1278,7 @@ async fn extract_summary_left_unstarted_leaves_no_folder() {
         async move {
             match core.extract(&zip, None).await.unwrap() {
                 Started::NeedsSummary(plan) => *plan,
-                Started::Transfer(_) => panic!("a large extract needs the summary"),
+                Started::Transfer(_) | Started::Nothing => panic!("a large extract needs the summary"),
             }
         }
     };
@@ -1165,6 +1371,38 @@ async fn extract_follows_the_macos_rule() {
         std::fs::read_dir(h.root.join("Documents/many")).unwrap().count(),
         0,
         "nothing merges into a folder that was there"
+    );
+}
+
+#[tokio::test]
+async fn extract_leaves_out_what_a_mac_adds_to_a_zip() {
+    let h = home().await;
+    write(&h.root.join("Downloads/Photos/a.jpg"), b"jpeg");
+    write(&h.root.join("Downloads/__MACOSX/Photos/._a.jpg"), b"junk");
+    let docs = uri("lautta://user-documents/");
+    let (photos, junk) = (
+        uri("lautta://user-downloads/Photos"),
+        uri("lautta://user-downloads/__MACOSX"),
+    );
+    let both = [photos, junk.clone()];
+    let mac = compressed(&h.core, &both, &docs, "mac", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    finish(&h, h.core.extract(&mac, None).await.unwrap()).await;
+    assert_eq!(
+        std::fs::read(h.root.join("Documents/Photos/a.jpg")).unwrap(),
+        b"jpeg"
+    );
+    assert!(!h.root.join("Documents/mac").exists());
+    assert!(!h.root.join("Documents/__MACOSX").exists());
+
+    let only = compressed(&h.core, &[junk], &docs, "only", ArchiveKind::Zip, None)
+        .await
+        .unwrap();
+    finish(&h, h.core.extract(&only, None).await.unwrap()).await;
+    assert!(
+        h.root.join("Documents/__MACOSX/Photos/._a.jpg").is_file(),
+        "a zip with nothing else still extracts"
     );
 }
 
@@ -1373,6 +1611,38 @@ async fn a_hold_prints_and_compares_without_its_archive() {
     assert_eq!(format!("{held:?}"), "ArchiveHold(held)");
     assert_eq!(format!("{none:?}"), "ArchiveHold(none)");
     assert_eq!(held, none, "plans compare equal whatever they hold");
+    let whole = |archive: ArchiveHold| PlanHold {
+        archive,
+        reading: Some(Arc::new(h.core.engine.reading(OperationKind::Copy, &[]))),
+    };
+    assert_eq!(format!("{:?}", whole(held.clone())), "ArchiveHold(held)");
+    assert_eq!(whole(held), PlanHold::default());
+}
+
+#[tokio::test]
+async fn items_opened_inside_an_archive_leave_no_recents_even_from_before() {
+    use lautta_core::org::recents::{RecentKind, RecentsFilter};
+    let h = home().await;
+    let zip = plain_zip(&h).await;
+    let (location, _hold) = h.core.open_archive(&zip, None).await.unwrap();
+    let inside = Uri::root(location).join(b"src").unwrap().join(b"a.txt").unwrap();
+    h.core.recents.clear().unwrap();
+    h.core.note_viewed(&inside, RecentKind::Previewed);
+    assert!(h.core.recents.list(&RecentsFilter::default()).unwrap().is_empty());
+    h.core
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO recents(uri, name, kind, location_id, at_ms) VALUES (?1, 'a.txt', 'opened', ?2, 1)",
+            [&inside.to_string(), &inside.location],
+        )
+        .unwrap();
+    assert_eq!(h.core.recents.list(&RecentsFilter::default()).unwrap().len(), 1);
+    drop(h.core);
+    let paths = AppPaths::new(&h.root);
+    let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
+    let core = Core::open_with(paths, registry).await.unwrap();
+    assert!(core.recents.list(&RecentsFilter::default()).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1478,6 +1748,73 @@ async fn reopening_a_replaced_archive_shows_its_new_contents() {
     write(&path, &gz(b"the new text"));
     let (id, _hold) = h.core.open_archive(&archive, None).await.unwrap();
     assert_eq!(read(id).await, Some(12));
+}
+
+#[tokio::test]
+async fn an_extract_is_prepared_once_and_cancelled_it_leaves_no_folder() {
+    let h = home().await;
+    let nas = nas(&h);
+    write(&h.root.join("Documents/a.txt"), b"alpha");
+    write(&h.root.join("Documents/b.txt"), b"beta");
+    let files = [
+        uri("lautta://user-documents/a.txt"),
+        uri("lautta://user-documents/b.txt"),
+    ];
+    let zip = compressed(
+        &h.core,
+        &files,
+        &uri("lautta://nas/"),
+        "two",
+        ArchiveKind::Zip,
+        None,
+    )
+    .await
+    .unwrap();
+    let held = nas.hold_next("stat", "/two");
+    let extract = |core: Arc<Core>, zip: Uri| async move { core.extract(&zip, None).await };
+    let first = tokio::spawn(extract(h.core.clone(), zip.clone()));
+    held.reached.await.unwrap();
+    let again = extract(h.core.clone(), zip.clone()).await.unwrap();
+    assert_eq!(again, Started::Nothing, "tapped twice");
+    wait::eventually("the preparation shows", || !h.core.preparations.list().is_empty()).await;
+    let row = h.core.preparations.list().remove(0);
+    assert_eq!(
+        (row.kind, row.title.as_str()),
+        (OperationKind::Extract, "two.zip")
+    );
+    h.core.preparations.cancel(row.id);
+    assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
+    assert!(!nas.exists("/two"));
+}
+
+#[tokio::test]
+async fn a_plan_fits_on_a_server_by_its_free_space_unless_nothing_leaves_its_place() {
+    let h = home().await;
+    let mem = MemoryProvider::default();
+    mem.set_free(1_000);
+    let nas = nas_on(&h, mem);
+    nas.add_dir("/to");
+    nas.add_file("/a.txt", b"a", 1_000);
+    write(&h.root.join("Documents/a.txt"), b"a");
+    let fits = |kind: OperationKind, from: &str, bytes: u64| {
+        let (core, from) = (h.core.clone(), uri(from));
+        async move {
+            let mut plan = core.plan(kind, vec![from], uri("lautta://nas/to")).await.unwrap();
+            plan.totals.bytes = bytes;
+            core.plan_summary(&plan).await.fits
+        }
+    };
+    let phone = "lautta://user-documents/a.txt";
+    assert!(fits(OperationKind::Copy, phone, 1_000).await);
+    assert!(!fits(OperationKind::Copy, phone, 1_001).await);
+    assert!(
+        !fits(OperationKind::Move, phone, 1_001).await,
+        "it leaves the phone"
+    );
+    assert!(
+        fits(OperationKind::Move, "lautta://nas/a.txt", 1_001).await,
+        "it stays there"
+    );
 }
 
 async fn plain_zip(h: &Home) -> Uri {
@@ -1797,7 +2134,7 @@ async fn an_archive_that_needs_too_much_memory_is_refused_by_name() {
 }
 
 #[tokio::test]
-async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_names_a_vanished_item() {
+async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_passes_over_a_vanished_item() {
     let h = home().await;
     trash_in_background_from(&h, 1);
     let mut items = Vec::new();
@@ -1810,10 +2147,10 @@ async fn a_large_move_to_trash_from_one_folder_knows_each_kind_and_names_a_vanis
     let gone = uri("lautta://user-documents/big/gone");
     let mut with_gone = items.clone();
     with_gone.push(gone.clone());
-    let e = h.core.delete(&with_gone).await.unwrap_err();
-    assert_eq!(e.kind, ErrorKind::NotFound);
-    assert_eq!(e.subject, Some(gone));
-    let id = h.core.delete(&items).await.unwrap().expect("a transfer");
+    let deleted = h.core.delete(&with_gone).await.unwrap();
+    assert!(deleted.error.is_none(), "{:?}", deleted.error);
+    assert_eq!(deleted.gone, with_gone);
+    let id = deleted.transfer.expect("a transfer");
     let s = h
         .core
         .engine
@@ -2092,6 +2429,22 @@ async fn remote_compress_removes_what_a_refused_upload_left() {
     let server = mem.clone();
     mem.call_on_next_of_any_path("upload_from", move |part| {
         server.add_file(part, b"half", 0);
+        server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
+    });
+    assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "NoSpace");
+    assert_eq!(mem.paths(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_server_that_runs_full_while_an_archive_streams_to_it_is_named_as_full() {
+    let h = home().await;
+    write(&h.root.join("Documents/f.txt"), &vec![7u8; 1 << 20]);
+    let mem = nas_on(
+        &h,
+        MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::RESUME_UPLOAD])),
+    );
+    let server = mem.clone();
+    mem.call_on_next_of_any_path("upload_from", move |part| {
         server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
     });
     assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "NoSpace");

@@ -130,6 +130,7 @@ pub struct Capabilities {
     pub raw: BTreeSet<String>,
     pub checksum_algorithms: Vec<String>,
     pub max_name_bytes: Option<u64>,
+    pub max_file_bytes: Option<u64>,
 }
 
 pub mod cap {
@@ -153,6 +154,7 @@ pub mod cap {
     pub const NO_READ: &str = "NoRead";
     pub const DEEP_ETAGS: &str = "DeepETags";
     pub const SEARCH: &str = "Search";
+    pub const RECURSIVE_DELETE: &str = "RecursiveDelete";
 }
 
 impl Capabilities {

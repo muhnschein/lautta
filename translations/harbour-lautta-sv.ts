@@ -356,12 +356,14 @@
         <translation>Servern visar inte den identitet som sparats för den. Om du inte har installerat om eller ändrat den kan någon avlyssna anslutningen.</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 har inte verifierats än.</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>Kan inte bekräfta att detta verkligen är %1. Certifikatet kan ha gått ut, eller så kräver ett offentligt Wi-Fi att du loggar in först.</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>Servern har inte verifierats än.</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>Kan inte bekräfta att detta verkligen är din server. Certifikatet kan ha gått ut, eller så kräver ett offentligt Wi-Fi att du loggar in först.</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -396,12 +398,12 @@
         <translation>Objektet är öppet någon annanstans.</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>Anslutningen till %1 bröts. Försöker igen…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>Anslutningen till %1 bröts. Försök igen.</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>Anslutningen bröts. Försöker igen…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>Anslutningen bröts. Försök igen.</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1400,13 +1402,6 @@
         <source>Further conflicts</source>
         <translation>Fler konflikter</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>Gör så för den återstående %n konflikten</numerusform>
-            <numerusform>Gör så för de återstående %n konflikterna</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>”%1” tas bort från %2. Det går inte att ångra.</translation>
@@ -1820,8 +1815,9 @@
         <translation>Senaste är avstängt</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>Filer som du öppnar, redigerar eller överför visas här</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>Filer som du öppnar visas här</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2231,8 +2227,8 @@
         <translation>Verifiera med kontrollsummor</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>Alltid på vid flytt</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>Bara mellan telefon och SD-kort, där det alltid är på vid flytt. Filer på servrar kontrolleras efter storlek.</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2864,6 +2860,72 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>Versionerna kopieras till din rapport.</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>Filer över 4 GB får inte plats på %1.</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>Filer över 4 GB får inte plats på det här minnet.</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>Serverinställningar</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>Det finns inte tillräckligt med utrymme för att flytta %n objekt till papperskorgen.</numerusform>
+            <numerusform>Det finns inte tillräckligt med utrymme för att flytta %n objekt till papperskorgen.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>Båda har samma datum</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>Med lösenord behöver vissa telefoner och datorer en app</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>Gör så för alla fler konflikter</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>Förbereder</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta har uppdaterats. Stäng appen och öppna den igen.</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>Telefonen kan inte läsa den här enheten.</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>Minneskort eller USB-minne</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>Det här kopierades inte, så Lautta behöll det. Försök igen för att ta bort det ändå.</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>Väntar tills de här filerna har kopierats</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>Behöll %n objekt som inte kopierades.</numerusform>
+            <numerusform>Behöll %n objekt som inte kopierades.</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>Tryck för att se detaljer.</translation>
     </message>
 </context>
 </TS>

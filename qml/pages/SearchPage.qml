@@ -85,8 +85,7 @@ Page {
     function offerServerSearch() {
         if (App.setting("search_servers_asked") === true || (rootUri.length > 0 && !App.isRemote(rootUri)))
             return false
-        offerInfo.refresh()
-        var state = IndexText.offer(IndexText.rows(JSON.parse(offerInfo.statusJson || "[]")), false)
+        var state = IndexText.offer(JSON.parse(offerInfo.serversJson() || "[]"), false)
         if (state === "done")
             App.setSetting("search_servers_asked", "true")
         if (state !== "show")
@@ -102,6 +101,7 @@ Page {
 
     function submit() {
         typing.stop()
+        searchModel.forgetFailed()
         page.start()
         page.remember()
         searchField.focus = false

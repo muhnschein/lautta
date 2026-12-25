@@ -31,6 +31,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use tokio::sync::mpsc;
+#[cfg(test)]
+pub(crate) use zipdir::{dos_to_time, dos_to_time_in};
 
 pub const MEMORY_LIMIT: u64 = 16 * 1024 * 1024;
 const LIST_BATCH: usize = 256;
@@ -105,9 +107,15 @@ pub struct ArchiveEntry {
     pub size: u64,
 }
 
+pub const ARCHIVE_PREFIX: &str = "arc-";
+
 pub fn archive_location_id_str(source_uri: &str) -> String {
     let digest = Sha256::digest(source_uri.as_bytes());
-    format!("arc-{}", hex::encode(&digest[..8]))
+    format!("{ARCHIVE_PREFIX}{}", hex::encode(&digest[..8]))
+}
+
+pub fn is_archive_location(id: &str) -> bool {
+    id.starts_with(ARCHIVE_PREFIX)
 }
 
 pub fn archive_location_id(source_uri: &Uri) -> String {

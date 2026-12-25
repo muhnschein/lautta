@@ -348,12 +348,14 @@
         <translation>伺服器出示的身份與已儲存的不同。如果你沒有重新安裝或更改它，可能有人正在攔截連線。</translation>
     </message>
     <message id="lautta-err-identity-unknown">
-        <source>%1 has not been verified yet.</source>
-        <translation>%1 尚未驗證。</translation>
+        <source>Can&apos;t confirm that this is really %1. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>%1 has not been verified yet.</oldsource>
+        <translation>無法確認這確實是 %1。其證書可能已過期，或者公共 Wi-Fi 要求您先登入。</translation>
     </message>
     <message id="lautta-err-identity-unknown-unnamed">
-        <source>The server has not been verified yet.</source>
-        <translation>伺服器尚未驗證。</translation>
+        <source>Can&apos;t confirm that this is really your server. Its certificate may have expired, or a public Wi-Fi may want you to sign in first.</source>
+        <oldsource>The server has not been verified yet.</oldsource>
+        <translation>無法確認這確實是您的伺服器。其證書可能已過期，或者公共 Wi-Fi 要求您先登入。</translation>
     </message>
     <message id="lautta-err-security-policy">
         <source>%1 doesn&apos;t meet the account&apos;s security settings.</source>
@@ -388,12 +390,12 @@
         <translation>此項目正在其他地方開啟。</translation>
     </message>
     <message id="lautta-err-connection-lost">
-        <source>Connection to %1 was lost. Retrying…</source>
-        <translation>與 %1 的連線已中斷。正在重試…</translation>
+        <source>Connection to %1 was lost. Try again.</source>
+        <translation>與 %1 的連線已中斷。請再試一次。</translation>
     </message>
     <message id="lautta-err-connection-lost-unnamed">
-        <source>The connection was lost. Retrying…</source>
-        <translation>連線已中斷。正在重試…</translation>
+        <source>The connection was lost. Try again.</source>
+        <translation>連線已中斷。請再試一次。</translation>
     </message>
     <message id="lautta-err-unreachable">
         <source>Can&apos;t reach %1.</source>
@@ -1364,12 +1366,6 @@
         <source>Further conflicts</source>
         <translation>其他衝突</translation>
     </message>
-    <message id="lautta-conflict-apply-all" numerus="yes">
-        <source>Do this for the remaining %n conflicts</source>
-        <translation>
-            <numerusform>對其餘 %n 個衝突執行相同操作</numerusform>
-        </translation>
-    </message>
     <message id="lautta-delete-permanent-one">
         <source>“%1” will be deleted from %2. This can&apos;t be undone.</source>
         <translation>「%1」將從 %2 刪除。此操作無法復原。</translation>
@@ -1775,8 +1771,9 @@
         <translation>最近使用已關閉</translation>
     </message>
     <message id="lautta-recents-empty-hint">
-        <source>Files you open, edit or transfer show up here</source>
-        <translation>你開啟、編輯或傳輸的檔案會在這裡顯示</translation>
+        <source>Files you open show up here</source>
+        <oldsource>Files you open, edit or transfer show up here</oldsource>
+        <translation>你開啟的檔案會在這裡顯示</translation>
     </message>
     <message id="lautta-recents-off-settings-hint">
         <source>Turn them on in Settings</source>
@@ -2180,8 +2177,8 @@
         <translation>以校驗碼驗證</translation>
     </message>
     <message id="lautta-settings-verify-hint">
-        <source>Always on for moves</source>
-        <translation>移動時總是開啟</translation>
+        <source>Only between phone and SD card, always on for moves there. Files on servers are checked by size.</source>
+        <translation>只限手機與 SD 卡之間，移動時總是開啟。伺服器上的檔案按大小檢查。</translation>
     </message>
     <message id="lautta-settings-resume">
         <source>Resume unfinished tasks at start</source>
@@ -2803,6 +2800,70 @@
     <message id="lautta-about-report-description">
         <source>The versions are copied for your report.</source>
         <translation>版本資料會被複製，供你報告時使用。</translation>
+    </message>
+    <message id="lautta-err-file-too-large">
+        <source>Files over 4 GB don&apos;t fit on %1.</source>
+        <translation>%1 放不下超過 4 GB 的檔案。</translation>
+    </message>
+    <message id="lautta-err-file-too-large-unnamed">
+        <source>Files over 4 GB don&apos;t fit on this drive.</source>
+        <translation>此裝置放不下超過 4 GB 的檔案。</translation>
+    </message>
+    <message id="lautta-attention-server-settings">
+        <source>Server settings</source>
+        <translation>伺服器設定</translation>
+    </message>
+    <message id="lautta-delete-trash-full" numerus="yes">
+        <source>There isn&apos;t enough space to move %n items to Trash.</source>
+        <translation>
+            <numerusform>空間不足，無法將 %n 個項目移至垃圾桶。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-conflict-same-date">
+        <source>Both have the same date</source>
+        <translation>兩者日期相同</translation>
+    </message>
+    <message id="lautta-compress-zip-locked-line">
+        <source>With a password, some phones and computers need an app</source>
+        <translation>設定密碼後，部分手機及電腦需要安裝應用程式</translation>
+    </message>
+    <message id="lautta-conflict-apply-further">
+        <source>Do this for all further conflicts</source>
+        <translation>對後續所有衝突執行相同操作</translation>
+    </message>
+    <message id="lautta-xfr-preparing">
+        <source>Preparing</source>
+        <translation>正在準備</translation>
+    </message>
+    <message id="lautta-err-app-updated">
+        <source>Lautta was updated. Close it and open it again.</source>
+        <translation>Lautta 已更新。請關閉後重新開啟。</translation>
+    </message>
+    <message id="lautta-err-drive-unreadable">
+        <source>The phone can&apos;t read this drive.</source>
+        <translation>手機無法讀取此儲存裝置。</translation>
+    </message>
+    <message id="lautta-home-volume-any">
+        <source>Memory card or USB drive</source>
+        <translation>記憶卡或 USB 儲存裝置</translation>
+    </message>
+    <message id="lautta-err-not-copied">
+        <source>This wasn&apos;t copied, so Lautta kept it. Try again to delete it anyway.</source>
+        <translation>此項目未被複製，因此 Lautta 已保留它。如仍要刪除，請重試。</translation>
+    </message>
+    <message id="lautta-xfr-wait-copying">
+        <source>Waiting until these files are copied</source>
+        <translation>正在等待這些檔案複製完成</translation>
+    </message>
+    <message id="lautta-delete-not-copied" numerus="yes">
+        <source>Kept %n items that weren&apos;t copied.</source>
+        <translation>
+            <numerusform>已保留 %n 個未複製的項目。</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-xfr-note-details">
+        <source>Tap for details.</source>
+        <translation>輕按即可查看詳細資料。</translation>
     </message>
 </context>
 </TS>

@@ -3,9 +3,7 @@
 use super::events;
 use crate::json::to_json;
 use crate::runtime::core;
-use lautta_core::app_transfers::{
-    direction_of, shown_kind, split_error, state_name, wait_reason_name, ProgressBook,
-};
+use lautta_core::app_transfers::{shown_kind, shown_state, split_error, wait_reason_name, ProgressBook};
 use lautta_core::bridge::Level;
 use lautta_core::ops::OperationKind;
 use lautta_core::transfer::model::kind_name;
@@ -16,7 +14,7 @@ use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use std::collections::HashMap;
 
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 14] = [
     "seq",
     "name",
     "src",
@@ -27,6 +25,7 @@ const ROLES: [&str; 13] = [
     "state",
     "errorKind",
     "errorMessage",
+    "errorPlace",
     "unreadable",
     "progress",
     "retryable",
@@ -45,6 +44,7 @@ struct ItemData {
     state: &'static str,
     error_kind: String,
     error_message: String,
+    error_place: String,
     unreadable: String,
     retryable: bool,
 }
@@ -68,6 +68,7 @@ impl ItemData {
             state: i.state.name(),
             error_kind,
             error_message,
+            error_place: String::new(),
             unreadable: name_of(i.unreadable.as_ref()),
             retryable: i.state == ItemState::Failed && i.plan.failure.is_none(),
         }
@@ -94,6 +95,7 @@ impl ItemData {
             "state" => s(self.state),
             "errorKind" => s(&self.error_kind),
             "errorMessage" => s(&self.error_message),
+            "errorPlace" => s(&self.error_place),
             "unreadable" => s(&self.unreadable),
             "progress" => QVariant::from(self.progress()),
             "retryable" => QVariant::from(self.retryable),
@@ -174,7 +176,7 @@ impl TransferItemsModel {
                 eta_secs,
             } if *id == i64::from(self.transferId) => {
                 self.book.update(*id, *bytes_done, *rate, *eta_secs);
-                self.publish_summary();
+                self.refresh();
             }
             TransferEvent::Changed(id) | TransferEvent::Added(id) | TransferEvent::Finished(id)
                 if *id == i64::from(self.transferId) || events::is_reload(ev) =>
@@ -189,17 +191,18 @@ impl TransferItemsModel {
     fn refresh(&mut self) {
         let Some(core) = core() else { return };
         let id = i64::from(self.transferId);
-        let delete = core
-            .engine
-            .get(id)
-            .is_some_and(|s| s.kind == OperationKind::Delete);
+        let task = core.engine.get(id);
+        let row = |i: &TransferItem| {
+            let delete = task.as_ref().is_some_and(|s| s.kind == OperationKind::Delete);
+            let mut row = ItemData::of(i, delete);
+            if let Some(s) = task.as_ref().filter(|_| i.error.is_some()) {
+                row.error_place = core.error_place(i, &s.dest);
+            }
+            row
+        };
         let changes = core.engine.items_since(id, self.rev);
         let (rev, all, new) = match changes {
-            Ok(c) => (
-                c.rev,
-                c.all,
-                c.items.iter().map(|i| ItemData::of(i, delete)).collect(),
-            ),
+            Ok(c) => (c.rev, c.all, c.items.iter().map(row).collect()),
             Err(_) => (0, true, Vec::new()),
         };
         self.rev = rev;
@@ -210,7 +213,7 @@ impl TransferItemsModel {
                 self.rev = 0;
                 if let Ok(c) = core.engine.items_since(id, 0) {
                     self.rev = c.rev;
-                    self.reset(c.items.iter().map(|i| ItemData::of(i, delete)).collect());
+                    self.reset(c.items.iter().map(row).collect());
                 }
             }
         }
@@ -272,13 +275,10 @@ fn patch(rows: &mut [ItemData], new: &[ItemData], all: bool) -> Option<Vec<(usiz
 }
 
 pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &ProgressBook) -> Option<String> {
-    let s = core.engine.get(id)?;
+    let s = core.task(id)?;
     let first = core.engine.first_item(id);
     let (done, rate, eta) = book.of(&s);
     let source_dir = first.as_ref().and_then(|i| i.src.parent());
-    let direction = first.as_ref().map_or("local", |i| {
-        direction_of(&core.locations, s.kind, &i.src, &i.dst).name()
-    });
     let loc_name = |u: &lautta_core::Uri| core.locations.name(&u.location).unwrap_or_default();
     let (refused_level, refused_name) = if s.state == TransferState::Failed {
         refused(core, id)
@@ -289,7 +289,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "id": s.id,
         "kind": shown_kind(&s),
         "title": s.title,
-        "state": state_name(s.state),
+        "state": shown_state(&s),
         "waitReason": wait_reason_name(s.state),
         "bytesDone": done,
         "bytesTotal": s.bytes_total,
@@ -301,12 +301,12 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
         "itemsSkipped": s.items_skipped,
         "createdMs": s.created_ms,
         "finishedMs": s.finished_ms,
-        "direction": direction,
+        "direction": core.task_direction(&s).name(),
         "destination": core.locations.display_address(&s.dest),
         "destName": core.display_title(&s.dest),
         "sourceAddress": source_dir.as_ref().map(|u| core.locations.display_address(u)),
         "sourceName": source_dir.as_ref().map(loc_name),
-        "verifyChecksums": s.options.verify_checksums,
+        "checkedBy": core.engine.weakest_check(id).map_or("", |c| c.name()),
         "preserveMtime": s.options.preserve_mtime,
         "refusedLevel": refused_level,
         "refusedName": refused_name,
@@ -358,6 +358,7 @@ mod tests {
             error: error.map(str::to_owned),
             placed: false,
             unreadable: None,
+            check: None,
         }
     }
 
@@ -670,7 +671,7 @@ mod tests {
         for r in ROLES {
             assert!(d.value(r).is_valid(), "{r}");
         }
-        assert_eq!(ROLES.len(), 13);
+        assert_eq!(ROLES.len(), 14);
     }
 
     #[test]
@@ -717,7 +718,7 @@ mod tests {
         assert_eq!(v["eta"], -1);
         assert_eq!(v["destination"], "Downloads");
         assert_eq!(v["sourceAddress"], "Documents");
-        assert_eq!(v["verifyChecksums"], false);
+        assert_eq!(v["checkedBy"], "size");
     }
     #[test]
     fn summary_names_the_archive_a_finished_extract_read_from() {

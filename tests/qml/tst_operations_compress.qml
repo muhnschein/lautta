@@ -88,6 +88,18 @@ ApplicationWindow {
         pageStack.pop(null, PageStackAction.Immediate)
     }
 
+    function checkDottedNames() {
+        var name = function (item, isDir) {
+            var dialog = pageStack.push(dialogComponent, { "uris": [ "lautta://user-documents/" + item ], "isDir": isDir },
+                                        PageStackAction.Immediate)
+            var proposed = dialog.defaultName()
+            pageStack.pop(null, PageStackAction.Immediate)
+            return proposed
+        }
+        expect(name("Fotos 24.12.2024", true) === "Fotos 24.12.2024", "a folder keeps its whole name")
+        expect(name("Letter 24.12.txt", false) === "Letter 24.12", "a file loses its ending")
+    }
+
     function checkFormats() {
         documents.createFolder("CompressPage")
         waitFor(function () { return documents.indexOf(base.replace(/\/$/, "")) >= 0 }, "the folder")
@@ -135,6 +147,7 @@ ApplicationWindow {
         expect(dialog.weakPassword && password.label === qsTrId("lautta-compress-weak-password"),
                "a guessable password is called weak: " + password.label)
         expect(Qt.colorEqual(labelColour(password), Theme.presenceColor(Theme.PresenceAway)), "in orange")
+        expect(dialog.zipLine === qsTrId("lautta-compress-zip-locked-line"), "a locked zip doesn't open everywhere")
         expect(!dialog.canAccept && !confirm.errorHighlight, "not confirmed yet: no error, no Compress")
         confirm.text = "summer2023"
         expect(!dialog.canAccept && confirm.errorHighlight && confirm.label === qsTrId("lautta-compress-passwords-differ"),
@@ -162,6 +175,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         checkTwoItems()
+        checkDottedNames()
         checkFormats()
         checkPassword()
         reachedEnd = true

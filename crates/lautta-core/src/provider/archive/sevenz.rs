@@ -26,6 +26,8 @@ fn key(password: Option<&Password>) -> sevenz_rust2::Password {
 }
 
 const MAX_LINK: u64 = 4096;
+const CHECKED: u64 = 4096;
+const THREADS: u32 = 1;
 const HEADER_MEMORY_KIB: usize = (DECODER_MEMORY / 1024) as usize;
 
 fn open(file: File, password: Option<&Password>) -> Result<ArchiveReader<File>> {
@@ -38,7 +40,9 @@ fn open_within(
     header_kib: usize,
 ) -> Result<ArchiveReader<File>> {
     Archive::read_with_memory_limit(&mut file, &key(password), header_kib).map_err(map_err)?;
-    ArchiveReader::new(file, key(password)).map_err(map_err)
+    let mut reader = ArchiveReader::new(file, key(password)).map_err(map_err)?;
+    reader.set_thread_count(THREADS);
+    Ok(reader)
 }
 
 fn map_err(err: sevenz_rust2::Error) -> Error {
@@ -123,16 +127,7 @@ fn check_password(reader: &mut ArchiveReader<File>) -> Result<()> {
         if !entry.has_stream() {
             return Ok(true);
         }
-        let mut buf = [0u8; 4096];
-        let want = buf.len().min(usize::try_from(entry.size()).unwrap_or(usize::MAX));
-        let mut got = 0;
-        while got < want {
-            match data.read(&mut buf[got..want]) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => got += n,
-            }
-        }
-        failed = got < want;
+        failed = io::copy(&mut data.take(CHECKED), &mut io::sink()).is_err();
         Ok(false)
     });
     if failed || res.is_err() {
@@ -213,8 +208,8 @@ fn read_links(
             return;
         }
         let mut left = wanted.len();
-        let _ = BlockDecoder::new(threads(), block, archive, &key, source).for_each_entries(
-            &mut |entry, data| {
+        let _ =
+            BlockDecoder::new(THREADS, block, archive, &key, source).for_each_entries(&mut |entry, data| {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(false);
                 }
@@ -230,13 +225,8 @@ fn read_links(
                 }
                 left -= 1;
                 Ok(left > 0)
-            },
-        );
+            });
     }
-}
-
-fn threads() -> u32 {
-    std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(1))
 }
 
 fn position(archive: &Archive, name: &str) -> Result<usize> {
@@ -262,7 +252,7 @@ fn copy_member(
     let wanted = &archive.files[index];
     let mut failure: Option<io::Error> = None;
     let res =
-        BlockDecoder::new(threads(), block, archive, &key, &mut file).for_each_entries(&mut |entry, data| {
+        BlockDecoder::new(THREADS, block, archive, &key, &mut file).for_each_entries(&mut |entry, data| {
             let target = std::ptr::eq(entry, wanted);
             let copied = if target {
                 io::copy(data, out)
@@ -359,7 +349,7 @@ impl Solid {
         let mut members = HashMap::new();
         let mut at = 0u64;
         let mut buf = vec![0u8; 256 * 1024];
-        let _ = BlockDecoder::new(threads(), block, &self.archive, &key(password), &mut archive_file)
+        let _ = BlockDecoder::new(THREADS, block, &self.archive, &key(password), &mut archive_file)
             .for_each_entries(&mut |entry, data| {
                 let start = at;
                 loop {
@@ -544,10 +534,73 @@ mod tests {
         assert_eq!(entries.len(), 2);
     }
 
+    fn in_units_of_one_mib(dir: &std::path::Path, password: Option<&str>) -> (File, u64, Vec<u8>) {
+        let path = dir.join("units.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        let mut methods = Vec::new();
+        if let Some(pw) = password {
+            methods.push(sevenz_rust2::encoder_options::AesEncoderOptions::new(pw.into()).into());
+        }
+        methods.push(sevenz_rust2::encoder_options::Lzma2Options::from_level_mt(1, 2, 1 << 20).into());
+        w.set_content_methods(methods);
+        let mut seed = 7u64;
+        let data: Vec<u8> = (0..12 << 20)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                (seed >> 24) as u8 & 0x1f
+            })
+            .collect();
+        let (first, rest) = data.split_at(100_000);
+        w.push_archive_entries(
+            vec![
+                sevenz_rust2::ArchiveEntry::new_file("first"),
+                sevenz_rust2::ArchiveEntry::new_file("rest"),
+            ],
+            vec![first.into(), rest.into()],
+        )
+        .unwrap();
+        w.finish().unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        (File::open(&path).unwrap(), len, first.to_vec())
+    }
+
     #[test]
-    fn unpacking_may_use_every_core() {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        assert_eq!(threads() as usize, cores);
+    fn only_the_units_a_read_needs_are_taken_from_a_large_7z() {
+        use std::io::Seek;
+        let dir = tempfile::tempdir().unwrap();
+        let (file, len, first) = in_units_of_one_mib(dir.path(), None);
+        let mut out = Vec::new();
+        copy_entry(file.try_clone().unwrap(), "first", &mut out, None).unwrap();
+        assert!(out == first);
+        let read_to = (&file).stream_position().unwrap();
+        assert!(
+            read_to < len / 4,
+            "read up to {read_to} of {len} for the first entry"
+        );
+    }
+
+    #[test]
+    fn checking_a_password_reads_only_the_start_of_a_large_7z() {
+        use std::io::Seek;
+        let dir = tempfile::tempdir().unwrap();
+        let (file, len, _) = in_units_of_one_mib(dir.path(), Some("pw"));
+        let pw = Password::new("pw");
+        let (entries, locked) = index(
+            file.try_clone().unwrap(),
+            pw.as_ref(),
+            100,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(locked);
+        assert_eq!(entries.len(), 2);
+        let read_to = (&file).stream_position().unwrap();
+        assert!(
+            read_to < len / 4,
+            "read up to {read_to} of {len} to check the password"
+        );
     }
 
     struct Failing(io::ErrorKind);

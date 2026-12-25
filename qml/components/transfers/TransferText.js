@@ -167,8 +167,12 @@ function titleParts(r) {
         for (var key in r)
             marked[key] = r[key]
         marked.destName = dest
-        return forms(marked)[r.state === "completed" ? endedForm(r) : r.state === "running" ? ONGOING : IMPERATIVE]
+        return forms(marked)[r.state === "completed" ? endedForm(r) : r.state === "running" || preparing(r) ? ONGOING : IMPERATIVE]
     }, r.destName)
+}
+
+function preparing(r) {
+    return r.state === "preparing"
 }
 
 function toServer(direction) {
@@ -200,6 +204,9 @@ function progressLine(done, total, rate, eta) {
 }
 
 function amountLine(r, rate, eta) {
+    if (preparing(r))
+        //% "Preparing"
+        return qsTrId("lautta-xfr-preparing")
     if (r.bytesTotal > 0)
         return progressLine(r.bytesDone, r.bytesTotal, rate, eta)
     //% "%1 of %2 items"
@@ -233,6 +240,9 @@ function waitReason(reason) {
     case "bridge":
         //% "Waiting for the connection"
         return qsTrId("lautta-xfr-wait-bridge")
+    case "copying":
+        //% "Waiting until these files are copied"
+        return qsTrId("lautta-xfr-wait-copying")
     default:
         //% "Waiting for your answer"
         return qsTrId("lautta-xfr-wait-question")

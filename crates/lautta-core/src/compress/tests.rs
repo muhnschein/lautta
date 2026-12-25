@@ -5,8 +5,8 @@ use super::*;
 use crate::provider::archive::ArchiveFormat;
 use crate::provider::memory::MemoryProvider;
 use crate::provider::{list_all, read_all, ReadHandle, StaticResolver};
-use crate::room::Room;
-use std::sync::atomic::Ordering;
+use crate::room::{Need, Room, PHONE};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 fn vp(s: &str) -> VPath {
@@ -813,9 +813,9 @@ async fn a_spooled_sevenz_that_runs_out_of_room_midway_says_no_space() {
 #[tokio::test]
 async fn a_pipe_is_no_seekable_file() {
     let (_read, write) = rustix::pipe::pipe().unwrap();
-    assert!(std::fs::File::from(write).into_file().is_err());
+    assert!(std::fs::File::from(write).into_spool().is_err());
     let tmp = tempfile::tempfile().unwrap();
-    assert!(tmp.into_file().is_ok());
+    assert!(tmp.into_spool().is_ok());
 }
 
 #[test]
@@ -956,6 +956,25 @@ async fn the_same_listing_in_a_sibling_is_compressed_in_full() {
     assert_eq!((stats.dirs, stats.files, stats.skipped), (4, 6, 0));
 }
 
+#[tokio::test]
+async fn compressing_many_picked_items_looks_at_the_folder_above_them_once() {
+    for (what, looks) in [("file", 0), ("dir", 1)] {
+        let mem = MemoryProvider::default().hiding_links();
+        for n in 0..5 {
+            mem.add_file(&format!("s/file{n}"), b"1", 0);
+            mem.add_file(&format!("s/dir{n}/x"), b"1", 0);
+        }
+        let resolver = StaticResolver::default().with("mem", Arc::new(mem.clone()));
+        let picked: Vec<Uri> = (0..5).map(|n| uri("mem", &format!("s/{what}{n}"))).collect();
+        let opts = CompressOptions::new(ArchiveKind::Zip);
+        compress(&resolver, &picked, SharedBuf::default(), &opts)
+            .await
+            .unwrap();
+        let looked = mem.calls().iter().filter(|c| *c == "list s").count();
+        assert_eq!(looked, looks, "{what}");
+    }
+}
+
 #[derive(Clone)]
 struct IntoServer {
     mem: MemoryProvider,
@@ -1002,6 +1021,29 @@ async fn a_loop_back_into_the_folder_the_archive_goes_to_leaves_out_the_archive_
         .collect();
     assert_eq!(names, ["x/", "x/f"]);
     assert_eq!(stats.skipped, 1);
+}
+
+#[tokio::test]
+async fn links_that_do_not_tell_where_they_lead_go_in_as_what_they_show() {
+    let mem = MemoryProvider::default().with_untold_links();
+    mem.add_file("s/own", b"1", 0);
+    mem.add_file("shared/x", b"22", 0);
+    mem.add_symlink("s/linked", "../shared");
+    mem.add_symlink("s/note", "own");
+    mem.add_symlink("s/up", "../s");
+    let resolver = StaticResolver::default().with("mem", Arc::new(mem));
+    let sink = SharedBuf::default();
+    let opts = CompressOptions::new(ArchiveKind::Zip);
+    let stats = compress(&resolver, &[uri("mem", "s")], sink.clone(), &opts)
+        .await
+        .unwrap();
+    let mut z = zip::ZipArchive::new(io::Cursor::new(sink.bytes())).unwrap();
+    let mut names: Vec<String> = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["s/", "s/linked/", "s/linked/x", "s/note", "s/own"]);
+    assert_eq!((stats.symlinks, stats.skipped), (0, 1));
 }
 
 fn zip_of(metas: &[(EntryMeta, Vec<u8>)]) -> Vec<u8> {
@@ -1292,4 +1334,88 @@ async fn tar_takes_a_file_of_unknown_size_up_to_64_mib() {
 async fn tar_refuses_a_file_of_unknown_size_over_64_mib() {
     let err = tar_of_unsized((64 << 20) + 1).await.err().map(|e| e.kind);
     assert_eq!(err, Some(ErrorKind::Unsupported));
+}
+
+struct Slow {
+    file: std::fs::File,
+    open: Arc<AtomicBool>,
+    park: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+}
+
+impl Write for Slow {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if let Some((reached, release)) = self.park.take() {
+            let _ = reached.send(());
+            let _ = release.recv();
+        }
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Read for Slow {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl Seek for Slow {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+impl Sink for Slow {
+    fn into_spool(self) -> std::result::Result<Box<dyn Spool>, Self> {
+        Ok(Box::new(self))
+    }
+}
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        self.open.store(false, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn what_waits_for_space_waits_until_a_canceled_archive_has_closed_its_file() {
+    for kind in [ArchiveKind::Zip, ArchiveKind::TarGz, ArchiveKind::SevenZ] {
+        let open = Arc::new(AtomicBool::new(true));
+        let (reached, parked) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let sink = Slow {
+            file: tempfile::tempfile().unwrap(),
+            open: open.clone(),
+            park: Some((reached, released)),
+        };
+        let room = Room::default();
+        let mut opts = CompressOptions::new(kind);
+        opts.uses_room = Some(Arc::new(room.running(0, true)));
+        let packing = tokio::spawn(async move {
+            let mem = MemoryProvider::default();
+            mem.add_file("f", &noise(1 << 20, 3), 0);
+            let resolver = StaticResolver::default().with("m", Arc::new(mem));
+            compress(&resolver, &[uri("m", "f")], sink, &opts).await
+        });
+        let parked = tokio::task::spawn_blocking(move || parked.recv());
+        parked.await.unwrap().unwrap();
+        packing.abort();
+        assert!(packing.await.unwrap_err().is_cancelled());
+        let looks = std::sync::atomic::AtomicUsize::new(0);
+        let space = || {
+            looks.fetch_add(1, Ordering::SeqCst);
+            let free = if open.load(Ordering::SeqCst) { 0 } else { 1 << 30 };
+            async move { Ok((free, 1 << 30)) }
+        };
+        let film = room.claim(PHONE, Need::until_the_original_goes(1), space);
+        let closing = async {
+            crate::wait::eventually("it to look", || looks.load(Ordering::SeqCst) > 0).await;
+            release.send(()).unwrap();
+        };
+        let (film, ()) = tokio::join!(film, closing);
+        assert!(film.is_ok(), "{kind:?}: {:?}", film.err());
+    }
 }

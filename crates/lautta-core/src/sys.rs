@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::BorrowedFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const COPY_CHUNK: usize = 8 << 20;
@@ -248,6 +248,23 @@ pub fn effective_ids() -> (u32, u32) {
     )
 }
 
+pub struct InstalledBuild {
+    stamp: PathBuf,
+    at_start: Option<Vec<u8>>,
+}
+
+impl InstalledBuild {
+    pub fn note(stamp: impl Into<PathBuf>) -> InstalledBuild {
+        let stamp = stamp.into();
+        let at_start = std::fs::read(&stamp).ok();
+        InstalledBuild { stamp, at_start }
+    }
+
+    pub fn replaced(&self) -> bool {
+        self.at_start.is_some() && std::fs::read(&self.stamp).ok() != self.at_start
+    }
+}
+
 pub fn cap_malloc_arenas(arenas: i32) -> io::Result<()> {
     let ok = unsafe { libc::mallopt(libc::M_ARENA_MAX, arenas) };
     if ok == 1 {
@@ -275,6 +292,34 @@ mod tests {
 
     fn tmp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn only_a_different_build_replaces_the_running_one() {
+        let d = tmp();
+        let stamp = d.path().join("build");
+        let install = |build: &str| {
+            let new = d.path().join("new");
+            std::fs::write(&new, build).unwrap();
+            std::fs::rename(new, &stamp).unwrap();
+        };
+        install("one");
+        let running = InstalledBuild::note(&stamp);
+        assert!(!running.replaced());
+        install("one");
+        assert!(!running.replaced(), "the same build again");
+        install("two");
+        assert!(running.replaced());
+        assert!(!InstalledBuild::note(&stamp).replaced(), "opened again");
+        std::fs::remove_file(&stamp).unwrap();
+        assert!(running.replaced(), "a build without the file");
+    }
+
+    #[test]
+    fn a_program_that_was_not_installed_is_not_replaced() {
+        let d = tmp();
+        let running = InstalledBuild::note(d.path().join("build"));
+        assert!(!running.replaced());
     }
 
     #[test]

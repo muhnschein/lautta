@@ -17,7 +17,7 @@ use crate::thumbs::{app_thumbnail_url, thumbnail_source, ThumbSettings, ThumbSou
 use crate::thumbs_text::{thumb_monospace, type_icon};
 use crate::transfer::scheduler::is_bridge_location;
 use crate::uri::Uri;
-use crate::volumes::VolumeWords;
+use crate::volumes::{is_volume, VolumeWords};
 use crate::vpath::{display_name, VPath};
 use crate::workcopy::blocking;
 use serde::Serialize;
@@ -266,7 +266,10 @@ impl Core {
         if location.is_none() && is_bridge_location(&uri.location) {
             return format!("/{}", uri.path.display());
         }
-        let name = location.map(|l| l.name).unwrap_or_else(|| uri.location.clone());
+        let name = location
+            .map(|l| l.name)
+            .or_else(|| self.locations.volume_words().name_of_absent(&uri.location))
+            .unwrap_or_else(|| uri.location.clone());
         if uri.path.is_root() {
             return name;
         }
@@ -409,7 +412,7 @@ impl Core {
             .collect();
         let settings = self.settings();
         let mut device = self.folder_rows("device", &LocationKind::UserFolder, &prefs);
-        if settings.recently_deleted {
+        if settings.recently_deleted || self.trash.holds_something() {
             let mut row = Row::new("device", "deleted");
             row.icon = "image://theme/icon-m-delete".to_owned();
             device.push(row);
@@ -588,7 +591,17 @@ impl Core {
     }
 
     pub async fn mount_drive(self: &Arc<Self>, drive: &str) -> Result<Uri> {
-        let point = self.drive_client()?.mount_drive(drive).await?;
+        let client = self.drive_client()?;
+        let label = client
+            .drives()
+            .iter()
+            .find(|d| d.id == drive)
+            .map(|d| d.label.clone())
+            .filter(|label| !label.is_empty());
+        let point = client.mount_drive(drive).await?;
+        if let Some(label) = label {
+            self.locations.set_drive_label(&point, label);
+        }
         for look in 0..MOUNT_LOOKS {
             if look > 0 {
                 tokio::time::sleep(MOUNT_LOOK_EVERY).await;
@@ -784,11 +797,13 @@ impl Core {
             limit: None,
             ..filter.clone()
         };
+        let mut seen = BTreeSet::new();
         Ok(self
             .recents
             .list(&all)?
             .into_iter()
             .filter(|r| !self.known_gone(r))
+            .filter(|r| seen.insert(r.uri.to_string()))
             .take(filter.limit.unwrap_or(usize::MAX))
             .map(|r| self.recent_row(r, now, settings.thumbnails_local, &thumbs))
             .collect())
@@ -797,6 +812,9 @@ impl Core {
     fn known_gone(&self, r: &Recent) -> bool {
         if let Some(path) = self.locations.to_local_path(&r.uri) {
             return std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        }
+        if is_volume(&r.uri.location) {
+            return true;
         }
         let (Some(folder), Some(name)) = (r.uri.parent(), r.uri.name()) else {
             return false;
@@ -853,7 +871,7 @@ fn unmounted_row(d: &Drive, words: &VolumeWords) -> Row {
     row.name = if d.label.is_empty() {
         words.of(d.kind).to_owned()
     } else {
-        d.mount_name()
+        d.label.clone()
     };
     row.icon = drive_icon(d.kind).to_owned();
     row.total = d.size;

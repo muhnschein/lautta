@@ -241,11 +241,18 @@ async fn an_interrupted_download_resumes_at_the_offset() {
     assert_eq!(std::fs::read(&dst).unwrap(), b"0123");
 
     let again: OwnedFd = OpenOptions::new().write(true).open(&dst).unwrap().into();
+    let (sink, seen) = recorder();
     provider
-        .download_into(&p("remote.bin"), again, ReadOptions { offset: 4 }, no_progress())
+        .download_into(&p("remote.bin"), again, ReadOptions { offset: 4 }, sink)
         .await
         .unwrap();
     assert_eq!(std::fs::read(&dst).unwrap(), DATA);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.last(), Some(&(10, Some(10))));
+    assert!(
+        seen.iter().all(|(done, _)| *done > 4),
+        "counts from where it was: {seen:?}"
+    );
 }
 
 #[tokio::test]
@@ -412,29 +419,24 @@ async fn a_connection_lost_during_a_transfer_fails_it_as_connection_lost() {
 }
 
 #[tokio::test]
-async fn remove_tree_is_one_job_with_counts() {
+async fn a_whole_folder_is_removed_in_one_job() {
     let rig = Rig::ready().await;
     rig.fake.put_file("account:1", b"tree/a", b"a");
     rig.fake.put_file("account:1", b"tree/sub/b", b"b");
     let provider = rig.provider();
     rig.fake
         .fail_job(JobFailure::new("RemoveTree", 0, "Locked", "in use"));
-    let e = provider.remove_tree(&p("tree"), no_progress()).await.unwrap_err();
+    let e = provider.remove_tree(&p("tree")).await.unwrap_err();
     assert_eq!(e.kind, ErrorKind::Locked);
     assert!(
         rig.fake.exists("account:1", b"tree/sub/b"),
         "a failed job removed nothing"
     );
 
-    let outcome = provider.remove_tree(&p("tree"), no_progress()).await.unwrap();
-    assert_eq!((outcome.get("files"), outcome.get("dirs")), (Some(2), Some(2)));
+    provider.remove_tree(&p("tree")).await.unwrap();
     assert!(!rig.fake.exists("account:1", b"tree"));
     assert_eq!(
-        provider
-            .remove_tree(&p("tree"), no_progress())
-            .await
-            .unwrap_err()
-            .kind,
+        provider.remove_tree(&p("tree")).await.unwrap_err().kind,
         ErrorKind::NotFound
     );
 }

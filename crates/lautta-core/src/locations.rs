@@ -180,6 +180,7 @@ struct State {
     closed: BTreeMap<String, Location>,
     vols: Vec<Volume>,
     words: VolumeWords,
+    drive_labels: BTreeMap<PathBuf, String>,
     folder_names: BTreeMap<String, String>,
 }
 
@@ -320,7 +321,8 @@ impl LocationRegistry {
             let locations = vols
                 .iter()
                 .map(|v| {
-                    let name = state.words.name_of(v);
+                    let label = state.drive_labels.get(&v.mount_path).cloned();
+                    let name = label.unwrap_or_else(|| state.words.name_of(v));
                     Location::local(v.location_id(), LocationKind::Volume, name, v.mount_path.clone())
                 })
                 .collect();
@@ -358,6 +360,21 @@ impl LocationRegistry {
         let vols = {
             let mut state = self.state();
             state.words = words;
+            state.vols.clone()
+        };
+        if self.apply_volumes_inner(vols) {
+            self.notify();
+        }
+    }
+
+    pub fn set_drive_label(&self, mount_point: &Path, label: String) {
+        self.state().drive_labels.insert(mount_point.to_owned(), label);
+    }
+
+    pub fn set_drive_labels(&self, labels: BTreeMap<PathBuf, String>) {
+        let vols = {
+            let mut state = self.state();
+            state.drive_labels = labels;
             state.vols.clone()
         };
         if self.apply_volumes_inner(vols) {
@@ -619,6 +636,11 @@ impl ProviderResolver for LocationRegistry {
             None => Error::new(ErrorKind::NotFound, format!("unknown location {location}")),
         })
     }
+
+    fn archive(&self, location: &str) -> Option<Uri> {
+        let location = self.get(location).filter(|l| l.kind == LocationKind::Archive)?;
+        Uri::parse(location.url.as_deref()?).ok()
+    }
 }
 
 pub(crate) fn strip_secrets(url: &str) -> String {
@@ -830,6 +852,7 @@ mod tests {
         let words = VolumeWords {
             card: "Muistikortti".into(),
             usb: "USB-asema".into(),
+            any: "Muistikortti tai USB-asema".into(),
         };
         e.reg.set_volume_words(words.clone());
         assert!(rx.has_changed().unwrap());

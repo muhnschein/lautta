@@ -5,12 +5,23 @@ use crate::runtime::queued_callback;
 use crate::runtime::{core, handle, spawn_then};
 use lautta_core::app::Core;
 use lautta_core::bridge::{BridgeStatus, FEATURE_STORAGE_SETTINGS};
-use lautta_core::Uri;
+use lautta_core::sys::InstalledBuild;
+use lautta_core::{ErrorKind, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit, QVariant, QVariantList};
-use std::sync::{Arc, Once};
+use std::path::Path;
+use std::sync::{Arc, Once, OnceLock};
 
 static PURGE: Once = Once::new();
+static RUNNING_BUILD: OnceLock<InstalledBuild> = OnceLock::new();
+
+pub(crate) fn note_running_build(stamp: &Path) {
+    RUNNING_BUILD.get_or_init(|| InstalledBuild::note(stamp));
+}
+
+fn program_replaced() -> bool {
+    RUNNING_BUILD.get().is_some_and(InstalledBuild::replaced)
+}
 
 pub fn status_name(s: BridgeStatus) -> &'static str {
     match s {
@@ -21,6 +32,10 @@ pub fn status_name(s: BridgeStatus) -> &'static str {
         BridgeStatus::Reconnecting => "reconnecting",
         BridgeStatus::Unavailable => "unavailable",
     }
+}
+
+fn is_outdated(status: BridgeStatus, replaced: bool) -> bool {
+    replaced && matches!(status, BridgeStatus::Reconnecting | BridgeStatus::Unavailable)
 }
 
 const DEFAULT_PROVIDER: &str = "sftp";
@@ -58,6 +73,7 @@ pub struct Bridge {
     statusChanged: qt_signal!(),
     version: qt_property!(QString; NOTIFY statusChanged),
     ready: qt_property!(bool; NOTIFY statusChanged),
+    outdated: qt_property!(bool; NOTIFY statusChanged),
     storageSettings: qt_property!(bool; NOTIFY statusChanged),
     busyDrives: qt_property!(QVariantList; NOTIFY statusChanged),
 
@@ -102,6 +118,7 @@ impl Bridge {
         };
         self.status = QString::from(status_name(status));
         self.ready = status == BridgeStatus::Ready;
+        self.outdated = is_outdated(status, program_replaced());
         self.version = QString::from(version.as_str());
         self.storageSettings = storage;
         self.statusChanged();
@@ -166,6 +183,13 @@ impl Bridge {
             match res {
                 Ok(Some(uri)) => b.mounted(QString::from(uri.to_string().as_str())),
                 Ok(None) => {}
+                Err(e) if e.kind == ErrorKind::Unsupported => {
+                    b.failed(
+                        "DriveUnreadable".into(),
+                        e.message.as_str().into(),
+                        subject.into(),
+                    );
+                }
                 Err(e) => b.report(&e, &subject),
             }
         });
@@ -284,6 +308,35 @@ mod tests {
         assert_eq!(status_name(BridgeStatus::Reconnecting), "reconnecting");
         assert_eq!(status_name(BridgeStatus::Unavailable), "unavailable");
         assert_eq!(status_name(BridgeStatus::Connecting), "connecting");
+    }
+
+    #[test]
+    fn an_updated_lautta_is_outdated_only_while_the_bridge_refuses_it() {
+        own_process!();
+        for status in [BridgeStatus::Reconnecting, BridgeStatus::Unavailable] {
+            assert!(is_outdated(status, true));
+            assert!(!is_outdated(status, false));
+        }
+        for status in [
+            BridgeStatus::Ready,
+            BridgeStatus::Absent,
+            BridgeStatus::ConsentUnknown,
+        ] {
+            assert!(!is_outdated(status, true));
+        }
+    }
+
+    #[test]
+    fn installing_another_build_replaces_the_running_one() {
+        own_process!();
+        assert!(!program_replaced(), "nothing noted yet");
+        let dir = tempfile::tempdir().unwrap();
+        let stamp = dir.path().join("build");
+        std::fs::write(&stamp, "one").unwrap();
+        note_running_build(&stamp);
+        assert!(!program_replaced());
+        std::fs::write(&stamp, "two").unwrap();
+        assert!(program_replaced());
     }
 
     #[test]

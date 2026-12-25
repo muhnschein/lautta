@@ -65,6 +65,13 @@ ApplicationWindow {
         expect(kept === "lautta-delete-permanent-rest-trash"
                || (kept.indexOf("2 other items") >= 0 && kept.indexOf("Trash") >= 0 && kept.indexOf("can't be undone") < 0),
                "items going to Trash are not called lost: " + kept)
+        dialog.trashFull = true
+        dialog.uris = ["lautta://user-documents/a"]
+        var full = dialog.message()
+        expect(full === "lautta-delete-trash-full lautta-delete-permanent-one"
+               || (full.indexOf("enough space") >= 0 && full.indexOf("“a”") >= 0 && full.indexOf("can't be undone") >= 0),
+               "an item that doesn't fit in Trash is lost, and the text says why: " + full)
+        dialog.trashFull = false
         dialog.uris = []
         expect(!dialog.canAccept, "nothing to delete can't be accepted")
         reachedEnd = true

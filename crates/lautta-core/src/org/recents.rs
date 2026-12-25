@@ -3,6 +3,7 @@
 use super::{descendant_prefix, location_prefix, now_ms, parse_uri, rewrite_uris_and_location};
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
+use crate::provider::archive::{is_archive_location, ARCHIVE_PREFIX};
 use crate::uri::Uri;
 use crate::vpath::display_name;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,7 +87,7 @@ impl Recents {
     }
 
     pub fn record_at(&self, uri: &Uri, name: &str, kind: RecentKind, at_ms: i64) -> Result<()> {
-        if !self.is_enabled() {
+        if !self.is_enabled() || is_archive_location(&uri.location) {
             return Ok(());
         }
         let conn = self.db.lock();
@@ -151,17 +152,23 @@ impl Recents {
     }
 
     pub fn remove(&self, id: i64) -> Result<bool> {
-        Ok(self
-            .db
-            .lock()
-            .execute("DELETE FROM recents WHERE id = ?1", [id])?
-            > 0)
+        Ok(self.db.lock().execute(
+            "DELETE FROM recents WHERE uri = (SELECT uri FROM recents WHERE id = ?1)",
+            [id],
+        )? > 0)
     }
 
     pub fn clear(&self) -> Result<usize> {
         let conn = self.db.lock();
         conn.execute("DELETE FROM reading_positions", [])?;
         Ok(conn.execute("DELETE FROM recents", [])?)
+    }
+
+    pub fn drop_archives(&self) -> Result<usize> {
+        Ok(self.db.lock().execute(
+            "DELETE FROM recents WHERE substr(location_id, 1, length(?1)) = ?1",
+            [ARCHIVE_PREFIX],
+        )?)
     }
 
     pub fn on_moved(&self, old: &Uri, new: &Uri) -> Result<usize> {
@@ -316,6 +323,36 @@ mod tests {
         r.set_enabled(true);
         r.record(&u("lautta://x/a"), "a", RecentKind::Opened).unwrap();
         assert_eq!(r.list(&RecentsFilter::default()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn items_inside_archives_are_not_kept() {
+        let r = store();
+        let inside = u("lautta://arc-0011223344556677/photo.jpg");
+        r.record_at(&inside, "photo.jpg", RecentKind::Previewed, 1)
+            .unwrap();
+        assert!(r.list(&RecentsFilter::default()).unwrap().is_empty());
+        for (location, name) in [
+            ("arc-0011223344556677", "old"),
+            ("arcade", "kept"),
+            ("arc", "short"),
+        ] {
+            r.db.lock()
+                .execute(
+                    "INSERT INTO recents (location_id, uri, name, kind, at_ms) VALUES (?1, ?2, ?3, 'opened', 5)",
+                    [location, &format!("lautta://{location}/{name}"), name],
+                )
+                .unwrap();
+        }
+        assert_eq!(r.drop_archives().unwrap(), 1);
+        let mut left: Vec<String> = r
+            .list(&RecentsFilter::default())
+            .unwrap()
+            .into_iter()
+            .map(|x| x.name)
+            .collect();
+        left.sort();
+        assert_eq!(left, ["kept", "short"]);
     }
 
     #[test]

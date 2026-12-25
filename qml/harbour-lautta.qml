@@ -31,7 +31,9 @@ ApplicationWindow {
         //% "Memory card"
         App.setVolumeNames(qsTrId("lautta-home-volume-card"),
                            //% "USB drive"
-                           qsTrId("lautta-home-volume-usb"))
+                           qsTrId("lautta-home-volume-usb"),
+                           //% "Memory card or USB drive"
+                           qsTrId("lautta-home-volume-any"))
         App.setFolderNames(JSON.stringify(FolderNames.standard()))
         App.loadSettings(settingsStore.value)
         App.setAppActive(Qt.application.state === Qt.ApplicationActive)

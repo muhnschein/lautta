@@ -23,6 +23,7 @@ pub mod home;
 pub mod icons;
 pub mod json;
 pub mod operations;
+mod rows;
 pub mod runtime;
 pub mod scan;
 pub mod search;
@@ -36,6 +37,7 @@ mod wait;
 
 use cpp::cpp;
 use std::os::raw::{c_char, c_int};
+use std::path::Path;
 
 cpp! {{
     #include <QtCore/QCoreApplication>
@@ -270,6 +272,7 @@ cpp! {{
 /// `argc`/`argv` must be the process arguments as passed to `main`.
 pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     lautta_core::panics::abort_outside_catch();
+    home::note_running_build(Path::new(BUILD_STAMP));
     if let Err(e) = lautta_core::sys::cap_malloc_arenas(MALLOC_ARENAS) {
         log::warn!("{e}");
     }
@@ -316,6 +319,8 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
 pub const QML_URI: &str = "Lautta";
 
 pub const MALLOC_ARENAS: i32 = 2;
+
+const BUILD_STAMP: &str = "/usr/share/harbour-lautta/build";
 
 static OPENING: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 

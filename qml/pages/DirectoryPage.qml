@@ -172,7 +172,10 @@ Page {
         active: !page.opening
         sourceComponent: DirectoryView {
             uri: page.uri
-            onOpenFolder: pageStack.push(Qt.resolvedUrl("DirectoryPage.qml"), { "uri": uri })
+            onOpenFolder: {
+                model.makeWay()
+                pageStack.push(Qt.resolvedUrl("DirectoryPage.qml"), { "uri": uri })
+            }
             onAncestorPicked: page.goTo(uri)
             onHomePicked: page.goHome()
         }

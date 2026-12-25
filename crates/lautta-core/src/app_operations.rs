@@ -2,7 +2,7 @@
 
 pub(crate) mod parts;
 
-use crate::app::{Core, Started};
+use crate::app::{check_name, Core, Started};
 use crate::app_directory::file_url;
 use crate::app_home::RecentLook;
 use crate::compress::ArchiveKind;
@@ -14,15 +14,16 @@ use crate::ops::conflict as conflict_ops;
 use crate::ops::names::{
     fold_name, keep_both_dir_name, keep_both_name, numbered, split_extension, NameRules,
 };
-use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem, PlanTotals};
+use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanHold, PlanItem, PlanTotals};
 use crate::password::Password;
 use crate::provider::{list_all, Lane};
+use crate::room::Room;
 use crate::settings::Settings;
 use crate::thumbs::{thumbnail_source, ThumbSettings, ThumbSource};
 use crate::transfer::{Packing, TransferId, TransferOptions};
-use crate::trash::TrashItem;
+use crate::trash::{being_restored, TrashItem};
 use crate::uri::Uri;
-use crate::vpath::{display_name, validate_name};
+use crate::vpath::display_name;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,7 @@ use std::sync::Mutex;
 
 const CRUMB: &str = " › ";
 const SUMMARY_RENAMES: usize = 50;
+const MAC_LEFTOVERS: &[u8] = b"__MACOSX";
 const SECS_PER_DAY: i64 = 86_400;
 
 fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -190,6 +192,7 @@ pub struct PlanSummary {
     pub destination_folder: String,
     pub origin: Option<Origin>,
     pub free_bytes: Option<u64>,
+    pub fits: bool,
     pub renames: Vec<RenamePair>,
     pub permissions_supported: bool,
     pub options: StartOptions,
@@ -395,8 +398,9 @@ fn left_out_items(root: &Uri, dest: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
 }
 
 impl Core {
-    pub fn delete_summary(&self, items: &[Uri]) -> DeleteSummary {
-        let (trashed, lost): (Vec<&Uri>, Vec<&Uri>) = items.iter().partition(|u| self.deletes_to_trash(u));
+    pub fn delete_summary(&self, items: &[Uri], for_good: bool) -> DeleteSummary {
+        let (trashed, lost): (Vec<&Uri>, Vec<&Uri>) =
+            items.iter().partition(|u| !for_good && self.deletes_to_trash(u));
         let place = match lost.split_first() {
             Some((first, rest)) if rest.iter().all(|u| u.location == first.location) => {
                 self.locations.name(&first.location).unwrap_or_default()
@@ -442,7 +446,7 @@ impl Core {
         uri.parent().map(|p| self.display_title(&p)).unwrap_or_default()
     }
 
-    fn archive_file(&self, uri: &Uri) -> Option<Uri> {
+    pub(crate) fn archive_file(&self, uri: &Uri) -> Option<Uri> {
         let location = self.location(&uri.location)?;
         if location.kind != LocationKind::Archive {
             return None;
@@ -477,16 +481,33 @@ impl Core {
 
     pub async fn plan_summary(&self, plan: &Plan) -> PlanSummary {
         let dest = &plan.destination;
-        let free_bytes = match self.provider(&dest.location) {
+        let space = match self.provider(&dest.location) {
             Ok(p) => match p.space(&dest.path).await {
-                Ok(s) => Some(s.free),
+                Ok(s) => Some(s),
                 Err(_) => match dest.path.parent() {
-                    Some(up) => p.space(&up).await.ok().map(|s| s.free),
+                    Some(up) => p.space(&up).await.ok(),
                     None => None,
                 },
             },
             Err(_) => None,
         };
+        let on_the_phone = |location: &str| {
+            self.provider(location)
+                .is_ok_and(|p| p.capabilities().has(cap::TRASH))
+        };
+        let stays_put = plan.kind == OperationKind::Move
+            && plan.items.iter().all(|it| {
+                let from = &it.src.location;
+                *from == dest.location || (on_the_phone(from) && on_the_phone(&dest.location))
+            });
+        let fits = stays_put
+            || space.is_none_or(|s| {
+                if on_the_phone(&dest.location) {
+                    Room::default().check(s.free, s.total, plan.totals.bytes).is_ok()
+                } else {
+                    s.free >= plan.totals.bytes
+                }
+            });
         let has_modes = |location: &str| {
             self.provider(location)
                 .is_ok_and(|p| p.capabilities().has(cap::PERMISSIONS))
@@ -518,7 +539,8 @@ impl Core {
             destination_name: self.display_title(dest),
             destination_folder: self.parent_title(dest),
             origin: self.origin(plan, &settings),
-            free_bytes,
+            free_bytes: space.map(|s| s.free),
+            fits,
             renames,
             permissions_supported,
             options: StartOptions::from_settings(&settings),
@@ -602,10 +624,17 @@ impl Core {
         if !self.may_add_to(&folder) {
             return Err(Error::kind(ErrorKind::ReadOnlyFilesystem));
         }
-        let (location, hold) = self.open_archive(archive, password).await?;
+        let Some(preparing) = self.prepare(OperationKind::Extract, std::slice::from_ref(archive), &folder)
+        else {
+            return Ok(Started::Nothing);
+        };
+        let (location, hold) = preparing.watch(self.open_archive(archive, password)).await?;
         let root = Uri::root(location.clone());
         let source = self.provider(&location)?;
-        let children = list_all(source.as_ref(), &root.path, Lane::Interactive).await?;
+        let mut children = list_all(source.as_ref(), &root.path, Lane::Interactive).await?;
+        if children.iter().any(|e| e.name != MAC_LEFTOVERS) {
+            children.retain(|e| e.name != MAC_LEFTOVERS);
+        }
         let (sources, dest, made) = match children.as_slice() {
             [] => return Err(Error::new(ErrorKind::InvalidArgument, "the archive is empty")),
             [only] => (vec![root.join(&only.name)?], folder.clone(), false),
@@ -626,7 +655,8 @@ impl Core {
                 (sources, dest, true)
             }
         };
-        let planned = self.plan(OperationKind::Copy, sources, dest.clone()).await;
+        let planning = self.plan(OperationKind::Copy, sources, dest.clone());
+        let planned = preparing.watch(planning).await;
         if made {
             let _ = target.remove_dir(&dest.path).await;
         }
@@ -640,7 +670,10 @@ impl Core {
             plan.totals.conflicts = conflict_ops::unresolved(&plan).len() as u64;
         }
         plan.kind = OperationKind::Extract;
-        plan.hold = hold;
+        plan.hold = PlanHold {
+            archive: hold,
+            reading: preparing.reading(),
+        };
         if plan.needs_summary {
             return Ok(Started::NeedsSummary(Box::new(plan)));
         }
@@ -664,8 +697,15 @@ impl Core {
         }
         let name = name.trim();
         let file_name = archive_file_name(name, kind);
-        validate_name(file_name.as_bytes())?;
-        let size = self.measure(sources).await.ok().map(|m| m.bytes);
+        check_name(&*provider, file_name.as_bytes()).await?;
+        let archive = dest_dir.join(file_name.as_bytes())?;
+        let Some(preparing) = self.prepare(OperationKind::Compress, sources, &archive) else {
+            return Err(Error::kind(ErrorKind::Canceled));
+        };
+        let size = match preparing.watch(self.measure(sources)).await {
+            Err(e) if e.kind == ErrorKind::Canceled => return Err(e),
+            measured => measured.ok().map(|m| m.bytes),
+        };
         let rules = NameRules::from_capabilities(&provider.known_capabilities().await);
         let mut taken: HashSet<Vec<u8>> = list_all(provider.as_ref(), &dest_dir.path, Lane::Interactive)
             .await?
@@ -709,6 +749,9 @@ impl Core {
             ..TransferOptions::default()
         };
         let id = self.engine.add(plan, &title, options).await?;
+        if let Some(reading) = preparing.reading() {
+            reading.hand_over();
+        }
         self.invalidate(dest_dir);
         Ok(id)
     }
@@ -747,8 +790,10 @@ impl Core {
 
     pub fn purge_trash(&self, now_secs: i64) -> Result<usize> {
         let retention = self.settings().recently_deleted_retention_days;
-        self.trash
-            .purge_before(now_secs.saturating_sub(i64::from(retention) * SECS_PER_DAY))
+        self.trash.purge_before(
+            now_secs.saturating_sub(i64::from(retention) * SECS_PER_DAY),
+            &self.awaited(),
+        )
     }
 
     pub fn tidy_trash(&self, now_secs: i64) -> Result<usize> {
@@ -758,7 +803,22 @@ impl Core {
     }
 
     pub fn empty_trash(&self) -> Result<usize> {
-        self.trash.empty()
+        self.trash.empty(&self.awaited())
+    }
+
+    pub fn delete_trashed(&self, id: i64) -> Result<()> {
+        if self.awaited().contains(&id) {
+            return Err(being_restored());
+        }
+        self.trash.delete(id)
+    }
+
+    fn awaited(&self) -> HashSet<i64> {
+        let tasks = self.engine.list().into_iter();
+        tasks
+            .filter(|t| !t.state.is_finished())
+            .filter_map(|t| t.options.restore)
+            .collect()
     }
 
     pub fn probe_shared(&self, paths: &[PathBuf]) -> Vec<SharedFile> {
