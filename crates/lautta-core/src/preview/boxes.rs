@@ -11,11 +11,19 @@ const FIRST_BOXES: [&[u8; 4]; 11] = [
     b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"moof", b"styp", b"sidx", b"uuid",
 ];
 
-const CONTAINERS: [&[u8; 4]; 24] = [
+const CONTAINERS: [&[u8; 4]; 27] = [
     b"moov", b"trak", b"edts", b"mdia", b"minf", b"dinf", b"stbl", b"tref", b"udta", b"mvex", b"moof",
     b"traf", b"mfra", b"gmhd", b"clip", b"matt", b"rmra", b"rmda", b"ilst", b"wave", b"sinf", b"schi",
-    b"tapt", b"meta",
+    b"tapt", b"meta", b"stsd", b"avc1", b"avc3",
 ];
+
+const MORE_THAN_8_BIT: [u8; 3] = [110, 122, 244];
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Boxes {
+    pub nested_too_deeply: bool,
+    pub h264_above_8_bit: bool,
+}
 
 struct Header {
     kind: [u8; 4],
@@ -73,14 +81,21 @@ impl Window {
         let Some(end) = at.checked_add(size).filter(|&end| size >= header && end <= limit) else {
             return Ok(None);
         };
-        let body = at + header + if &kind == b"meta" { 4 } else { 0 };
+        let fields = match &kind {
+            b"meta" => 4,
+            b"stsd" => 8,
+            b"avc1" | b"avc3" => 78,
+            _ => 0,
+        };
+        let body = end.min(at + header + fields);
         Ok(Some(Header { kind, body, end }))
     }
 }
 
-pub async fn nested_too_deeply(file: &dyn ReadHandle) -> Result<bool> {
+pub async fn boxes_of(file: &dyn ReadHandle) -> Result<Boxes> {
+    let mut seen = Boxes::default();
     let Some(size) = file.size() else {
-        return Ok(false);
+        return Ok(seen);
     };
     let mut window = Window::default();
     let starts_as_boxes = window
@@ -88,7 +103,7 @@ pub async fn nested_too_deeply(file: &dyn ReadHandle) -> Result<bool> {
         .await?
         .is_some_and(|first| FIRST_BOXES.contains(&&first.kind));
     if !starts_as_boxes {
-        return Ok(false);
+        return Ok(seen);
     }
     let mut ends: Vec<u64> = Vec::new();
     let mut at = 0;
@@ -101,18 +116,25 @@ pub async fn nested_too_deeply(file: &dyn ReadHandle) -> Result<bool> {
             Some(found) if CONTAINERS.contains(&&found.kind) => {
                 ends.push(found.end);
                 if ends.len() > MAX_BOX_DEPTH {
-                    return Ok(true);
+                    seen.nested_too_deeply = true;
+                    return Ok(seen);
                 }
                 at = found.body;
             }
-            Some(found) => at = found.end,
+            Some(found) => {
+                if &found.kind == b"avcC" {
+                    let profile = window.bytes(file, found.body, 2).await?.get(1);
+                    seen.h264_above_8_bit |= profile.is_some_and(|p| MORE_THAN_8_BIT.contains(p));
+                }
+                at = found.end;
+            }
             None => match ends.pop() {
                 Some(end) => at = end,
-                None => return Ok(false),
+                None => return Ok(seen),
             },
         }
     }
-    Ok(false)
+    Ok(seen)
 }
 
 #[cfg(test)]
@@ -137,11 +159,15 @@ mod tests {
     }
 
     async fn check(bytes: &[u8]) -> bool {
+        seen_in(bytes).await.nested_too_deeply
+    }
+
+    async fn seen_in(bytes: &[u8]) -> Boxes {
         let mem = MemoryProvider::default();
         mem.add_file("f.mp4", bytes, 0);
         let path = VPath::parse(b"f.mp4").unwrap();
         let file = mem.open_read(&path, Lane::Interactive).await.unwrap();
-        nested_too_deeply(file.as_ref()).await.unwrap()
+        boxes_of(file.as_ref()).await.unwrap()
     }
 
     fn movie(depth: usize) -> Vec<u8> {
@@ -160,6 +186,54 @@ mod tests {
         ]
         .concat();
         assert!(check(&corpus).await, "the corpus file of #295");
+    }
+
+    fn film(entry: &[u8; 4], profiles: &[u8]) -> Vec<u8> {
+        let traks = profiles.iter().flat_map(|&profile| {
+            let avcc = boxed(b"avcC", &[1, profile, 0, 30, 255, 225, 0, 0]);
+            let video = boxed(entry, &[vec![0; 78], boxed(b"colr", &[0; 11]), avcc].concat());
+            let stsd = boxed(b"stsd", &[vec![0, 0, 0, 0, 0, 0, 0, 1], video].concat());
+            nested(b"trak", 1, &nested(b"mdia", 1, &boxed(b"stbl", &stsd)))
+        });
+        let moov = boxed(b"moov", &traks.collect::<Vec<u8>>());
+        [FTYP.to_vec(), boxed(b"mdat", &[7; 70_000]), moov].concat()
+    }
+
+    #[tokio::test]
+    async fn h264_with_more_than_8_bit_is_told_from_the_usual_kinds() {
+        for entry in [b"avc1", b"avc3"] {
+            for (profile, more) in [
+                (66, false),
+                (77, false),
+                (100, false),
+                (110, true),
+                (122, true),
+                (244, true),
+            ] {
+                let expected = Boxes {
+                    nested_too_deeply: false,
+                    h264_above_8_bit: more,
+                };
+                assert_eq!(seen_in(&film(entry, &[profile])).await, expected, "{profile}");
+            }
+        }
+        for tracks in [[110, 100], [100, 110], [110, 110]] {
+            assert!(
+                seen_in(&film(b"avc1", &tracks)).await.h264_above_8_bit,
+                "{tracks:?}"
+            );
+        }
+        assert!(!seen_in(&film(b"hvc1", &[110])).await.h264_above_8_bit);
+    }
+
+    #[tokio::test]
+    async fn a_box_too_short_for_its_fields_ends_where_it_says() {
+        for kind in [b"meta", b"stsd", b"avc1", b"avc3"] {
+            let deep = nested(b"moov", MAX_BOX_DEPTH + 1, &[]);
+            assert!(check(&[FTYP.to_vec(), boxed(kind, &[]), deep].concat()).await);
+        }
+        let cut = [FTYP.to_vec(), boxed(b"avcC", &[1])].concat();
+        assert_eq!(seen_in(&cut).await, Boxes::default());
     }
 
     #[tokio::test]
@@ -303,7 +377,7 @@ mod tests {
             reads: AtomicUsize::new(0),
             piece: usize::MAX,
         };
-        assert!(nested_too_deeply(&file).await.unwrap());
+        assert!(boxes_of(&file).await.unwrap().nested_too_deeply);
         assert_eq!(
             file.reads.load(Ordering::Relaxed),
             1,
@@ -315,7 +389,7 @@ mod tests {
             piece: 3,
         };
         assert!(
-            nested_too_deeply(&dribble).await.unwrap(),
+            boxes_of(&dribble).await.unwrap().nested_too_deeply,
             "reads of 3 bytes still make headers"
         );
     }
@@ -351,7 +425,7 @@ mod tests {
             reads: AtomicUsize::new(0),
             piece: usize::MAX,
         };
-        assert!(nested_too_deeply(&file).await.unwrap());
+        assert!(boxes_of(&file).await.unwrap().nested_too_deeply);
         assert_eq!(file.reads.load(Ordering::Relaxed), 1);
     }
 }

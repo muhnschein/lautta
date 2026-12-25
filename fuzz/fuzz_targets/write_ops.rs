@@ -994,7 +994,8 @@ impl World {
             .items(id)
             .unwrap_or_default()
             .into_iter()
-            .filter(|item| item.state == ItemState::Running && item.plan.dst.location == SERVER);
+            .filter(|item| matches!(item.state, ItemState::Running | ItemState::Pending))
+            .filter(|item| item.plan.dst.location == SERVER);
         self.raced.extend(
             uploading
                 .filter_map(|item| item.temp_name)

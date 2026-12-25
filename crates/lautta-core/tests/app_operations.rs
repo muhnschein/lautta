@@ -2965,6 +2965,39 @@ async fn an_extract_never_goes_on_from_an_archive_that_was_replaced() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_extract_that_waited_for_its_server_ends_if_the_archive_was_replaced_meanwhile() {
+    let yesterday: [(&str, &[u8]); 2] = [("a.txt", b"old a"), ("b.txt", b"old b")];
+    let today: [(&str, &[u8]); 2] = [("a.txt", b"new a"), ("b.txt", b"new b")];
+    for replaced in [false, true] {
+        let h = home().await;
+        let mem = nas(&h);
+        zip_on_the_nas(&h, &mem, "next.zip", &today, 2_000).await;
+        zip_on_the_nas(&h, &mem, "in/export.zip", &yesterday, 1_000).await;
+        let server = mem.clone();
+        mem.call_on_next_of_any_path("upload_from", move |part| {
+            for _ in 0..5 {
+                server.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
+            }
+        });
+        let zip = uri("lautta://nas/in/export.zip");
+        let Started::Transfer(id) = h.core.extract(&zip, None).await.unwrap() else {
+            panic!("a small extract starts at once");
+        };
+        let away = TransferState::Waiting(WaitReason::Bridge);
+        h.core.engine.wait_for(id, |s| s.state == away).await.unwrap();
+        if replaced {
+            mem.add_file("in/export.zip", &mem.read_file("next.zip").unwrap(), 2_000);
+        }
+        h.core.engine.server_connected("nas");
+        if replaced {
+            failed_because_changed(&h, id, "lautta://nas/in/export.zip").await;
+        } else {
+            assert_eq!(ended(&h.core, id).await.state, TransferState::Completed);
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_open_archive_is_not_looked_at_again_for_every_file_out_of_it() {
     let h = home().await;
