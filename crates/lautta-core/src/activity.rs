@@ -243,11 +243,13 @@ impl ActivityBar {
 
     fn unfinished(&self, lead: &Task, tasks: &[Task]) -> BarView {
         let mode = mode_of(lead.state);
-        let last_resort = |t: &Task| t.state == TransferState::Waiting(WaitReason::Copying);
+        let behind = TransferState::Waiting(WaitReason::Copying);
         let group: Vec<&Task> = tasks
             .iter()
             .filter(|t| {
-                !t.state.is_finished() && mode_of(t.state) == mode && last_resort(t) == last_resort(lead)
+                !t.state.is_finished()
+                    && mode_of(t.state) == mode
+                    && (t.state != behind || lead.state == behind)
             })
             .collect();
         let view = BarView::of(mode, Some(lead.id), group.len());
