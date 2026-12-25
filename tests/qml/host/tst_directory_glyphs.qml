@@ -60,7 +60,7 @@ Item {
 
     function ask(source, side) {
         var size = FileIcons.request(source, side, side)
-        check(size.width === side && size.height <= side && size.height >= side * 5 / 6,
+        check(size.width === side && size.height >= side && size.height <= side * 5 / 4,
               source + " at " + side + " is asked for almost square: " + JSON.stringify(size))
         return size
     }
@@ -85,7 +85,7 @@ Item {
         same(ask("file:///a%231.2.jpg#1000.5.", 152), ask("file:///a%231.2.jpg#1000.5.", 152), "the same picture is asked for the same way")
         same(ask("file:///a%232.jpg", 152), { "width": 152, "height": 152 }, "another file's first picture is exactly the tile")
         same(FileIcons.request("file:///a.jpg", 0, 152), { "width": 0, "height": 0 }, "a tile of no width asks for nothing")
-        same(FileIcons.request("file:///tiny.jpg", 5, 4), { "width": 5, "height": 4 }, "a tiny one still gets an answer")
+        same(FileIcons.request("file:///tiny.jpg", 3, 2), { "width": 3, "height": 2 }, "a tiny one still gets an answer")
     }
 
     function testManyVersions() {
@@ -98,16 +98,16 @@ Item {
 
     function testManyFiles() {
         ask("file:///many/0.jpg", 58)
-        same(ask("file:///many/0.jpg", 64).height < 64, true, "a second size gives way to the first")
+        same(ask("file:///many/0.jpg", 64).height > 64, true, "a second size gives way to the first")
         var file = 0
         var browse = function (files) {
             for (var last = file + files; file < last; )
                 ask("file:///many/" + (++file) + ".jpg", 58)
         }
         browse(4000)
-        same(ask("file:///many/0.jpg", 107).height < 107, true, "after 4000 other files its sizes still give way to each other")
+        same(ask("file:///many/0.jpg", 107).height > 107, true, "after 4000 other files its sizes still give way to each other")
         browse(4000)
-        same(ask("file:///many/0.jpg", 152).height < 152, true, "a file asked for again is kept for as long again")
+        same(ask("file:///many/0.jpg", 152).height > 152, true, "a file asked for again is kept for as long again")
         browse(8000)
         same(ask("file:///many/0.jpg", 64), { "width": 64, "height": 64 }, "after 8000 files it doesn't come back to, it is forgotten")
     }

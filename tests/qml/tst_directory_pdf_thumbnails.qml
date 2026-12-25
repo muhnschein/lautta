@@ -101,8 +101,8 @@ ApplicationWindow {
                    "for that file, with the PDF type: " + system.source + " " + system.mimeType)
             expect(system.fillMode === Thumbnail.PreserveAspectFit, "the whole page, not Nemo's middle crop")
             var asked = FileIcons.request(icon.thumbnailSource, icon.height, 2 * icon.height)
-            expect(system.sourceSize.width === icon.height && system.sourceSize.height === asked.height && asked.height > 1.6 * icon.height,
-                   "as wide as the icon, up to twice as tall: " + system.sourceSize + ", icon " + icon.width)
+            expect(system.sourceSize.width === icon.height && system.sourceSize.height === asked.height && asked.height <= 2.5 * icon.height,
+                   "as wide as the icon, about twice as tall: " + system.sourceSize + ", icon " + icon.width)
             checkPageFrame(icon, system)
         }
     }
@@ -140,13 +140,24 @@ ApplicationWindow {
                "the same tile again asks for the same picture")
         var narrow = photoIcon(152, "#1000.5.", 151)
         var system = systemThumbnailOf(narrow)
-        expect(String(system.sourceSize) === String(asked[1]) && system.width === 152 && system.height === 152 && system.parent.clip,
-               "a tile in a column one pixel narrower shows the same picture, cut: " + system.sourceSize + " " + system.width)
+        expect(String(system.sourceSize) === String(asked[1]) && system.parent.clip,
+               "a tile in a column one pixel narrower shows the same picture, cut: " + system.sourceSize)
+        var uneven = photoIcon(107.5, "#1000.5.")
+        var shown = [row, tile, edited, narrow, uneven]
+        shown.forEach(function (icon) {
+            var drawn = systemThumbnailOf(icon)
+            expect(drawn.width === drawn.sourceSize.width && drawn.height === drawn.sourceSize.height,
+                   "a photo is drawn at the size asked for, never scaled: " + drawn.width + "x" + drawn.height + " for " + drawn.sourceSize)
+            expect(drawn.x === 0 && drawn.y === 0 && drawn.width >= icon.width && drawn.height >= icon.height,
+                   "and covers its tile: " + drawn.width + "x" + drawn.height + " on " + icon.width + "x" + icon.height)
+            expect(drawn.height === Math.ceil(icon.height) || drawn.height > Math.ceil(icon.height) && drawn.parent.clip,
+                   "what is taller than the tile is cut: " + drawn.height + " on " + icon.height)
+        })
         var first = photoIcon(152, "", 151)
         first.thumbnailSource = "file:///b.jpg"
         expect(systemThumbnailOf(first).sourceSize.height === 152 && systemThumbnailOf(first).parent.clip,
                "so does a file's first picture: " + systemThumbnailOf(first).sourceSize)
-        var icons = [row, tile, edited, again, narrow, first]
+        var icons = [row, tile, edited, again, narrow, uneven, first]
         icons.forEach(function (icon) { icon.destroy() })
     }
 

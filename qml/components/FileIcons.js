@@ -79,12 +79,12 @@ function request(source, width, height) {
         askedCount = 1
     }
     asked[path] = taken
-    for (var cut = 0; cut <= height / 6; ++cut) {
-        var key = width ^ (height - cut)
+    for (var extra = 0; extra <= height / 4; ++extra) {
+        var key = width ^ (height + extra)
         if (taken[key] === undefined)
             taken[key] = wish
         if (taken[key] === wish)
-            return { "width": width, "height": height - cut }
+            return { "width": width, "height": height + extra }
     }
     asked[path] = { "1": "video poster" }
     asked[path][width ^ height] = wish
