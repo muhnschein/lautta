@@ -33,8 +33,9 @@ Item {
             same(TopNotice.covers("offline", "", kind), true, "offline covers " + kind)
         })
         same(TopNotice.covers("offline", "", "AlreadyExists"), false, "a taken name is news while offline")
-        same(TopNotice.covers("error", "PermissionDenied", "PermissionDenied"), true, "the same failure")
-        same(TopNotice.covers("error", "PermissionDenied", "NoSpace"), false, "another failure")
+        same(TopNotice.covers("error", "TimedOut", "TimedOut"), true, "the same lost connection")
+        same(TopNotice.covers("error", "TimedOut", "ConnectionLost"), false, "another failure")
+        same(TopNotice.covers("error", "PermissionDenied", "PermissionDenied"), false, "a rename that is refused is news")
         same(TopNotice.covers("access", "PermissionDenied", "PermissionDenied"), false, "read only is no failure")
         same(TopNotice.covers("", "", ""), false, "no notice")
     }

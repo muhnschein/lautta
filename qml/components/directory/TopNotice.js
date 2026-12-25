@@ -18,7 +18,5 @@ function pick(state) {
 }
 
 function covers(shown, shownKind, kind) {
-    if (shown === "offline")
-        return connectionKinds.indexOf(kind) >= 0
-    return shown === "error" && shownKind === kind
+    return connectionKinds.indexOf(kind) >= 0 && (shown === "offline" || shown === "error" && shownKind === kind)
 }

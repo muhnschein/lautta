@@ -300,6 +300,9 @@ ApplicationWindow {
         var notice = noticeOf(view)
         if (!expect(notice, "the folder has its notice"))
             return
+        var offset = 1
+        function noteOffset() { offset = notice.verticalOffset }
+        notice.textChanged.connect(noteOffset)
         var actions = [["copy", "lautta-dir-clip-copied"], ["cut", "lautta-dir-clip-cut"]]
         actions.forEach(function (action) {
             notice.text = ""
@@ -310,10 +313,11 @@ ApplicationWindow {
             view.runSelectionAction(action[0])
             same(notice.text, qsTrId("lautta-dir-clip-hint").arg(qsTrId(action[1], 2)), action[0] + " says how to paste")
             expect(!view.selecting, action[0] + " ends the selection")
-            same(notice.verticalOffset, 0, "and the notice sits at the bottom, no bar is there")
+            same(offset, 0, "and the notice sits at the bottom, no bar is there")
             same([App.clipboardCount, App.clipboardCut], [2, action[0] === "cut"], action[0] + " fills the clipboard")
             same(findAll(view, function (x) { return x.dock !== undefined && x.open }).length, 0, "no bar for the clipboard")
         })
+        notice.textChanged.disconnect(noteOffset)
         App.clearClipboard()
     }
 

@@ -34,6 +34,12 @@ ApplicationWindow {
     }
 
     Component {
+        id: laterBar
+
+        ActivityBar { }
+    }
+
+    Component {
         id: activityPage
 
         TransfersPage { }
@@ -122,6 +128,9 @@ ApplicationWindow {
         waitFor(function () { return bar.opacity === 1 }, "the bar to fade in")
         waitFor(function () { return Math.abs(fill.width - bar.width) < 1 }, "a question to fill the bar")
         expect(Math.abs(words.x + words.width / 2 - bar.width / 2) < 1, "the words are in the middle")
+        var later = laterBar.createObject(bar.parent)
+        same([later.opacity, later.words], [1, bar.words], "a page opened later has the bar from the start")
+        later.destroy()
         Operations.failed("NotFound", "", "lautta://user-documents/gone.txt")
         same(noticeOf(handlers).verticalOffset, -Theme.itemSizeSmall, "a notice stays above the bar")
         var text = bar.words
@@ -144,12 +153,16 @@ ApplicationWindow {
     function checkADoneBarLeavesFull() {
         askAboutACopy()
         waitFor(function () { return bar.opacity === 1 }, "the bar to fade in")
-        var words = bar.words
+        var question = bar.words
+        bar.fraction = 0.25
         Transfers.answer(Transfers.barTransferId, 0, "Replace", false)
         waitFor(function () { return Transfers.barMode === "done" }, "the copy to end")
         same(bar.space, 0, "a done bar takes no room")
         same(bar.fraction, 1, "the glow reaches the end")
-        expect(bar.words.length > 0, "with its words")
+        var missed = laterBar.createObject(bar.parent, { "look": "question", "words": question })
+        same([missed.mode, missed.look], ["done", "running"], "a bar that last asked ends in the normal colour")
+        expect(missed.words.length > 0 && missed.words !== question, "and no longer asks: " + missed.words)
+        missed.destroy()
         waitFor(function () { return !bar.visible }, "the bar to fade out")
     }
 

@@ -13,6 +13,7 @@ Item {
     property string words
     property real fraction
     property bool landing
+    property bool ready
     readonly property bool shown: allowed && mode !== "hidden" && mode !== "done"
     readonly property real space: shown ? height : 0
     readonly property color dull: {
@@ -36,10 +37,10 @@ Item {
         landing = next === "done"
         if (next !== "hidden") {
             fraction = Transfers.barFraction
-            var text = landing ? "" : Transfers.summaryJson(Transfers.barTransferId)
+            var text = landing && look === "running" ? "" : Transfers.summaryJson(Transfers.barTransferId)
             if (text.length > 0) {
-                look = next
-                words = TransferText.barText(next, JSON.parse(text), Transfers.barCount, Transfers.barReason,
+                look = landing ? "running" : next
+                words = TransferText.barText(look, JSON.parse(text), Transfers.barCount, Transfers.barReason,
                                              Transfers.barEta)
             }
         }
@@ -69,13 +70,17 @@ Item {
     anchors.bottom: parent ? parent.bottom : undefined
 
     Behavior on opacity {
+        enabled: bar.ready
         SequentialAnimation {
             PauseAnimation { duration: bar.landing ? 400 : 0 }
             FadeAnimation { }
         }
     }
 
-    Component.onCompleted: reload()
+    Component.onCompleted: {
+        reload()
+        ready = true
+    }
 
     Connections {
         target: Transfers
@@ -105,6 +110,7 @@ Item {
                 Transfers.dismissBar()
             handle.x = 0
         }
+        onCanceled: handle.x = 0
         Accessible.role: Accessible.Button
         Accessible.name: title.text
 
@@ -128,7 +134,7 @@ Item {
                 }
 
                 Behavior on width {
-                    enabled: bar.visible
+                    enabled: bar.visible && Qt.application.state === Qt.ApplicationActive
                     SmoothedAnimation { velocity: 480; duration: 200 }
                 }
             }

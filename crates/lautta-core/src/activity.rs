@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app_transfers::ProgressBook;
+use crate::ops::OperationKind;
 use crate::preparing::is_preparing;
 use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
 use std::collections::HashSet;
@@ -35,6 +36,7 @@ impl BarMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Task {
     pub id: TransferId,
+    pub kind: OperationKind,
     pub state: TransferState,
     pub position: i64,
     pub bytes_done: u64,
@@ -49,6 +51,7 @@ impl Task {
         let (bytes_done, rate, _) = book.of(s);
         Task {
             id: s.id,
+            kind: s.kind,
             state: s.state,
             position: s.position,
             bytes_done,
@@ -93,6 +96,7 @@ pub struct ActivityBar {
     done: Option<(TransferId, i64)>,
     hidden: Option<Vec<(TransferId, TransferState)>>,
     batch: HashSet<TransferId>,
+    open: HashSet<TransferId>,
 }
 
 fn urgency(state: TransferState) -> u8 {
@@ -142,14 +146,19 @@ fn fraction_of<'a>(tasks: impl Iterator<Item = &'a Task>) -> f64 {
 }
 
 fn eta_of(moving: &[&Task]) -> Option<u64> {
-    if moving.iter().any(|t| is_preparing(t.id) || t.bytes_total == 0) {
+    let unknown = |t: &&Task| is_preparing(t.id) || t.bytes_total == 0 || t.kind == OperationKind::Delete;
+    if moving.iter().any(unknown) {
         return None;
     }
     let left: u64 = moving
         .iter()
         .map(|t| t.bytes_total.saturating_sub(t.bytes_done))
         .sum();
-    let rate: u64 = moving.iter().map(|t| t.rate).sum();
+    let rate: u64 = moving
+        .iter()
+        .filter(|t| t.state == TransferState::Running)
+        .map(|t| t.rate)
+        .sum();
     (rate > 0 && left > 0).then(|| left.div_ceil(rate))
 }
 
@@ -187,7 +196,7 @@ impl ActivityBar {
     }
 
     pub fn view(&mut self, tasks: &[Task], now_ms: i64) -> BarView {
-        self.follow(tasks);
+        self.follow(tasks, now_ms);
         let unfinished: Vec<Task> = tasks.iter().copied().filter(|t| !t.state.is_finished()).collect();
         let now = snapshot(&unfinished);
         match &self.hidden {
@@ -211,7 +220,15 @@ impl ActivityBar {
         }
     }
 
-    fn follow(&mut self, tasks: &[Task]) {
+    fn follow(&mut self, tasks: &[Task], now_ms: i64) {
+        let open = std::mem::take(&mut self.open);
+        for t in tasks {
+            if !t.state.is_finished() {
+                self.open.insert(t.id);
+            } else if open.contains(&t.id) {
+                self.finished(t.id, t.state, now_ms);
+            }
+        }
         self.failed.retain(|id| {
             tasks
                 .iter()
@@ -269,6 +286,7 @@ mod tests {
     fn t(id: TransferId, state: TransferState, position: i64) -> Task {
         Task {
             id,
+            kind: OperationKind::Copy,
             state,
             position,
             bytes_done: 0,
@@ -522,7 +540,11 @@ mod tests {
             error: None,
             options: TransferOptions::default(),
         };
-        assert_eq!(Task::new(&s, &ProgressBook::default()), t(9, Paused, 4));
+        let expected = Task {
+            kind: OperationKind::Delete,
+            ..t(9, Paused, 4)
+        };
+        assert_eq!(Task::new(&s, &ProgressBook::default()), expected);
         let running = TransferSummary {
             state: Running,
             bytes_total: 100,
@@ -642,13 +664,36 @@ mod tests {
         assert_eq!(bar.view(&[a, b], 0).eta_secs, Some(16));
         assert_eq!(bar.view(&[a, sized(3, Paused, 0, 1000, 0)], 0).eta_secs, Some(5));
         assert_eq!(bar.view(&[sized(3, Paused, 10, 1000, 5)], 0).eta_secs, None);
+        let resumed = sized(2, Queued, 0, 50, 90);
+        assert_eq!(bar.view(&[a, resumed], 0).eta_secs, Some(10));
+    }
+
+    #[test]
+    fn a_task_seen_moving_ends_in_view_before_its_end_is_told() {
+        for (state, mode) in [(Completed, BarMode::Done), (Failed, BarMode::Failed)] {
+            for before in [Running, Waiting(WaitReason::Question)] {
+                let mut bar = ActivityBar::default();
+                bar.view(&[t(1, before, 0)], 0);
+                assert_eq!(view(&mut bar, &[t(1, state, 0)], 100), (mode, Some(1), 1));
+                bar.finished(1, state, 110);
+                assert_eq!(view(&mut bar, &[t(1, state, 0)], 110), (mode, Some(1), 1));
+                bar.seen();
+                assert_eq!(view(&mut bar, &[t(1, state, 0)], 120), (BarMode::Hidden, None, 0));
+            }
+        }
+        let mut bar = ActivityBar::default();
+        assert_eq!(view(&mut bar, &[t(1, Failed, 0)], 0), (BarMode::Hidden, None, 0));
     }
 
     #[test]
     fn no_time_left_when_it_would_be_wrong() {
         let mut bar = ActivityBar::default();
         let copy = sized(1, Running, 50, 100, 10);
-        for other in [t(2, Running, 1), sized(-1, Running, 0, 10, 0)] {
+        let delete = Task {
+            kind: OperationKind::Delete,
+            ..sized(3, Running, 0, 5000, 0)
+        };
+        for other in [t(2, Running, 1), sized(-1, Running, 0, 10, 0), delete] {
             assert_eq!(bar.view(&[copy, other], 0).eta_secs, None, "{other:?}");
         }
         assert_eq!(bar.view(&[sized(1, Running, 0, 100, 0)], 0).eta_secs, None);

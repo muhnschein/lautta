@@ -79,6 +79,7 @@ Page {
                     refusedLevel: page.s.refusedLevel, refusedName: page.s.refusedName,
                     finishedMs: page.s.finishedMs === null ? -1 : page.s.finishedMs
                 }, false) : ""
+                wrapMode: Text.Wrap
                 color: Theme.secondaryHighlightColor
                 font.pixelSize: Theme.fontSizeSmall
             }
