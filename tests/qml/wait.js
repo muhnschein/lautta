@@ -11,3 +11,11 @@ function until(pump, done, seconds) {
         pump(20)
     }
 }
+
+function untilOnASlowMachine(pump, done, seconds) {
+    return until(function () {
+        var free = Date.now() + 60
+        while (Date.now() < free) { }
+        pump(1)
+    }, done, seconds)
+}

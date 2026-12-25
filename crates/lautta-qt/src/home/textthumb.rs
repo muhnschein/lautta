@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use crate::directory::cancel_text;
-use crate::runtime::{core, handle, spawn_then};
+use crate::directory::TextAsk;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
@@ -13,7 +12,7 @@ pub struct TextThumb {
     uriChanged: qt_signal!(),
     text: qt_property!(QString; NOTIFY textChanged),
     textChanged: qt_signal!(),
-    pending: Option<String>,
+    pending: Option<TextAsk>,
 }
 
 impl TextThumb {
@@ -23,31 +22,25 @@ impl TextThumb {
         }
         self.uri = uri;
         self.uriChanged();
-        self.cancel();
+        self.pending = None;
         self.show(None);
         self.ask();
     }
 
     fn ask(&mut self) {
-        let (Some(core), Ok(uri)) = (core(), Uri::parse(&self.uri.to_string())) else {
+        let Ok(uri) = Uri::parse(&self.uri.to_string()) else {
             return;
         };
-        let Ok(previews) = core.previews(&handle()) else {
-            return;
-        };
-        let ticket = previews.request_text(core, uri);
-        let key = ticket.key.clone();
-        self.pending = Some(ticket.key);
         let me = QPointer::from(&*self);
-        spawn_then(async move { ticket.rx.await.ok().flatten() }, move |text| {
+        self.pending = TextAsk::of(uri, move |id, text| {
             if let Some(thumb) = me.as_pinned() {
-                thumb.borrow_mut().made(&key, text);
+                thumb.borrow_mut().made(id, text);
             }
         });
     }
 
-    fn made(&mut self, key: &str, text: Option<String>) {
-        if self.pending.as_deref() == Some(key) {
+    fn made(&mut self, id: u64, text: Option<String>) {
+        if self.pending.as_ref().is_some_and(|asked| asked.is(id)) {
             self.pending = None;
             self.show(text);
         }
@@ -60,23 +53,12 @@ impl TextThumb {
             self.textChanged();
         }
     }
-
-    fn cancel(&mut self) {
-        if let Some(key) = self.pending.take() {
-            cancel_text(&key);
-        }
-    }
-}
-
-impl Drop for TextThumb {
-    fn drop(&mut self) {
-        self.cancel();
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::handle;
     use lautta_core::locations::{Location, LocationKind};
     use lautta_core::provider::memory::MemoryProvider;
     use std::sync::Arc;

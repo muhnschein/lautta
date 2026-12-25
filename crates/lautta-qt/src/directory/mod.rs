@@ -3,11 +3,12 @@
 mod model;
 mod path;
 mod picker;
+mod text_ask;
 
-pub(crate) use model::cancel_text;
 pub use model::DirectoryModel;
 pub use path::PathModel;
 pub use picker::PickerRootsModel;
+pub(crate) use text_ask::TextAsk;
 
 pub fn register() {
     let uri = crate::qml_uri();

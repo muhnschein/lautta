@@ -8,7 +8,6 @@ use crate::app_home::RecentLook;
 use crate::compress::ArchiveKind;
 use crate::entry::{cap, Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
-use crate::locations::LocationKind;
 use crate::mime;
 use crate::ops::conflict as conflict_ops;
 use crate::ops::names::{
@@ -447,11 +446,7 @@ impl Core {
     }
 
     pub(crate) fn archive_file(&self, uri: &Uri) -> Option<Uri> {
-        let location = self.location(&uri.location)?;
-        if location.kind != LocationKind::Archive {
-            return None;
-        }
-        Uri::parse(location.url.as_deref()?).ok()
+        self.location(&uri.location)?.archive_file()
     }
 
     fn origin(&self, plan: &Plan, settings: &Settings) -> Option<Origin> {

@@ -10,6 +10,8 @@ ApplicationWindow {
     id: window
 
     readonly property string clip: "lautta://user-pictures/clip.avi"
+    readonly property string nextClip: "lautta://user-pictures/next.avi"
+    property string current: clip
     property bool reachedEnd
 
     ViewerTools { id: tools }
@@ -35,22 +37,42 @@ ApplicationWindow {
         film.active = false
     }
 
-    function pauseAfterTheStreamIsGone() {
+    function pausedAfterStoppingWhileItOpened() {
+        var loadingMedia = 2
         var mediaInvalid = 8
         film.active = true
         var source = film.item.playback.videoSource
         if (!waitFor(function () { return !source.loading }, "the film to open"))
-            return
+            return false
+        var player = source.mediaObject
+        var opening = player.mediaStatus === loadingMedia
         source.stop()
-        if (waitFor(function () { return source.mediaObject.mediaStatus === mediaInvalid },
-                    "the player to report the film that stopped half way"))
+        var stopped = opening
+                && waitFor(function () { return player.mediaStatus !== loadingMedia }, "the player to give up the film")
+                && player.mediaStatus === mediaInvalid
+        if (stopped)
             source.pause()
         film.active = false
+        return stopped
+    }
+
+    function nextFilmPlaysThoughTheFirstWasStillOpening() {
+        film.active = true
+        var playback = film.item.playback
+        if (!waitFor(function () { return !playback.loading }, "the film to open"))
+            return
+        current = nextClip
+        if (!Wait.untilOnASlowMachine(tools.pump, function () { return playback.playing && playback.position > 0 }))
+            console.error("FAILED: the next film does not play: '" + playback.errorKind + "'")
+        film.active = false
+        current = clip
     }
 
     Component.onCompleted: {
         if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/clip.avi"), clip))
             console.error("FAILED: fixture clip.avi")
+        if (!tools.installFixture(Qt.resolvedUrl("host/fixtures/clip.avi"), nextClip))
+            console.error("FAILED: fixture next.avi")
         if (plays())
             closeAfter(function (film) { film.seek(4000) })
         for (var seeks = 0; seeks < 3; ++seeks) {
@@ -63,8 +85,12 @@ ApplicationWindow {
         film.active = true
         if (waitFor(function () { return !film.item.playback.loading }, "the film to open"))
             closeAfter(function () { })
-        for (var opened = 0; opened < 8; ++opened)
-            pauseAfterTheStreamIsGone()
+        var paused = 0
+        waitFor(function () {
+            paused += pausedAfterStoppingWhileItOpened()
+            return paused === 8
+        }, "eight films stopped while they opened")
+        nextFilmPlaysThoughTheFirstWasStillOpening()
         if (plays())
             closeAfter(function () { })
         reachedEnd = true
@@ -86,7 +112,7 @@ ApplicationWindow {
 
             MediaPlayback {
                 id: playback
-                uri: window.clip
+                uri: window.current
                 output: output
                 appActive: true
             }

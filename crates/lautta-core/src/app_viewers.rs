@@ -519,11 +519,6 @@ struct Waiting {
 type ThumbResult = Result<Arc<Vec<u8>>>;
 type ThumbSender = oneshot::Sender<ThumbResult>;
 
-pub struct TextTicket {
-    pub rx: oneshot::Receiver<Option<String>>,
-    pub key: String,
-}
-
 const TEXT_KEY_SIZE: u32 = 1;
 const NO_COVER_KEY_SIZE: u32 = 2;
 const GLOW_KEY_SIZE: u32 = 3;
@@ -551,6 +546,17 @@ pub struct ThumbCancel {
 impl ThumbCancel {
     pub fn cancel(&self) {
         self.previews.cancel(&self.job_key, self.waiter);
+    }
+}
+
+struct TextJob<'a> {
+    jobs: &'a ThumbJobs,
+    key: String,
+}
+
+impl Drop for TextJob<'_> {
+    fn drop(&mut self) {
+        self.jobs.cancel(&self.key);
     }
 }
 
@@ -698,43 +704,42 @@ impl Previews {
         }
     }
 
-    pub fn request_text(self: &Arc<Self>, core: Arc<Core>, uri: Uri) -> TextTicket {
+    pub async fn text(self: &Arc<Self>, core: &Arc<Core>, uri: &Uri) -> Option<String> {
+        let text = core.once_reached(uri, false, || self.ask_text(core, uri)).await;
+        text.ok().flatten()
+    }
+
+    async fn ask_text(self: &Arc<Self>, core: &Arc<Core>, uri: &Uri) -> Result<Option<String>> {
         let n = self.next_waiter.fetch_add(1, Ordering::Relaxed);
-        let key = format!("text:{n}:{uri}");
+        let job = TextJob {
+            jobs: &self.jobs,
+            key: format!("text:{n}:{uri}"),
+        };
         let (tx, rx) = oneshot::channel();
-        let me = Arc::clone(self);
-        let location = uri.location.clone();
-        self.jobs.request(&key, &location, async move {
-            let _ = tx.send(me.make_text(&core, &uri).await);
+        let (me, core, asked) = (Arc::clone(self), Arc::clone(core), uri.clone());
+        self.jobs.request(&job.key, &uri.location, async move {
+            let _ = tx.send(me.make_text(&core, &asked).await);
         });
-        TextTicket { rx, key }
+        rx.await.unwrap_or_else(|_| Err(Error::kind(ErrorKind::Canceled)))
     }
 
-    pub fn cancel_text(&self, key: &str) {
-        self.jobs.cancel(key);
-    }
-
-    async fn make_text(&self, core: &Core, uri: &Uri) -> Option<String> {
-        let file = ThumbFile::open(core, uri, false).await.ok()?;
+    async fn make_text(&self, core: &Core, uri: &Uri) -> Result<Option<String>> {
+        let file = ThumbFile::open(core, uri, false).await?;
         let entry = &file.entry;
         let settings = ThumbSettings::new(&core.settings());
         if thumbnail_source(entry, file.local, true, &settings) != ThumbSource::Text {
-            return None;
+            return Ok(None);
         }
         let key = Self::key_of(&file, TEXT_KEY_SIZE);
         if let Some(hit) = self.cache.get(&key).filter(|_| !file.local) {
-            return thumb_text(&hit);
+            return Ok(thumb_text(&hit));
         }
-        let handle = file
-            .provider
-            .open_read(&file.path, Lane::Interactive)
-            .await
-            .ok()?;
-        let head = read_all(handle.as_ref(), TEXT_THUMB_BYTES).await.ok()?;
+        let handle = file.provider.open_read(&file.path, Lane::Interactive).await?;
+        let head = read_all(handle.as_ref(), TEXT_THUMB_BYTES).await?;
         if !file.local {
             self.put(&file, &key, &head);
         }
-        thumb_text(&head)
+        Ok(thumb_text(&head))
     }
 
     fn finish(&self, key: &str, result: ThumbResult) {

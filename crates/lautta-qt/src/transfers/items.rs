@@ -768,10 +768,6 @@ mod tests {
         });
         let v: serde_json::Value = serde_json::from_str(&text.unwrap()).unwrap();
         assert_eq!(v["sourceName"], "packed.zip");
-        assert!(
-            !v["sourceAddress"].as_str().unwrap().starts_with("lautta://arc-"),
-            "{}",
-            v["sourceAddress"]
-        );
+        assert_eq!(v["sourceAddress"], "Downloads › packed.zip");
     }
 }
