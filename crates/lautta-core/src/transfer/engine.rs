@@ -106,6 +106,7 @@ struct Live {
     waits: u32,
     opening: Arc<tokio::sync::Mutex<()>>,
     round: u32,
+    was_cut_off: bool,
 }
 
 impl Live {
@@ -134,6 +135,7 @@ impl Live {
             waits: 0,
             opening: Arc::default(),
             round: 0,
+            was_cut_off: false,
         }
     }
 
@@ -1228,7 +1230,6 @@ impl Inner {
         let mut requeue = Vec::new();
         for (seq, handle) in running {
             handle.abort();
-            live.item_bytes.remove(&seq);
             live.t.set_item_state(seq, ItemState::Pending);
             self.write_item(live, seq);
             let kind = live.t.items[seq as usize].plan.kind;
@@ -1236,6 +1237,9 @@ impl Inner {
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
         live.rate.reset();
+        if let TransferState::Waiting(WaitReason::Bridge | WaitReason::Network) = to {
+            live.was_cut_off = true;
+        }
         st.sched.requeue(id, requeue);
         self.set_state(st, id, to)
     }
@@ -1286,10 +1290,10 @@ impl Inner {
         let clearing = cleared_from(&self.cfg.room, &live.t.dest, sizes.sum());
         let running: Vec<(u32, Running)> = live.running.drain().collect();
         let mut stopped = Vec::with_capacity(running.len());
+        live.item_bytes.clear();
         for (seq, r) in running {
             r.task.abort();
             stopped.push(r.task);
-            live.item_bytes.remove(&seq);
             live.t.set_item_state(seq, ItemState::Pending);
             self.write_item(live, seq);
             st.sched.item_finished(ItemRef { transfer: id, seq });
@@ -2110,6 +2114,11 @@ impl Inner {
         self.settle(pick, ItemState::Failed, Some(e.to_string()));
     }
 
+    fn was_cut_off(&self, pick: ItemRef) -> bool {
+        let st = self.lock();
+        st.live.get(&pick.transfer).is_some_and(|l| l.was_cut_off)
+    }
+
     async fn open_source(
         self: &Arc<Self>,
         pick: ItemRef,
@@ -2130,8 +2139,11 @@ impl Inner {
         let _turn = opening.lock().await;
         let engine = Engine { inner: self.clone() };
         let mut attempt = 0;
-        while !opener.is_open(archive) {
+        while self.was_cut_off(pick) || !opener.is_open(archive) {
             let Err(mut e) = opener.reopen(&engine, archive).await else {
+                if let Some(live) = self.lock().live.get_mut(&pick.transfer) {
+                    live.was_cut_off = false;
+                }
                 return true;
             };
             self.wait_if_silent(pick, job, options, &mut e, &mut attempt)

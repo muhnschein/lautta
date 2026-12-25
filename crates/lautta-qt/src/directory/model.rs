@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use super::TextAsk;
 use crate::home::Guard;
 use crate::json::from_json;
 use crate::runtime::queued_callback;
@@ -116,7 +117,7 @@ struct PreviewStamp {
 
 struct PreviewSlot {
     stamp: PreviewStamp,
-    key: Option<String>,
+    asked: Option<TextAsk>,
     text: Option<String>,
 }
 
@@ -339,7 +340,7 @@ impl DirectoryModel {
         self.suggestGrid = false;
         self.transfer_states.clear();
         self.counts.clear();
-        self.drop_previews();
+        self.previews.clear();
         self.folderCounts = false;
         self.dir = None;
         self.local_dir = None;
@@ -1126,7 +1127,7 @@ impl DirectoryModel {
     }
 
     fn requestPreview(&mut self, uri: QString) {
-        let (Some(core), Some(name)) = (core(), self.name_of(&uri)) else {
+        let Some(name) = self.name_of(&uri) else {
             return;
         };
         let Some(entry) = self.state.entry_named(&name) else {
@@ -1139,39 +1140,31 @@ impl DirectoryModel {
         if self.previews.get(&name).is_some_and(|slot| slot.stamp == stamp) {
             return;
         }
-        let (Some(file), Ok(previews)) = (self.entry_uri(entry), core.previews(&runtime::handle())) else {
+        let Some(file) = self.entry_uri(entry) else {
             return;
         };
-        if let Some(old) = self.previews.get(&name).and_then(|slot| slot.key.as_deref()) {
-            previews.cancel_text(old);
-        }
-        let ticket = previews.request_text(core, file);
-        let key = ticket.key.clone();
-        self.previews.insert(
-            name.clone(),
-            PreviewSlot {
-                stamp,
-                key: Some(ticket.key),
-                text: None,
-            },
-        );
         let me = QPointer::from(&*self);
-        spawn_then(async move { ticket.rx.await.ok().flatten() }, move |text| {
+        let file_name = name.clone();
+        let asked = TextAsk::of(file, move |id, text| {
             if let Some(m) = me.as_pinned() {
-                m.borrow_mut().previewed(&key, &name, text);
+                m.borrow_mut().previewed(id, &file_name, text);
             }
         });
+        if asked.is_some() {
+            let text = None;
+            self.previews.insert(name, PreviewSlot { stamp, asked, text });
+        }
     }
 
-    fn previewed(&mut self, key: &str, name: &[u8], text: Option<String>) {
+    fn previewed(&mut self, id: u64, name: &[u8], text: Option<String>) {
         let Some(slot) = self
             .previews
             .get_mut(name)
-            .filter(|slot| slot.key.as_deref() == Some(key))
+            .filter(|slot| slot.asked.as_ref().is_some_and(|asked| asked.is(id)))
         else {
             return;
         };
-        slot.key = None;
+        slot.asked = None;
         slot.text = text;
         if let Some(i) = self.state.index_of(name) {
             self.rows_changed(Some((i, i)), &["textPreview"]);
@@ -1180,17 +1173,8 @@ impl DirectoryModel {
 
     fn cancelPreview(&mut self, uri: QString) {
         let Some(name) = self.name_of(&uri) else { return };
-        if let Some(key) = self.previews.get(&name).and_then(|slot| slot.key.clone()) {
+        if self.previews.get(&name).is_some_and(|slot| slot.asked.is_some()) {
             self.previews.remove(&name);
-            cancel_text(&key);
-        }
-    }
-
-    fn drop_previews(&mut self) {
-        for slot in std::mem::take(&mut self.previews).into_values() {
-            if let Some(key) = slot.key {
-                cancel_text(&key);
-            }
         }
     }
 
@@ -1252,12 +1236,6 @@ impl DirectoryModel {
     }
 }
 
-pub(crate) fn cancel_text(key: &str) {
-    if let Some(previews) = core().and_then(|core| core.previews(&runtime::handle()).ok()) {
-        previews.cancel_text(key);
-    }
-}
-
 fn count_role(shown: usize) -> i32 {
     i32::try_from(shown).unwrap_or(i32::MAX)
 }
@@ -1299,10 +1277,10 @@ mod tests {
     use super::*;
     use lautta_core::entry::Kind;
 
-    fn text_of<'a>(m: &'a DirectoryModel, name: &[u8]) -> Option<(Option<&'a str>, Option<&'a str>)> {
+    fn text_of<'a>(m: &'a DirectoryModel, name: &[u8]) -> Option<(bool, Option<&'a str>)> {
         m.previews
             .get(name)
-            .map(|slot| (slot.key.as_deref(), slot.text.as_deref()))
+            .map(|slot| (slot.asked.is_some(), slot.text.as_deref()))
     }
 
     #[test]
@@ -1317,21 +1295,21 @@ mod tests {
             b"a.txt".to_vec(),
             PreviewSlot {
                 stamp,
-                key: Some("text:2:a".into()),
+                asked: Some(TextAsk::unanswered(2)),
                 text: None,
             },
         );
-        m.previewed("text:1:a", b"a.txt", Some("old".into()));
+        m.previewed(1, b"a.txt", Some("old".into()));
         assert_eq!(
             text_of(&m, b"a.txt"),
-            Some((Some("text:2:a"), None)),
+            Some((true, None)),
             "a cancelled request's answer is dropped"
         );
-        m.previewed("text:2:a", b"a.txt", Some("hei".into()));
-        assert_eq!(text_of(&m, b"a.txt"), Some((None, Some("hei"))));
-        m.previewed("text:2:a", b"a.txt", None);
-        assert_eq!(text_of(&m, b"a.txt"), Some((None, Some("hei"))), "answered once");
-        m.previewed("text:3:b", b"b.txt", Some("b".into()));
+        m.previewed(2, b"a.txt", Some("hei".into()));
+        assert_eq!(text_of(&m, b"a.txt"), Some((false, Some("hei"))));
+        m.previewed(2, b"a.txt", None);
+        assert_eq!(text_of(&m, b"a.txt"), Some((false, Some("hei"))), "answered once");
+        m.previewed(3, b"b.txt", Some("b".into()));
         assert_eq!(text_of(&m, b"b.txt"), None, "never asked for");
     }
 

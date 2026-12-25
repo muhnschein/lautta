@@ -1727,6 +1727,57 @@ async fn a_running_file_shows_how_far_it_is() {
     assert!(r.engine.items_since(id, last.rev).unwrap().items.is_empty());
 }
 
+async fn sending_the_second_file(r: &Rig) -> (TransferId, tokio::sync::oneshot::Sender<()>) {
+    let part = part_name("g", 1, 1);
+    for name in ["f", "g"] {
+        r.local.add_file(name, b"hello", 1);
+    }
+    r.remote.report_next("upload_from", &part, 3);
+    let hold = r.remote.hold_next("upload_from", &part);
+    let items = ["f", "g"].map(|n| item(LOCAL, n, REMOTE, n, Kind::File, 5));
+    let id = begin(r, plan(OperationKind::Copy, REMOTE, items.to_vec())).await;
+    reached(hold.reached).await;
+    r.engine.wait_for(id, |s| s.items_done == 1).await.unwrap();
+    (id, hold.release)
+}
+
+fn bytes_done(r: &Rig, id: TransferId) -> (u64, u64) {
+    let part = r.engine.items(id).unwrap()[1].committed;
+    (r.engine.get(id).unwrap().bytes_done, part)
+}
+
+#[tokio::test]
+async fn a_paused_or_waiting_copy_still_counts_what_it_wrote_of_its_file() {
+    let r = rig();
+    let (id, _release) = sending_the_second_file(&r).await;
+    assert_eq!(bytes_done(&r, id), (9, 4));
+    r.engine.pause(id).unwrap();
+    assert_eq!(bytes_done(&r, id), (9, 4), "paused");
+    let hold = r.remote.hold_next("upload_from", &part_name("g", 1, 1));
+    r.engine.resume(id).unwrap();
+    reached(hold.reached).await;
+    r.engine.network_available(false);
+    let waiting = r.engine.get(id).unwrap();
+    assert_eq!(waiting.state, TransferState::Waiting(WaitReason::Network));
+    assert!(waiting.bytes_done > 5, "waiting: {}", waiting.bytes_done);
+    r.engine.network_available(true);
+    let done = settled(&r.engine, id).await;
+    assert_eq!((done.bytes_done, done.bytes_total), (10, 10));
+}
+
+#[tokio::test]
+async fn a_cancelled_copy_counts_only_the_files_it_finished() {
+    for paused in [false, true] {
+        let r = rig();
+        let (id, _release) = sending_the_second_file(&r).await;
+        if paused {
+            r.engine.pause(id).unwrap();
+        }
+        r.engine.cancel(id).unwrap();
+        assert_eq!(bytes_done(&r, id), (5, 0), "paused before: {paused}");
+    }
+}
+
 #[tokio::test]
 async fn a_server_that_deletes_whole_folders_is_asked_once() {
     let remote = MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::RECURSIVE_DELETE]));
@@ -4626,6 +4677,42 @@ async fn an_archive_on_a_server_that_drops_is_tried_again_and_then_waited_for() 
     engine.resume(id).unwrap();
     assert_eq!(settled(&engine, id).await.state, TransferState::Completed);
     assert_eq!(local.paths(), ["a", "b", "c"]);
+}
+
+#[tokio::test]
+async fn an_open_archive_is_looked_at_once_more_after_the_server_was_away() {
+    let hours = Duration::from_secs(3600);
+    let cfg = EngineConfig {
+        max_retries: 0,
+        wait_retry: hours,
+        wait_retry_max: hours,
+        ..config()
+    };
+    for (now, state) in [
+        (None, TransferState::Completed),
+        (Some(ErrorKind::SourceChanged), TransferState::Failed),
+    ] {
+        let changed: Vec<ErrorKind> = now.into_iter().cycle().take(3).collect();
+        let (engine, shelf, local) = shelf(&changed, cfg.clone());
+        *shelf.open.lock().unwrap() = true;
+        for _ in 0..2 {
+            let lost = Error::kind(ErrorKind::ConnectionLost);
+            shelf.archive.fail_next("stat", "a", lost);
+        }
+        let id = extract_abc(&engine).await;
+        for tries in 0..2 {
+            in_state(&engine, id, TransferState::Waiting(WaitReason::Bridge)).await;
+            assert_eq!(shelf.tries.lock().unwrap().len(), tries, "{now:?}");
+            engine.server_connected(REMOTE);
+            if now.is_some() {
+                break;
+            }
+        }
+        assert_eq!(settled(&engine, id).await.state, state);
+        let looked = shelf.tries.lock().unwrap().len();
+        assert_eq!(looked, if now.is_some() { 3 } else { 2 }, "{now:?}");
+        assert_eq!(local.paths().len(), if now.is_some() { 0 } else { 3 });
+    }
 }
 
 #[tokio::test]

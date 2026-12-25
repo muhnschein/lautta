@@ -161,6 +161,11 @@ impl Location {
     pub fn is_local(&self) -> bool {
         self.local_root.is_some()
     }
+
+    pub fn archive_file(&self) -> Option<Uri> {
+        let url = self.url.as_deref().filter(|_| self.kind == LocationKind::Archive);
+        Uri::parse(url?).ok()
+    }
 }
 
 #[derive(Clone)]
@@ -529,6 +534,10 @@ impl LocationRegistry {
         let Some(loc) = self.get(&uri.location).or_else(closed) else {
             return uri.to_string();
         };
+        if let Some(file) = loc.archive_file() {
+            let path = file.path.join_path(&uri.path);
+            return self.display_address(&Uri::new(file.location, path));
+        }
         if local_path_of(&loc, uri).is_some() {
             return std::iter::once(loc.name)
                 .chain(uri.path.components().map(display_name))
@@ -1394,6 +1403,29 @@ mod tests {
     }
 
     #[test]
+    fn what_is_in_an_archive_has_the_address_of_the_file_it_is_in() {
+        let e = env_with(&["Documents"]);
+        let nas = LocationKind::Server { provider: "x".into() };
+        let url = Some("smb://me:pw@nas/media".into());
+        e.reg.register(Location::remote("nas", nas, "NAS", url), mem());
+        for (id, file) in [
+            ("arc-1", "lautta://user-documents/Uni/a.zip"),
+            ("arc-2", "lautta://arc-1/in/b.zip"),
+            ("arc-3", "lautta://nas/c d.zip"),
+        ] {
+            let archive = Location::remote(id, LocationKind::Archive, id, Some(file.into()));
+            e.reg.register(archive, mem());
+        }
+        let at = |uri: &str| e.reg.display_address(&Uri::parse(uri).unwrap());
+        assert_eq!(at("lautta://arc-1/"), "Documents › Uni › a.zip");
+        assert_eq!(at("lautta://arc-1/x/y"), "Documents › Uni › a.zip › x › y");
+        assert_eq!(at("lautta://arc-2/z"), "Documents › Uni › a.zip › in › b.zip › z");
+        assert_eq!(at("lautta://arc-3/x y"), "smb://me@nas/media/c%20d.zip/x%20y");
+        assert!(e.reg.unregister("arc-1"));
+        assert_eq!(at("lautta://arc-2/"), "Documents › Uni › a.zip › in › b.zip");
+    }
+
+    #[test]
     fn a_closed_archive_keeps_its_name_and_address_until_opened_again() {
         let e = env_with(&[]);
         let archive = Location::remote(
@@ -1405,6 +1437,7 @@ mod tests {
         let u = Uri::parse("lautta://arc-1/inner").unwrap();
         e.reg.register(archive, mem());
         let open_address = e.reg.display_address(&u);
+        assert_eq!(open_address, "lautta://user-documents/a.zip/inner");
         assert!(e.reg.unregister("arc-1"));
         assert!(e.reg.get("arc-1").is_none());
         assert_eq!(e.reg.name("arc-1").as_deref(), Some("a.zip"));

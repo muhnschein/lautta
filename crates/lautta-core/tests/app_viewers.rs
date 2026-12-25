@@ -1191,7 +1191,7 @@ async fn pdfs_have_their_outline_and_links() {
 }
 
 async fn text_thumb(h: &Home, previews: &Arc<lautta_core::app_viewers::Previews>, u: &str) -> Option<String> {
-    previews.request_text(h.core.clone(), uri(u)).rx.await.unwrap()
+    previews.text(&h.core, &uri(u)).await
 }
 
 #[tokio::test]
@@ -1265,20 +1265,21 @@ async fn a_text_thumbnail_cancelled_while_queued_never_runs() {
                 let _ = g.acquire().await;
             });
     }
-    let first = previews.request_text(h.core.clone(), uri("lautta://nv-nas/a.txt"));
-    let second = previews.request_text(h.core.clone(), uri("lautta://nv-nas/a.txt"));
-    assert_eq!(
-        previews.jobs().queued("nv-nas"),
-        2,
-        "text waits in the same queue"
-    );
-    previews.cancel_text(&first.key);
-    assert_eq!(previews.jobs().queued("nv-nas"), 1, "the other request stays");
+    let [first, second] = [(); 2].map(|()| {
+        let (previews, core) = (previews.clone(), h.core.clone());
+        tokio::spawn(async move { previews.text(&core, &uri("lautta://nv-nas/a.txt")).await })
+    });
+    eventually("text waits in the same queue", || {
+        previews.jobs().queued("nv-nas") == 2
+    })
+    .await;
+    first.abort();
+    eventually("only the other request stays", || {
+        previews.jobs().queued("nv-nas") == 1
+    })
+    .await;
     gate.add_permits(2);
-    let second = second.rx.await.unwrap();
-    let first = first.rx.await;
-    assert_eq!(second.as_deref(), Some("hei"));
-    assert!(first.is_err(), "a cancelled request never answers");
+    assert_eq!(second.await.unwrap().as_deref(), Some("hei"));
     assert_eq!(open_reads(&h.nas), 1);
 }
 
@@ -1482,8 +1483,8 @@ async fn a_server_file_replaced_by_one_with_the_same_date_gets_a_new_preview() {
         move || async move { width_of(&thumbnail(h, previews, u, 256).await.unwrap()) }
     });
     let note = || async {
-        let asked = previews.request_text(h.core.clone(), uri("lautta://nv-nas/n.txt"));
-        asked.rx.await.unwrap().unwrap()
+        let asked = text_thumb(&h, &previews, "lautta://nv-nas/n.txt").await;
+        asked.unwrap()
     };
     for name in ["a.jpg", "b.jpg"] {
         h.nas.add_file(name, &jpeg(800, 800), 9_000);
@@ -2049,8 +2050,8 @@ async fn only_an_archive_without_a_password_leaves_previews_and_names_behind() {
 
         let photo = previews.request(h.core.clone(), root.join(b"photo.jpg").unwrap(), 64);
         assert!(!photo.rx.await.unwrap().unwrap().is_empty(), "{name}");
-        let note = previews.request_text(h.core.clone(), root.join(b"note.txt").unwrap());
-        assert_eq!(note.rx.await.unwrap().as_deref(), Some("my secret"), "{name}");
+        let note = text_thumb(&h, &previews, &format!("{root}note.txt")).await;
+        assert_eq!(note.as_deref(), Some("my secret"), "{name}");
         assert_eq!(
             previews.cache().len(),
             2 * usize::from(password().is_none()),
@@ -2171,6 +2172,40 @@ async fn a_tile_that_failed_loads_once_the_folder_lists_again() {
     let (tile, ()) = tokio::join!(shown, listed);
     assert_eq!(width_of(&tile.unwrap()), 256);
     assert_eq!(stats_of(&h.nas, "p/a.jpg"), 2);
+}
+
+#[tokio::test]
+async fn a_text_tile_that_failed_loads_once_its_server_is_back_and_blocks_no_other_tile() {
+    let h = home().await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    for step in ["stat", "open_read"] {
+        let mut waiting = Vec::new();
+        for n in 0..6 {
+            let name = format!("{step}{n}.txt");
+            h.nas.add_file(&name, b"hei", 9_000);
+            h.nas.fail_next(step, &name, away());
+            let (previews, core) = (previews.clone(), h.core.clone());
+            waiting.push(tokio::spawn(async move {
+                previews
+                    .text(&core, &uri(&format!("lautta://nv-nas/{name}")))
+                    .await
+            }));
+        }
+        eventually("all of them failed", || {
+            (0..6).all(|n| stats_of(&h.nas, &format!("{step}{n}.txt")) == 1)
+                && previews.jobs().queued("nv-nas") + previews.jobs().running("nv-nas") == 0
+        })
+        .await;
+        let other = format!("other-{step}.txt");
+        h.nas.add_file(&other, b"meanwhile", 9_000);
+        let other = text_thumb(&h, &previews, &format!("lautta://nv-nas/{other}")).await;
+        assert_eq!(other.as_deref(), Some("meanwhile"));
+        assert!(waiting.iter().all(|text| !text.is_finished()));
+        h.core.server_returned("nv-nas");
+        for text in waiting {
+            assert_eq!(text.await.unwrap().as_deref(), Some("hei"), "{step}");
+        }
+    }
 }
 
 #[tokio::test]
