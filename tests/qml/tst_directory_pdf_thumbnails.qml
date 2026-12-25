@@ -175,7 +175,7 @@ ApplicationWindow {
                    "resized, it drops the size seen at the old size: " + joined.width + "x" + joined.height)
         }
         twin.destroy()
-        var other = twinIcon.createObject(window.contentItem, { "width": icon.width + 8, "height": icon.height + 8, "size": icon.size + 8,
+        var other = twinIcon.createObject(window.contentItem, { "width": icon.width + 10, "height": icon.height + 10, "size": icon.size + 10,
                                                                 "category": "pdf", "mimeType": "application/pdf",
                                                                 "thumbnailSource": icon.thumbnailSource })
         var fresh = systemThumbnailOf(other)
