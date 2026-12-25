@@ -221,10 +221,11 @@ ApplicationWindow {
         var todayTop = tops.filter(function(y) { return Math.abs(y - first) < 0.5 })
         if (todayTop.length !== Math.min(columns, 4))
             return fail("today's first grid row holds " + todayTop.length + " tiles")
-        var edges = Edges.problem(findAll(win.page, function(x) { return x.thumbnailReady !== undefined }), win.page,
-                                  columns, Theme.horizontalPageMargin)
+        var edges = Edges.problem(findAll(win.page, function(x) { return x.thumbnailReady !== undefined }),
+                                  findAll(win.page, function(x) { return x.objectName === "gridName" }), win.page,
+                                  Theme.paddingSmall)
         if (edges !== "")
-            return fail("thumbnails keep the page's side margin: " + edges)
+            return fail("thumbnails reach the screen's edges: " + edges)
         return true
     }
 

@@ -1,16 +1,34 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 .pragma library
 
-function problem(tiles, page, columns, margin) {
-    var left = page.width
-    var right = 0
-    for (var i = 0; i < tiles.length; ++i) {
-        var x = tiles[i].mapToItem(page, 0, 0).x
-        left = Math.min(left, x)
-        right = Math.max(right, x + tiles[i].width)
+function problem(tiles, names, page, padding) {
+    var columns = {}
+    tiles.forEach(function (tile) { columns[Math.round(tile.mapToItem(page, 0, 0).x)] = tile })
+    var row = Object.keys(columns).map(Number).sort(function (a, b) { return a - b }).map(function (x) { return columns[x] })
+    var end = 0
+    var spaces = row.map(function (tile) {
+        var x = tile.mapToItem(page, 0, 0).x
+        var space = x - end
+        end = x + tile.width
+        return space
+    }).concat(page.width - end)
+    var wanted = spaces.map(function (_, n) { return n === 0 || n === row.length ? 0 : 2 * padding })
+    var fine = row.length > 1 && spaces.every(function (space, n) { return Math.abs(space - wanted[n]) < 0.1 })
+    if (!fine)
+        return "spaces beside the tiles " + spaces + ", not " + wanted
+    var text = names.reduce(function (least, name) {
+        var x = name.mapToItem(page, 0, 0).x
+        return Math.min(least, x, page.width - x - name.width)
+    }, page.width)
+    return Math.abs(text - padding / 2) < 0.1 ? "" : "names keep " + text + " to the screen's edge, not " + padding / 2
+}
+
+function overhang(icon) {
+    var most = 0
+    for (var i = 0; i < icon.children.length; ++i) {
+        var c = icon.children[i]
+        if (c.visible)
+            most = Math.max(most, -c.x, -c.y, c.x + c.width - icon.width, c.y + c.height - icon.height)
     }
-    var room = page.width - right
-    if (Math.abs(left - margin) > 0.5 || room < margin - 0.5 || room > margin + columns)
-        return tiles.length + " tiles keep " + left + " left and " + room + " right of " + page.width + ", not " + margin
-    return ""
+    return most
 }

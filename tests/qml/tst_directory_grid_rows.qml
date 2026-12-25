@@ -107,7 +107,7 @@ ApplicationWindow {
 
     function checkTight(cell, name) {
         var label = named(cell, "gridName")
-        var lines = metrics.nameLines(name, cell.width - 2 * cell.gap)
+        var lines = metrics.nameLines(name, cell.width - 2 * cell.gap - 2 * metrics.nameMargin)
         expect(Math.abs(label.height - lines.length * metrics.nameLineHeight) < 0.5
                && label.contentHeight <= label.height + 0.5,
                name + ": the name is as high as its " + lines.length + " lines: " + label.height)
@@ -146,11 +146,13 @@ ApplicationWindow {
     }
 
     function checkEdges(rows, label) {
-        var tiles = []
-        for (var r = 0; r < rows.length; ++r)
-            tiles = tiles.concat(cellsOf(rows[r]).map(function (c) { return find(c, function (x) { return x.thumbnailReady !== undefined }) }))
-        same(Edges.problem(tiles, view, view.flickable.columns, Theme.horizontalPageMargin), "",
-             label + ": thumbnails keep the page's side margin")
+        var cells = rows.reduce(function (all, row) { return all.concat(cellsOf(row)) }, [])
+        same(Edges.problem(cells.map(iconOf), cells.map(function (c) { return named(c, "gridName") }), view, Theme.paddingSmall),
+             "", label + ": thumbnails reach the screen's edges")
+    }
+
+    function iconOf(cell) {
+        return find(cell, function (x) { return x.thumbnailReady !== undefined })
     }
 
     function counted(rows) {
@@ -158,7 +160,7 @@ ApplicationWindow {
     }
 
     function checkPortrait(grid) {
-        var tile = grid.cellWidth - 2 * metrics.gap
+        var tile = grid.cellWidth - 2 * metrics.gap - 2 * metrics.nameMargin
         expect(metrics.nameLines("A", tile).length === 1 && metrics.nameLines("e", tile).length === 1
                && metrics.nameLines(longName, tile).length === 2, "short names take one line, the long one two")
         var rows = rowsOf(grid)
@@ -242,7 +244,11 @@ ApplicationWindow {
         var p = grid.contentItem.mapFromItem(cellNamed(grid, "e"), 0, 0)
         same(grid.itemIndexAt(p.x + 1, p.y + 1), 4, "the item at a point of a taller row")
         same([grid.itemIndexAt(0, p.y + 1), grid.itemIndexAt(grid.width - 1, p.y + 1)], [3, 5],
-             "a finger in a side margin is on the tile beside it")
+             "a finger at the screen's edge is on the tile there")
+        var icon = iconOf(held)
+        icon.isSymlink = true
+        expect(icon.selected && Edges.overhang(icon) === 0,
+               "the frame and the link mark stay on the tile, so none is cut off at the screen's edge: " + Edges.overhang(icon))
         view.endSelection()
     }
 
@@ -262,7 +268,7 @@ ApplicationWindow {
         same(namesIn(rows), [names.slice(0, 3), [longName, "d", "e"], ["f", "g", "h"], ["i"]], "the rows after it regrouped")
         checkRows(rows, "with the new item")
         var last = cellNamed(grid, "i")
-        var p = grid.contentItem.mapFromItem(last, 1, last.height - 1)
+        var p = grid.contentItem.mapFromItem(last, last.width / 2, last.height - 1)
         same([grid.itemIndexAt(p.x, p.y), grid.itemIndexAt(p.x + grid.cellWidth, p.y)], [names.length, -1],
              "the last item, and nothing past it")
         expect(Math.abs(grid.contentY - top) < 0.5, "the view keeps its position: " + grid.contentY + " vs " + top)

@@ -149,13 +149,11 @@ ApplicationWindow {
                "the tile cuts the page: " + frame.width + "x" + frame.height)
         expect(framed(system, 0, 0, w, system.implicitHeight),
                "a portrait page shows from its top, unscaled: " + system.x + "," + system.y + " " + system.width + "x" + system.height)
-        var half = Math.round(w / 2)
-        system.implicitWidth = 2 * half
-        system.implicitHeight = half
+        system.implicitHeight = Math.round(w / 2)
         expect(framed(system, 0, 0, 2 * w, w),
                "a landscape page shows from its left, as tall as the tile: " + system.x + "," + system.y + " " + system.width + "x" + system.height)
-        system.implicitWidth = half
-        system.implicitHeight = 4 * half
+        system.implicitWidth = Math.round(w / 2)
+        system.implicitHeight = 2 * w
         expect(framed(system, 0, 0, w, 4 * w),
                "a page over twice as tall as wide shows from its top, as wide as the tile: " + system.x + "," + system.y + " " + system.width + "x" + system.height)
         system.implicitWidth = 0
@@ -177,7 +175,7 @@ ApplicationWindow {
                    "resized, it drops the size seen at the old size: " + joined.width + "x" + joined.height)
         }
         twin.destroy()
-        var other = twinIcon.createObject(window.contentItem, { "width": icon.width + 8, "height": icon.height + 8, "size": icon.size + 8,
+        var other = twinIcon.createObject(window.contentItem, { "width": icon.width + 10, "height": icon.height + 10, "size": icon.size + 10,
                                                                 "category": "pdf", "mimeType": "application/pdf",
                                                                 "thumbnailSource": icon.thumbnailSource })
         var fresh = systemThumbnailOf(other)

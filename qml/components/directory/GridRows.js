@@ -20,13 +20,12 @@ function span(row, columns, count) {
     return { "from": from, "to": Math.min(from + columns, count) }
 }
 
-function columnAt(x, edge, cellWidth, columns) {
-    return cellWidth > 0 ? Math.max(0, Math.min(columns - 1, Math.floor((x - edge) / cellWidth))) : 0
-}
-
-function indexAt(row, column, columns, count) {
+function indexAt(row, x, cellWidth, columns, count) {
+    if (row < 0 || x < 0 || cellWidth <= 0)
+        return -1
+    var column = Math.floor(x / cellWidth)
     var index = row * columns + column
-    return row >= 0 && index < count ? index : -1
+    return column < columns && index < count ? index : -1
 }
 
 function tallest(items) {

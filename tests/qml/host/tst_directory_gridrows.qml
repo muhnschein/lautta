@@ -23,7 +23,7 @@ Item {
         for (var r = 0; r < GridRows.rowCount(count, columns); ++r) {
             var row = []
             for (var x = root.tile / 2; x < width; x += width / columns) {
-                var index = GridRows.indexAt(r, GridRows.columnAt(x, 18, width / columns, columns), columns, count)
+                var index = GridRows.indexAt(r, x, width / columns, columns, count)
                 if (index >= 0)
                     row.push(index)
             }
@@ -62,21 +62,15 @@ Item {
     }
 
     function testIndexAt() {
-        same(GridRows.indexAt(0, 0, 3, 7), 0, "the first cell")
-        same(GridRows.indexAt(1, 1, 3, 7), 4, "the second cell of the second row")
-        same(GridRows.indexAt(2, 0, 3, 7), 6, "the last item")
-        same(GridRows.indexAt(2, 1, 3, 7), -1, "past the last item")
-        same(GridRows.indexAt(-1, 2, 3, 7), -1, "no row there")
-    }
-
-    function testColumnAt() {
-        same(GridRows.columnAt(18, 18, 168, 3), 0, "the first column starts at the edge")
-        same(GridRows.columnAt(185.5, 18, 168, 3), 0, "up to its right side")
-        same(GridRows.columnAt(186, 18, 168, 3), 1, "the second column")
-        same(GridRows.columnAt(521, 18, 168, 3), 2, "the last column")
-        same(GridRows.columnAt(0, 18, 168, 3), 0, "a finger in the left margin is on the first column")
-        same(GridRows.columnAt(539, 18, 168, 3), 2, "a finger in the right margin is on the last column")
-        same(GridRows.columnAt(100, 18, 0, 3), 0, "a view of no width")
+        same(GridRows.indexAt(0, 0, 180, 3, 7), 0, "the first cell")
+        same(GridRows.indexAt(0, 179.5, 180, 3, 7), 0, "up to its right edge")
+        same(GridRows.indexAt(1, 200, 180, 3, 7), 4, "the second cell of the second row")
+        same(GridRows.indexAt(2, 10, 180, 3, 7), 6, "the last item")
+        same(GridRows.indexAt(2, 200, 180, 3, 7), -1, "past the last item")
+        same(GridRows.indexAt(0, 540, 180, 3, 7), -1, "beside the row")
+        same(GridRows.indexAt(-1, 10, 180, 3, 7), -1, "no row there")
+        same(GridRows.indexAt(1, -1, 180, 3, 7), -1, "left of the row")
+        same(GridRows.indexAt(0, 10, 0, 3, 7), -1, "a view of no width")
     }
 
     function testRegroup() {
@@ -150,7 +144,6 @@ Item {
         testRows()
         testSpan()
         testIndexAt()
-        testColumnAt()
         testRegroup()
         testTallest()
         testSectionRows()

@@ -296,7 +296,7 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "recentGridTile"
-                    x: gridMetrics.edge + (index - row.first) * width
+                    x: (index - row.first) * width - gap
                     width: page.cellWidth
                     height: cells.height
                     implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + place.height)
@@ -349,7 +349,9 @@ Page {
                             top: tile.bottom
                             topMargin: Theme.paddingSmall / 2
                             left: tile.left
+                            leftMargin: gridMetrics.nameMargin
                             right: tile.right
+                            rightMargin: gridMetrics.nameMargin
                         }
                         metrics: gridMetrics
                         name: cell.itemName
@@ -361,8 +363,8 @@ Page {
 
                         anchors {
                             top: caption.bottom
-                            left: tile.left
-                            right: tile.right
+                            left: caption.left
+                            right: caption.right
                         }
                         text: PlaceText.shown(model.place, App.isRemote(model.uri))
                         remote: App.isRemote(model.uri)

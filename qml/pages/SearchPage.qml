@@ -533,7 +533,7 @@ Page {
                 if (!page.gridMode || at < 0)
                     return at
                 var row = gridRows.get(at)
-                var column = GridRows.columnAt(x, gridMetrics.edge, page.cellWidth, page.columns)
+                var column = Math.floor((x + gridMetrics.gap) / page.cellWidth)
                 return column < row.count ? row.first + column : -1
             }
 
@@ -743,7 +743,7 @@ Page {
                     readonly property real gap: gridMetrics.gap
 
                     objectName: "searchGridTile"
-                    x: gridMetrics.edge + (index - row.first) * width
+                    x: (index - row.first) * width - gap
                     width: page.cellWidth
                     height: tiles.height
                     implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight + place.height)
@@ -789,6 +789,7 @@ Page {
                             anchors.fill: parent
                             size: tile.width
                             glyphSize: gridMetrics.glyphSize(tile.width)
+                            flush: true
                             category: model.category
                             thumbnailSource: model.thumbnailSource
                             mimeType: model.mimeType
@@ -806,7 +807,9 @@ Page {
                             top: tile.bottom
                             topMargin: Theme.paddingSmall / 2
                             left: tile.left
+                            leftMargin: gridMetrics.nameMargin
                             right: tile.right
+                            rightMargin: gridMetrics.nameMargin
                         }
                         metrics: gridMetrics
                         name: model.name
@@ -819,8 +822,8 @@ Page {
 
                         anchors {
                             top: caption.bottom
-                            left: tile.left
-                            right: tile.right
+                            left: caption.left
+                            right: caption.right
                         }
                         text: model.place
                         remote: false

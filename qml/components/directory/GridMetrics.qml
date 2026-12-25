@@ -9,14 +9,13 @@ Item {
 
     readonly property int portraitColumns: 3
     readonly property real gap: Theme.paddingSmall
-    readonly property real edge: Theme.horizontalPageMargin - gap
     readonly property real firstRowLead: Theme.paddingMedium
     readonly property real nameLineHeight: nameFont.lineSpacing
     readonly property real captionHeight: captionFont.lineSpacing
     readonly property real nameMargin: Theme.paddingSmall / 2
 
     function cellWidth(width, columns) {
-        return Math.floor((width - 2 * edge) / columns)
+        return (width + 2 * gap) / columns
     }
 
     function cellHeight(cellWidth, textHeight) {

@@ -810,7 +810,7 @@ Item {
                                                                    dir.folderCounts, items, model.itemCountCapped)
             readonly property real gap: gridMetrics.gap
 
-            x: gridMetrics.edge + (index % grid.columns) * width
+            x: (index % grid.columns) * width - gap
             y: parent ? parent.lead : 0
             width: grid.cellWidth
             height: parent ? parent.height - y : implicitHeight
@@ -890,6 +890,7 @@ Item {
                     anchors.fill: parent
                     size: tile.width
                     glyphSize: gridMetrics.glyphSize(tile.width)
+                    flush: true
                     category: model.category
                     isDir: model.isDir
                     isSymlink: model.isSymlink
@@ -918,7 +919,9 @@ Item {
                     top: tile.bottom
                     topMargin: Theme.paddingSmall / 2
                     left: tile.left
+                    leftMargin: gridMetrics.nameMargin
                     right: tile.right
+                    rightMargin: gridMetrics.nameMargin
                 }
                 metrics: gridMetrics
                 name: cell.itemName
@@ -1227,8 +1230,7 @@ Item {
             readonly property real cellWidth: gridMetrics.cellWidth(width, columns)
 
             function itemIndexAt(x, y) {
-                return GridRows.indexAt(indexAt(x, y), GridRows.columnAt(x, gridMetrics.edge, cellWidth, columns),
-                                        columns, dir.count)
+                return GridRows.indexAt(indexAt(x, y), x + gridMetrics.gap, cellWidth, columns, dir.count)
             }
 
             anchors {

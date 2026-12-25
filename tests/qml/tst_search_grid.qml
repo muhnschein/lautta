@@ -79,12 +79,16 @@ ApplicationWindow {
 
     function checkEdges() {
         var tiles = findAll(list.contentItem, function (x) { return x.thumbnailReady !== undefined }, [])
-        var problem = Edges.problem(tiles, page, page.columns, Theme.horizontalPageMargin)
-        expect(problem === "", "thumbnails keep the page's side margin: " + problem)
+        var names = findAll(list.contentItem, function (x) { return x.objectName === "gridName" }, [])
+        var problem = Edges.problem(tiles, names, page, Theme.paddingSmall)
+        expect(problem === "", "thumbnails reach the screen's edges: " + problem)
+        tiles[0].selected = true
+        expect(Edges.overhang(tiles[0]) === 0, "a selected tile's frame stays on the tile: " + Edges.overhang(tiles[0]))
         var row = findAll(list.contentItem, function (x) { return x.objectName === "searchGridRow" && x.first === page.columns }, [])[0]
         expect(row && list.itemIndexAt(0, row.y + 1) === page.columns
+               && list.itemIndexAt(page.cellWidth - Theme.paddingSmall + 1, row.y + 1) === page.columns + 1
                && list.itemIndexAt(list.width - 1, row.y + 1) === 2 * page.columns - 1,
-               "a finger in a side margin is on the tile beside it")
+               "a finger at the screen's edge, or on a tile's left side, is on that tile")
     }
 
     Component.onCompleted: {
