@@ -744,9 +744,9 @@ Page {
 
                     objectName: "searchGridTile"
                     x: gridMetrics.columnX(index - row.first, page.width, page.columns)
-                    width: gridMetrics.columnX(index - row.first + 1, page.width, page.columns) - x
+                    width: gridMetrics.columnWidth(index - row.first, page.width, page.columns)
                     height: tiles.height
-                    implicitHeight: gridMetrics.cellHeight(Math.floor(page.cellWidth), caption.implicitHeight + place.height)
+                    implicitHeight: gridMetrics.cellHeight(page.cellWidth, caption.implicitHeight + place.height)
                     onPressed: page.pressed(model)
                     onClicked: page.tapped(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
                     onPressAndHold: {

@@ -812,11 +812,11 @@ Item {
 
             x: gridMetrics.columnX(index % grid.columns, grid.width, grid.columns)
             y: parent ? parent.lead : 0
-            width: gridMetrics.columnX(index % grid.columns + 1, grid.width, grid.columns) - x
+            width: gridMetrics.columnWidth(index % grid.columns, grid.width, grid.columns)
             height: parent ? parent.height - y : implicitHeight
             enabled: view.offered(model.isDir)
             opacity: (enabled ? 1 : Theme.opacityLow) * view.dimFor(model.uri)
-            implicitHeight: gridMetrics.cellHeight(Math.floor(grid.cellWidth), caption.implicitHeight)
+            implicitHeight: gridMetrics.cellHeight(grid.cellWidth, caption.implicitHeight)
             onCountKeyChanged: cell.countItems()
             onPreviewKeyChanged: cell.askPreview()
             Component.onCompleted: {

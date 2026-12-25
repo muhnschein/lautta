@@ -391,9 +391,9 @@ Page {
 
                     objectName: "trashGridTile"
                     x: gridMetrics.columnX(index - row.first, page.width, page.columns)
-                    width: gridMetrics.columnX(index - row.first + 1, page.width, page.columns) - x
+                    width: gridMetrics.columnWidth(index - row.first, page.width, page.columns)
                     height: cells.height
-                    implicitHeight: gridMetrics.cellHeight(Math.floor(page.cellWidth), caption.implicitHeight + left.height)
+                    implicitHeight: gridMetrics.cellHeight(page.cellWidth, caption.implicitHeight + left.height)
                     onPressAndHold: openMenu()
 
                     function openMenu() {

@@ -12,6 +12,7 @@ ApplicationWindow {
     property int step: 0
     property int waited: 0
     property var page
+    property var jumps
     readonly property var expected: [
         ["lautta-date-today", "Today"],
         ["lautta-date-yesterday", "Yesterday"],
@@ -47,13 +48,20 @@ ApplicationWindow {
         waited = 0
     }
 
+    function insert(index, r) {
+        rows.insert(index, { "trashId": r.trashId, "name": r.name, "dateGroup": r.dateGroup, "trashedAt": r.trashedAt,
+                             "daysLeft": r.daysLeft, "folderUri": "lautta://user-documents/", "folderName": "Documents",
+                             "isDir": false, "mimeType": "text/plain", "thumbnailSource": "" })
+    }
+
     function fill() {
-        for (var i = 0; i < seed.length; ++i) {
-            var r = seed[i]
-            rows.append({ "trashId": r.trashId, "name": r.name, "dateGroup": r.dateGroup, "trashedAt": r.trashedAt,
-                          "daysLeft": r.daysLeft, "folderUri": "lautta://user-documents/", "folderName": "Documents",
-                          "isDir": false, "mimeType": "text/plain", "thumbnailSource": "" })
-        }
+        for (var i = 0; i < seed.length; ++i)
+            insert(i, seed[i])
+    }
+
+    function gridTiles() {
+        layout()
+        return findAll(win.page, function(x) { return x.objectName === "trashGridTile" })
     }
 
     function findAll(item, pred, out) {
@@ -264,6 +272,15 @@ ApplicationWindow {
                 if (win.checkGrid() !== true || win.checkAtTop("grid") !== true || win.checkHeaderPinned() !== true
                         || win.checkSoon("grid") !== true || win.checkNote() !== true)
                     return
+                win.jumps = Edges.jumps(win.gridTiles())
+                win.insert(0, { "trashId": 9, "name": "new.txt", "dateGroup": "today", "trashedAt": 1010, "daysLeft": 30 })
+                win.next()
+                break
+            case 4:
+                if (win.gridTiles().length !== rows.count)
+                    break
+                if (win.jumps.length > 0)
+                    return win.fail("no tile changes size on its way to its new place: " + win.jumps)
                 App.setSetting("view_mode", JSON.stringify("list"))
                 win.reachedEnd = true
                 win.scenarioRunning = false

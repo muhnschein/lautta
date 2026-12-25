@@ -36,6 +36,18 @@ function problemAtWidths(tiles, names, page, padding) {
     return found
 }
 
+function jumps(cells) {
+    var seen = []
+    cells.forEach(function (cell) {
+        var width = cell.width
+        cell.widthChanged.connect(function () {
+            if (Math.abs(cell.width - width) > 1)
+                seen.push(width + " to " + cell.width)
+        })
+    })
+    return seen
+}
+
 function overhang(icon) {
     var most = 0
     for (var i = 0; i < icon.children.length; ++i) {

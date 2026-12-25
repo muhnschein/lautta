@@ -99,9 +99,17 @@ Item {
     function testManyFiles() {
         ask("file:///many/0.jpg", 58)
         same(ask("file:///many/0.jpg", 64).height < 64, true, "a second size gives way to the first")
-        for (var file = 1; file <= 2000; ++file)
-            ask("file:///many/" + file + ".jpg", 58)
-        same(ask("file:///many/0.jpg", 64), { "width": 64, "height": 64 }, "after 2000 files the first is forgotten")
+        var file = 0
+        var browse = function (files) {
+            for (var last = file + files; file < last; )
+                ask("file:///many/" + (++file) + ".jpg", 58)
+        }
+        browse(4000)
+        same(ask("file:///many/0.jpg", 107).height < 107, true, "after 4000 other files its sizes still give way to each other")
+        browse(4000)
+        same(ask("file:///many/0.jpg", 152).height < 152, true, "a file asked for again is kept for as long again")
+        browse(8000)
+        same(ask("file:///many/0.jpg", 64), { "width": 64, "height": 64 }, "after 8000 files it doesn't come back to, it is forgotten")
     }
 
     function testWhole() {

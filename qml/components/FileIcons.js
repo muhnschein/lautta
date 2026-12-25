@@ -64,18 +64,20 @@ function source(name, pixelRatio) {
 }
 
 var asked = {}
+var askedBefore = {}
 var askedCount = 0
 
 function request(source, width, height) {
     if (width < 1 || height < 1)
         return { "width": 0, "height": 0 }
     var path = source.replace(/#.*$/, "")
-    var wish = source + " " + width + "x" + height
-    if (asked[path] === undefined && ++askedCount > 2000) {
+    var wish = source.slice(path.length) + " " + width + "x" + height
+    var taken = asked[path] || askedBefore[path] || { "1": "video poster" }
+    if (asked[path] === undefined && ++askedCount > 4000) {
+        askedBefore = asked
         asked = {}
         askedCount = 1
     }
-    var taken = asked[path] || { "1": "video poster" }
     asked[path] = taken
     for (var cut = 0; cut <= height / 6; ++cut) {
         var key = width ^ (height - cut)

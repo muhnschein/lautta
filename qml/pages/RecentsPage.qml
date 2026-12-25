@@ -297,9 +297,9 @@ Page {
 
                     objectName: "recentGridTile"
                     x: gridMetrics.columnX(index - row.first, page.width, page.columns)
-                    width: gridMetrics.columnX(index - row.first + 1, page.width, page.columns) - x
+                    width: gridMetrics.columnWidth(index - row.first, page.width, page.columns)
                     height: cells.height
-                    implicitHeight: gridMetrics.cellHeight(Math.floor(page.cellWidth), caption.implicitHeight + place.height)
+                    implicitHeight: gridMetrics.cellHeight(page.cellWidth, caption.implicitHeight + place.height)
                     onPressed: if (model.kind !== "transferred") prefetch.start(model.uri, model.mimeType)
                     onClicked: page.openRecent(model, tileIcon.thumbnailReady ? Math.round(tileIcon.width) : 0)
                     onPressAndHold: {

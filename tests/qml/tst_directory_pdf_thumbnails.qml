@@ -100,8 +100,8 @@ ApplicationWindow {
             expect(String(system.source) === icon.thumbnailSource && system.mimeType === "application/pdf",
                    "for that file, with the PDF type: " + system.source + " " + system.mimeType)
             expect(system.fillMode === Thumbnail.PreserveAspectFit, "the whole page, not Nemo's middle crop")
-            var asked = FileIcons.request(icon.thumbnailSource, icon.width, 2 * icon.height)
-            expect(system.sourceSize.width === icon.width && system.sourceSize.height === asked.height && asked.height > 1.6 * icon.height,
+            var asked = FileIcons.request(icon.thumbnailSource, icon.height, 2 * icon.height)
+            expect(system.sourceSize.width === icon.height && system.sourceSize.height === asked.height && asked.height > 1.6 * icon.height,
                    "as wide as the icon, up to twice as tall: " + system.sourceSize + ", icon " + icon.width)
             checkPageFrame(icon, system)
         }
@@ -117,8 +117,8 @@ ApplicationWindow {
                    "a photo stays cropped to the tile: " + system.sourceSize + " " + system.height)
     }
 
-    function photoIcon(side, stamp) {
-        return twinIcon.createObject(window.contentItem, { "width": side, "height": side, "size": side, "category": "image",
+    function photoIcon(side, stamp, width) {
+        return twinIcon.createObject(window.contentItem, { "width": width || side, "height": side, "size": side, "category": "image",
                                                            "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg" + stamp })
     }
 
@@ -138,7 +138,15 @@ ApplicationWindow {
         var again = photoIcon(152, "#1000.5.")
         expect(String(systemThumbnailOf(again).sourceSize) === String(asked[1]),
                "the same tile again asks for the same picture")
-        var icons = [row, tile, edited, again]
+        var narrow = photoIcon(152, "#1000.5.", 151)
+        var system = systemThumbnailOf(narrow)
+        expect(String(system.sourceSize) === String(asked[1]) && system.width === 152 && system.height === 152 && system.parent.clip,
+               "a tile in a column one pixel narrower shows the same picture, cut: " + system.sourceSize + " " + system.width)
+        var first = photoIcon(152, "", 151)
+        first.thumbnailSource = "file:///b.jpg"
+        expect(systemThumbnailOf(first).sourceSize.height === 152 && systemThumbnailOf(first).parent.clip,
+               "so does a file's first picture: " + systemThumbnailOf(first).sourceSize)
+        var icons = [row, tile, edited, again, narrow, first]
         icons.forEach(function (icon) { icon.destroy() })
     }
 
@@ -148,11 +156,16 @@ ApplicationWindow {
 
     function framed(system, x, y, width, height) {
         return system.x === x && system.y === y && near(system.width, width) && near(system.height, height)
+                && system.width === Math.round(system.width) && system.height === Math.round(system.height)
     }
 
     function checkPageFrame(icon, system) {
         var w = Math.round(icon.width)
         var frame = system.parent
+        system.implicitWidth = 1000
+        system.implicitHeight = 1414
+        expect(system.width === w && system.height === Math.ceil(1.414 * w),
+               "a scaled page ends on a whole pixel, never short: " + system.width + "x" + system.height)
         system.implicitWidth = w
         system.implicitHeight = Math.round(w * 842 / 595)
         expect(frame.clip && near(frame.width, icon.width) && near(frame.height, icon.height),

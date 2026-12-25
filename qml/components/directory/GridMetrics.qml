@@ -22,12 +22,16 @@ Item {
         return Math.round(column * cellWidth(width, columns)) - gap
     }
 
+    function columnWidth(column, width, columns) {
+        return columnX(column + 1, width, columns) - columnX(column, width, columns)
+    }
+
     function tileHeight(cellWidth) {
-        return Math.floor(cellWidth) - 2 * gap
+        return Math.ceil(cellWidth) - 2 * gap
     }
 
     function cellHeight(cellWidth, textHeight) {
-        return cellWidth + textHeight + Theme.paddingSmall
+        return Math.ceil(cellWidth) + textHeight + Theme.paddingSmall
     }
 
     function glyphSize(tileWidth) {
