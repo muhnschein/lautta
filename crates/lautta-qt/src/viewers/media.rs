@@ -213,6 +213,14 @@ cpp! {{
         return repeat;
     }
 
+    static void lauttaTakeFilmAway(QMediaPlayer *player, bool decoderMayHoldOn)
+    {
+        if (decoderMayHoldOn)
+            return;
+        LauttaStreamEnd end(lauttaAppSrc(player));
+        player->setMedia(QMediaContent());
+    }
+
     static QTimer *lauttaEndLoading(QMediaPlayer *player)
     {
         if (player->mediaStatus() != QMediaPlayer::LoadingMedia)
@@ -224,8 +232,9 @@ cpp! {{
             lauttaEndStream(appSrc);
             return true;
         }, [player]() {
-            LauttaStreamEnd end(lauttaAppSrc(player));
-            player->setMedia(QMediaContent());
+            lauttaTakeFilmAway(player, rust!(Lautta_media_decoder [] -> bool as "bool" {
+                Path::new(HARDWARE_DECODER).exists()
+            }));
         });
     }
 
@@ -1577,6 +1586,22 @@ mod tests {
         assert_eq!(refused("10.mp4", &there), Some(beyond));
         assert_eq!(refused("10.mp4", &gone), None);
         assert_eq!(refused("8.mp4", &there), None);
+    }
+
+    #[test]
+    fn a_film_given_up_stays_with_the_player_only_where_the_decoder_may_hold_on() {
+        own_process!();
+        let kept = |decoder_may_hold_on: bool| {
+            app();
+            cpp!(unsafe [decoder_may_hold_on as "bool"] -> bool as "bool" {
+                QMediaPlayer player;
+                player.setMedia(QUrl(QStringLiteral("file:///film.mkv")));
+                lauttaTakeFilmAway(&player, decoder_may_hold_on);
+                return !player.media().isNull();
+            })
+        };
+        assert!(kept(true));
+        assert!(!kept(false));
     }
 
     #[test]
