@@ -1466,6 +1466,59 @@ async fn a_long_screenshot_s_tile_kept_by_1_1_2_is_made_again_larger() {
     assert_eq!(width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()), 192);
 }
 
+async fn listed_in_root(h: &Home, name: &str) {
+    use lautta_core::provider::{Lane, Provider};
+    let u = uri(&format!("lautta://nv-nas/{name}"));
+    let entry = h.nas.stat(&u.path, true, Lane::Interactive).await.unwrap();
+    h.core.dircache.put(&uri("lautta://nv-nas/"), &[entry]).unwrap();
+}
+
+#[tokio::test]
+async fn a_long_screenshot_s_tile_kept_by_1_1_2_shows_until_the_server_is_back() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(1080, 2400), 9_000);
+    listed_in_root(&h, "a.jpg").await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let a = "lautta://nv-nas/a.jpg";
+    kept_by_1_1_2(&previews, a, 256, &jpeg(115, 256));
+    let id = tile_id(&format!("{a}?size=203"));
+    for _ in 0..2 {
+        h.nas.fail_next("stat", "a.jpg", away());
+        let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
+        assert_eq!(width_of(&tile), 115);
+    }
+    let cached = previews.request_cached(h.core.clone(), uri(a), 1024);
+    assert_eq!(width_of(&cached.rx.await.unwrap().unwrap()), 115);
+    let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
+    assert_eq!(width_of(&tile), 192);
+    h.nas.fail_next("stat", "a.jpg", away());
+    let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
+    assert_eq!(width_of(&tile), 192);
+}
+
+#[tokio::test]
+async fn while_the_server_is_away_a_smaller_tile_shows_unless_it_is_much_too_small() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(2000, 2000), 9_000);
+    listed_in_root(&h, "a.jpg").await;
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let a = "lautta://nv-nas/a.jpg";
+    kept_by_1_1_2(&previews, a, 256, &jpeg(256, 256));
+    h.nas.fail_next("stat", "a.jpg", away());
+    let id = tile_id(&format!("{a}?size=512"));
+    let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
+    assert_eq!(width_of(&tile), 256);
+    h.nas.fail_next("stat", "a.jpg", away());
+    let id = tile_id(&format!("{a}?size=514"));
+    let asked = stats_of(&h.nas, "a.jpg");
+    let back = async {
+        eventually("the tile asked for", || stats_of(&h.nas, "a.jpg") > asked).await;
+        h.core.server_returned("nv-nas");
+    };
+    let (_, tile) = tokio::join!(back, previews.show(&h.core, &id, PreviewKind::Thumb));
+    assert_eq!(width_of(&tile.unwrap()), 1024);
+}
+
 #[tokio::test]
 async fn a_sharp_photo_tile_kept_by_1_1_2_is_not_loaded_again() {
     let h = home().await;
