@@ -65,7 +65,6 @@ Item {
     width: parent ? parent.width : 0
     height: Theme.itemSizeSmall
     visible: opacity > 0
-    enabled: shown
     opacity: shown ? 1 : 0
     anchors.bottom: parent ? parent.bottom : undefined
 

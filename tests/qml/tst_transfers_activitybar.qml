@@ -107,6 +107,11 @@ ApplicationWindow {
         waitFor(function () { return bar.mode === "question" }, "the question")
     }
 
+    function tap(item) {
+        tools.mouse(item, "press", item.width / 2, item.height / 2)
+        tools.mouse(item, "release", item.width / 2, item.height / 2)
+    }
+
     function noticeOf(item) {
         for (var i = 0; i < item.resources.length; ++i) {
             if (item.resources[i].show !== undefined && item.resources[i].text !== undefined)
@@ -130,6 +135,13 @@ ApplicationWindow {
         expect(Math.abs(words.x + words.width / 2 - bar.width / 2) < 1, "the words are in the middle")
         var later = laterBar.createObject(bar.parent)
         same([later.opacity, later.words], [1, bar.words], "a page opened later has the bar from the start")
+        later.mode = "done"
+        same([later.shown, later.opacity], [false, 1], "a bar that ended is still in sight")
+        tap(later)
+        same(pageStack.currentPage.objectName, "transfersPage", "and a tap on it opens Activity, not what lies under it")
+        waitFor(function () { return !pageStack.busy }, "Activity to slide in")
+        pageStack.pop(null, PageStackAction.Immediate)
+        waitFor(function () { return pageStack.depth === 1 && !pageStack.busy }, "Activity to go")
         later.destroy()
         Operations.failed("NotFound", "", "lautta://user-documents/gone.txt")
         same(noticeOf(handlers).verticalOffset, -Theme.itemSizeSmall, "a notice stays above the bar")
