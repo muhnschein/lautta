@@ -2844,7 +2844,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>正在等待存储卡或 U 盘</translation>
+        <translation>正在等待存储设备</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>

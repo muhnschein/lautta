@@ -1044,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>Wird hochgeladen</translation>
+        <translation>Hochladen</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>Wird heruntergeladen</translation>
+        <translation>Herunterladen</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>Wird verschoben</translation>
+        <translation>Verschieben</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>Wird gelöscht</translation>
+        <translation>Löschen</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>Wird komprimiert</translation>
+        <translation>Komprimieren</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>Wird entpackt</translation>
+        <translation>Entpacken</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>Wird kopiert</translation>
+        <translation>Kopieren</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Wird in den Papierkorb verschoben</translation>
+        <translation>In den Papierkorb</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2906,11 +2906,11 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>warte auf Karte oder Laufwerk</translation>
+        <translation>warte auf Datenträger</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>warte auf die Verbindung</translation>
+        <translation>warte auf Verbindung</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>
@@ -2927,8 +2927,8 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n Element fehlgeschlagen</numerusform>
-            <numerusform>%n Elemente fehlgeschlagen</numerusform>
+            <numerusform>%n fehlgeschlagen</numerusform>
+            <numerusform>%n fehlgeschlagen</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

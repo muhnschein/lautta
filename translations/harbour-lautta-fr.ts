@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Mise à la corbeille</translation>
+        <translation>Vers la corbeille</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2902,15 +2902,15 @@
     </message>
     <message id="lautta-bar-wait-network">
         <source>waiting for network</source>
-        <translation>en attente du réseau</translation>
+        <translation>attente du réseau</translation>
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>en attente de la carte ou de la clé</translation>
+        <translation>attente du support</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>en attente de la connexion</translation>
+        <translation>attente de connexion</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>

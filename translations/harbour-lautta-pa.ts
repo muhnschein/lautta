@@ -1044,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>ਅੱਪਲੋਡ ਹੋ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਅੱਪਲੋਡ</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>ਡਾਊਨਲੋਡ ਹੋ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਡਾਊਨਲੋਡ</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>ਲਿਜਾਇਆ ਜਾ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਲਿਜਾਣਾ</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>ਹਟਾਇਆ ਜਾ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਹਟਾਉਣਾ</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>ਕੰਪਰੈੱਸ ਹੋ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਕੰਪਰੈੱਸ</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>ਐਕਸਟਰੈਕਟ ਹੋ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਐਕਸਟਰੈਕਟ</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>ਕਾਪੀ ਹੋ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਕਾਪੀ</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>ਰੱਦੀ ਵਿੱਚ ਭੇਜਿਆ ਜਾ ਰਿਹਾ ਹੈ</translation>
+        <translation>ਰੱਦੀ ਵਿੱਚ</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>

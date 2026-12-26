@@ -1044,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>பதிவேற்றுகிறது</translation>
+        <translation>பதிவேற்றம்</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>பதிவிறக்குகிறது</translation>
+        <translation>பதிவிறக்கம்</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>நகர்த்துகிறது</translation>
+        <translation>நகர்த்தல்</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>நீக்குகிறது</translation>
+        <translation>நீக்கம்</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>சுருக்குகிறது</translation>
+        <translation>சுருக்கம்</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>பிரித்தெடுக்கிறது</translation>
+        <translation>பிரிப்பு</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>நகலெடுக்கிறது</translation>
+        <translation>நகலெடுப்பு</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>குப்பைத்தொட்டிக்கு நகர்த்துகிறது</translation>
+        <translation>குப்பைக்கு</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2902,15 +2902,15 @@
     </message>
     <message id="lautta-bar-wait-network">
         <source>waiting for network</source>
-        <translation>பிணையத்திற்காகக் காத்திருக்கிறது</translation>
+        <translation>பிணையக் காத்திருப்பு</translation>
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>அட்டை அல்லது டிரைவுக்காகக் காத்திருக்கிறது</translation>
+        <translation>டிரைவ் காத்திருப்பு</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>இணைப்புக்காகக் காத்திருக்கிறது</translation>
+        <translation>தொடர்பு காத்திருப்பு</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>
@@ -2927,8 +2927,8 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n உருப்படி தோல்வியடைந்தது</numerusform>
-            <numerusform>%n உருப்படிகள் தோல்வியடைந்தன</numerusform>
+            <numerusform>%n தோல்வி</numerusform>
+            <numerusform>%n தோல்வி</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

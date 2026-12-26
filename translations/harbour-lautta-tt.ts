@@ -2647,7 +2647,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Кәрзингә күчерелә</translation>
+        <translation>Кәрзингә</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2844,7 +2844,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>карта яки саклагыч көтелә</translation>
+        <translation>саклагыч көтелә</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
@@ -2865,7 +2865,7 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n элемент барып чыкмады</numerusform>
+            <numerusform>%n барып чыкмады</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

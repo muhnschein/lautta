@@ -2759,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Přesouvání do koše</translation>
+        <translation>Do koše</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2968,7 +2968,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>čeká se na kartu nebo disk</translation>
+        <translation>čeká se na úložiště</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>

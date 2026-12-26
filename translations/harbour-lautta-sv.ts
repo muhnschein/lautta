@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Flyttar till papperskorgen</translation>
+        <translation>Till papperskorgen</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2906,11 +2906,11 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>väntar på kort eller USB-minne</translation>
+        <translation>väntar på enhet</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>väntar på anslutningen</translation>
+        <translation>väntar på anslutning</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>
@@ -2927,8 +2927,8 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n objekt misslyckades</numerusform>
-            <numerusform>%n objekt misslyckades</numerusform>
+            <numerusform>%n misslyckades</numerusform>
+            <numerusform>%n misslyckades</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

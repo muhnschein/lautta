@@ -2759,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Переміщення у Кошик</translation>
+        <translation>У Кошик</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2968,7 +2968,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>очікування карти або накопичувача</translation>
+        <translation>очікування носія</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
@@ -2989,9 +2989,9 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n елемент не вдався</numerusform>
-            <numerusform>%n елементи не вдалися</numerusform>
-            <numerusform>%n елементів не вдалося</numerusform>
+            <numerusform>%n не вдалося</numerusform>
+            <numerusform>%n не вдалося</numerusform>
+            <numerusform>%n не вдалося</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

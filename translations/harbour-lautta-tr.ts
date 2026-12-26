@@ -2647,7 +2647,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Çöp kutusuna taşınıyor</translation>
+        <translation>Çöp kutusuna</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2844,7 +2844,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>kart ya da sürücü bekleniyor</translation>
+        <translation>sürücü bekleniyor</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>

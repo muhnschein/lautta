@@ -1044,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>Γίνεται αποστολή</translation>
+        <translation>Αποστολή</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>Γίνεται λήψη</translation>
+        <translation>Λήψη</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>Γίνεται μετακίνηση</translation>
+        <translation>Μετακίνηση</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>Γίνεται διαγραφή</translation>
+        <translation>Διαγραφή</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>Γίνεται συμπίεση</translation>
+        <translation>Συμπίεση</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>Γίνεται αποσυμπίεση</translation>
+        <translation>Αποσυμπίεση</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>Γίνεται αντιγραφή</translation>
+        <translation>Αντιγραφή</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Μετακίνηση στον κάδο απορριμμάτων</translation>
+        <translation>Στον κάδο</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2906,11 +2906,11 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>αναμονή για κάρτα ή μονάδα</translation>
+        <translation>αναμονή για μονάδα</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>αναμονή για τη σύνδεση</translation>
+        <translation>αναμονή για σύνδεση</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>

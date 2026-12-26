@@ -2759,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Przenoszenie do Kosza</translation>
+        <translation>Do Kosza</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2964,19 +2964,19 @@
     </message>
     <message id="lautta-bar-wait-network">
         <source>waiting for network</source>
-        <translation>oczekiwanie na sieć</translation>
+        <translation>czeka na sieć</translation>
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>oczekiwanie na kartę lub dysk</translation>
+        <translation>czeka na nośnik</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>oczekiwanie na połączenie</translation>
+        <translation>czeka na połączenie</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>
-        <translation>oczekiwanie</translation>
+        <translation>czeka</translation>
     </message>
     <message id="lautta-bar-question">
         <source>needs an answer</source>
@@ -2989,9 +2989,9 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n element nie powiódł się</numerusform>
-            <numerusform>%n elementy nie powiodły się</numerusform>
-            <numerusform>%n elementów nie powiodło się</numerusform>
+            <numerusform>%n nieudany</numerusform>
+            <numerusform>%n nieudane</numerusform>
+            <numerusform>%n nieudanych</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

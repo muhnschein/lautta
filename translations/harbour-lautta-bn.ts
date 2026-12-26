@@ -1044,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>আপলোড হচ্ছে</translation>
+        <translation>আপলোড</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>ডাউনলোড হচ্ছে</translation>
+        <translation>ডাউনলোড</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>সরানো হচ্ছে</translation>
+        <translation>সরানো</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>মোছা হচ্ছে</translation>
+        <translation>মোছা</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>কম্প্রেস করা হচ্ছে</translation>
+        <translation>কম্প্রেস</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>এক্সট্র্যাক্ট করা হচ্ছে</translation>
+        <translation>এক্সট্র্যাক্ট</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>কপি করা হচ্ছে</translation>
+        <translation>কপি</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>ট্র্যাশে সরানো হচ্ছে</translation>
+        <translation>ট্র্যাশে সরানো</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2906,7 +2906,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>কার্ড বা ড্রাইভের অপেক্ষায়</translation>
+        <translation>কার্ড/ড্রাইভের অপেক্ষায়</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>

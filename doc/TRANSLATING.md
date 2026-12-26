@@ -22,7 +22,7 @@ Never edit string list by hand. `make translations` regenerates all catalogues i
 ## Gates
 
 - `make translations-check` (`tools/translations-check.sh`, in `make check`): regenerating changes no catalogue; every catalogue compiles with lrelease, no warning.
-- `crates/lautta-qt/tests/translations.rs`: catalogue per Sailfish OS language; each has exactly source ids, own `language`, none unfinished or empty; every translation keeps its English placeholders (`%n` only where English singular keeps it); locale installs right one, country before language; Polish plurals by Polish rule; no catalogue → English.
+- `crates/lautta-qt/tests/translations.rs`: catalogue per Sailfish OS language; each has exactly source ids, own `language`, none unfinished or empty; every translation keeps its English placeholders (`%n` only where English singular keeps it); locale installs right one, country before language; activity bar's action and status (`lautta-xfr-item-*` + `lautta-bar-*`) together short enough for its one line; Polish plurals by Polish rule; no catalogue → English.
 - `tools/ci/check-rpm.sh`: RPM ships all 39; Finnish locale on SDK target reads Finnish.
 
 Changed English string fails build until every catalogue has it again. Cost paid 39 times. Get English right once: `doc/PROJECT.md` "Words on screen".

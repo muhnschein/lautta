@@ -2759,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Perkeliama į šiukšlinę</translation>
+        <translation>Į šiukšlinę</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2968,7 +2968,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>laukiama kortelės arba atmintuko</translation>
+        <translation>laukiama laikmenos</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>

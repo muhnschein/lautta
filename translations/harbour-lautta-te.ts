@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>ట్రాష్‌కు తరలిస్తోంది</translation>
+        <translation>ట్రాష్‌కు</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2906,7 +2906,7 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>కార్డ్ లేదా డ్రైవ్ కోసం వేచి ఉంది</translation>
+        <translation>డ్రైవ్ కోసం వేచి ఉంది</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
@@ -2927,8 +2927,8 @@
     <message id="lautta-bar-items-failed" numerus="yes">
         <source>%n items failed</source>
         <translation>
-            <numerusform>%n అంశం విఫలమైంది</numerusform>
-            <numerusform>%n అంశాలు విఫలమయ్యాయి</numerusform>
+            <numerusform>%n విఫలం</numerusform>
+            <numerusform>%n విఫలం</numerusform>
         </translation>
     </message>
     <message id="lautta-bar-failed">

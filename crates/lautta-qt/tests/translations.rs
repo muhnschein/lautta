@@ -653,6 +653,68 @@ fn every_translation_keeps_the_placeholders_of_its_english() {
     assert_eq!(lost_placeholders("de", &no_count, &source).len(), 1);
 }
 
+const BAR_ACTIONS: [&str; 8] = [
+    "uploading",
+    "downloading",
+    "moving",
+    "deleting",
+    "trashing",
+    "compressing",
+    "extracting",
+    "copying",
+];
+const BAR_STATUSES: [&str; 8] = [
+    "wait-network",
+    "wait-volume",
+    "wait-bridge",
+    "wait",
+    "question",
+    "paused",
+    "failed",
+    "items-failed",
+];
+
+fn too_long_for_the_bar(language: &str, ts: &str) -> Vec<String> {
+    let texts: std::collections::HashMap<String, Vec<String>> =
+        messages(ts).into_iter().map(|m| (m.id, m.forms)).collect();
+    let most = match language {
+        "hi" | "te" => 48,
+        _ => 42,
+    };
+    let mut problems = Vec::new();
+    for action in BAR_ACTIONS {
+        for status in BAR_STATUSES {
+            for form in &texts[&format!("lautta-bar-{status}")] {
+                let shown = texts["lautta-bar-status"][0]
+                    .replace("%1", &texts[&format!("lautta-xfr-item-{action}")][0])
+                    .replace("%2", &form.replace("%n", "12"));
+                if shown.chars().count() > most {
+                    problems.push(format!("{language}: {shown}"));
+                }
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn the_activity_bar_stays_on_one_line_in_every_language() {
+    let problems: Vec<String> = LANGUAGES
+        .iter()
+        .flat_map(|language| too_long_for_the_bar(language, &language_catalogue(language)))
+        .collect();
+    assert_eq!(problems, Vec::<String>::new());
+
+    let german = language_catalogue("de");
+    let long = german.replacen(
+        ">warte auf Netzwerk<",
+        ">warte auf Verbindung mit dem Netzwerk<",
+        1,
+    );
+    assert_ne!(long, german);
+    assert_eq!(too_long_for_the_bar("de", &long).len(), BAR_ACTIONS.len());
+}
+
 fn release_all(dir: &Path) {
     release(&catalogue(), dir, "harbour-lautta");
     for language in LANGUAGES {

@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Wordt naar Prullenbak verplaatst</translation>
+        <translation>Naar Prullenbak</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2906,11 +2906,11 @@
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>wacht op kaart of USB-stick</translation>
+        <translation>wacht op kaart of stick</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>wacht op de verbinding</translation>
+        <translation>wacht op verbinding</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>

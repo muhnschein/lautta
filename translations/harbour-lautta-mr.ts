@@ -1044,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>अपलोड होत आहे</translation>
+        <translation>अपलोड</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>डाउनलोड होत आहे</translation>
+        <translation>डाउनलोड</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>हलवत आहे</translation>
+        <translation>हलवणे</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>हटवत आहे</translation>
+        <translation>हटवणे</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>कॉम्प्रेस करत आहे</translation>
+        <translation>कॉम्प्रेस</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>एक्सट्रॅक्ट करत आहे</translation>
+        <translation>एक्सट्रॅक्ट</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>कॉपी करत आहे</translation>
+        <translation>कॉपी</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -2703,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>कचरापेटीत हलवत आहे</translation>
+        <translation>कचरापेटीत</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2902,15 +2902,15 @@
     </message>
     <message id="lautta-bar-wait-network">
         <source>waiting for network</source>
-        <translation>नेटवर्कची प्रतीक्षा करत आहे</translation>
+        <translation>नेटवर्कची प्रतीक्षा</translation>
     </message>
     <message id="lautta-bar-wait-volume">
         <source>waiting for card or drive</source>
-        <translation>कार्ड किंवा ड्राइव्हची प्रतीक्षा करत आहे</translation>
+        <translation>कार्ड/ड्राइव्हची प्रतीक्षा</translation>
     </message>
     <message id="lautta-bar-wait-bridge">
         <source>waiting for connection</source>
-        <translation>जोडणीची प्रतीक्षा करत आहे</translation>
+        <translation>जोडणीची प्रतीक्षा</translation>
     </message>
     <message id="lautta-bar-wait">
         <source>waiting</source>
