@@ -810,13 +810,13 @@ Item {
                                                                    dir.folderCounts, items, model.itemCountCapped)
             readonly property real gap: gridMetrics.gap
 
-            x: (index % grid.columns) * width - gap
+            x: gridMetrics.columnX(index % grid.columns, grid.width, grid.columns)
             y: parent ? parent.lead : 0
-            width: grid.cellWidth
+            width: gridMetrics.columnWidth(index % grid.columns, grid.width, grid.columns)
             height: parent ? parent.height - y : implicitHeight
             enabled: view.offered(model.isDir)
             opacity: (enabled ? 1 : Theme.opacityLow) * view.dimFor(model.uri)
-            implicitHeight: gridMetrics.cellHeight(width, caption.implicitHeight)
+            implicitHeight: gridMetrics.cellHeight(grid.cellWidth, caption.implicitHeight)
             onCountKeyChanged: cell.countItems()
             onPreviewKeyChanged: cell.askPreview()
             Component.onCompleted: {
@@ -875,8 +875,8 @@ Item {
 
                 x: cell.gap
                 y: cell.gap
-                width: grid.cellWidth - 2 * cell.gap
-                height: width
+                width: cell.width - 2 * cell.gap
+                height: gridMetrics.tileHeight(grid.cellWidth)
 
                 Rectangle {
                     anchors.fill: parent
@@ -888,7 +888,7 @@ Item {
                     id: tileIcon
 
                     anchors.fill: parent
-                    size: tile.width
+                    size: tile.height
                     glyphSize: gridMetrics.glyphSize(tile.width)
                     flush: true
                     category: model.category

@@ -63,10 +63,36 @@ function source(name, pixelRatio) {
     return "image://lautta-icon" + path + "?stroke=" + 2 * pixelRatio
 }
 
-function revision(source) {
-    var stamp = /#(\d*)\.(\d*)\./.exec(source)
-    var n = stamp ? (Number(stamp[1]) + Number(stamp[2])) % 49 : 0
-    return { "width": n % 7, "height": Math.floor(n / 7) }
+var asked = {}
+var askedBefore = {}
+var askedCount = 0
+
+function request(source, width, height) {
+    if (width < 1 || height < 1)
+        return { "width": 0, "height": 0 }
+    var path = source.replace(/#.*$/, "")
+    var wish = source.slice(path.length) + " " + width + "x" + height
+    var taken = asked[path] || askedBefore[path] || { "1": "video poster" }
+    if (asked[path] === undefined && ++askedCount > 4000) {
+        askedBefore = asked
+        asked = {}
+        askedCount = 1
+    }
+    asked[path] = taken
+    for (var extra = width === height ? 0 : 1; extra <= height / 4; ++extra) {
+        var key = width ^ (height + extra)
+        if (taken[key] === undefined)
+            taken[key] = wish
+        if (taken[key] === wish)
+            return { "width": width, "height": height + extra }
+    }
+    asked[path] = { "1": "video poster" }
+    asked[path][width ^ height] = wish
+    return { "width": width, "height": height }
+}
+
+function whole(px) {
+    return Math.ceil(px - 0.001)
 }
 
 var pageSizes = {}

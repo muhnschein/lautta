@@ -261,12 +261,14 @@ ApplicationWindow {
         grid.forceLayout()
         var top = grid.contentY
         tools.installFixture(Qt.resolvedUrl("host/fixtures/doc.md"), base + "d")
+        var jumps = Edges.jumps(rowsOf(grid).reduce(function (all, row) { return all.concat(cellsOf(row)) }, []))
         view.model.refresh()
         waitFor(function () { return view.model.count === names.length + 1 && rowsOf(grid).length === 4 && regrouped(grid) },
                 "the new item's row")
         var rows = rowsOf(grid)
         same(namesIn(rows), [names.slice(0, 3), [longName, "d", "e"], ["f", "g", "h"], ["i"]], "the rows after it regrouped")
         checkRows(rows, "with the new item")
+        same(jumps, [], "no tile changes size on its way to its new place")
         var last = cellNamed(grid, "i")
         var p = grid.contentItem.mapFromItem(last, last.width / 2, last.height - 1)
         same([grid.itemIndexAt(p.x, p.y), grid.itemIndexAt(p.x + grid.cellWidth, p.y)], [names.length, -1],

@@ -15,6 +15,7 @@ ApplicationWindow {
     property var page
     property var field
     property var list
+    property var jumps
     readonly property int files: 600
 
     SearchTestSupport { id: support }
@@ -80,7 +81,7 @@ ApplicationWindow {
     function checkEdges() {
         var tiles = findAll(list.contentItem, function (x) { return x.thumbnailReady !== undefined }, [])
         var names = findAll(list.contentItem, function (x) { return x.objectName === "gridName" }, [])
-        var problem = Edges.problem(tiles, names, page, Theme.paddingSmall)
+        var problem = Edges.problemAtWidths(tiles, names, page, Theme.paddingSmall)
         expect(problem === "", "thumbnails reach the screen's edges: " + problem)
         tiles[0].selected = true
         expect(Edges.overhang(tiles[0]) === 0, "a selected tile's frame stays on the tile: " + Edges.overhang(tiles[0]))
@@ -138,6 +139,7 @@ ApplicationWindow {
                            "every result has its place in a row of tiles: " + win.list.count)
                 win.expect(win.tilesInOrder() === "", "tiles stand in rank order, each in its place: " + win.tilesInOrder())
                 win.checkEdges()
+                win.jumps = Edges.jumps(win.findAll(win.list.contentItem, function (x) { return x.objectName === "searchGridTile" }, []))
                 win.field.text = "'zq00"
                 win.next()
                 break
@@ -145,6 +147,7 @@ ApplicationWindow {
                 win.list.forceLayout()
                 if (win.list.count !== Math.ceil(10 / win.page.columns) || win.tilesInOrder() !== "")
                     break
+                win.expect(win.jumps.length === 0, "no tile changes size on its way to its new place: " + win.jumps)
                 win.reachedEnd = true
                 win.scenarioRunning = false
                 break
