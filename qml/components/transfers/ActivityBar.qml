@@ -2,32 +2,54 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Lautta 1.0
-import "../"
 import "TransferText.js" as TransferText
 
 Item {
     id: bar
 
     property bool allowed: true
-    readonly property string mode: Transfers.barMode
-    readonly property bool shown: allowed && mode !== "hidden" && mode.length > 0
+    property string mode: "hidden"
+    property string look: "running"
+    property string words
+    property real fraction
+    property bool landing
+    property bool ready
+    readonly property bool shown: allowed && mode !== "hidden" && mode !== "done"
     readonly property real space: shown ? height : 0
-    property var summary: null
-    readonly property bool problem: mode === "failed"
-    readonly property bool asking: mode === "question"
-    property int questions
+    readonly property color dull: {
+        var c = Theme.highlightBackgroundColor
+        var grey = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b
+        var keep = 0.15
+        return Qt.rgba(grey + keep * (c.r - grey), grey + keep * (c.g - grey), grey + keep * (c.b - grey), 1)
+    }
+    readonly property color glow: {
+        switch (look) {
+        case "question": return "#e2b028"
+        case "failed": return Theme.errorColor
+        case "waiting":
+        case "paused": return dull
+        }
+        return Theme.highlightBackgroundColor
+    }
 
     function reload() {
-        if (Transfers.barMode === "hidden")
-            return
-        var text = Transfers.summaryJson(Transfers.barTransferId)
-        summary = text.length > 0 ? JSON.parse(text) : null
-        questions = Transfers.barMode === "question" ? JSON.parse(Transfers.questionsJson(Transfers.barTransferId)).length : 0
+        var next = Transfers.barMode
+        landing = next === "done"
+        if (next !== "hidden") {
+            fraction = Transfers.barFraction
+            var text = landing && look === "running" ? "" : Transfers.summaryJson(Transfers.barTransferId)
+            if (text.length > 0) {
+                look = landing ? "running" : next
+                words = TransferText.barText(look, JSON.parse(text), Transfers.barCount, Transfers.barReason,
+                                             Transfers.barEta)
+            }
+        }
+        mode = next
     }
 
     function activate() {
         var id = Transfers.barTransferId
-        if (asking) {
+        if (mode === "question") {
             var asked = JSON.parse(Transfers.questionsJson(id))
             if (asked.length > 0) {
                 pageStack.push(Qt.resolvedUrl("../../dialogs/ConflictDialog.qml"), {
@@ -41,18 +63,29 @@ Item {
 
     objectName: "activityBar"
     width: parent ? parent.width : 0
-    height: Theme.itemSizeLarge
-    visible: opacity > 0 && summary !== null
+    height: Theme.itemSizeSmall
+    visible: opacity > 0
     opacity: shown ? 1 : 0
     anchors.bottom: parent ? parent.bottom : undefined
 
-    Behavior on opacity { FadeAnimator { } }
+    Behavior on opacity {
+        enabled: bar.ready
+        SequentialAnimation {
+            PauseAnimation { duration: bar.landing ? 400 : 0 }
+            FadeAnimation { }
+        }
+    }
 
-    Component.onCompleted: reload()
+    onShownChanged: if (shown) handle.x = 0
+    onVisibleChanged: if (!visible) handle.x = 0
+
+    Component.onCompleted: {
+        reload()
+        ready = true
+    }
 
     Connections {
         target: Transfers
-        onChanged: bar.reload()
         onBarChanged: bar.reload()
     }
 
@@ -66,6 +99,7 @@ Item {
         width: parent.width
         height: parent.height
         opacity: 1 - Math.min(1, Math.abs(handle.x) / width)
+        preventStealing: drag.active
         highlightedColor: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
         drag {
             target: handle
@@ -77,93 +111,50 @@ Item {
         onReleased: {
             if (Math.abs(handle.x) > width / 3)
                 Transfers.dismissBar()
-            handle.x = 0
+            else
+                handle.x = 0
         }
+        onCanceled: handle.x = 0
         Accessible.role: Accessible.Button
         Accessible.name: title.text
 
         transform: Translate { x: handle.x }
 
-        BarBackground {
+        Rectangle {
+            readonly property color ground: Theme.highlightDimmerColor
+
+            objectName: "barBackground"
             anchors.fill: parent
             z: -1
-        }
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: Theme.rgba(Theme.highlightColor, Theme.opacityFaint)
-        }
+            color: Qt.rgba(ground.r, ground.g, ground.b, 1)
 
-        Item {
-            id: badge
+            Rectangle {
+                objectName: "activityBarFill"
+                width: parent.width * bar.fraction
+                height: parent.height
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Theme.rgba(bar.glow, Theme.opacityHigh) }
+                    GradientStop { position: 1; color: Theme.rgba(bar.glow, 0) }
+                }
 
-            x: Theme.horizontalPageMargin
-            anchors.verticalCenter: parent.verticalCenter
-            width: Theme.iconSizeMedium
-            height: width
-
-            ProgressCircle {
-                anchors.fill: parent
-                visible: bar.mode === "running" || bar.mode === "paused"
-                value: bar.summary ? TransferText.doneFraction(bar.summary) : 0
-                progressColor: Theme.highlightColor
-                backgroundColor: Theme.rgba(Theme.primaryColor, Theme.opacityFaint)
-                borderWidth: Theme.paddingSmall / 2
-            }
-            AppIcon {
-                anchors.centerIn: parent
-                icon: bar.summary ? TransferText.barIcon(bar.mode, bar.summary.direction) : ""
-                small: true
-                color: bar.problem ? Theme.errorColor : Theme.primaryColor
-                highlighted: body.highlighted || bar.mode === "done"
-            }
-        }
-
-        Column {
-            anchors {
-                left: badge.right
-                leftMargin: Theme.paddingMedium
-                right: show.left
-                verticalCenter: parent.verticalCenter
-            }
-
-            Label {
-                id: title
-
-                width: parent.width
-                text: bar.summary ? TransferText.barTitle(bar.mode, bar.summary) : ""
-                textFormat: Text.PlainText
-                truncationMode: TruncationMode.Fade
-                font.pixelSize: Theme.fontSizeSmall
-                color: body.highlighted ? Theme.highlightColor : Theme.primaryColor
-            }
-            Label {
-                width: parent.width
-                text: bar.summary ? TransferText.barDetail(bar.mode, bar.summary, Transfers.barUnfinished - 1,
-                                                           bar.questions) : ""
-                textFormat: Text.PlainText
-                truncationMode: TruncationMode.Fade
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: bar.problem ? Theme.errorColor
-                                   : (bar.asking ? Theme.highlightColor : Theme.secondaryColor)
+                Behavior on width {
+                    enabled: bar.visible && Qt.application.state === Qt.ApplicationActive
+                    SmoothedAnimation { velocity: 480; duration: 200 }
+                }
             }
         }
 
         Label {
-            id: show
+            id: title
 
-            anchors {
-                right: parent.right
-                rightMargin: Theme.horizontalPageMargin
-                verticalCenter: parent.verticalCenter
-            }
-            text: bar.asking
-                  //% "Answer"
-                  ? qsTrId("lautta-activity-bar-answer")
-                  //% "Show"
-                  : qsTrId("lautta-activity-bar-show")
+            objectName: "activityBarText"
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 2 * Theme.horizontalPageMargin)
+            text: bar.words
+            textFormat: Text.PlainText
+            truncationMode: TruncationMode.Fade
             font.pixelSize: Theme.fontSizeSmall
-            color: body.highlighted ? Theme.primaryColor : Theme.highlightColor
+            color: body.highlighted ? Theme.highlightColor : Theme.primaryColor
         }
     }
 }

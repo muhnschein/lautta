@@ -12,6 +12,7 @@ Item {
 
     function show(text) {
         notice.text = text
+        notice.verticalOffset = -pages.coveredHeight()
         notice.show()
     }
 

@@ -36,7 +36,7 @@ Item {
               "an empty queue: " + Transfers.activeCount + " active, " + Transfers.pendingCount + " pending")
         check(Transfers.eta === -1, "ETA is -1 when unknown, got " + Transfers.eta)
         check(Transfers.pendingAtStart === 0 && !Transfers.closing, "nothing restored, not closing")
-        check(Transfers.barMode === "hidden" && Transfers.barTransferId === 0 && Transfers.barUnfinished === 0,
+        check(Transfers.barMode === "hidden" && Transfers.barTransferId === 0 && Transfers.barCount === 0,
               "an empty queue hides the activity bar, got " + Transfers.barMode)
         var before = failedCount
         Transfers.dismissBar()

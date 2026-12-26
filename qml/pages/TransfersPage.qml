@@ -15,7 +15,7 @@ Page {
     objectName: "transfersPage"
     allowedOrientations: Orientation.All
 
-    onStatusChanged: if (status === PageStatus.Active) Transfers.barSeen()
+    onStatusChanged: if (status === PageStatus.Active || status === PageStatus.Deactivating) Transfers.barSeen()
 
     function headerDescription() {
         if (Transfers.pendingAtStart > 0)

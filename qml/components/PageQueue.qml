@@ -11,6 +11,11 @@ Item {
         return __silica_applicationwindow_instance.pageStack
     }
 
+    function coveredHeight() {
+        var page = stack().currentPage
+        return page && page.coveredHeight || 0
+    }
+
     function push(url, props, pushed) {
         pending = pending.concat([{ "url": url, "props": props, "pushed": pushed }])
         next()
