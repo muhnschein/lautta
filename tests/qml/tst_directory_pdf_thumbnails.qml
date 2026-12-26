@@ -100,10 +100,9 @@ ApplicationWindow {
             expect(String(system.source) === icon.thumbnailSource && system.mimeType === "application/pdf",
                    "for that file, with the PDF type: " + system.source + " " + system.mimeType)
             expect(system.fillMode === Thumbnail.PreserveAspectFit, "the whole page, not Nemo's middle crop")
-            var revision = FileIcons.revision(icon.thumbnailSource)
-            expect(near(system.sourceSize.width, icon.width - revision.width)
-                   && near(system.sourceSize.height, 2 * icon.height - revision.height),
-                   "as wide as the icon, up to twice as tall: " + system.sourceSize + ", icon " + icon.width)
+            var asked = FileIcons.request(icon.thumbnailSource, icon.height, 2 * icon.height)
+            expect(system.sourceSize.width === icon.height && system.sourceSize.height === asked.height && asked.height <= 2.5 * icon.height,
+                   "as wide as the icon, about twice as tall: " + system.sourceSize + ", icon " + icon.width)
             checkPageFrame(icon, system)
         }
     }
@@ -113,22 +112,75 @@ ApplicationWindow {
         var icon = iconOf(view, "image", "photo.jpg")
         var system = icon ? systemThumbnailOf(icon) : null
         if (expect(system, "a photo asks the system thumbnailer"))
-            expect(system.fillMode === Thumbnail.PreserveAspectCrop && near(system.sourceSize.height, icon.height - FileIcons.revision(icon.thumbnailSource).height)
+            expect(system.fillMode === Thumbnail.PreserveAspectCrop && system.sourceSize.width === system.sourceSize.height && system.sourceSize.height === icon.height
                    && Math.abs(system.height - icon.height) < 1 && system.y === 0 && !system.parent.clip,
                    "a photo stays cropped to the tile: " + system.sourceSize + " " + system.height)
     }
 
-    function checkEditedPhoto() {
-        var icon = twinIcon.createObject(window.contentItem, { "width": 100, "height": 100, "size": 100, "category": "image",
-                                                               "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg#1000.5." })
-        var system = systemThumbnailOf(icon)
-        var before = Qt.size(system.sourceSize.width, system.sourceSize.height)
-        icon.thumbnailSource = "file:///a.jpg#1007.5."
-        expect(system.sourceSize.width === before.width && system.sourceSize.height !== before.height,
-               "an edited photo asks for another height")
-        icon.thumbnailSource = "file:///a.jpg#1008.5."
-        expect(system.sourceSize.width !== before.width,
-               "or another width: the system thumbnailer keeps pictures by path and size")
+    function photoIcon(side, stamp, width) {
+        return twinIcon.createObject(window.contentItem, { "width": width || side, "height": side, "size": side, "category": "image",
+                                                           "mimeType": "image/jpeg", "thumbnailSource": "file:///a.jpg" + stamp })
+    }
+
+    function checkSharedPhoto() {
+        var row = photoIcon(58, "#1000.5.")
+        var tile = photoIcon(152, "#1000.5.")
+        var edited = photoIcon(152, "#1000.5.")
+        edited.thumbnailSource = "file:///a.jpg#1007.5."
+        var asked = [row, tile, edited].map(function (icon) { return systemThumbnailOf(icon).sourceSize })
+        var keys = asked.map(function (size) { return size.width ^ size.height })
+        expect(keys[0] !== keys[1] && keys[1] !== keys[2] && keys[0] !== keys[2],
+               "a list icon, a tile and an edited photo's tile get their own pictures: " + asked)
+        var clips = [row, tile, edited].map(function (icon) { return systemThumbnailOf(icon).parent.clip })
+        expect(JSON.stringify(clips) === JSON.stringify(asked.map(function (size) { return size.width !== size.height })),
+               "a picture that isn't square is cut to its tile, a square one needs no cutting: " + clips + " for " + asked)
+        expect(clips[0] === false && clips[1] === true, "the first is square, the second is not: " + clips)
+        var again = photoIcon(152, "#1000.5.")
+        expect(String(systemThumbnailOf(again).sourceSize) === String(asked[1]),
+               "the same tile again asks for the same picture")
+        var narrow = photoIcon(152, "#1000.5.", 151)
+        var system = systemThumbnailOf(narrow)
+        expect(String(system.sourceSize) === String(asked[1]) && system.parent.clip,
+               "a tile in a column one pixel narrower shows the same picture, cut: " + system.sourceSize)
+        var uneven = photoIcon(107.5, "#1000.5.")
+        var cover = photoIcon(384, "#1000.5.", 240)
+        var shown = [row, tile, edited, narrow, uneven, cover]
+        expect(systemThumbnailOf(cover).height > 384, "the cover's photo is taller than the cover")
+        shown.forEach(function (icon) {
+            var drawn = systemThumbnailOf(icon)
+            expect(drawn.width === drawn.sourceSize.width && drawn.height === drawn.sourceSize.height,
+                   "a photo is drawn at the size asked for, never scaled: " + drawn.width + "x" + drawn.height + " for " + drawn.sourceSize)
+            expect(drawn.x === 0 && drawn.y === 0 && drawn.width >= icon.width && drawn.height >= icon.height,
+                   "and covers its tile: " + drawn.width + "x" + drawn.height + " on " + icon.width + "x" + icon.height)
+            expect(drawn.height === Math.ceil(icon.height) || drawn.height > Math.ceil(icon.height) && drawn.parent.clip,
+                   "what is taller than the tile is cut: " + drawn.height + " on " + icon.height)
+        })
+        var first = photoIcon(152, "", 151)
+        first.thumbnailSource = "file:///b.jpg"
+        expect(systemThumbnailOf(first).sourceSize.height === 152 && systemThumbnailOf(first).parent.clip,
+               "so does a file's first picture: " + systemThumbnailOf(first).sourceSize)
+        var icons = [row, tile, edited, again, narrow, uneven, cover, first]
+        icons.forEach(function (icon) { icon.destroy() })
+    }
+
+    function checkServerPhoto() {
+        var icon = photoIcon(152, "")
+        icon.thumbnailSource = "image://lautta-thumb/lautta://nowhere/a.jpg"
+        var image = findAll(icon, function (x) { return x.horizontalAlignment !== undefined && x.sourceSize !== undefined }, [])[0]
+        if (!expect(image, "a photo from a server is drawn by the app"))
+            return
+        var asked = []
+        var note = function () { asked.push(image.source + " " + image.sourceSize) }
+        image.sourceChanged.connect(note)
+        image.sourceSizeChanged.connect(note)
+        expect(!image.parent.clip && image.width === 152 && image.height === 152, "it fills its tile")
+        expect(image.fillMode === Image.PreserveAspectCrop && image.horizontalAlignment === Image.AlignHCenter
+               && image.verticalAlignment === Image.AlignVCenter, "with the middle of the photo")
+        icon.width = 151
+        expect(image.sourceSize.width === 152 && image.sourceSize.height === 152 && asked.length === 0,
+               "in a column one pixel narrower it keeps its picture: " + image.sourceSize + " " + asked)
+        expect(image.width === 152 && image.x === 0 && image.parent.width === 151 && image.parent.clip,
+               "drawn as before and cut by that pixel: " + image.width + " in " + image.parent.width)
         icon.destroy()
     }
 
@@ -138,11 +190,16 @@ ApplicationWindow {
 
     function framed(system, x, y, width, height) {
         return system.x === x && system.y === y && near(system.width, width) && near(system.height, height)
+                && system.width === Math.round(system.width) && system.height === Math.round(system.height)
     }
 
     function checkPageFrame(icon, system) {
         var w = Math.round(icon.width)
         var frame = system.parent
+        system.implicitWidth = 1000
+        system.implicitHeight = 1414
+        expect(system.width === w && system.height === Math.ceil(1.414 * w),
+               "a scaled page ends on a whole pixel, never short: " + system.width + "x" + system.height)
         system.implicitWidth = w
         system.implicitHeight = Math.round(w * 842 / 595)
         expect(frame.clip && near(frame.width, icon.width) && near(frame.height, icon.height),
@@ -214,7 +271,8 @@ ApplicationWindow {
 
         checkLocal(view)
         checkPhoto(view)
-        checkEditedPhoto()
+        checkSharedPhoto()
+        checkServerPhoto()
         App.setSetting("view_mode", JSON.stringify("list"))
         expect(until(function () { return !view.gridMode }), "a list")
         checkLocal(view)

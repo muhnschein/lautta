@@ -58,12 +58,64 @@ Item {
              ["file-pdf-28", "file-folder-32", "file-archive-28"], "the glyph of an item at a size")
     }
 
-    function testRevision() {
-        var of = function (stamp) { return FileIcons.revision("file:///a%231.2.jpg" + stamp) }
-        same([of("#1000.5."), of("#1000.6."), of("#2000.5.")],
-             [{ "width": 4, "height": 3 }, { "width": 5, "height": 3 }, { "width": 3, "height": 6 }], "follows date and size")
-        same([of(""), of("#.5."), of("#1000..")],
-             [{ "width": 0, "height": 0 }, { "width": 5, "height": 0 }, { "width": 6, "height": 2 }], "what isn't known counts nothing")
+    function ask(source, side) {
+        var size = FileIcons.request(source, side, side)
+        check(size.width === side && size.height >= side && size.height <= side * 5 / 4,
+              source + " at " + side + " is asked for almost square: " + JSON.stringify(size))
+        return size
+    }
+
+    function testRequest() {
+        var sides = [58, 107, 152, 161, 64, 341]
+        var stamps = ["#1000.5.", "#1000.6.", "#2000.5.", ""]
+        var keys = [1]
+        var asks = 0
+        for (var i = 0; i < stamps.length; ++i) {
+            for (var k = 0; k < sides.length; ++k) {
+                if (i > 1 && sides[k] === 58)
+                    continue
+                var size = ask("file:///a%231.2.jpg" + stamps[i], sides[k])
+                var key = size.width ^ size.height
+                check(keys.indexOf(key) < 0, "one file's pictures never share the system's key: " + key + " of " + keys)
+                keys.push(key)
+                ++asks
+            }
+        }
+        same(asks, 22, "every size of every version was asked for")
+        same(ask("file:///a%231.2.jpg#1000.5.", 152), ask("file:///a%231.2.jpg#1000.5.", 152), "the same picture is asked for the same way")
+        same(ask("file:///a%232.jpg", 152), { "width": 152, "height": 152 }, "another file's first picture is exactly the tile")
+        same(FileIcons.request("file:///cover.jpg", 240, 384), { "width": 240, "height": 385 },
+             "a picture that isn't square is asked for taller, so the row the system may leave black is cut off")
+        same(FileIcons.request("file:///a.jpg", 0, 152), { "width": 0, "height": 0 }, "a tile of no width asks for nothing")
+        same(FileIcons.request("file:///tiny.jpg", 3, 2), { "width": 3, "height": 2 }, "a tiny one still gets an answer")
+    }
+
+    function testManyVersions() {
+        for (var version = 0; version < 200; ++version)
+            ask("file:///growing.mp4#" + version + ".5.", 152)
+        var last = ask("file:///growing.mp4#199.5.", 152)
+        var next = ask("file:///growing.mp4#200.5.", 152)
+        check((last.width ^ last.height) !== (next.width ^ next.height), "after many versions a new one still differs from the last")
+    }
+
+    function testManyFiles() {
+        ask("file:///many/0.jpg", 58)
+        same(ask("file:///many/0.jpg", 64).height > 64, true, "a second size gives way to the first")
+        var file = 0
+        var browse = function (files) {
+            for (var last = file + files; file < last; )
+                ask("file:///many/" + (++file) + ".jpg", 58)
+        }
+        browse(4000)
+        same(ask("file:///many/0.jpg", 107).height > 107, true, "after 4000 other files its sizes still give way to each other")
+        browse(4000)
+        same(ask("file:///many/0.jpg", 152).height > 152, true, "a file asked for again is kept for as long again")
+        browse(8000)
+        same(ask("file:///many/0.jpg", 64), { "width": 64, "height": 64 }, "after 8000 files it doesn't come back to, it is forgotten")
+    }
+
+    function testWhole() {
+        same([151.9999999, 152, 152.0000001, 214.2].map(FileIcons.whole), [152, 152, 152, 215], "whole pixels, never short of the tile")
     }
 
     Image {
@@ -89,7 +141,10 @@ Item {
         testSnap()
         testKinds()
         testTokens()
-        testRevision()
+        testRequest()
+        testManyVersions()
+        testManyFiles()
+        testWhole()
         reachedEnd = true
     }
 }

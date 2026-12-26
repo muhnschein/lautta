@@ -13,6 +13,7 @@ ApplicationWindow {
     property int waited: 0
     property int pageWidth
     property real shownWidth
+    property var jumps
     property var page
     readonly property var expected: [
         ["lautta-date-today", "Today"],
@@ -274,7 +275,7 @@ ApplicationWindow {
         var icons = []
         for (var t = 0; t < tiles.length; ++t)
             icons = icons.concat(findAll(tiles[t], function(x) { return x.thumbnailReady !== undefined }))
-        var edges = Edges.problem(icons, findAll(win.page, function(x) { return x.objectName === "gridName" }), win.page,
+        var edges = Edges.problemAtWidths(icons, findAll(win.page, function(x) { return x.objectName === "gridName" }), win.page,
                                   Theme.paddingSmall)
         if (edges !== "")
             return fail("thumbnails reach the screen's edges: " + edges)
@@ -366,6 +367,7 @@ ApplicationWindow {
                     if (joined.implicitWidth !== 0 || Math.abs(joined.width - win.shownWidth) >= 1)
                         return win.fail("letter.pdf's page, shown again, keeps the size seen: "
                                         + joined.implicitWidth + " " + joined.width)
+                    win.jumps = Edges.jumps(win.findAll(win.page, function(x) { return x.objectName === "recentGridTile" }))
                     rows.insert(1, { "itemId": 10, "uri": "lautta://user-documents/c.txt", "name": "c.txt", "kind": "opened",
                                     "place": "Documents", "at": 10, "dateGroup": "today", "category": "text",
                                     "mimeType": "text/plain", "thumbnailSource": "", "textThumb": false,
@@ -381,6 +383,8 @@ ApplicationWindow {
             case 4:
                 if (win.findAll(win.page, function(x) { return x.objectName === "recentGridTile" }).length === rows.count
                         && win.checkGrid() === true) {
+                    if (win.jumps.length > 0)
+                        return win.fail("no tile changes size on its way to its new place: " + win.jumps)
                     App.setSetting("view_mode", JSON.stringify("list"))
                     App.setSetting("recents_enabled", JSON.stringify(false))
                     win.step++
