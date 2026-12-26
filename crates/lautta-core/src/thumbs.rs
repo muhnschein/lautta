@@ -295,7 +295,7 @@ pub fn render_thumbnail(bytes: &[u8], target: u32, orientation: u8) -> Result<Ve
     let img =
         decode_at_least(bytes, target).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
     let img = if img.width() > target || img.height() > target {
-        img.resize(target, target, FilterType::Triangle)
+        img.resize(target, target, FilterType::CatmullRom)
     } else {
         img
     };
@@ -834,6 +834,16 @@ mod tests {
         assert_eq!(dims(&wide), (100, 25));
         let tall = render_thumbnail(&png_of(50, 200), 100, 1).unwrap();
         assert_eq!(dims(&tall), (25, 100));
+    }
+
+    #[test]
+    fn thin_lines_stay_clear_when_a_picture_shrinks() {
+        let lines = RgbImage::from_fn(512, 512, |x, _| Rgb([if x % 16 < 4 { 255 } else { 0 }; 3]));
+        let mut png = Cursor::new(Vec::new());
+        lines.write_to(&mut png, ImageFormat::Png).unwrap();
+        let small = image::load_from_memory(&render_thumbnail(png.get_ref(), 128, 1).unwrap()).unwrap();
+        let row: Vec<u8> = (60..64).map(|x| small.to_luma8().get_pixel(x, 64).0[0]).collect();
+        assert!(row[0] > 210 && row[2] < 20, "{row:?}");
     }
 
     #[tokio::test]
