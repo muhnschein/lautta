@@ -96,6 +96,7 @@ Item {
         width: parent.width
         height: parent.height
         opacity: 1 - Math.min(1, Math.abs(handle.x) / width)
+        preventStealing: drag.active
         highlightedColor: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
         drag {
             target: handle

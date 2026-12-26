@@ -21,7 +21,11 @@ ApplicationWindow {
         shareEnabled: false
     }
 
-    initialPage: Component {
+    initialPage: barPage
+
+    Component {
+        id: barPage
+
         Page {
             readonly property real coveredHeight: activityBar.space
 
@@ -110,6 +114,35 @@ ApplicationWindow {
     function tap(item) {
         tools.mouse(item, "press", item.width / 2, item.height / 2)
         tools.mouse(item, "release", item.width / 2, item.height / 2)
+    }
+
+    function swipe(item, length) {
+        var middle = item.width / 2
+        var y = item.height / 2
+        tools.mouse(item, "press", middle, y)
+        for (var i = 1; i <= 20; ++i)
+            tools.mouse(item, "move", middle + length * i / 20, y)
+        tools.mouse(item, "release", middle + length, y)
+    }
+
+    function checkASwipeHidesIt() {
+        var first = bar
+        pageStack.push(barPage, {}, PageStackAction.Immediate)
+        var ways = [1, -1]
+        ways.forEach(function (way) {
+            askAboutACopy()
+            var copy = Transfers.barTransferId
+            waitFor(function () { return bar.opacity === 1 }, "the bar to fade in")
+            swipe(bar, way * bar.width * 0.2)
+            same(Transfers.barMode, "question", "a short swipe keeps the bar")
+            swipe(bar, way * bar.width * 0.45)
+            same(Transfers.barMode, "hidden", "a swipe hides the bar, way " + way)
+            same(pageStack.depth, 2, "and neither opens nor leaves a page")
+            Transfers.cancel(copy)
+            waitFor(function () { return Transfers.pendingCount === 0 && !bar.visible }, "the copy to go")
+        })
+        pageStack.pop(null, PageStackAction.Immediate)
+        bar = first
     }
 
     function noticeOf(item) {
@@ -202,6 +235,7 @@ ApplicationWindow {
     Component.onCompleted: {
         checkColours()
         checkTheFillFollowsProgress()
+        checkASwipeHidesIt()
         checkAQuestion()
         checkADoneBarLeavesFull()
         checkFailuresLeaveOnceSeen()
