@@ -163,6 +163,23 @@ ApplicationWindow {
         icons.forEach(function (icon) { icon.destroy() })
     }
 
+    function checkServerPhoto() {
+        var icon = photoIcon(152, "")
+        icon.thumbnailSource = "image://lautta-thumb/lautta://nowhere/a.jpg"
+        var image = findAll(icon, function (x) { return x.horizontalAlignment !== undefined && x.sourceSize !== undefined }, [])[0]
+        if (!expect(image, "a photo from a server is drawn by the app"))
+            return
+        var asked = []
+        var note = function () { asked.push(image.source + " " + image.sourceSize) }
+        image.sourceChanged.connect(note)
+        image.sourceSizeChanged.connect(note)
+        icon.width = 151
+        expect(image.width === 151 && image.sourceSize.width === 152 && image.sourceSize.height === 152 && asked.length === 0,
+               "in a column one pixel narrower it keeps its picture: " + image.sourceSize + " " + asked)
+        expect(image.horizontalAlignment === Image.AlignLeft, "and is cut on the right, not shifted by half a pixel")
+        icon.destroy()
+    }
+
     function near(a, b) {
         return Math.abs(a - b) < 1
     }
@@ -251,6 +268,7 @@ ApplicationWindow {
         checkLocal(view)
         checkPhoto(view)
         checkSharedPhoto()
+        checkServerPhoto()
         App.setSetting("view_mode", JSON.stringify("list"))
         expect(until(function () { return !view.gridMode }), "a list")
         checkLocal(view)

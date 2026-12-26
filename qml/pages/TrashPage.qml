@@ -420,7 +420,7 @@ Page {
                             id: tileIcon
 
                             anchors.fill: parent
-                            size: tile.width
+                            size: tile.height
                             glyphSize: gridMetrics.glyphSize(tile.width)
                             category: App.categoryOf(model.name)
                             isDir: model.isDir

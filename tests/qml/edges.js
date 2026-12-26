@@ -16,9 +16,9 @@ function problem(tiles, names, page, padding) {
     var fine = row.length > 1 && spaces.every(function (space, n) { return Math.abs(space - wanted[n]) < 0.1 })
     if (!fine)
         return "spaces beside the tiles " + spaces + ", not " + wanted
-    var sizes = tiles.map(function (tile) { return [tile.mapToItem(page, 0, 0).x, tile.width, tile.height] })
-    if (!sizes.every(function (size) { return size.every(function (px) { return px === Math.round(px) }) && size[2] === sizes[0][2] }))
-        return "tiles off whole pixels or of uneven height " + JSON.stringify(sizes)
+    var sizes = tiles.map(function (tile) { return [tile.mapToItem(page, 0, 0).x, tile.width, tile.height, tile.size] })
+    if (!sizes.every(function (size) { return size.every(function (px) { return px === Math.round(px) }) && size[2] === sizes[0][2] && size[3] === size[2] }))
+        return "tiles off whole pixels, of uneven height or asking for uneven pictures " + JSON.stringify(sizes)
     var text = names.reduce(function (least, name) {
         var x = name.mapToItem(page, 0, 0).x
         return Math.min(least, x, page.width - x - name.width)

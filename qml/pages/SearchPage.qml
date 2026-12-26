@@ -787,7 +787,7 @@ Page {
                             id: tileIcon
 
                             anchors.fill: parent
-                            size: tile.width
+                            size: tile.height
                             glyphSize: gridMetrics.glyphSize(tile.width)
                             flush: true
                             category: model.category

@@ -25,6 +25,7 @@ Item {
     property bool previewMono
     property string typeIcon
     readonly property bool previewShown: previewText.length > 0
+    readonly property int across: Math.ceil(Math.abs(icon.width - icon.height) > 1 ? icon.width : icon.height)
     readonly property bool videoShown: thumbnailReady && category === "video" && !isDir
 
     function iconFor(name, dir) {
@@ -49,7 +50,7 @@ Item {
             readonly property bool ready: thumbnail.status === Thumbnail.Ready
             readonly property bool failed: thumbnail.status === Thumbnail.Error
 
-            clip: thumbnail.page || thumbnail.request.height > thumbnail.wanted || thumbnail.across > width
+            clip: thumbnail.page || thumbnail.request.height > thumbnail.wanted || icon.across > width
 
             Thumbnail {
                 id: thumbnail
@@ -66,7 +67,7 @@ Item {
                         pageSize = FileIcons.pageSize(pageKey, implicitWidth, implicitHeight)
                 }
 
-                width: page ? FileIcons.whole(pageSize.width * pageZoom) : across
+                width: page ? FileIcons.whole(pageSize.width * pageZoom) : icon.across
                 height: page ? FileIcons.whole(pageSize.height * pageZoom) : request.height
                 Component.onCompleted: measure()
                 onStatusChanged: measure()
@@ -74,9 +75,8 @@ Item {
                 onImplicitHeightChanged: measure()
                 source: icon.thumbnailSource
                 mimeType: icon.mimeType
-                readonly property int across: Math.ceil(Math.abs(icon.width - icon.height) > 1 ? icon.width : icon.height)
                 readonly property int wanted: Math.ceil(page ? 2 * icon.height : icon.height)
-                readonly property var request: FileIcons.request(source.toString(), across, wanted)
+                readonly property var request: FileIcons.request(source.toString(), icon.across, wanted)
                 sourceSize: Qt.size(request.width, request.height)
                 fillMode: page ? Thumbnail.PreserveAspectFit : Thumbnail.PreserveAspectCrop
                 visible: parent.ready
@@ -92,9 +92,10 @@ Item {
             readonly property bool failed: status === Image.Error
 
             source: icon.thumbnailSource + "?size=" + Math.round(icon.size)
-            sourceSize.width: icon.width
+            sourceSize.width: icon.across
             sourceSize.height: icon.height
             fillMode: Image.PreserveAspectCrop
+            horizontalAlignment: Image.AlignLeft
             asynchronous: true
             visible: ready
         }
