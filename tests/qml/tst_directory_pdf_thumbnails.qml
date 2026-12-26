@@ -184,6 +184,24 @@ ApplicationWindow {
         icon.destroy()
     }
 
+    function serverPictureSize(side, category) {
+        var icon = photoIcon(side, "")
+        icon.category = category
+        icon.thumbnailSource = "image://lautta-thumb/lautta://nowhere/a"
+        var image = findAll(icon, function (x) { return x.horizontalAlignment !== undefined && x.sourceSize !== undefined }, [])[0]
+        var size = image ? Number(String(image.source).split("?size=")[1]) : -1
+        icon.destroy()
+        return size
+    }
+
+    function checkServerPictureSizes() {
+        var asked = [serverPictureSize(152, "image"), serverPictureSize(235, "image"),
+                     serverPictureSize(Theme.iconSizeMedium, "image"), serverPictureSize(152, "pdf")]
+        expect(asked[0] === 203 && asked[1] === 314, "a 4:3 photo's shorter side fills a tile: " + asked)
+        expect(asked[2] === Math.ceil(Theme.iconSizeMedium), "a list icon asks for its own size: " + asked)
+        expect(asked[3] === 152, "and so does a PDF, drawn as wide as asked: " + asked)
+    }
+
     function near(a, b) {
         return Math.abs(a - b) < 1
     }
@@ -273,6 +291,7 @@ ApplicationWindow {
         checkPhoto(view)
         checkSharedPhoto()
         checkServerPhoto()
+        checkServerPictureSizes()
         App.setSetting("view_mode", JSON.stringify("list"))
         expect(until(function () { return !view.gridMode }), "a list")
         checkLocal(view)

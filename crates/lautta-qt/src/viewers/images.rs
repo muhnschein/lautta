@@ -175,6 +175,11 @@ cpp! {{
         return shown * qMax(lauttaRatio(shown, w, h), lauttaRatio(shown, h, w));
     }
 
+    static qreal lauttaCoverRatio(const QSize &shown, int w, int h)
+    {
+        return qMax(qreal(w) / shown.width(), qreal(h) / shown.height());
+    }
+
     static void lauttaLightBehind(QImage *image)
     {
         QPainter painter(image);
@@ -259,7 +264,7 @@ cpp! {{
                 if (!exact.isEmpty())
                     reader.setScaledSize(exact);
             } else if (size.isValid() && (w > 0 || h > 0)) {
-                const qreal ratio = lauttaRatio(viewer && orientation >= 5 ? size.transposed() : size, w, h);
+                const qreal ratio = lauttaCoverRatio(viewer && orientation >= 5 ? size.transposed() : size, w, h);
                 if (ratio < 1.0) {
                     QSize target(qMax(1, qRound(size.width() * ratio)), qMax(1, qRound(size.height() * ratio)));
                     reader.setScaledSize(target);
@@ -906,7 +911,31 @@ mod tests {
             "thumbnail at the size covering the request"
         );
         let (e, w, h) = probe("lautta-thumb", "lautta://nv-qt-images/p/a.jpg?size=64", (64, 64));
-        assert_eq!((e.as_str(), w, h), ("", 64, 32), "decoded at the item's size");
+        assert_eq!(
+            (e.as_str(), w, h),
+            ("", 128, 64),
+            "a wide photo is as high as its tile"
+        );
+        let (e, w, h) = probe("lautta-thumb", "lautta://nv-qt-images/p/a.jpg?size=64", (32, 32));
+        assert_eq!((e.as_str(), w, h), ("", 64, 32), "and no larger than that");
+        let (e, w, h) = probe(
+            "lautta-thumb",
+            "lautta://nv-qt-images/p/rot.jpg?size=16",
+            (16, 16),
+        );
+        assert_eq!(
+            (e.as_str(), w, h),
+            ("", 16, 32),
+            "a tall photo is as wide as its tile"
+        );
+        let (e, w, h) = probe("lautta-thumb", "lautta://nv-qt-images/p/a.jpg?size=64", (20, 60));
+        assert_eq!((e.as_str(), w, h), ("", 120, 60), "a tall cover is filled too");
+        let (e, w, h) = probe(
+            "lautta-thumb",
+            "lautta://nv-qt-images/p/a.jpg?size=64",
+            (100, 100),
+        );
+        assert_eq!((e.as_str(), w, h), ("", 128, 64), "never scaled up");
         let (e, w, h) = probe(
             "lautta-thumb",
             "lautta://nv-qt-images/p/a.jpg?size=1024&cached=1",

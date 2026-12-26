@@ -26,6 +26,8 @@ Item {
     property string typeIcon
     readonly property bool previewShown: previewText.length > 0
     readonly property int across: Math.ceil(Math.abs(icon.width - icon.height) > 1 ? icon.width : icon.height)
+    readonly property bool photoTile: category === "image" && size > Theme.iconSizeMedium
+    readonly property real pictureSize: photoTile ? size * 4 / 3 : size
     readonly property bool videoShown: thumbnailReady && category === "video" && !isDir
 
     function iconFor(name, dir) {
@@ -98,7 +100,7 @@ Item {
 
                 width: icon.across
                 height: parent.height
-                source: icon.thumbnailSource + "?size=" + Math.round(icon.size)
+                source: icon.thumbnailSource + "?size=" + Math.ceil(icon.pictureSize)
                 sourceSize.width: icon.across
                 sourceSize.height: icon.height
                 fillMode: Image.PreserveAspectCrop
