@@ -645,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "harbour-lautta"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "lautta-qt",
 ]
@@ -945,7 +945,7 @@ dependencies = [
 
 [[package]]
 name = "lautta-core"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "aes",
  "async-trait",
@@ -1001,14 +1001,14 @@ dependencies = [
 
 [[package]]
 name = "lautta-pdf"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "hayro",
 ]
 
 [[package]]
 name = "lautta-qt"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "async-trait",
  "bzip2",
