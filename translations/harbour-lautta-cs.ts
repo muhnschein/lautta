@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>Starší</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>z %1</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -58,14 +54,6 @@
             <numerusform>%n položky zkopírovány</numerusform>
             <numerusform>%n položek zkopírováno</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>Vložit sem</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>Vymazat schránku</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -794,14 +782,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta potřebuje odpověď</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>Odpovědět</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>Zobrazit</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>Rušení</translation>
@@ -1014,10 +994,6 @@
         <source>%1/s</source>
         <translation>%1/s</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>zbývá asi %1</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>Čeká se na síť</translation>
@@ -1137,14 +1113,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%1 z %2 položek</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>%n další</numerusform>
-            <numerusform>%n další</numerusform>
-            <numerusform>%n dalších</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2791,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Přesouvání do koše</translation>
+        <translation>Do koše</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2989,6 +2957,70 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>Klepnutím zobrazíš podrobnosti.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. Vložíš stažením dolů.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>čeká se na síť</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>čeká se na úložiště</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>čeká se na připojení</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>čeká se</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>vyžaduje odpověď</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>pozastaveno</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n položka selhala</numerusform>
+            <numerusform>%n položky selhaly</numerusform>
+            <numerusform>%n položek selhalo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>selhalo</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n úloha selhala</numerusform>
+            <numerusform>%n úlohy selhaly</numerusform>
+            <numerusform>%n úloh selhalo</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n úloha</numerusform>
+            <numerusform>%n úlohy</numerusform>
+            <numerusform>%n úloh</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>zbývá %1</translation>
     </message>
 </context>
 </TS>

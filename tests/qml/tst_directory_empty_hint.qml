@@ -88,19 +88,9 @@ ApplicationWindow {
         return entries.length === 1
     }
 
-    function panelPaste() {
-        var panel = one(function (x) { return x.fromText !== undefined && x.open !== undefined }, "paste bar")
-        if (!panel || !waitFor(function () { return panel.open && panel.visibleSize > 0 }, "the paste bar open"))
-            return null
-        var button = one(function (x) { return x.accent !== undefined && x.description === "lautta-dir-clip-paste" }, "Paste here")
-        return button ? button.visible : null
-    }
-
     function expectState(hint, paste, what) {
         waitFor(function () { return shownHint() === hint }, function () { return what + ": hint " + hint + ", not " + shownHint() })
         expect(pulleyPaste() === paste, what + ": pulley " + (paste ? "has" : "has no") + " Paste")
-        if (App.clipboardCount > 0)
-            expect(panelPaste() === paste, what + ": paste bar " + (paste ? "has" : "has no") + " Paste here")
     }
 
     function openEmpty(uri, replace) {

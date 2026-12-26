@@ -24,6 +24,7 @@ Item {
 
         onFailed: {
             notice.text = ErrorText.message(kind, { "location": subject })
+            notice.verticalOffset = -pages.coveredHeight()
             notice.show()
         }
     }

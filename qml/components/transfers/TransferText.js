@@ -179,17 +179,9 @@ function toServer(direction) {
     return direction === "upload" || direction === "remote"
 }
 
-function ended(r) {
-    return forms(r)[endedForm(r)]
-}
-
 function skipped(r) {
     //% "%n skipped"
     return qsTrId("lautta-xfr-skipped", r.itemsSkipped)
-}
-
-function ongoing(r) {
-    return forms(r)[ONGOING]
 }
 
 function progressLine(done, total, rate, eta) {
@@ -219,13 +211,17 @@ function doneFraction(r) {
     return r.itemsTotal > 0 ? Math.min(1, r.itemsDone / r.itemsTotal) : 0
 }
 
+function timeLeft(seconds) {
+    //% "%1 left"
+    return qsTrId("lautta-xfr-time-left").arg(duration(seconds))
+}
+
 function etaLine(rate, eta) {
     if (rate <= 0)
         return ""
     var text = qsTrId("lautta-xfr-rate").arg(size(rate))
     if (eta >= 0)
-        //% "about %1 left"
-        text += " · " + qsTrId("lautta-xfr-eta-left").arg(duration(eta))
+        text += " · " + timeLeft(eta)
     return text
 }
 
@@ -269,7 +265,7 @@ function status(r, restored) {
         //% "resumes from where it stopped"
         return restored ? paused + " · " + qsTrId("lautta-xfr-resumes") : paused
     default:
-        return historyLine(r)
+        return r.refusedLevel ? refused(r.refusedLevel, r.refusedName) : historyLine(r)
     }
 }
 
@@ -280,7 +276,7 @@ function rowLine(r, restored) {
         return outcome(r)
     if (r.group === "active" && r.state === "running") {
         var text = amountLine(r, 0, -1)
-        return r.rate > 0 && r.eta >= 0 ? text + " · " + qsTrId("lautta-xfr-eta-left").arg(duration(r.eta)) : text
+        return r.rate > 0 && r.eta >= 0 ? text + " · " + timeLeft(r.eta) : text
     }
     return status(r, restored)
 }
@@ -451,38 +447,59 @@ function itemStatus(state, kind, sizeBytes, direction, op) {
     return kind === "dir" || op === "compress" || sizeBytes <= 0 ? label : label + " · " + size(sizeBytes)
 }
 
-function barTitle(mode, s) {
-    if (mode === "done")
-        return ended(s)
-    if (mode === "failed")
-        return title(s)
-    var text = ongoing(s)
-    return mode === "running" && s.bytesTotal > 0 ? text + " · " + percent(s.bytesDone, s.bytesTotal) + "%" : text
+function barDoing(s) {
+    return itemRunning(s.kind, s.kind === "copy" ? s.direction : "")
 }
 
-function barDetail(mode, s, others, questions) {
-    var text
+function barWait(reason) {
+    switch (reason) {
+    case "network":
+        //% "waiting for network"
+        return qsTrId("lautta-bar-wait-network")
+    case "volume":
+        //% "waiting for card or drive"
+        return qsTrId("lautta-bar-wait-volume")
+    case "bridge":
+        //% "waiting for connection"
+        return qsTrId("lautta-bar-wait-bridge")
+    default:
+        //% "waiting"
+        return qsTrId("lautta-bar-wait")
+    }
+}
+
+function barStatus(mode, s, reason, eta) {
     switch (mode) {
     case "question":
-        text = needsAnswer(Math.max(1, questions))
-        break
+        //% "needs an answer"
+        return qsTrId("lautta-bar-question")
     case "waiting":
-        text = waitReason(s.waitReason)
-        break
+        return barWait(reason)
     case "paused":
-        text = qsTrId("lautta-xfr-paused-at").arg(Math.floor(doneFraction(s) * 100))
-        break
-    case "running":
-        text = amountLine(s, s.rate, s.eta)
-        break
+        //% "paused"
+        return qsTrId("lautta-bar-paused")
+    case "failed":
+        return s.itemsDone > 0 && s.itemsFailed > 0
+            //% "%n items failed"
+            ? qsTrId("lautta-bar-items-failed", s.itemsFailed)
+            //% "failed"
+            : qsTrId("lautta-bar-failed")
     default:
-        if (mode === "failed" && s.refusedLevel)
-            return refused(s.refusedLevel, s.refusedName)
-        return historyLine({ "state": s.state, "itemsFailed": s.itemsFailed, "itemsDone": s.itemsDone,
-                             "itemsSkipped": s.itemsSkipped, "finishedMs": -1 })
+        return eta > 0 ? timeLeft(eta) : ""
     }
-    //% "%n more"
-    return others > 0 ? text + " · " + qsTrId("lautta-xfr-bar-more", others) : text
+}
+
+function barText(mode, s, count, reason, eta) {
+    if (mode === "failed" && count > 1)
+        //% "%n tasks failed"
+        return qsTrId("lautta-bar-tasks-failed", count)
+    var what = mode !== "question" && count > 1
+        //% "%n tasks"
+        ? qsTrId("lautta-bar-tasks", count)
+        : barDoing(s)
+    var status = barStatus(mode, s, reason, eta)
+    //% "%1: %2"
+    return status.length > 0 ? Args.fill(qsTrId("lautta-bar-status"), what, status) : what
 }
 
 function refused(level, place) {
@@ -496,19 +513,5 @@ function refused(level, place) {
     default:
         //% "Lautta may now only add on %1"
         return qsTrId("lautta-xfr-refused-add").arg(place)
-    }
-}
-
-function barIcon(mode, direction) {
-    switch (mode) {
-    case "done":
-        return "image://theme/icon-m-acknowledge"
-    case "failed":
-    case "question":
-        return "image://theme/icon-m-warning"
-    case "paused":
-        return "image://theme/icon-m-pause"
-    default:
-        return directionIcon(direction)
     }
 }

@@ -8,7 +8,6 @@ BackgroundItem {
 
     property string icon
     property string description
-    property bool accent
     property bool key
 
     width: Theme.itemSizeMedium
@@ -26,6 +25,6 @@ BackgroundItem {
     AppIcon {
         anchors.centerIn: parent
         icon: button.icon
-        highlighted: button.highlighted || button.accent || button.key
+        highlighted: button.highlighted || button.key
     }
 }

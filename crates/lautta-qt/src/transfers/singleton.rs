@@ -9,7 +9,7 @@ use lautta_core::app::Started;
 use lautta_core::app_transfers::{Aggregate, ProgressBook, StartReport};
 use lautta_core::ops::OperationKind;
 use lautta_core::preparing::is_preparing;
-use lautta_core::transfer::{Clock, SystemClock, TransferEvent, TransferState};
+use lautta_core::transfer::{Clock, SystemClock, TransferEvent, TransferState, WaitReason};
 use lautta_core::{Error, ErrorKind, Result, Uri};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QSingletonInit};
@@ -34,7 +34,10 @@ pub struct Transfers {
     closing: qt_property!(bool; NOTIFY changed),
     barMode: qt_property!(QString; NOTIFY barChanged),
     barTransferId: qt_property!(i64; NOTIFY barChanged),
-    barUnfinished: qt_property!(i32; NOTIFY barChanged),
+    barCount: qt_property!(i32; NOTIFY barChanged),
+    barFraction: qt_property!(f64; NOTIFY barChanged),
+    barEta: qt_property!(i64; NOTIFY barChanged),
+    barReason: qt_property!(QString; NOTIFY barChanged),
     changed: qt_signal!(),
     barChanged: qt_signal!(),
 
@@ -133,13 +136,13 @@ impl Transfers {
         agg.unfinished -= preparing;
         let questions = list
             .iter()
-            .filter(|s| s.state == TransferState::Waiting(lautta_core::transfer::WaitReason::Question))
+            .filter(|s| s.state == TransferState::Waiting(WaitReason::Question))
             .count();
         let busy = core.engine.is_busy() || preparing > 0;
         if self.apply_summary(&agg, questions, busy) {
             self.changed();
         }
-        let tasks: Vec<Task> = list.iter().map(Task::from).collect();
+        let tasks: Vec<Task> = list.iter().map(|s| Task::new(s, &self.book)).collect();
         self.refresh_bar(&tasks);
     }
 
@@ -158,12 +161,30 @@ impl Transfers {
         let next = (
             QString::from(v.mode.name()),
             v.lead.unwrap_or(0),
-            i32::try_from(v.unfinished).unwrap_or(i32::MAX),
+            i32::try_from(v.count).unwrap_or(i32::MAX),
+            v.fraction,
+            v.eta_secs.map_or(-1, to_i64),
+            QString::from(v.reason.map_or("", WaitReason::name)),
         );
-        if (self.barMode.clone(), self.barTransferId, self.barUnfinished) == next {
+        let now = (
+            self.barMode.clone(),
+            self.barTransferId,
+            self.barCount,
+            self.barFraction,
+            self.barEta,
+            self.barReason.clone(),
+        );
+        if now == next {
             return false;
         }
-        (self.barMode, self.barTransferId, self.barUnfinished) = next;
+        (
+            self.barMode,
+            self.barTransferId,
+            self.barCount,
+            self.barFraction,
+            self.barEta,
+            self.barReason,
+        ) = next;
         true
     }
 
@@ -183,19 +204,21 @@ impl Transfers {
         });
     }
 
-    fn tasks() -> Vec<Task> {
-        core().map_or_else(Vec::new, |c| c.tasks().iter().map(Task::from).collect())
+    fn tasks(&self) -> Vec<Task> {
+        core().map_or_else(Vec::new, |c| {
+            c.tasks().iter().map(|s| Task::new(s, &self.book)).collect()
+        })
     }
 
     fn dismissBar(&mut self) {
-        let tasks = Self::tasks();
+        let tasks = self.tasks();
         self.bar.dismiss(&tasks);
         self.refresh_bar(&tasks);
     }
 
     fn barSeen(&mut self) {
         self.bar.seen();
-        self.refresh_bar(&Self::tasks());
+        self.refresh_bar(&self.tasks());
     }
 
     fn apply_summary(&mut self, a: &Aggregate, questions: usize, busy: bool) -> bool {
@@ -480,7 +503,7 @@ impl Transfers {
 mod tests {
     use super::*;
     use lautta_core::app::Core;
-    use lautta_core::transfer::{TransferOptions, WaitReason};
+    use lautta_core::transfer::TransferOptions;
     use std::sync::Arc;
 
     struct World {
@@ -606,6 +629,40 @@ mod tests {
     }
 
     #[test]
+    fn the_bar_tells_each_part_that_changed_once() {
+        own_process!();
+        let mut t = Transfers::default();
+        let mut view = BarView {
+            mode: BarMode::Waiting,
+            lead: Some(4),
+            count: 1,
+            reason: Some(WaitReason::Network),
+            fraction: 0.25,
+            eta_secs: None,
+        };
+        assert!(t.apply_bar(view));
+        assert_eq!(
+            (t.barMode.to_string().as_str(), t.barTransferId, t.barCount),
+            ("waiting", 4, 1)
+        );
+        assert_eq!(
+            (t.barReason.to_string().as_str(), t.barFraction, t.barEta),
+            ("network", 0.25, -1)
+        );
+        assert!(!t.apply_bar(view), "the same again is no change");
+        view.fraction = 0.5;
+        assert!(t.apply_bar(view));
+        view.eta_secs = Some(20);
+        assert!(t.apply_bar(view));
+        view.count = 2;
+        assert!(t.apply_bar(view));
+        view.reason = None;
+        assert!(t.apply_bar(view));
+        assert_eq!((t.barReason.to_string().as_str(), t.barCount), ("", 2));
+        assert_eq!((t.barFraction, t.barEta), (0.5, 20));
+    }
+
+    #[test]
     fn progress_of_a_paused_transfer_is_counted() {
         own_process!();
         let w = world();
@@ -619,6 +676,12 @@ mod tests {
             eta_secs: None,
         });
         assert_eq!((t.pausedCount, t.bytesDone), (1, 2));
+        assert_eq!((t.barMode.to_string().as_str(), t.barCount), ("paused", 1));
+        assert!(
+            t.barFraction > 0.0,
+            "the bar shows how far it got: {}",
+            t.barFraction
+        );
     }
 
     #[test]
