@@ -462,7 +462,7 @@ async fn remote_thumbnails_are_cached_and_shared() {
     let img = image::load_from_memory(&bytes).unwrap();
     assert_eq!(
         (img.width(), img.height()),
-        (128, 64),
+        (192, 96),
         "made at the smallest size covering the request"
     );
     assert_eq!(previews.cache().len(), 1);
@@ -492,7 +492,7 @@ async fn a_thumbnail_asked_again_right_after_a_cancel_is_still_made() {
     let again = previews.request(h.core.clone(), u, 400);
     let bytes = again.rx.await.unwrap().expect("made, not canceled");
     let img = image::load_from_memory(&bytes).unwrap();
-    assert_eq!((img.width(), img.height()), (512, 256));
+    assert_eq!((img.width(), img.height()), (768, 384));
 }
 
 #[tokio::test]
@@ -1296,15 +1296,15 @@ async fn a_smaller_thumbnail_is_scaled_from_a_cached_larger_one() {
     let u = "lautta://nv-nas/p/a.jpg";
     assert_eq!(
         sized(&thumbnail(&h, &previews, u, 360).await.unwrap()),
-        (512, 256)
+        (768, 384)
     );
     let before = open_reads(&h.nas);
-    assert_eq!(sized(&thumbnail(&h, &previews, u, 112).await.unwrap()), (128, 64));
+    assert_eq!(sized(&thumbnail(&h, &previews, u, 112).await.unwrap()), (192, 96));
     assert_eq!(before, open_reads(&h.nas), "file not read again");
     assert_eq!(previews.cache().len(), 2, "scaled one kept too");
     assert_eq!(
         sized(&thumbnail(&h, &previews, u, 700).await.unwrap()),
-        (1024, 512)
+        (1200, 600)
     );
     assert_eq!(before + 1, open_reads(&h.nas), "larger one needs the file");
 }
@@ -1325,8 +1325,8 @@ async fn a_cache_only_request_never_reads_the_file() {
         .await
         .unwrap();
     let before = open_reads(&h.nas);
-    assert_eq!(cached(1024).await.unwrap(), (256, 128), "largest there is");
-    assert_eq!(cached(128).await.unwrap(), (128, 64), "scaled from a larger one");
+    assert_eq!(cached(1024).await.unwrap(), (384, 192), "largest there is");
+    assert_eq!(cached(128).await.unwrap(), (192, 96), "scaled from a larger one");
     assert_eq!(before, open_reads(&h.nas));
     h.nas.add_file("p/a.jpg", &jpeg(1200, 600), 10_000);
     assert_eq!(
@@ -1457,6 +1457,16 @@ async fn a_blurry_photo_tile_kept_by_1_1_2_is_made_again_from_the_photo() {
 }
 
 #[tokio::test]
+async fn a_long_screenshot_s_tile_kept_by_1_1_2_is_made_again_larger() {
+    let h = home().await;
+    h.nas.add_file("a.jpg", &jpeg(1080, 2400), 9_000);
+    let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
+    let a = "lautta://nv-nas/a.jpg";
+    kept_by_1_1_2(&previews, a, 256, &jpeg(115, 256));
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()), 192);
+}
+
+#[tokio::test]
 async fn a_sharp_photo_tile_kept_by_1_1_2_is_not_loaded_again() {
     let h = home().await;
     h.nas.add_file("a.jpg", &jpeg(2000, 1500), 9_000);
@@ -1497,7 +1507,7 @@ async fn a_server_file_replaced_by_one_with_the_same_date_gets_a_new_preview() {
         h.nas.add_file(name, &jpeg(400, 1000), 9_000);
     }
     h.nas.add_file("n.txt", b"the second", 9_000);
-    assert_eq!((a_tiles().await, b_tiles().await), (102, 102));
+    assert_eq!((a_tiles().await, b_tiles().await), (192, 192));
     assert_eq!(note().await, "the second");
 }
 
@@ -1524,7 +1534,7 @@ async fn no_tile_of_1_1_2_is_left_once_one_of_them_was_shown() {
     assert_eq!(width_of(&thumbnail(&h, &previews, a, 1024).await.unwrap()), 1024);
     assert_eq!(open_reads(&h.nas), 0);
     h.nas.add_file("a.jpg", &jpeg(400, 1000), 9_000);
-    assert_eq!(width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()), 102);
+    assert_eq!(width_of(&thumbnail(&h, &previews, a, 256).await.unwrap()), 192);
 }
 
 #[tokio::test]
@@ -1627,8 +1637,8 @@ async fn sizes_and_cache_only_requests_are_jobs_of_their_own() {
         ErrorKind::NotFound,
         "cache-only request does not wait for the one that reads"
     );
-    assert_eq!(sized(&small.rx.await.unwrap().unwrap()), (128, 64));
-    assert_eq!(sized(&large.rx.await.unwrap().unwrap()), (512, 256));
+    assert_eq!(sized(&small.rx.await.unwrap().unwrap()), (192, 96));
+    assert_eq!(sized(&large.rx.await.unwrap().unwrap()), (768, 384));
 }
 
 #[tokio::test]
@@ -1645,7 +1655,7 @@ async fn a_listed_file_s_cached_thumbnail_needs_no_server_call() {
     h.core.dircache.put(&uri("lautta://nv-nas/p"), &[entry]).unwrap();
     let calls = h.nas.calls().len();
     let t = previews.request_cached(h.core.clone(), uri("lautta://nv-nas/p/a.jpg"), 1024);
-    assert_eq!(sized(&t.rx.await.unwrap().unwrap()), (256, 128));
+    assert_eq!(sized(&t.rx.await.unwrap().unwrap()), (384, 192));
     assert_eq!(h.nas.calls().len(), calls, "listing says which version is cached");
 
     h.nas.add_symlink("p/l.jpg", "a.jpg");
@@ -1661,7 +1671,7 @@ async fn a_listed_file_s_cached_thumbnail_needs_no_server_call() {
     let t = previews.request_cached(h.core.clone(), uri("lautta://nv-nas/p/l.jpg"), 1024);
     assert_eq!(
         sized(&t.rx.await.unwrap().unwrap()),
-        (256, 128),
+        (384, 192),
         "a listed link says nothing of its target: asked"
     );
 }
@@ -2122,7 +2132,7 @@ async fn a_known_tile_shows_without_asking_the_server() {
     let calls = h.nas.calls().len();
     let gate = block_queue(previews.jobs());
     let size = h.nas.read_file("p/a.jpg").unwrap().len();
-    for (asked, width) in [(200, 256), (100, 128)] {
+    for (asked, width) in [(200, 384), (100, 192)] {
         let id = tile_id(&format!("lautta://nv-nas/p/a.jpg#9000.{size}.?size={asked}"));
         let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
         assert_eq!(width_of(&tile), width);
@@ -2133,7 +2143,7 @@ async fn a_known_tile_shows_without_asking_the_server() {
     let newer = tile_id("lautta://nv-nas/p/a.jpg#9001.5.?size=200");
     h.nas.add_file("p/a.jpg", &jpeg(600, 1200), 9_001);
     let tile = previews.show(&h.core, &newer, PreviewKind::Thumb).await.unwrap();
-    assert_eq!(width_of(&tile), 128, "another version: made from the photo");
+    assert_eq!(width_of(&tile), 192, "another version: made from the photo");
 }
 
 #[tokio::test]
@@ -2149,7 +2159,7 @@ async fn while_the_server_is_away_the_last_listing_finds_a_known_tile() {
     h.nas.fail_next("stat", "p/a.jpg", away());
     let id = tile_id("lautta://nv-nas/p/a.jpg#@7?size=256");
     let tile = previews.show(&h.core, &id, PreviewKind::Thumb).await.unwrap();
-    assert_eq!(width_of(&tile), 256);
+    assert_eq!(width_of(&tile), 384);
     let refused = lautta_core::error::Error::kind(ErrorKind::PermissionDenied);
     h.nas.fail_next("stat", "p/a.jpg", refused);
     let gone = previews.show(&h.core, &id, PreviewKind::Thumb).await;
@@ -2170,7 +2180,7 @@ async fn a_tile_that_failed_loads_once_the_folder_lists_again() {
         h.core.list_stream(&uri("lautta://nv-nas/p"), false, tx).await;
     };
     let (tile, ()) = tokio::join!(shown, listed);
-    assert_eq!(width_of(&tile.unwrap()), 256);
+    assert_eq!(width_of(&tile.unwrap()), 384);
     assert_eq!(stats_of(&h.nas, "p/a.jpg"), 2);
 }
 

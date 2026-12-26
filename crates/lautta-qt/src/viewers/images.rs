@@ -907,7 +907,7 @@ mod tests {
         let (e, w, h) = probe("lautta-thumb", "lautta://nv-qt-images/p/a.jpg?size=64", (0, 0));
         assert_eq!(
             (e.as_str(), w, h),
-            ("", 128, 64),
+            ("", 192, 96),
             "thumbnail at the size covering the request"
         );
         let (e, w, h) = probe("lautta-thumb", "lautta://nv-qt-images/p/a.jpg?size=64", (64, 64));
@@ -935,13 +935,13 @@ mod tests {
             "lautta://nv-qt-images/p/a.jpg?size=64",
             (100, 100),
         );
-        assert_eq!((e.as_str(), w, h), ("", 128, 64), "never scaled up");
+        assert_eq!((e.as_str(), w, h), ("", 192, 96), "never scaled up");
         let (e, w, h) = probe(
             "lautta-thumb",
             "lautta://nv-qt-images/p/a.jpg?size=1024&cached=1",
             (0, 0),
         );
-        assert_eq!((e.as_str(), w, h), ("", 128, 64), "largest cached one");
+        assert_eq!((e.as_str(), w, h), ("", 192, 96), "largest cached one");
 
         let (e, w, h) = probe("lautta-file", "lautta://nv-qt-images/p/a.jpg", (0, 0));
         assert_eq!((e.as_str(), w, h), ("", 200, 100), "full image");

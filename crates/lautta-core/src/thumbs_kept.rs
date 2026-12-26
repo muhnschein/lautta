@@ -5,7 +5,7 @@ use crate::mime::{category_of, FileCategory};
 use crate::thumbs::{covers, thumb_key, ThumbnailCache, THUMB_SIZES};
 use std::borrow::Cow;
 
-const SHARP: &str = "sharp:";
+const FILLED: &str = "filled:";
 
 pub(crate) struct KeptTiles {
     uri: String,
@@ -40,7 +40,7 @@ impl KeptTiles {
 
     pub(crate) fn key(&self, size: u32) -> String {
         let uri = if self.photo {
-            Cow::Owned(format!("{SHARP}{}", self.uri))
+            Cow::Owned(format!("{FILLED}{}", self.uri))
         } else {
             Cow::Borrowed(self.uri.as_str())
         };
