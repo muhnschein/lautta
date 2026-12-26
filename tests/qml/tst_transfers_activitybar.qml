@@ -125,6 +125,10 @@ ApplicationWindow {
         tools.mouse(item, "release", middle + length, y)
     }
 
+    function aside() {
+        return named(bar, "barBackground").mapToItem(bar, 0, 0).x
+    }
+
     function checkASwipeHidesIt() {
         var first = bar
         pageStack.push(barPage, {}, PageStackAction.Immediate)
@@ -135,11 +139,14 @@ ApplicationWindow {
             waitFor(function () { return bar.opacity === 1 }, "the bar to fade in")
             swipe(bar, way * bar.width * 0.2)
             same(Transfers.barMode, "question", "a short swipe keeps the bar")
+            same(aside(), 0, "back in its place")
             swipe(bar, way * bar.width * 0.45)
             same(Transfers.barMode, "hidden", "a swipe hides the bar, way " + way)
+            expect(way * aside() > bar.width / 3, "it fades where the finger left it: " + aside())
             same(pageStack.depth, 2, "and neither opens nor leaves a page")
             Transfers.cancel(copy)
             waitFor(function () { return Transfers.pendingCount === 0 && !bar.visible }, "the copy to go")
+            same(aside(), 0, "the next one starts in its place")
         })
         pageStack.pop(null, PageStackAction.Immediate)
         bar = first

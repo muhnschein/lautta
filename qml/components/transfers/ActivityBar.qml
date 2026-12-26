@@ -76,6 +76,9 @@ Item {
         }
     }
 
+    onShownChanged: if (shown) handle.x = 0
+    onVisibleChanged: if (!visible) handle.x = 0
+
     Component.onCompleted: {
         reload()
         ready = true
@@ -108,7 +111,8 @@ Item {
         onReleased: {
             if (Math.abs(handle.x) > width / 3)
                 Transfers.dismissBar()
-            handle.x = 0
+            else
+                handle.x = 0
         }
         onCanceled: handle.x = 0
         Accessible.role: Accessible.Button
