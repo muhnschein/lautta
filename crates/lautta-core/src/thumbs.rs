@@ -332,10 +332,6 @@ pub(crate) fn covers(preview: &[u8], target_size: u32) -> bool {
     dimensions(preview).is_ok_and(|(w, h)| w.max(h) >= target_size && w.min(h) >= target_size / 2)
 }
 
-pub(crate) fn shorter_side(tile: &[u8]) -> u32 {
-    dimensions(tile).map_or(0, |(w, h)| w.min(h))
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteThumb {
     pub bytes: Vec<u8>,

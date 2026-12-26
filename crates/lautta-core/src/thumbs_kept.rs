@@ -2,7 +2,7 @@
 
 use crate::entry::Entry;
 use crate::mime::{category_of, FileCategory};
-use crate::thumbs::{covers, shorter_side, thumb_key, ThumbnailCache, THUMB_SIZES};
+use crate::thumbs::{covers, thumb_key, ThumbnailCache, THUMB_SIZES};
 use std::borrow::Cow;
 
 const FILLED: &str = "filled:";
@@ -82,15 +82,13 @@ impl KeptTiles {
             .find_map(|s| self.get(cache, s))
     }
 
-    pub(crate) fn stand_in(&self, cache: &ThumbnailCache, shorter: u32) -> Option<Vec<u8>> {
+    pub(crate) fn stand_in(&self, cache: &ThumbnailCache) -> Option<Vec<u8>> {
         let ours = THUMB_SIZES.into_iter().rev().map(|s| self.key(s));
         let without_length = THUMB_SIZES
             .into_iter()
             .rev()
             .map(|s| self.key_for(Cow::Borrowed(&self.uri), s));
-        ours.chain(without_length)
-            .filter_map(|key| cache.get(&key))
-            .find(|tile| shorter_side(tile) >= shorter)
+        ours.chain(without_length).find_map(|key| cache.get(&key))
     }
 }
 

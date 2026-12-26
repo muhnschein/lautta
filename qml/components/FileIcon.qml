@@ -90,8 +90,15 @@ Item {
         id: remoteThumbnail
 
         Item {
-            readonly property bool ready: image.status === Image.Ready
+            id: remote
+
+            readonly property bool ready: image.status === Image.Ready || standIn.status === Image.Ready
             readonly property bool failed: image.status === Image.Error
+            readonly property bool waiting: icon.category === "image" && icon.mimeType !== "image/svg+xml"
+                                            && image.status !== Image.Ready
+            property bool late
+
+            onWaitingChanged: late = false
 
             clip: icon.across > width
 
@@ -105,7 +112,25 @@ Item {
                 sourceSize.height: icon.height
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                visible: parent.ready
+                visible: status === Image.Ready
+            }
+
+            Image {
+                id: standIn
+
+                objectName: "standIn"
+                anchors.fill: image
+                source: remote.late ? image.source + "&cached=1" : ""
+                sourceSize: image.sourceSize
+                fillMode: image.fillMode
+                asynchronous: true
+                visible: !image.visible && status === Image.Ready
+            }
+
+            Timer {
+                interval: 500
+                running: remote.waiting
+                onTriggered: remote.late = true
             }
         }
     }

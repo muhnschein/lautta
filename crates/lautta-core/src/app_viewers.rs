@@ -570,7 +570,7 @@ impl Drop for CancelOnDrop {
 
 impl Previews {
     pub async fn show(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
-        if kind != PreviewKind::Thumb || asked.cached {
+        if kind != PreviewKind::Thumb {
             return self.ask(core, asked, kind).await;
         }
         let name = asked.uri.name().unwrap_or_default();
@@ -578,6 +578,13 @@ impl Previews {
             if let Some(kept) = self.kept_of(&asked.uri, &entry, asked.size).await {
                 return Ok(kept);
             }
+            if asked.cached {
+                let kept = KeptTiles::of(&asked.uri.to_string(), &entry, false);
+                return none_made_yet(kept.stand_in(&self.cache));
+            }
+        }
+        if asked.cached {
+            return self.ask(core, asked, kind).await;
         }
         core.once_reached(&asked.uri, false, || self.ask_or_kept(core, asked))
             .await
@@ -589,10 +596,7 @@ impl Previews {
             done => return done,
         };
         let kept = match listed_file(core, &asked.uri) {
-            Some(entry) => self
-                .kept_of(&asked.uri, &entry, asked.size)
-                .await
-                .or_else(|| self.stand_in(&asked.uri, &entry, asked.size / 2)),
+            Some(entry) => self.kept_of(&asked.uri, &entry, asked.size).await,
             None => None,
         };
         kept.ok_or(error)
@@ -617,12 +621,6 @@ impl Previews {
         let kept = KeptTiles::of(&uri.to_string(), entry, false);
         let bytes = self.kept_tile(&kept, thumb_bucket(size)).await.ok()??;
         Some(Arc::new(bytes))
-    }
-
-    fn stand_in(&self, uri: &Uri, entry: &Entry, shorter: u32) -> Option<Arc<Vec<u8>>> {
-        KeptTiles::of(&uri.to_string(), entry, false)
-            .stand_in(&self.cache, shorter)
-            .map(Arc::new)
     }
 
     async fn kept_tile(&self, kept: &KeptTiles, size: u32) -> Result<Option<Vec<u8>>> {
@@ -814,10 +812,7 @@ impl Previews {
         }
         let key = kept.key(size);
         let bytes = if cached {
-            return kept
-                .stand_in(&self.cache, 0)
-                .map(Arc::new)
-                .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"));
+            return none_made_yet(kept.stand_in(&self.cache));
         } else if pdf && core.power_save() {
             return Err(Error::new(
                 ErrorKind::Unsupported,
@@ -1063,6 +1058,11 @@ fn listed_file(core: &Core, uri: &Uri) -> Option<Entry> {
         .entries
         .into_iter()
         .find(|e| e.name == name && e.kind == Kind::File)
+}
+
+fn none_made_yet(tile: Option<Vec<u8>>) -> ThumbResult {
+    tile.map(Arc::new)
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"))
 }
 
 type PreviewsByDir = Mutex<Vec<(PathBuf, Arc<Previews>)>>;
