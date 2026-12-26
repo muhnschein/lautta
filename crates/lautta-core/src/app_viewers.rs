@@ -570,7 +570,7 @@ impl Drop for CancelOnDrop {
 
 impl Previews {
     pub async fn show(self: &Arc<Self>, core: &Arc<Core>, asked: &ThumbId, kind: PreviewKind) -> ThumbResult {
-        if kind != PreviewKind::Thumb || asked.cached {
+        if kind != PreviewKind::Thumb {
             return self.ask(core, asked, kind).await;
         }
         let name = asked.uri.name().unwrap_or_default();
@@ -578,6 +578,13 @@ impl Previews {
             if let Some(kept) = self.kept_of(&asked.uri, &entry, asked.size).await {
                 return Ok(kept);
             }
+            if asked.cached {
+                let kept = KeptTiles::of(&asked.uri.to_string(), &entry, false);
+                return none_made_yet(kept.stand_in(&self.cache));
+            }
+        }
+        if asked.cached {
+            return self.ask(core, asked, kind).await;
         }
         core.once_reached(&asked.uri, false, || self.ask_or_kept(core, asked))
             .await
@@ -805,10 +812,7 @@ impl Previews {
         }
         let key = kept.key(size);
         let bytes = if cached {
-            return kept
-                .smaller(&self.cache, size)
-                .map(Arc::new)
-                .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"));
+            return none_made_yet(kept.stand_in(&self.cache));
         } else if pdf && core.power_save() {
             return Err(Error::new(
                 ErrorKind::Unsupported,
@@ -1054,6 +1058,11 @@ fn listed_file(core: &Core, uri: &Uri) -> Option<Entry> {
         .entries
         .into_iter()
         .find(|e| e.name == name && e.kind == Kind::File)
+}
+
+fn none_made_yet(tile: Option<Vec<u8>>) -> ThumbResult {
+    tile.map(Arc::new)
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "no thumbnail made yet"))
 }
 
 type PreviewsByDir = Mutex<Vec<(PathBuf, Arc<Previews>)>>;

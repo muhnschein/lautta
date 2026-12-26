@@ -26,6 +26,8 @@ Item {
     property string typeIcon
     readonly property bool previewShown: previewText.length > 0
     readonly property int across: Math.ceil(Math.abs(icon.width - icon.height) > 1 ? icon.width : icon.height)
+    readonly property bool photoTile: category === "image" && size > Theme.iconSizeMedium
+    readonly property real pictureSize: photoTile ? size * 4 / 3 : size
     readonly property bool videoShown: thumbnailReady && category === "video" && !isDir
 
     function iconFor(name, dir) {
@@ -88,8 +90,15 @@ Item {
         id: remoteThumbnail
 
         Item {
-            readonly property bool ready: image.status === Image.Ready
+            id: remote
+
+            readonly property bool ready: image.status === Image.Ready || standIn.status === Image.Ready
             readonly property bool failed: image.status === Image.Error
+            readonly property bool waiting: icon.category === "image" && icon.mimeType !== "image/svg+xml"
+                                            && image.status !== Image.Ready
+            property bool late
+
+            onWaitingChanged: late = false
 
             clip: icon.across > width
 
@@ -98,12 +107,30 @@ Item {
 
                 width: icon.across
                 height: parent.height
-                source: icon.thumbnailSource + "?size=" + Math.round(icon.size)
+                source: icon.thumbnailSource + "?size=" + Math.ceil(icon.pictureSize)
                 sourceSize.width: icon.across
                 sourceSize.height: icon.height
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                visible: parent.ready
+                visible: status === Image.Ready
+            }
+
+            Image {
+                id: standIn
+
+                objectName: "standIn"
+                anchors.fill: image
+                source: remote.late ? image.source + "&cached=1" : ""
+                sourceSize: image.sourceSize
+                fillMode: image.fillMode
+                asynchronous: true
+                visible: !image.visible && status === Image.Ready
+            }
+
+            Timer {
+                interval: 500
+                running: remote.waiting
+                onTriggered: remote.late = true
             }
         }
     }

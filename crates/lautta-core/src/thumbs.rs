@@ -286,16 +286,26 @@ pub(crate) fn decode_jpeg_scaled(bytes: &[u8], target: u32) -> image::ImageResul
     })
 }
 
+const MAX_STRETCH: u64 = 4;
+
+fn longer_side((w, h): (u32, u32), target: u32) -> u32 {
+    let (long, short) = (u64::from(w.max(h)), u64::from(w.min(h)).max(1));
+    let target = u64::from(target);
+    let side = (target * 3 * long / (4 * short)).clamp(target, MAX_STRETCH * target);
+    u32::try_from(side).unwrap_or(u32::MAX)
+}
+
 pub fn render_thumbnail(bytes: &[u8], target: u32, orientation: u8) -> Result<Vec<u8>> {
     let target = target.max(1);
     let (w, h) = dimensions(bytes).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
         return Err(thumb_error("image too large to thumbnail"));
     }
+    let target = longer_side((w, h), target);
     let img =
         decode_at_least(bytes, target).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
     let img = if img.width() > target || img.height() > target {
-        img.resize(target, target, FilterType::Triangle)
+        img.resize(target, target, FilterType::CatmullRom)
     } else {
         img
     };
@@ -319,7 +329,7 @@ async fn render_off_thread(bytes: Vec<u8>, target_size: u32, orientation: u8) ->
 }
 
 pub(crate) fn covers(preview: &[u8], target_size: u32) -> bool {
-    dimensions(preview).is_ok_and(|(w, h)| w.max(h) >= target_size)
+    dimensions(preview).is_ok_and(|(w, h)| w.max(h) >= target_size && w.min(h) >= target_size / 2)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -753,17 +763,17 @@ mod tests {
 
     #[tokio::test]
     async fn decode_resize_keeps_aspect_ratio() {
-        let src = jpeg_of(400, 200, [200, 30, 30]);
+        let src = jpeg_of(400, 300, [200, 30, 30]);
         let out = remote_thumbnail(handle_for(&src).await.as_ref(), 100, LIMIT)
             .await
             .unwrap();
-        assert_eq!(dims(&out), (100, 50));
+        assert_eq!(dims(&out), (100, 75));
         assert_eq!(&out[..2], [0xFF, 0xD8], "photo without alpha comes back as JPEG");
-        let tall = jpeg_of(100, 300, [0, 0, 200]);
+        let tall = jpeg_of(225, 300, [0, 0, 200]);
         let out = remote_thumbnail(handle_for(&tall).await.as_ref(), 150, LIMIT)
             .await
             .unwrap();
-        assert_eq!(dims(&out), (50, 150));
+        assert_eq!(dims(&out), (113, 150));
     }
 
     #[tokio::test]
@@ -784,11 +794,11 @@ mod tests {
             thumbnail: None,
             gps: false,
         };
-        let src = testutil::with_exif(&jpeg_of(400, 200, [10, 200, 10]), &spec);
+        let src = testutil::with_exif(&jpeg_of(400, 300, [10, 200, 10]), &spec);
         let out = remote_thumbnail(handle_for(&src).await.as_ref(), 100, LIMIT)
             .await
             .unwrap();
-        assert_eq!(dims(&out), (50, 100), "rotated by 90 degrees");
+        assert_eq!(dims(&out), (75, 100), "rotated by 90 degrees");
     }
 
     #[test]
@@ -829,11 +839,37 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_wider_or_taller_than_the_target_shrinks_to_fit_it() {
-        let wide = render_thumbnail(&png_of(200, 50), 100, 1).unwrap();
-        assert_eq!(dims(&wide), (100, 25));
-        let tall = render_thumbnail(&png_of(50, 200), 100, 1).unwrap();
-        assert_eq!(dims(&tall), (25, 100));
+    fn a_long_picture_keeps_a_short_side_that_fills_a_tile() {
+        let made = |w, h| dims(&render_thumbnail(&png_of(w, h), 100, 1).unwrap());
+        for (from, to) in [
+            ((400, 400), (100, 100)),
+            ((400, 300), (100, 75)),
+            ((600, 400), (112, 75)),
+            ((800, 200), (300, 75)),
+            ((200, 800), (75, 300)),
+            ((1600, 200), (400, 50)),
+            ((900, 1), (400, 1)),
+            ((90, 80), (90, 80)),
+        ] {
+            assert_eq!(made(from.0, from.1), to, "{from:?}");
+        }
+    }
+
+    #[test]
+    fn thin_lines_stay_clear_when_a_picture_shrinks() {
+        let lines = RgbImage::from_fn(512, 512, |x, _| Rgb([if x % 16 < 4 { 255 } else { 0 }; 3]));
+        let mut png = Cursor::new(Vec::new());
+        lines.write_to(&mut png, ImageFormat::Png).unwrap();
+        let small = image::load_from_memory(&render_thumbnail(png.get_ref(), 128, 1).unwrap()).unwrap();
+        let row: Vec<u8> = (60..64).map(|x| small.to_luma8().get_pixel(x, 64).0[0]).collect();
+        assert!(row[0] > 210 && row[2] < 20, "{row:?}");
+    }
+
+    #[test]
+    fn a_preview_covers_a_tile_only_when_neither_side_is_much_too_short() {
+        let covered = |w, h| covers(&png_of(w, h), 128);
+        assert!(covered(160, 120) && covered(128, 64) && covered(64, 128));
+        assert!(!covered(127, 127) && !covered(160, 63) && !covered(63, 160));
     }
 
     #[tokio::test]
@@ -1038,7 +1074,7 @@ mod tests {
         let png = png_of(300, 100);
         let img = decode_at_least(&png, 10).unwrap();
         assert_eq!((img.width(), img.height()), (300, 100), "other formats whole");
-        assert_eq!(dims(&render_thumbnail(&photo, 200, 1).unwrap()), (200, 100));
+        assert_eq!(dims(&render_thumbnail(&photo, 200, 1).unwrap()), (300, 150));
     }
 
     const GREY16_LOSSLESS: &[u8] = include_bytes!("../tests/fixtures/grey16-16x8-lossless.jpg");
