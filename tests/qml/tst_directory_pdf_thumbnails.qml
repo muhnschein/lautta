@@ -173,10 +173,14 @@ ApplicationWindow {
         var note = function () { asked.push(image.source + " " + image.sourceSize) }
         image.sourceChanged.connect(note)
         image.sourceSizeChanged.connect(note)
+        expect(!image.parent.clip && image.width === 152 && image.height === 152, "it fills its tile")
+        expect(image.fillMode === Image.PreserveAspectCrop && image.horizontalAlignment === Image.AlignHCenter
+               && image.verticalAlignment === Image.AlignVCenter, "with the middle of the photo")
         icon.width = 151
-        expect(image.width === 151 && image.sourceSize.width === 152 && image.sourceSize.height === 152 && asked.length === 0,
+        expect(image.sourceSize.width === 152 && image.sourceSize.height === 152 && asked.length === 0,
                "in a column one pixel narrower it keeps its picture: " + image.sourceSize + " " + asked)
-        expect(image.horizontalAlignment === Image.AlignLeft, "and is cut on the right, not shifted by half a pixel")
+        expect(image.width === 152 && image.x === 0 && image.parent.width === 151 && image.parent.clip,
+               "drawn as before and cut by that pixel: " + image.width + " in " + image.parent.width)
         icon.destroy()
     }
 

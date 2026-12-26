@@ -87,17 +87,24 @@ Item {
     Component {
         id: remoteThumbnail
 
-        Image {
-            readonly property bool ready: status === Image.Ready
-            readonly property bool failed: status === Image.Error
+        Item {
+            readonly property bool ready: image.status === Image.Ready
+            readonly property bool failed: image.status === Image.Error
 
-            source: icon.thumbnailSource + "?size=" + Math.round(icon.size)
-            sourceSize.width: icon.across
-            sourceSize.height: icon.height
-            fillMode: Image.PreserveAspectCrop
-            horizontalAlignment: Image.AlignLeft
-            asynchronous: true
-            visible: ready
+            clip: icon.across > width
+
+            Image {
+                id: image
+
+                width: icon.across
+                height: parent.height
+                source: icon.thumbnailSource + "?size=" + Math.round(icon.size)
+                sourceSize.width: icon.across
+                sourceSize.height: icon.height
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: parent.ready
+            }
         }
     }
 
