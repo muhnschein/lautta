@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>Starsze</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>z %1</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -58,14 +54,6 @@
             <numerusform>Skopiowano %n elementy</numerusform>
             <numerusform>Skopiowano %n elementów</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>Wklej tutaj</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>Wyczyść schowek</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -794,14 +782,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta potrzebuje odpowiedzi</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>Odpowiedz</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>Pokaż</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>Anulowanie</translation>
@@ -1014,10 +994,6 @@
         <source>%1/s</source>
         <translation>%1/s</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>pozostało około %1</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>Oczekiwanie na sieć</translation>
@@ -1137,14 +1113,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%1 z %2 elementów</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>jeszcze %n</numerusform>
-            <numerusform>jeszcze %n</numerusform>
-            <numerusform>jeszcze %n</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2791,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Przenoszenie do Kosza</translation>
+        <translation>Do Kosza</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2989,6 +2957,70 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>Dotknij, aby zobaczyć szczegóły.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. Przeciągnij w dół, aby wkleić.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>czeka na sieć</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>czeka na nośnik</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>czeka na połączenie</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>czeka</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>wymaga odpowiedzi</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>wstrzymano</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n nieudany</numerusform>
+            <numerusform>%n nieudane</numerusform>
+            <numerusform>%n nieudanych</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>nie powiodło się</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n zadanie nie powiodło się</numerusform>
+            <numerusform>%n zadania nie powiodły się</numerusform>
+            <numerusform>%n zadań nie powiodło się</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n zadanie</numerusform>
+            <numerusform>%n zadania</numerusform>
+            <numerusform>%n zadań</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>pozostało %1</translation>
     </message>
 </context>
 </TS>

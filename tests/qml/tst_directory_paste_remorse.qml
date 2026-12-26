@@ -108,19 +108,6 @@ ApplicationWindow {
         menus[0].active = false
     }
 
-    function panelPaste() {
-        var panels = findAll(window.contentItem, function (x) { return x.fromText !== undefined && x.open !== undefined }, [])
-        if (!expect(panels.length === 1, "one paste bar: " + panels.length))
-            return
-        waitFor(function () { return panels[0].open && panels[0].visibleSize > 0 }, "the paste bar open")
-        var buttons = findAll(panels[0], function (x) {
-            return x.accent !== undefined && x.description !== undefined
-                   && (x.description === "lautta-dir-clip-paste" || x.description === "Paste here")
-        }, [])
-        if (expect(buttons.length === 1, "one Paste here on the paste bar: " + buttons.length))
-            buttons[0].clicked(null)
-    }
-
     function cut(names) {
         expect(App.cut(JSON.stringify(names.map(function (n) { return window.from + n }))), "cut " + names)
     }
@@ -160,8 +147,8 @@ ApplicationWindow {
     function checkRunsOut() {
         App.setSetting("remorse_seconds", JSON.stringify(1))
         cut(["b.md", "c.md"])
-        panelPaste()
-        expectRemorse(["lautta-dir-moving-many", "Moving 2 items"], "paste bar")
+        pulleyPaste()
+        expectRemorse(["lautta-dir-moving-many", "Moving 2 items"], "two items")
         listed(target, "c.md", true)
         listed(target, "b.md", true)
         listed(source, "c.md", false)

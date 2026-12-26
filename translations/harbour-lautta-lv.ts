@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>Vecāki</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>no %1</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -58,14 +54,6 @@
             <numerusform>Nokopēti %n vienumi</numerusform>
             <numerusform>Nokopēts %n vienumu</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>Ielīmēt šeit</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>Notīrīt starpliktuvi</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -794,14 +782,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta gaida atbildi</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>Atbildēt</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>Rādīt</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>Atceļ</translation>
@@ -1014,10 +994,6 @@
         <source>%1/s</source>
         <translation>%1/s</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>atlicis apmēram %1</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>Gaida tīklu</translation>
@@ -1137,14 +1113,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%1 no %2 vienumiem</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>vēl %n</numerusform>
-            <numerusform>vēl %n</numerusform>
-            <numerusform>vēl %n</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2791,7 +2759,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>Pārvieto uz miskasti</translation>
+        <translation>Uz miskasti</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2989,6 +2957,70 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>Pieskaries, lai skatītu informāciju.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. Velc uz leju, lai ielīmētu.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>gaida tīklu</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>gaida karti vai disku</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>gaida savienojumu</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>gaida</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>vajadzīga atbilde</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>pauzēts</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n vienums neizdevās</numerusform>
+            <numerusform>%n vienumi neizdevās</numerusform>
+            <numerusform>%n vienumu neizdevās</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>neizdevās</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n uzdevums neizdevās</numerusform>
+            <numerusform>%n uzdevumi neizdevās</numerusform>
+            <numerusform>%n uzdevumu neizdevās</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n uzdevums</numerusform>
+            <numerusform>%n uzdevumi</numerusform>
+            <numerusform>%n uzdevumu</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>atlicis %1</translation>
     </message>
 </context>
 </TS>

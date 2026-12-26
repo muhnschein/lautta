@@ -21,6 +21,7 @@ Page {
     property bool storageSettings: Bridge.storageSettings
     property real deviceFree: locations.deviceFree
     property real deviceTotal: locations.deviceTotal
+    readonly property real coveredHeight: activityBar.space
     readonly property string coverKind: "home"
     readonly property bool discovering: status === PageStatus.Active
                                         && Qt.application.state === Qt.ApplicationActive && Bridge.ready
@@ -351,7 +352,7 @@ Page {
                 id: tileMenu
 
                 ContextMenu {
-                    VerticalAutoScroll.bottomMargin: activityBar.space
+                    VerticalAutoScroll.bottomMargin: page.coveredHeight
 
                     MenuItem {
                         //% "Remove from recents"
@@ -365,7 +366,7 @@ Page {
                 id: contextMenu
 
                 ContextMenu {
-                    VerticalAutoScroll.bottomMargin: activityBar.space
+                    VerticalAutoScroll.bottomMargin: page.coveredHeight
 
                     MenuItem {
                         visible: row.kind === "favourite"
@@ -430,7 +431,7 @@ Page {
 
         footer: Item {
             width: list.width
-            height: activityBar.space
+            height: page.coveredHeight
         }
 
         VerticalScrollDecorator { }

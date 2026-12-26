@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>जुने</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>%1 मधून</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -56,14 +52,6 @@
             <numerusform>%n आयटम कॉपी केला</numerusform>
             <numerusform>%n आयटम कॉपी केले</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>येथे पेस्ट करा</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>क्लिपबोर्ड पुसा</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -778,14 +766,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta ला उत्तर हवे आहे</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>उत्तर द्या</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>दाखवा</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>रद्द करत आहे</translation>
@@ -986,10 +966,6 @@
         <source>%1/s</source>
         <translation>%1/s</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>सुमारे %1 बाकी</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>नेटवर्कची प्रतीक्षा करत आहे</translation>
@@ -1068,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>अपलोड होत आहे</translation>
+        <translation>अपलोड</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>डाउनलोड होत आहे</translation>
+        <translation>डाउनलोड</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>हलवत आहे</translation>
+        <translation>हलवणे</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>हटवत आहे</translation>
+        <translation>हटवणे</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>कॉम्प्रेस करत आहे</translation>
+        <translation>कॉम्प्रेस</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>एक्सट्रॅक्ट करत आहे</translation>
+        <translation>एक्सट्रॅक्ट</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>कॉपी करत आहे</translation>
+        <translation>कॉपी</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -1105,13 +1081,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%2 पैकी %1 आयटम</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>आणखी %n</numerusform>
-            <numerusform>आणखी %n</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2734,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>कचरापेटीत हलवत आहे</translation>
+        <translation>कचरापेटीत</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2926,6 +2895,67 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>तपशील पाहण्यासाठी टॅप करा.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. पेस्ट करण्यासाठी खाली ओढा.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>नेटवर्कची प्रतीक्षा</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>कार्ड/ड्राइव्हची प्रतीक्षा</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>जोडणीची प्रतीक्षा</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>प्रतीक्षा करत आहे</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>उत्तर हवे</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>थांबवलेले</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n आयटम अयशस्वी झाला</numerusform>
+            <numerusform>%n आयटम अयशस्वी झाले</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>अयशस्वी</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n कार्य अयशस्वी झाले</numerusform>
+            <numerusform>%n कार्ये अयशस्वी झाली</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n कार्य</numerusform>
+            <numerusform>%n कार्ये</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>%1 बाकी</translation>
     </message>
 </context>
 </TS>

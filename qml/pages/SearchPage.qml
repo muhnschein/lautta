@@ -24,6 +24,8 @@ Page {
     property string typeFilter: ""
     property string datePreset: "any"
     property bool includeHidden
+    readonly property real coveredHeight: actions.selecting ? Theme.itemSizeLarge
+                                                            : searchModel.running ? progressPanel.height : 0
     readonly property real menuRoom: scopeMenu.height + typeMenu.height + dateMenu.height
     readonly property Item openMenu: scopeMenu.active ? scopeMenu
                                      : typeMenu.active ? typeMenu
@@ -598,6 +600,7 @@ Page {
         id: actions
 
         results: searchModel
+        coveredHeight: page.coveredHeight
     }
 
     Component {

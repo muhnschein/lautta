@@ -108,6 +108,19 @@ function copiedText() {
     return qsTrId("lautta-dir-path-copied")
 }
 
+function clipped(id, count) {
+    return id === "cut"
+        //% "%n items cut"
+        ? qsTrId("lautta-dir-clip-cut", count)
+        //% "%n items copied"
+        : qsTrId("lautta-dir-clip-copied", count)
+}
+
+function pasteHint(id, count) {
+    //% "%1. Pull down to paste."
+    return qsTrId("lautta-dir-clip-hint").arg(clipped(id, count))
+}
+
 function menu(ctx) {
     return pick(menuOrder, ctx)
 }

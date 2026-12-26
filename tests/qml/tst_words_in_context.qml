@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import "../../qml/pages"
+import "../../qml/components/Args.js" as Args
 import "../../qml/components/ErrorText.js" as ErrorText
 import "../../qml/components/transfers/TransferText.js" as TransferText
 import "../../qml/components/Access.js" as Access
@@ -107,18 +108,67 @@ ApplicationWindow {
         same(Access.name("add"), qsTrId("lautta-access-add"), "Add only")
         same(Access.name("full"), "", "full access has no notice")
         same(Access.name(""), "", "no level, no notice")
-        var failed = { "state": "failed", "itemsFailed": 1, "itemsDone": 0, "refusedLevel": "read",
-                       "refusedName": "NAS" }
-        same(TransferText.barDetail("failed", failed, 0, 0), qsTrId("lautta-xfr-refused-read").arg("NAS"),
+        same(TransferText.refused("read", "NAS"), qsTrId("lautta-xfr-refused-read").arg("NAS"),
              "stopped by a narrower level says what is left")
-        failed.refusedLevel = "read-add"
-        same(TransferText.barDetail("failed", failed, 0, 0), qsTrId("lautta-xfr-refused-read-add").arg("NAS"),
-             "read and add")
-        failed.refusedLevel = "add"
-        same(TransferText.barDetail("failed", failed, 0, 0), qsTrId("lautta-xfr-refused-add").arg("NAS"),
-             "add only")
-        failed.refusedLevel = ""
-        same(TransferText.barDetail("failed", failed, 0, 0), qsTrId("lautta-xfr-failed"), "any other failure")
+        same(TransferText.refused("read-add", "NAS"), qsTrId("lautta-xfr-refused-read-add").arg("NAS"), "read and add")
+        same(TransferText.refused("add", "NAS"), qsTrId("lautta-xfr-refused-add").arg("NAS"), "add only")
+        var ended = { "group": "history", "state": "failed", "itemsFailed": 1, "itemsDone": 0, "finishedMs": -1,
+                      "refusedLevel": "read", "refusedName": "NAS" }
+        same(TransferText.status(ended, false), qsTrId("lautta-xfr-refused-read").arg("NAS"),
+             "the details of a task stopped by a narrower level say why")
+        ended.refusedLevel = ""
+        same(TransferText.status(ended, false), qsTrId("lautta-xfr-failed"), "any other failure")
+    }
+
+    function checkBarDoing() {
+        var cases = [
+            ["copy", "local", "copying"],
+            ["copy", "remote", "copying"],
+            ["copy", "upload", "uploading"],
+            ["copy", "download", "downloading"],
+            ["move", "upload", "moving"],
+            ["move", "download", "moving"],
+            ["delete", "delete", "deleting"],
+            ["trash", "delete", "trashing"],
+            ["compress", "upload", "compressing"],
+            ["extract", "download", "extracting"]
+        ]
+        for (var i = 0; i < cases.length; ++i)
+            same(TransferText.barDoing({ "kind": cases[i][0], "direction": cases[i][1] }),
+                 qsTrId("lautta-xfr-item-" + cases[i][2]), "the bar on a " + cases[i][0] + " " + cases[i][1])
+    }
+
+    function checkBarStatus() {
+        var s = { "kind": "copy", "direction": "local", "itemsDone": 97, "itemsFailed": 3 }
+        var status = function (mode, reason, eta) { return TransferText.barStatus(mode, s, reason, eta) }
+        same(status("running", "", 20), qsTrId("lautta-xfr-time-left").arg(TransferText.duration(20)), "running: the time left")
+        same(status("running", "", 0), "", "no 0:00 left")
+        same(status("running", "", -1), "", "no time known")
+        same(status("question", "", -1), qsTrId("lautta-bar-question"), "a question")
+        same(status("waiting", "network", -1), qsTrId("lautta-bar-wait-network"), "no network")
+        same(status("waiting", "volume", -1), qsTrId("lautta-bar-wait-volume"), "no card or drive")
+        same(status("waiting", "bridge", -1), qsTrId("lautta-bar-wait-bridge"), "no connection")
+        same(status("waiting", "", -1), qsTrId("lautta-bar-wait"), "tasks that wait for different things")
+        same(status("paused", "", -1), qsTrId("lautta-bar-paused"), "paused")
+        same(status("failed", "", -1), qsTrId("lautta-bar-items-failed", 3), "partly failed: how many")
+        s.itemsDone = 0
+        same(status("failed", "", -1), qsTrId("lautta-bar-failed"), "nothing copied: failed")
+    }
+
+    function checkBarText() {
+        var s = { "kind": "copy", "direction": "local", "itemsDone": 0, "itemsFailed": 1 }
+        var text = function (mode, count, eta) { return TransferText.barText(mode, s, count, "", eta) }
+        var both = function (what, status) { return Args.fill(qsTrId("lautta-bar-status"), what, status) }
+        var copying = qsTrId("lautta-xfr-item-copying")
+        var left = qsTrId("lautta-xfr-time-left").arg(TransferText.duration(80))
+        same(text("running", 1, -1), copying, "one task without a time")
+        same(text("running", 1, 80), both(copying, left), "one task and its time")
+        same(text("running", 3, -1), qsTrId("lautta-bar-tasks", 3), "several without a time")
+        same(text("running", 3, 80), both(qsTrId("lautta-bar-tasks", 3), left), "several and their time")
+        same(text("paused", 2, -1), both(qsTrId("lautta-bar-tasks", 2), qsTrId("lautta-bar-paused")), "several paused")
+        same(text("question", 2, -1), both(copying, qsTrId("lautta-bar-question")), "a question names its task")
+        same(text("failed", 1, -1), both(copying, qsTrId("lautta-bar-failed")), "one failed")
+        same(text("failed", 2, -1), qsTrId("lautta-bar-tasks-failed", 2), "several failed")
     }
 
     function checkActivityRows() {
@@ -133,12 +183,11 @@ ApplicationWindow {
         }
         var progress = qsTrId("lautta-xfr-progress").arg(TransferText.size(1048576)).arg(TransferText.size(4194304))
         same(TransferText.rowLine(row({}), false),
-             progress + " · " + qsTrId("lautta-xfr-eta-left").arg(TransferText.duration(240)),
+             progress + " · " + qsTrId("lautta-xfr-time-left").arg(TransferText.duration(240)),
              "a running task says how far and how long, not how fast")
         same(TransferText.rowLine(row({ "rate": 0 }), false), progress, "no time left without a rate")
         var preparing = row({ "state": "preparing", "bytesDone": 0, "bytesTotal": 0, "rate": 0 })
         same(TransferText.rowLine(preparing, false), qsTrId("lautta-xfr-preparing"), "a task that is still read in")
-        same(TransferText.barDetail("running", preparing, 0, 0), qsTrId("lautta-xfr-preparing"), "the same in the bar")
         var empty = row({ "kind": "delete", "bytesDone": 0, "bytesTotal": 0, "rate": 0, "itemsDone": 250, "itemsTotal": 1000 })
         var counted = qsTrId("lautta-xfr-items-progress").arg(250).arg(1000)
         same(TransferText.rowLine(empty, false), counted, "a task of empty items counts items, not bytes")
@@ -223,15 +272,11 @@ ApplicationWindow {
         same(TransferText.title(done({ "kind": "move" })), qsTrId("lautta-xfr-title-moved-many", 2).arg("Documents"),
              "a move with one skipped counts only what it moved")
         same(TransferText.rowLine(done({}), false), qsTrId("lautta-xfr-skipped", 1), "its row says how many were skipped")
-        same(TransferText.barTitle("done", done({})), qsTrId("lautta-xfr-title-copied-many", 2).arg("Documents"),
-             "the done flash counts what was copied")
         same(TransferText.status(done({}), false), qsTrId("lautta-xfr-completed") + " · " + qsTrId("lautta-xfr-skipped", 1),
              "the details say it completed with one skipped")
         var one = done({ "direction": "download", "itemsDone": 1, "itemsTotal": 1 })
         same(TransferText.title(one), qsTrId("lautta-xfr-title-download-one").arg("a.txt"),
              "a skipped download never says it downloaded")
-        same(TransferText.barTitle("done", one), qsTrId("lautta-xfr-title-download-one").arg("a.txt"),
-             "nor does its done flash")
         same(parts(done({ "itemsSkipped": 3 })), qsTrId("lautta-xfr-title-copy-many", 3).arg("Documents"),
              "all skipped: the task, not a claim it copied")
         same(TransferText.rowLine(done({ "itemsSkipped": 0 }), false), "", "nothing skipped: no extra line")
@@ -263,6 +308,9 @@ ApplicationWindow {
                 test.checkCanceledItems()
                 test.checkPending()
                 test.checkLevels()
+                test.checkBarDoing()
+                test.checkBarStatus()
+                test.checkBarText()
                 test.checkActivityRows()
                 test.checkSkippedItems()
                 test.checkPicker(picker)

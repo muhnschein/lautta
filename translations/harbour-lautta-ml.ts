@@ -39,10 +39,6 @@
         <source>Older</source>
         <translation>പഴയവ</translation>
     </message>
-    <message id="lautta-dir-clip-from">
-        <source>from %1</source>
-        <translation>%1-ൽ നിന്ന്</translation>
-    </message>
     <message id="lautta-dir-clip-cut" numerus="yes">
         <source>%n items cut</source>
         <translation>
@@ -56,14 +52,6 @@
             <numerusform>%n ഇനം പകർത്തി</numerusform>
             <numerusform>%n ഇനങ്ങൾ പകർത്തി</numerusform>
         </translation>
-    </message>
-    <message id="lautta-dir-clip-paste">
-        <source>Paste here</source>
-        <translation>ഇവിടെ ഒട്ടിക്കുക</translation>
-    </message>
-    <message id="lautta-dir-clip-clear">
-        <source>Clear clipboard</source>
-        <translation>ക്ലിപ്പ്ബോർഡ് മായ്ക്കുക</translation>
     </message>
     <message id="lautta-dir-act-share">
         <source>Share</source>
@@ -778,14 +766,6 @@
         <source>Lautta needs an answer</source>
         <translation>Lautta-യ്ക്ക് ഒരു മറുപടി വേണം</translation>
     </message>
-    <message id="lautta-activity-bar-answer">
-        <source>Answer</source>
-        <translation>മറുപടി നൽകുക</translation>
-    </message>
-    <message id="lautta-activity-bar-show">
-        <source>Show</source>
-        <translation>കാണിക്കുക</translation>
-    </message>
     <message id="lautta-xfr-remorse-cancel">
         <source>Cancelling</source>
         <translation>റദ്ദാക്കുന്നു</translation>
@@ -986,10 +966,6 @@
         <source>%1/s</source>
         <translation>%1/സെ</translation>
     </message>
-    <message id="lautta-xfr-eta-left">
-        <source>about %1 left</source>
-        <translation>ഏകദേശം %1 ശേഷിക്കുന്നു</translation>
-    </message>
     <message id="lautta-xfr-wait-network">
         <source>Waiting for network</source>
         <translation>നെറ്റ്‌വർക്കിനായി കാത്തിരിക്കുന്നു</translation>
@@ -1068,31 +1044,31 @@
     </message>
     <message id="lautta-xfr-item-uploading">
         <source>Uploading</source>
-        <translation>അപ്‌ലോഡ് ചെയ്യുന്നു</translation>
+        <translation>അപ്‌ലോഡ്</translation>
     </message>
     <message id="lautta-xfr-item-downloading">
         <source>Downloading</source>
-        <translation>ഡൗൺലോഡ് ചെയ്യുന്നു</translation>
+        <translation>ഡൗൺലോഡ്</translation>
     </message>
     <message id="lautta-xfr-item-moving">
         <source>Moving</source>
-        <translation>മാറ്റുന്നു</translation>
+        <translation>മാറ്റൽ</translation>
     </message>
     <message id="lautta-xfr-item-deleting">
         <source>Deleting</source>
-        <translation>ഇല്ലാതാക്കുന്നു</translation>
+        <translation>ഇല്ലാതാക്കൽ</translation>
     </message>
     <message id="lautta-xfr-item-compressing">
         <source>Compressing</source>
-        <translation>കംപ്രസ് ചെയ്യുന്നു</translation>
+        <translation>കംപ്രസ്</translation>
     </message>
     <message id="lautta-xfr-item-extracting">
         <source>Extracting</source>
-        <translation>എക്സ്ട്രാക്റ്റ് ചെയ്യുന്നു</translation>
+        <translation>എക്സ്ട്രാക്റ്റ്</translation>
     </message>
     <message id="lautta-xfr-item-copying">
         <source>Copying</source>
-        <translation>പകർത്തുന്നു</translation>
+        <translation>പകർത്തൽ</translation>
     </message>
     <message id="lautta-xfr-item-skipped">
         <source>Skipped</source>
@@ -1105,13 +1081,6 @@
     <message id="lautta-xfr-items-progress">
         <source>%1 of %2 items</source>
         <translation>%2 ഇനങ്ങളിൽ %1</translation>
-    </message>
-    <message id="lautta-xfr-bar-more" numerus="yes">
-        <source>%n more</source>
-        <translation>
-            <numerusform>%n കൂടി</numerusform>
-            <numerusform>%n കൂടി</numerusform>
-        </translation>
     </message>
     <message id="lautta-xfr-refused-read">
         <source>Lautta may now only read on %1</source>
@@ -2734,7 +2703,7 @@
     </message>
     <message id="lautta-xfr-item-trashing">
         <source>Moving to trash</source>
-        <translation>ട്രാഷിലേക്ക് മാറ്റുന്നു</translation>
+        <translation>ട്രാഷിലേക്ക്</translation>
     </message>
     <message id="lautta-err-unknown-packing">
         <source>Can&apos;t open %1. It&apos;s packed in a way Lautta can&apos;t read.</source>
@@ -2926,6 +2895,67 @@
     <message id="lautta-xfr-note-details">
         <source>Tap for details.</source>
         <translation>വിശദാംശങ്ങൾക്ക് ടാപ്പ് ചെയ്യുക.</translation>
+    </message>
+    <message id="lautta-dir-clip-hint">
+        <source>%1. Pull down to paste.</source>
+        <translation>%1. ഒട്ടിക്കാൻ താഴേക്ക് വലിക്കുക.</translation>
+    </message>
+    <message id="lautta-bar-wait-network">
+        <source>waiting for network</source>
+        <translation>നെറ്റ്‌വർക്ക് കാത്ത്</translation>
+    </message>
+    <message id="lautta-bar-wait-volume">
+        <source>waiting for card or drive</source>
+        <translation>ഡ്രൈവ് കാത്ത്</translation>
+    </message>
+    <message id="lautta-bar-wait-bridge">
+        <source>waiting for connection</source>
+        <translation>കണക്ഷൻ കാത്ത്</translation>
+    </message>
+    <message id="lautta-bar-wait">
+        <source>waiting</source>
+        <translation>കാത്തിരിക്കുന്നു</translation>
+    </message>
+    <message id="lautta-bar-question">
+        <source>needs an answer</source>
+        <translation>മറുപടി വേണം</translation>
+    </message>
+    <message id="lautta-bar-paused">
+        <source>paused</source>
+        <translation>നിർത്തി</translation>
+    </message>
+    <message id="lautta-bar-items-failed" numerus="yes">
+        <source>%n items failed</source>
+        <translation>
+            <numerusform>%n പരാജയപ്പെട്ടു</numerusform>
+            <numerusform>%n പരാജയപ്പെട്ടു</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-failed">
+        <source>failed</source>
+        <translation>പരാജയപ്പെട്ടു</translation>
+    </message>
+    <message id="lautta-bar-tasks-failed" numerus="yes">
+        <source>%n tasks failed</source>
+        <translation>
+            <numerusform>%n ടാസ്ക് പരാജയപ്പെട്ടു</numerusform>
+            <numerusform>%n ടാസ്കുകൾ പരാജയപ്പെട്ടു</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-tasks" numerus="yes">
+        <source>%n tasks</source>
+        <translation>
+            <numerusform>%n ടാസ്ക്</numerusform>
+            <numerusform>%n ടാസ്കുകൾ</numerusform>
+        </translation>
+    </message>
+    <message id="lautta-bar-status">
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message id="lautta-xfr-time-left">
+        <source>%1 left</source>
+        <translation>%1 ശേഷിക്കുന്നു</translation>
     </message>
 </context>
 </TS>

@@ -14,6 +14,7 @@ Item {
     property bool selectionMode
     property bool selectionWaiting
     property Item moreActionsPage
+    property real coveredHeight
     readonly property bool selecting: selectionMode
     readonly property QtObject model: chosen
     property var deleting: ({})
@@ -157,8 +158,11 @@ Item {
         switch (id) {
         case "showFolder": showFolder(info); break
         case "share": share(uris); break
-        case "copy": App.copy(JSON.stringify(uris)); break
-        case "cut": App.cut(JSON.stringify(uris)); break
+        case "copy":
+        case "cut":
+            if (App[id](JSON.stringify(uris)))
+                say(Actions.clipped(id, uris.length))
+            break
         case "rename": rename(info); break
         case "delete": remove(uris, listItem); break
         case "more": moreActions(info); break
@@ -171,13 +175,17 @@ Item {
             if (text.length === 0)
                 break
             Clipboard.text = text
-            notice.text = Actions.copiedText()
-            notice.show()
+            say(Actions.copiedText())
             break
         case "favourite":
             openDialog("../../pages/FavouritePage.qml", { "uri": uris[0], "isDir": info.isDir !== false })
             break
         }
+    }
+
+    function say(text) {
+        notice.text = text
+        notice.show()
     }
 
     function selectionInfo(uris) {
@@ -188,9 +196,10 @@ Item {
         var uris = results.selectedUris()
         if (uris.length === 0)
             return
-        runAction(id, uris, selectionInfo(uris), null)
+        var info = selectionInfo(uris)
         if (Selection.endsSelection(id))
             endSelection()
+        runAction(id, uris, info, null)
     }
 
     QtObject {
@@ -226,8 +235,7 @@ Item {
 
         onRenamed: actions.results.replaceUri(oldUri, newUri)
         onRenameFailed: {
-            notice.text = ErrorText.message(kind, { "item": pendingName, "location": App.locationName(uri) })
-            notice.show()
+            actions.say(ErrorText.message(kind, { "item": pendingName, "location": App.locationName(uri) }))
         }
     }
 
@@ -235,5 +243,9 @@ Item {
 
     ShareAction { id: shareAction }
 
-    Notice { id: notice }
+    Notice {
+        id: notice
+
+        verticalOffset: -actions.coveredHeight
+    }
 }

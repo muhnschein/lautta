@@ -17,6 +17,7 @@ Page {
     property var askedPassword: null
     readonly property bool opening: uri.length === 0 && archiveSource.length > 0
     readonly property Item view: loader.item
+    readonly property real coveredHeight: view ? view.coveredHeight : 0
     readonly property string coverKind: view && view.gridMode ? "grid" : "list"
     readonly property string coverTitle: App.nameOf(opening ? archiveSource : uri)
     readonly property var coverModel: view ? view.model : null
