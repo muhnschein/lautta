@@ -1,82 +1,73 @@
 # Changelog
 
-## Unreleased
+## 1.1.3
 
-- While Lautta is on its Home page, its cover in the app switcher shows many more of its icons: every kind of file and folder, and the code badges. ([#509])
-- The Home button under Lautta's cover is a bigger, filled house, as large as the other cover buttons and the same as Piirit's. ([#511])
-- While Lautta is on its Home page, its cover offers only Search: Home is left out there, since the cover already brings you Home. ([#516])
-- Lautta no longer holds on to memory each time you touch a photo in a grid without opening it, and gives memory back when it goes to the background. ([#515])
-- In Search, the Scope, Type and Date menus mark your current choice again after you pick one. ([#520])
-- A pipe or socket on a server lists without a size, like one on the phone, and opening it says it's a pipe or a device, not a file, instead of saying the server can't do this. ([#525])
-- Compressing a folder on a server into the same server no longer stalls for good and leaves an empty archive behind. ([#519])
-- When an action fails on a file deep inside folders, the message names just that file, so the reason is no longer cut off. ([#522])
-- With Search's "While charging" on, Lautta now also checks your phone's folders for new and removed files each time the phone starts charging, so search shows them right away. ([#526])
-- Opening .tar.bz2, .tar.xz and .tar.zst files, and making .tar.xz files, no longer runs C code on what is inside them. 7z files packed with zstd, which only a few unofficial 7-Zip versions make, list their contents but can no longer be extracted. ([#530])
-- Extracting a file that is packed in a way Lautta can't read now says so and names that file, instead of saying the folder you extract into "can't do this". Opening such a file says the same. ([#533])
-- The "Weak password" warning when you lock a Zip or 7z file now goes by length and mix of characters: it shows for passwords shorter than 15 small letters, or shorter than 11 characters when they mix small letters, capitals, digits and symbols. Repeated letters and runs like abc or 321 count only once. ([#534])
-- An SFTP or FTPS server whose start folder is a full path, such as /srv/media, now opens in that folder, instead of in a folder of that name inside your home folder on the server. ([#605])
-- Compressed files you open no longer stay open and take up space after you leave them, and opening one again after it changed shows what is in it now. ([#610])
-- Leaving a compressed file while a big file inside it is being unpacked stops the unpacking at once, so the next file opens right away. ([#610])
-- Zip and 7z files with more than 300,000 files inside are refused with a message, as tar files already were, instead of filling the phone's memory. ([#610])
-- Links to folders inside Zip and 7z files now show and open as folders, and Lautta no longer quits when it lists a folder through one. ([#610])
-- Flicking fast through a big PDF no longer starts drawing every page that goes by, so the page you stop at shows sooner and the phone stays responsive. ([#607])
-- Lautta gives back a PDF's memory as soon as you leave it, and no longer keeps a little memory for each picture or PDF page that loads very quickly. ([#607])
-- When one page of a PDF can't be shown, the other pages still show, also in a password-protected PDF. ([#607])
-- A PDF over 200 MB on a server that reports a wrong size now says it is too large to show, instead of saying it has no pages. ([#607])
-- A PDF you move or rename in Lautta still opens at the page where you stopped reading. ([#607])
-- Opening the details of a very large copy, such as 20,000 files, no longer freezes Lautta until the system says it is not responding. ([#613])
-- If a file on a server changes while the connection is down, Lautta stops reading it and says so, instead of quietly mixing old and new parts. ([#613])
-- Moving an item to Trash that something else already removed now counts as done instead of failing. ([#613])
-- Copy progress and speed keep updating after the phone's clock is set back. ([#613])
-- When an opened copy of a server file expires, files you saved next to it in the same folder are kept. ([#613])
-- Leftover temporary files from a copy or a rename that was cut short are cleaned up, and a file such a rename left hidden on a memory card comes back under its name. ([#613])
-- Deleting a mix of phone and server items now says how many are deleted for good, from where, and how many go to Trash. ([#613])
-- When a copy or move meets a folder of the same name, or a folder meets a file of the same name, Lautta no longer offers Replace. Two folders can be merged, and you can always keep both or skip. Before, Replace merged the folders anyway, or asked again later without Replace. ([#609])
-- "Keep both" now puts the number where the copy really gets it, such as "backup 2.tar.gz" or "Holiday.2024 2". ([#609])
-- When Lautta was stopped in the middle of copying folders, for example because the phone ran out of memory, it no longer asks about folders it had already made itself when it carries on. ([#609])
-- Copying or moving a folder that holds a broken link now lists that link as not copied. A move then says so, instead of saying it was done while the folder stayed behind. ([#609])
-- Restoring from Recently deleted when the name is taken again now brings the item back with a number, such as "a 2.txt", instead of failing. ([#609])
-- A song on a server shows its title, artist and cover even when the server gives a wrong file size. ([#611])
-- Text files saved as UTF-16, as some Windows tools do, read properly instead of showing a symbol between every letter. ([#611])
-- In Markdown files, a link to a heading in the same file scrolls there, and a link to a file or folder next to it opens it in Lautta. A link to a website first shows its address and asks, as in PDFs. ([#611])
-- In the photo viewer, Share and Open with keep working for server photos after you swipe to another photo while one is being fetched. ([#611])
-- Going back from "Getting …" now stops fetching the server file, and leaves no partial copy behind. ([#611])
-- Server photo thumbnails are sharp at every size: the camera's small preview inside a photo is used only where it is big enough, or while battery saving is on. ([#611])
-- Thumbnails get saved again after the phone ran out of space, and Clear cache really starts the thumbnail store afresh. ([#611])
-- With Fast search on for a server, files you rename, move, copy or delete there in Lautta show up under their new name in search soon after, instead of up to six hours later. ([#618])
-- Fast search no longer lists files inside folders a Windows share marks as hidden, such as $RECYCLE.BIN, while hidden files are off. ([#618])
-- A server Fast search can't reach is tried again after a while or when your network or settings change, instead of on every change of the battery level. Lautta also no longer wakes up for screen and lock changes in the background, and listens to battery and charger news only from the phone itself. ([#618])
-- After "Clear app data", Fast search builds its list of names again and keeps it, instead of losing it when Lautta closes. ([#618])
-- When netvfs is removed while Lautta is open, Lautta goes back to working on its own in about half a minute, instead of showing "Network locations are unavailable" for good. If netvfs stays installed but stops answering, Lautta tries five times and then waits until you tap Retry or come back to the app, instead of trying every 15 seconds. ([#608])
-- Lautta without netvfs no longer looks for it every 30 seconds while open. It notices by itself when netvfs is installed. ([#608])
-- Tapping a drive on Home again while it is still mounting no longer opens it twice. Mount and Unmount are hidden while a drive is busy. ([#612])
-- "Restore defaults" in Settings › Browse page now waits a moment with an undo, like the other resets, before it puts back hidden rows and their order. ([#612])
-- A favourite you move to another place, such as from Documents to Downloads, to an SD card or to another server, now follows it, instead of pointing at the old place. ([#612])
-- The "Network locations are unavailable" notice with its Retry button stays at the top of the servers after you have reordered them. ([#612])
-- Some errors that only said "Something went wrong." now say what happened and name the file or server, for example that something isn't a folder or that a server sent an answer Lautta couldn't understand. ([#617])
+A slim activity bar, sharper photo grids, compressing and deleting with progress, and more than 150 fixes.
+
+Works with netvfs 2.0.0 and newer. The Nextcloud improvements need netvfs 2.0.3.
+
+### Look
+
+- The activity bar is one slim line. Its glow shows the progress, its colour whether a task needs an answer or failed. ([#795])
+- The clipboard bar is gone: paste from the pull-down menu. ([#795])
+- Photos in the grid reach the edges of the screen and are sharp, also on servers and in archives. ([#792], [#794], [#611], [#796])
+- On the Home page, the cover shows more icons and offers only Search. ([#509], [#516])
+
+### Copying, moving and deleting
+
+- Compressing, deleting and restoring show their progress in Activity and can be cancelled. ([#771], [#783])
+- "Skip" or "Keep both" for all files no longer skips or doubles whole folders: new files inside them are copied. ([#770])
+- A move never deletes the original before the copy is in place. ([#783], [#679])
+- Folders of the same name can be merged, kept both or skipped. "Replace" is gone there, because it merged them anyway. ([#609])
+- Copies leave the phone some free space, and what doesn't fit in the Trash can be deleted for good. ([#783])
+
+### Servers
+
+- Transfers wait while a server is away and go on by themselves. ([#783])
+- On Nextcloud, a replaced file keeps its share link, favourite and old versions, and a folder is deleted in one go. ([#770], [#783])
+- Fast scrolling through photos on a server no longer makes its files fail to open. ([#653])
+
+### Archives
+
+- Large 7z files no longer use gigabytes of memory, and large 7z and tar.gz files extract much faster. ([#783], [#784])
+- Umlauts and accents in zips made on Windows show correctly. ([#783])
+- 7z files packed with zstd, which only a few unofficial 7-Zip versions make, can no longer be extracted. ([#530])
+- Tapping an APK opens Android's installer. ([#783])
+
+### Search and viewers
+
+- Search opens at once, finds more, and keeps up with files you rename, move or delete. ([#783], [#618])
+- Long films and audiobooks play, and a video pauses when you leave Lautta. ([#772], [#784])
+- PDFs stay on the page you are reading when you zoom, and search finds words in PDFs saved from Chrome. ([#772], [#784])
+- Text files from old Windows programs show their umlauts and accents. ([#784])
+- Scanned pages are no longer lost by a back swipe or a failed save. ([#784])
+
+### More
+
+- "Copy local path" and "Copy server path" in more menus. ([#633])
+- "Report a problem" on the About page copies the version numbers and opens the known issues. ([#683])
+
+All changes: [1.1.2 to 1.1.3](https://github.com/muhnschein/lautta/compare/v1.1.2...v1.1.3)
 
 [#509]: https://github.com/muhnschein/lautta/pull/509
-[#511]: https://github.com/muhnschein/lautta/pull/511
-[#515]: https://github.com/muhnschein/lautta/pull/515
 [#516]: https://github.com/muhnschein/lautta/pull/516
-[#519]: https://github.com/muhnschein/lautta/pull/519
-[#520]: https://github.com/muhnschein/lautta/pull/520
-[#522]: https://github.com/muhnschein/lautta/pull/522
-[#525]: https://github.com/muhnschein/lautta/pull/525
-[#526]: https://github.com/muhnschein/lautta/pull/526
 [#530]: https://github.com/muhnschein/lautta/pull/530
-[#533]: https://github.com/muhnschein/lautta/pull/533
-[#534]: https://github.com/muhnschein/lautta/pull/534
-[#605]: https://github.com/muhnschein/lautta/pull/605
-[#607]: https://github.com/muhnschein/lautta/pull/607
-[#608]: https://github.com/muhnschein/lautta/pull/608
 [#609]: https://github.com/muhnschein/lautta/pull/609
-[#610]: https://github.com/muhnschein/lautta/pull/610
 [#611]: https://github.com/muhnschein/lautta/pull/611
-[#612]: https://github.com/muhnschein/lautta/pull/612
-[#613]: https://github.com/muhnschein/lautta/pull/613
-[#617]: https://github.com/muhnschein/lautta/pull/617
 [#618]: https://github.com/muhnschein/lautta/pull/618
+[#633]: https://github.com/muhnschein/lautta/pull/633
+[#653]: https://github.com/muhnschein/lautta/pull/653
+[#679]: https://github.com/muhnschein/lautta/pull/679
+[#683]: https://github.com/muhnschein/lautta/pull/683
+[#770]: https://github.com/muhnschein/lautta/pull/770
+[#771]: https://github.com/muhnschein/lautta/pull/771
+[#772]: https://github.com/muhnschein/lautta/pull/772
+[#783]: https://github.com/muhnschein/lautta/pull/783
+[#784]: https://github.com/muhnschein/lautta/pull/784
+[#792]: https://github.com/muhnschein/lautta/pull/792
+[#794]: https://github.com/muhnschein/lautta/pull/794
+[#795]: https://github.com/muhnschein/lautta/pull/795
+[#796]: https://github.com/muhnschein/lautta/pull/796
 
 ## 1.1.2
 
