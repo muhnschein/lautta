@@ -237,6 +237,103 @@ impl TrashModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cpp::cpp;
+    use lautta_core::Uri;
+    use std::os::raw::c_void;
+
+    cpp! {{
+        #include <QtCore/QCoreApplication>
+        #include <QtCore/QEventLoop>
+        #include <QtQml/QQmlComponent>
+        #include <QtQml/QQmlContext>
+        #include <QtQml/QQmlEngine>
+    }}
+
+    fn listen_for_restored(trash: *mut c_void) -> *mut c_void {
+        cpp!(unsafe [trash as "QObject *"] -> *mut c_void as "QObject *" {
+            static int count = 1;
+            static char arg0[] = "trash";
+            static char *args[] = {arg0, nullptr};
+            if (QCoreApplication::instance() == nullptr) {
+                new QCoreApplication(count, args);
+            }
+            static QQmlEngine *engine = new QQmlEngine;
+            QQmlComponent component(engine);
+            component.setData("import QtQml 2.2\n"
+                              "QtObject {\n"
+                              "    property QtObject trash\n"
+                              "    property string heard\n"
+                              "    Component.onCompleted: trash.restored.connect(function (id, uri) { heard += uri + ';' })\n"
+                              "}\n", QUrl());
+            QObject *listener = component.beginCreate(engine->rootContext());
+            listener->setProperty("trash", QVariant::fromValue(trash));
+            component.completeCreate();
+            return listener;
+        })
+    }
+
+    fn heard(listener: *mut c_void) -> String {
+        cpp!(unsafe [listener as "QObject *"] -> QString as "QString" {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            return listener->property("heard").toString();
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn only_a_file_already_back_is_told_as_restored() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        let documents = tempfile::tempdir_in("/dev/shm").unwrap();
+        std::os::unix::fs::symlink(documents.path(), home.path().join("Documents")).unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let uris = ["slow.txt", "quick.txt"].map(|name| {
+            std::fs::write(documents.path().join(name), name).unwrap();
+            Uri::parse(&format!("lautta://user-documents/{name}")).unwrap()
+        });
+        crate::runtime::handle().block_on(core.delete(&uris)).unwrap();
+        let id_of = |uri: &Uri| {
+            let items = core.trash.list().unwrap();
+            items.iter().find(|i| i.original_uri == *uri).unwrap().id
+        };
+        let tasks_from = |items: u64| {
+            let mut settings = core.settings();
+            settings.large_op_items = items;
+            core.apply_settings(settings);
+        };
+        let (slow, quick) = (id_of(&uris[0]), id_of(&uris[1]));
+        let boxed = QObjectBox::new(TrashModel::default());
+        let trash = boxed.pinned();
+        let listener = listen_for_restored(trash.get_or_create_cpp_object());
+        let restore = |id: i64| {
+            trash.borrow_mut().restore(id);
+            assert!(trash.borrow().busy);
+            crate::wait::eventually_blocking("the restore is answered", || {
+                heard(listener);
+                !trash.borrow().busy
+            });
+            heard(listener)
+        };
+        tasks_from(1);
+        assert_eq!(restore(slow), "", "a task brings it back later");
+        assert_eq!(core.engine.list().len(), 1);
+        tasks_from(100);
+        assert_eq!(restore(quick), "lautta://user-documents/quick.txt;");
+    }
+
+    #[test]
+    fn a_row_is_the_same_item_by_its_id_alone() {
+        let row = |id, days_left| {
+            let entry = TrashEntry {
+                id,
+                days_left,
+                ..entry(None)
+            };
+            (entry, DateGroup::Today)
+        };
+        assert!(TrashModel::same_item(&row(1, 30), &row(1, 29)));
+        assert!(!TrashModel::same_item(&row(1, 30), &row(2, 30)));
+    }
 
     fn entry(size: Option<u64>) -> TrashEntry {
         TrashEntry {

@@ -1617,6 +1617,26 @@ mod tests {
     }
 
     #[test]
+    fn files_that_leave_mark_a_running_search_edited_until_it_ends() {
+        own_process!();
+        let boxed = QObjectBox::new(SearchModel::default());
+        let pinned = boxed.pinned();
+        pinned.get_or_create_cpp_object();
+        let mut model = pinned.borrow_mut();
+        let left = [Departure {
+            from: Uri::parse("lautta://user-documents/b.txt").unwrap(),
+            to: None,
+        }];
+        model.drop_departed(&left);
+        assert!(!model.edited, "nothing runs");
+        model.running = true;
+        model.drop_departed(&left);
+        assert!(model.edited);
+        model.drop_departed(&left);
+        assert!(model.edited, "a second departure leaves it edited");
+    }
+
+    #[test]
     fn a_narrowed_result_keeps_the_error_of_its_only_failed_place() {
         own_process!();
         let (_home, core) = with_core();

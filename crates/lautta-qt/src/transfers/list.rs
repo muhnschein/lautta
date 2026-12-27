@@ -262,6 +262,18 @@ mod tests {
     }
 
     #[test]
+    fn a_row_is_the_same_transfer_by_its_id_alone() {
+        own_process!();
+        let row = |id, title: &str| RowData {
+            id,
+            title: title.into(),
+            ..RowData::default()
+        };
+        assert!(TransfersModel::same_item(&row(1, "a"), &row(1, "b")));
+        assert!(!TransfersModel::same_item(&row(1, "a"), &row(2, "a")));
+    }
+
+    #[test]
     fn rows_carry_their_date_section() {
         own_process!();
         use lautta_core::app_transfers::{Direction, TransferGroup};

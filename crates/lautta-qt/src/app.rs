@@ -511,6 +511,25 @@ mod tests {
     }
 
     #[test]
+    fn an_opened_file_is_kept_in_recents_as_opened() {
+        own_process!();
+        let home = tempfile::tempdir().unwrap();
+        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        App::default().noteOpened(QString::from("lautta://user-documents/a.txt"));
+        let kept: Vec<_> = core
+            .recents
+            .list(&lautta_core::org::RecentsFilter::default())
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.uri.to_string(), r.kind))
+            .collect();
+        assert_eq!(
+            kept,
+            [("lautta://user-documents/a.txt".to_owned(), RecentKind::Opened)]
+        );
+    }
+
+    #[test]
     fn activity_search_and_volume_words_reach_the_core() {
         own_process!();
         let home = tempfile::tempdir().unwrap();

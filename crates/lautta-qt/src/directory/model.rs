@@ -1711,6 +1711,21 @@ mod tests {
         });
     }
 
+    const FAR_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
+
+    #[test]
+    fn a_listing_nobody_sees_rests_until_its_end() {
+        own_process!();
+        let mut m = on_server();
+        endless(&mut m, false);
+        let mut running = m.task.take().unwrap();
+        running.until = std::time::Instant::now() + FAR_OFF;
+        let rest = running.rest();
+        assert!(rest > FAR_OFF / 2 && rest <= FAR_OFF, "{rest:?}");
+        running.until = std::time::Instant::now();
+        assert!(running.rest().is_zero());
+    }
+
     #[test]
     fn leaving_a_folder_stops_a_listing_that_has_run_for_a_while() {
         own_process!();
@@ -1784,9 +1799,19 @@ mod tests {
         qt_app();
         let (boxed, task) = covered(true);
         boxed.pinned().borrow_mut().revisit();
+        assert!(boxed.pinned().borrow().task.is_some(), "the same listing goes on");
         let listing = boxed.pinned().borrow().listing;
         boxed.pinned().borrow_mut().make_way(listing);
         assert!(boxed.pinned().borrow().loading && !task.is_finished());
+    }
+
+    #[test]
+    fn an_archive_shown_again_is_not_listed_again() {
+        own_process!();
+        let mut m = on_server();
+        m.archive = true;
+        m.revisit();
+        assert!(!m.loading);
     }
 
     #[test]
@@ -1806,9 +1831,11 @@ mod tests {
     fn stopping_a_listing_ends_it_at_once() {
         own_process!();
         let mut m = on_server();
-        relist(&mut m);
+        let task = endless(&mut m, false);
+        m.task.as_mut().unwrap().until = std::time::Instant::now() + FAR_OFF;
         m.stopLoading();
         assert!(!m.loading && m.pending.is_none());
+        stopped("the stopped listing", &task);
     }
 
     fn photos(n: usize) -> Vec<Entry> {

@@ -195,7 +195,7 @@ async fn file_digest(
     cancel: &Cancel,
 ) -> Result<Vec<u8>> {
     let entry = provider.stat(path, true, Lane::Interactive).await?;
-    if entry.kind != Kind::File && entry.target_kind != Kind::File {
+    if entry.kind != Kind::File {
         return Err(Error::kind(if entry.kind == Kind::Dir {
             ErrorKind::IsADirectory
         } else {

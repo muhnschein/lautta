@@ -11,6 +11,7 @@ Item {
     property int removedItem: 0
     property int emptied: -1
     property string failedKind: ""
+    property var tooBig: []
 
     readonly property string docs: "lautta://user-documents/"
 
@@ -54,6 +55,7 @@ Item {
 
     Component.onCompleted: {
         Operations.removed.connect(function (uris) { root.removed = uris })
+        Operations.trashFull.connect(function (uris) { root.tooBig.push(uris) })
         trash.restored.connect(function (id, uri) { root.restored = { "id": id, "uri": uri } })
         trash.removedItem.connect(function (id) { root.removedItem = id })
         trash.emptied.connect(function (count) { root.emptied = count })
@@ -91,6 +93,7 @@ Item {
         trash.empty()
         check(until(function () { return root.emptied >= 1 }), "the Trash is emptied")
         check(until(function () { return trash.count === 0 && rows.count === 0 && !trash.busy }), "nothing left in the Trash")
+        check(root.tooBig.length === 0, "nothing was too big for the Trash: " + JSON.stringify(root.tooBig))
         reachedEnd = true
     }
 }
