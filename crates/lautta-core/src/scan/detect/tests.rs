@@ -840,6 +840,21 @@ fn settle_looks_a_pixel_either_side_and_to_both_ends() {
 }
 
 #[test]
+fn settle_first_looks_two_pixels_to_either_side() {
+    for y in [9, 13] {
+        let e = edges(100, 20, &[(0..100, y..y + 1, ACROSS)]);
+        let line = e.settle(Line {
+            n: (0.0, 1.0),
+            rho: 11.0,
+        });
+        assert!(
+            line.is_some_and(|l| (l.rho - (y as f32 + 0.5)).abs() < 1e-3),
+            "row {y}: {line:?}"
+        );
+    }
+}
+
+#[test]
 fn many_lines_keep_the_strongest() {
     let marks: Vec<_> = (0..60)
         .map(|k| (6 * k + 3..6 * k + 4, 0..(190 - 2 * k), 0.0))

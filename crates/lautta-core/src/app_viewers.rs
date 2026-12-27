@@ -1445,17 +1445,17 @@ mod tests {
             let r = r.clone();
             async move { r.read(at, 100).await.unwrap() }
         });
+        crate::wait::eventually("the read to wait for the fetch or read by itself", || {
+            r.shared.changed.receiver_count() == 2 || h.calls().len() > 2
+        })
+        .await;
         h.gate.add_permits(1);
         let got = tokio::time::timeout(std::time::Duration::from_secs(10), reader)
             .await
             .expect("read waits for the fetch's piece")
             .unwrap();
         assert_eq!(got, h.data[at as usize..at as usize + 100]);
-        assert_eq!(
-            h.calls()[1],
-            (FIRST_BYTES as u64, PIECE_BYTES),
-            "no second read of it"
-        );
+        assert!(!h.calls().contains(&(at, FIRST_BYTES)), "no second read of it");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

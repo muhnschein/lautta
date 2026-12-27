@@ -159,6 +159,13 @@ mod tests {
     use lautta_core::date_group::DateGroup;
 
     #[test]
+    fn a_row_is_the_same_item_by_its_id_alone() {
+        let row = |id, name: &str| vec![Cell::Int(id), Cell::s(name)];
+        assert!(RecentsModel::same_item(&row(1, "a"), &row(1, "b")));
+        assert!(!RecentsModel::same_item(&row(1, "a"), &row(2, "a")));
+    }
+
+    #[test]
     fn rows_match_the_columns() {
         let row = RecentRow {
             id: 1,

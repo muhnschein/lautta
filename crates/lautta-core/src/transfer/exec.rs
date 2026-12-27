@@ -1762,6 +1762,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_file_cancelled_before_its_last_step_never_reaches_its_name() {
+        let src = MemoryProvider::default();
+        src.add_file("a", b"new", 1);
+        let dst = MemoryProvider::default();
+        dst.add_file("b", b"old", 1);
+        let mut e = env(&src, &dst, false, OperationKind::Copy);
+        e.commit = Arc::new(|_| false);
+        let err = run_item(&e, &job(replacing(item("a", "b", Kind::File, 3))))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Canceled);
+        assert_eq!(dst.read_file("b").unwrap(), b"old");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_move_on_one_server_renames_nothing() {
+        let p = MemoryProvider::default();
+        p.add_file("a", b"data", 1);
+        let mut e = env(&p, &p, true, OperationKind::Move);
+        e.commit = Arc::new(|_| false);
+        let err = run_item(&e, &job(item("a", "b", Kind::File, 4)))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Canceled);
+        assert!(p.exists("a") && !p.exists("b"));
+    }
+
+    #[tokio::test]
     async fn same_location_uses_server_copy_when_capable_and_streams_otherwise() {
         let p = MemoryProvider::default();
         p.add_file("a", b"data", 1);

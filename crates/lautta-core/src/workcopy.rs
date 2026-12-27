@@ -915,6 +915,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_lost_copy_makes_way_for_a_download_at_another_path() {
+        let r = rig();
+        r.remote.add_file("f", b"x", 1);
+        let c = r.wc.open_for_view(&r.remote, &uri("f")).await.unwrap();
+        std::fs::remove_file(&c.local_path).unwrap();
+        let elsewhere = r.home.path().join("f");
+        assert_eq!(r.wc.reuse(&uri("f"), &elsewhere).await.unwrap(), None);
+        assert_eq!(r.wc.list().await.unwrap(), vec![]);
+    }
+
+    #[tokio::test]
     async fn an_opened_copy_that_cannot_be_checked_is_kept() {
         let r = rig();
         r.remote.add_file("f", b"x", 1);

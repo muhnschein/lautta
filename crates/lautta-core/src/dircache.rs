@@ -443,6 +443,15 @@ mod tests {
     }
 
     #[test]
+    fn a_listing_read_again_is_newer_than_one_added_before_the_read() {
+        let mut inner = Inner::default();
+        inner.insert("read".into(), 0, Vec::new(), 8);
+        inner.insert("added".into(), 0, Vec::new(), 8);
+        assert!(inner.touch("read").is_some());
+        assert!(inner.map["read"].used > inner.map["added"].used);
+    }
+
+    #[test]
     fn put_then_get_from_memory_and_from_sqlite() {
         let f = fixture(8);
         let u = uri("lautta://user-documents/Photos");
