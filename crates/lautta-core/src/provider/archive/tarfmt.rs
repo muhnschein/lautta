@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use super::blocks::{from_io, BlockReader};
+use super::blocks::{from_io, is_bad_data, BlockReader};
 use super::{Compression, Loc, RawEntry};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
@@ -28,34 +28,42 @@ pub fn decoder<'a, R: Read + Send + 'a>(
         Compression::None => Box::new(input),
         Compression::Gzip => {
             use flate2::bufread::GzDecoder;
-            Box::new(Members::new(input, 0x1f, GzDecoder::new, GzDecoder::into_inner))
+            Box::new(Members::new(input, GzDecoder::new, GzDecoder::into_inner))
         }
         Compression::Bzip2 => {
             use bzip2::bufread::BzDecoder;
-            Box::new(Members::new(input, b'B', BzDecoder::new, BzDecoder::into_inner))
+            Box::new(Members::new(input, BzDecoder::new, BzDecoder::into_inner))
         }
         Compression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, XZ_MEMORY_KIB)),
         Compression::Zstd => Box::new(super::zstdfmt::ZstdReader::new(input)),
     })
 }
 
+#[derive(Debug)]
+struct NotAPart(io::Error);
+
+impl std::fmt::Display for NotAPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for NotAPart {}
+
 struct Members<R, D> {
     member: Option<D>,
-    magic: u8,
+    rest: Option<BufReader<R>>,
+    unproven: bool,
     start: fn(BufReader<R>) -> D,
     finish: fn(D) -> BufReader<R>,
 }
 
 impl<R: Read, D> Members<R, D> {
-    fn new(
-        input: R,
-        magic: u8,
-        start: fn(BufReader<R>) -> D,
-        finish: fn(D) -> BufReader<R>,
-    ) -> Members<R, D> {
+    fn new(input: R, start: fn(BufReader<R>) -> D, finish: fn(D) -> BufReader<R>) -> Members<R, D> {
         Members {
             member: Some(start(BufReader::new(input))),
-            magic,
+            rest: None,
+            unproven: false,
             start,
             finish,
         }
@@ -64,19 +72,39 @@ impl<R: Read, D> Members<R, D> {
 
 impl<R: Read, D: Read> Read for Members<R, D> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        while let Some(member) = &mut self.member {
-            let n = member.read(buf)?;
-            if n > 0 || buf.is_empty() {
-                return Ok(n);
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if let Some(rest) = &mut self.rest {
+                if rest.fill_buf()?.is_empty() {
+                    return Ok(0);
+                }
+                self.member = self.rest.take().map(self.start);
+                self.unproven = true;
             }
-            let Some(mut rest) = self.member.take().map(self.finish) else {
-                break;
+            let Some(member) = &mut self.member else {
+                return Ok(0);
             };
-            if rest.fill_buf()?.first() == Some(&self.magic) {
-                self.member = Some((self.start)(rest));
+            match member.read(buf) {
+                Ok(0) => self.rest = self.member.take().map(self.finish),
+                Ok(n) => {
+                    self.unproven = false;
+                    return Ok(n);
+                }
+                Err(e) if self.unproven && is_bad_data(&e) => {
+                    return Err(io::Error::new(e.kind(), NotAPart(e)));
+                }
+                Err(e) => return Err(e),
             }
         }
-        Ok(0)
+    }
+}
+
+fn check_to_the_end(mut packed: impl Read) -> Result<()> {
+    match io::copy(&mut packed, &mut io::sink()) {
+        Err(e) if e.get_ref().is_some_and(|inner| inner.is::<NotAPart>()) => Ok(()),
+        done => done.map(drop).map_err(tar_err),
     }
 }
 
@@ -239,7 +267,7 @@ pub fn index_stream(input: impl Read, limit: usize) -> Result<Vec<RawEntry>> {
         io::copy(&mut entry, &mut io::sink()).map_err(tar_err)?;
     }
     left.set(u64::MAX);
-    io::copy(&mut archive.into_inner(), &mut io::sink()).map_err(tar_err)?;
+    check_to_the_end(archive.into_inner())?;
     Ok(out)
 }
 
@@ -589,6 +617,33 @@ mod tests {
         let mut out = vec![0u8; usize::try_from(loc.1).unwrap()];
         file.read_exact_at(&mut out, at).unwrap();
         out
+    }
+
+    struct Lost;
+
+    impl Read for Lost {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other(Error::kind(ErrorKind::Canceled)))
+        }
+    }
+
+    #[test]
+    fn a_source_that_fails_after_the_end_of_the_tar_is_reported() {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar_bytes()).unwrap();
+        let mut bz = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+        bz.write_all(&tar_bytes()).unwrap();
+        for (comp, packed) in [
+            (Compression::Gzip, gz.finish().unwrap()),
+            (Compression::Bzip2, bz.finish().unwrap()),
+        ] {
+            for start_of_next in [0, 2] {
+                let data = [&packed[..], &packed[..start_of_next]].concat();
+                let input = decoder(comp, data.chain(Lost)).unwrap();
+                let err = index_stream(input, MAX_ENTRIES).err();
+                assert_eq!(err.map(|e| e.kind), Some(ErrorKind::Canceled), "{comp:?}");
+            }
+        }
     }
 
     fn open_gz(path: &Path) -> Result<Input> {

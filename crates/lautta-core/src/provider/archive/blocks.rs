@@ -17,25 +17,29 @@ pub fn to_io(err: Error) -> io::Error {
     io::Error::other(err)
 }
 
+pub fn is_bad_data(err: &io::Error) -> bool {
+    let kinds = [
+        io::ErrorKind::InvalidData,
+        io::ErrorKind::InvalidInput,
+        io::ErrorKind::UnexpectedEof,
+    ];
+    kinds.contains(&err.kind()) && err.raw_os_error().is_none()
+}
+
 pub fn from_io(err: io::Error) -> Error {
     let inner = err
         .get_ref()
         .and_then(<dyn std::error::Error + Send + Sync>::downcast_ref::<Error>)
         .cloned();
     let over_memory = err.kind() == io::ErrorKind::OutOfMemory;
-    let bad_data = matches!(
-        err.kind(),
-        io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput | io::ErrorKind::UnexpectedEof
-    );
+    let bad_data = is_bad_data(&err);
     match inner {
         Some(e) => e,
         None if over_memory => Error::new(
             ErrorKind::TooMuchMemory,
             "this archive needs more memory to unpack than Lautta allows",
         ),
-        None if bad_data && err.raw_os_error().is_none() => {
-            Error::new(ErrorKind::ProtocolError, format!("corrupt archive: {err}"))
-        }
+        None if bad_data => Error::new(ErrorKind::ProtocolError, format!("corrupt archive: {err}")),
         None => Error::from_io(&err),
     }
 }

@@ -340,6 +340,37 @@ async fn files_compressed_in_several_streams_open_whole() {
     }
 }
 
+#[tokio::test]
+async fn a_damaged_later_part_is_never_left_out_in_silence() {
+    let lines = b"line A\nline B\n";
+    let tar = tar_bytes(&[("a.txt", b"aaaa"), ("b.txt", b"bbbb")]);
+    for (comp, ext) in [
+        (Compression::Gzip, "gz"),
+        (Compression::Bzip2, "bz2"),
+        (Compression::Xz, "xz"),
+        (Compression::Zstd, "zst"),
+    ] {
+        for (name, whole, cut) in [
+            (format!("log.{ext}"), &lines[..], 7),
+            (format!("t.tar.{ext}"), &tar, 1024),
+        ] {
+            let first = compressed(comp, &whole[..cut]);
+            let second = compressed(comp, &whole[cut..]);
+            for at in [0, second.len() - 5] {
+                let mut data = [&first[..], &second].concat();
+                data[first.len() + at] ^= 1;
+                let tmp = tempfile::tempdir().unwrap();
+                let err = open_named(&name, &data, tmp.path()).await.err();
+                assert_eq!(
+                    err.map(|e| e.kind),
+                    Some(ErrorKind::ProtocolError),
+                    "{name} at {at} of its second part"
+                );
+            }
+        }
+    }
+}
+
 const PACKED_TARS: [(Compression, &str); 4] = [
     (Compression::Gzip, "t.tar.gz"),
     (Compression::Bzip2, "t.tar.bz2"),
@@ -398,8 +429,12 @@ async fn a_packed_tar_with_something_after_its_end_still_opens() {
     for (comp, name, tail) in [
         (Compression::Gzip, "t.tar.gz", &[0u8; 512][..]),
         (Compression::Gzip, "t.tar.gz", b"signature"),
+        (Compression::Gzip, "t.tar.gz", b"\x1fsignature"),
+        (Compression::Gzip, "t.tar.gz", b"\x1f\x8b\x08signature"),
         (Compression::Bzip2, "t.tar.bz2", &[0u8; 512]),
         (Compression::Bzip2, "t.tar.bz2", b"signature"),
+        (Compression::Bzip2, "t.tar.bz2", b"Backup signature"),
+        (Compression::Bzip2, "t.tar.bz2", b"BZh9signature"),
         (Compression::Xz, "t.tar.xz", &[0u8; 512]),
     ] {
         let tmp = tempfile::tempdir().unwrap();
