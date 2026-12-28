@@ -382,6 +382,17 @@ async fn a_packed_tar_that_does_not_match_its_checksum_is_refused() {
 }
 
 #[tokio::test]
+async fn a_tar_with_a_garbled_header_counts_as_damaged() {
+    let mut tar = tar_bytes(&[("a.txt", b"first"), ("z.txt", b"last")]);
+    tar[1024 + 100..1536].fill(0xff);
+    for (comp, name) in PACKED_TARS.into_iter().chain([(Compression::None, "t.tar")]) {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = open_named(name, &compressed(comp, &tar), tmp.path()).await.err();
+        assert_eq!(err.map(|e| e.kind), Some(ErrorKind::ProtocolError), "{name}");
+    }
+}
+
+#[tokio::test]
 async fn a_packed_tar_with_something_after_its_end_still_opens() {
     let tar = tar_bytes(&[("a.txt", b"first"), ("z.txt", b"last")]);
     for (comp, name, tail) in [

@@ -124,6 +124,10 @@ fn raw_entry<R: Read>(entry: &mut tar::Entry<'_, R>, loc: Loc) -> Option<RawEntr
 }
 
 fn tar_err(err: io::Error) -> Error {
+    let ours = err.get_ref().is_some_and(|inner| inner.is::<Error>());
+    if err.kind() == io::ErrorKind::Other && !ours {
+        return from_io(io::Error::new(io::ErrorKind::InvalidData, err));
+    }
     from_io(err)
 }
 
