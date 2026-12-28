@@ -400,6 +400,17 @@ async fn a_packed_tar_with_something_after_its_end_still_opens() {
 }
 
 #[tokio::test]
+async fn a_packed_tar_padded_by_more_than_the_header_limit_opens() {
+    let mut tar = tar_bytes(&[("a.txt", b"first")]);
+    tar.resize(tar.len() + 3_000_000, 0);
+    let tmp = tempfile::tempdir().unwrap();
+    let p = open_named("t.tar.gz", &compressed(Compression::Gzip, &tar), tmp.path())
+        .await
+        .unwrap();
+    assert_eq!(read_entry(&p, "a.txt").await, b"first");
+}
+
+#[tokio::test]
 async fn corrupt_single_compressed_file_fails_to_open() {
     let tmp = tempfile::tempdir().unwrap();
     let data = compressed(Compression::Gzip, &noise(100_000, 3));
