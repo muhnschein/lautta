@@ -17,21 +17,29 @@ pub fn to_io(err: Error) -> io::Error {
     io::Error::other(err)
 }
 
+pub fn is_bad_data(err: &io::Error) -> bool {
+    let kinds = [
+        io::ErrorKind::InvalidData,
+        io::ErrorKind::InvalidInput,
+        io::ErrorKind::UnexpectedEof,
+    ];
+    kinds.contains(&err.kind()) && err.raw_os_error().is_none()
+}
+
 pub fn from_io(err: io::Error) -> Error {
     let inner = err
         .get_ref()
         .and_then(<dyn std::error::Error + Send + Sync>::downcast_ref::<Error>)
         .cloned();
     let over_memory = err.kind() == io::ErrorKind::OutOfMemory;
+    let bad_data = is_bad_data(&err);
     match inner {
         Some(e) => e,
         None if over_memory => Error::new(
             ErrorKind::TooMuchMemory,
             "this archive needs more memory to unpack than Lautta allows",
         ),
-        None if err.kind() == io::ErrorKind::InvalidData || err.kind() == io::ErrorKind::UnexpectedEof => {
-            Error::new(ErrorKind::ProtocolError, format!("corrupt archive: {err}"))
-        }
+        None if bad_data => Error::new(ErrorKind::ProtocolError, format!("corrupt archive: {err}")),
         None => Error::from_io(&err),
     }
 }
@@ -275,6 +283,21 @@ mod tests {
             BlockSource::new(h, tokio::runtime::Handle::current(), len as u64, None),
             data,
         )
+    }
+
+    #[test]
+    fn only_bad_data_counts_as_a_corrupt_archive() {
+        for kind in [
+            io::ErrorKind::InvalidData,
+            io::ErrorKind::InvalidInput,
+            io::ErrorKind::UnexpectedEof,
+        ] {
+            assert_eq!(from_io(kind.into()).kind, ErrorKind::ProtocolError, "{kind}");
+        }
+        for errno in [rustix::io::Errno::INVAL, rustix::io::Errno::IO] {
+            let failed_call = io::Error::from_raw_os_error(errno.raw_os_error());
+            assert_ne!(from_io(failed_call).kind, ErrorKind::ProtocolError, "{errno}");
+        }
     }
 
     #[tokio::test]
