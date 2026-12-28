@@ -276,13 +276,9 @@ impl<W: Sink> SevenZ<W> {
     fn methods(
         &self,
         lzma: sevenz_rust2::encoder_options::Lzma2Options,
-    ) -> io::Result<Vec<sevenz_rust2::EncoderConfiguration>> {
-        let Some(base) = &self.aes else {
-            return Ok(vec![lzma.into()]);
-        };
-        let mut aes = base.clone();
-        getrandom::fill(&mut aes.iv).map_err(|e| io::Error::other(format!("no random IV: {e}")))?;
-        Ok(vec![aes.into(), lzma.into()])
+    ) -> Vec<sevenz_rust2::EncoderConfiguration> {
+        let aes = self.aes.clone().map(Into::into);
+        aes.into_iter().chain([lzma.into()]).collect()
     }
 
     fn entry(meta: &EntryMeta) -> io::Result<sevenz_rust2::ArchiveEntry> {
@@ -315,7 +311,7 @@ impl<W: Sink> MemberWriter for SevenZ<W> {
         let entry = Self::entry(meta)?;
         let mut options = sevenz_rust2::encoder_options::Lzma2Options::from_level(self.level);
         options.set_dictionary_size(sevenz_dict(meta.size));
-        let methods = self.methods(options)?;
+        let methods = self.methods(options);
         self.archive.set_content_methods(methods);
         let pushed = match meta.kind {
             Kind::Symlink => {

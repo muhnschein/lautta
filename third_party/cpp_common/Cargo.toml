@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.71"
 name = "cpp_common"
-version = "0.5.11"
+version = "0.5.12"
 authors = [
     "Nika Layzell <nika@thelayzells.com>",
     "Olivier Goffart <olivier.goffart@slint.dev>",

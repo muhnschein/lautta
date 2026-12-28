@@ -1,6 +1,6 @@
-# cpp_common 0.5.11 (patched)
+# cpp_common 0.5.12 (patched)
 
-Copy of the crates.io release `cpp_common 0.5.11` (MIT OR Apache-2.0, © Nika
+Copy of the crates.io release `cpp_common 0.5.12` (MIT OR Apache-2.0, © Nika
 Layzell, Olivier Goffart and the rust-cpp contributors,
 https://github.com/mystor/rust-cpp).
 
