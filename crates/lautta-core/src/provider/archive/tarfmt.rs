@@ -39,16 +39,9 @@ pub fn decoder<'a, R: Read + Send + 'a>(
     })
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
 struct NotAPart(io::Error);
-
-impl std::fmt::Display for NotAPart {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl std::error::Error for NotAPart {}
 
 struct Members<R, D> {
     member: Option<D>,
@@ -101,9 +94,14 @@ impl<R: Read, D: Read> Read for Members<R, D> {
     }
 }
 
+fn carries<T: std::error::Error + 'static>(err: &io::Error) -> bool {
+    err.get_ref()
+        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<T>)
+}
+
 fn check_to_the_end(mut packed: impl Read) -> Result<()> {
     match io::copy(&mut packed, &mut io::sink()) {
-        Err(e) if e.get_ref().is_some_and(|inner| inner.is::<NotAPart>()) => Ok(()),
+        Err(e) if carries::<NotAPart>(&e) => Ok(()),
         done => done.map(drop).map_err(tar_err),
     }
 }
@@ -152,10 +150,7 @@ fn raw_entry<R: Read>(entry: &mut tar::Entry<'_, R>, loc: Loc) -> Option<RawEntr
 }
 
 fn tar_err(err: io::Error) -> Error {
-    let ours = err
-        .get_ref()
-        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Error>);
-    if err.kind() == io::ErrorKind::Other && !ours {
+    if err.kind() == io::ErrorKind::Other && !carries::<Error>(&err) {
         return from_io(io::Error::new(io::ErrorKind::InvalidData, err));
     }
     from_io(err)
