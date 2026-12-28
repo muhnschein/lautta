@@ -1,10 +1,24 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use std::fmt;
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct Password(Zeroizing<String>);
+struct Secret {
+    text: Zeroizing<String>,
+    sevenz: sevenz_rust2::Password,
+}
+
+#[derive(Clone)]
+pub struct Password(Arc<Secret>);
+
+impl PartialEq for Password {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.text == other.0.text
+    }
+}
+
+impl Eq for Password {}
 
 impl Password {
     pub fn new(text: &str) -> Option<Password> {
@@ -13,15 +27,22 @@ impl Password {
 
     pub fn from_text(text: String) -> Option<Password> {
         let text = Zeroizing::new(text);
-        (!text.is_empty()).then(|| Password(text))
+        (!text.is_empty()).then(|| {
+            let sevenz = text.as_str().into();
+            Password(Arc::new(Secret { text, sevenz }))
+        })
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.0.text
     }
 
     pub fn as_bytes(&self) -> &[u8] {
-        self.0.as_bytes()
+        self.0.text.as_bytes()
+    }
+
+    pub fn sevenz(&self) -> &sevenz_rust2::Password {
+        &self.0.sevenz
     }
 }
 
@@ -83,6 +104,12 @@ mod tests {
             Password::new("pw").map(|p| p.as_bytes().to_vec()),
             Some(b"pw".to_vec())
         );
+    }
+
+    #[test]
+    fn passwords_are_equal_by_their_text() {
+        assert!(Password::new("pw") == Password::new("pw"));
+        assert!(Password::new("pw") != Password::new("Pw"));
     }
 
     #[test]
