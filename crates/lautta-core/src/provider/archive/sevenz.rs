@@ -16,14 +16,16 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 const UNIX_EXTENSION: u32 = 0x8000;
 pub const DECODER_MEMORY: u64 = 256 * 1024 * 1024;
 
-fn key(password: Option<&Password>) -> sevenz_rust2::Password {
-    password.map_or_else(sevenz_rust2::Password::empty, |p| p.as_str().into())
+static NO_PASSWORD: LazyLock<sevenz_rust2::Password> = LazyLock::new(sevenz_rust2::Password::empty);
+
+fn key(password: Option<&Password>) -> &sevenz_rust2::Password {
+    password.map_or_else(|| &*NO_PASSWORD, Password::sevenz)
 }
 
 const MAX_LINK: u64 = 4096;
@@ -40,8 +42,8 @@ fn open_within<R: Read + Seek>(
     password: Option<&Password>,
     header_kib: usize,
 ) -> Result<ArchiveReader<R>> {
-    Archive::read_with_memory_limit(&mut file, &key(password), header_kib).map_err(map_err)?;
-    let mut reader = ArchiveReader::new(file, key(password)).map_err(map_err)?;
+    Archive::read_with_memory_limit(&mut file, key(password), header_kib).map_err(map_err)?;
+    let mut reader = ArchiveReader::new(file, key(password).clone()).map_err(map_err)?;
     reader.set_thread_count(THREADS);
     Ok(reader)
 }
@@ -228,7 +230,7 @@ fn read_links<R: Read + Seek>(
         }
         let mut left = wanted.len();
         let _ =
-            BlockDecoder::new(THREADS, block, archive, &key, source).for_each_entries(&mut |entry, data| {
+            BlockDecoder::new(THREADS, block, archive, key, source).for_each_entries(&mut |entry, data| {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(false);
                 }
@@ -271,7 +273,7 @@ fn copy_member<R: Read + Seek>(
     let wanted = &archive.files[index];
     let mut failure: Option<io::Error> = None;
     let res =
-        BlockDecoder::new(THREADS, block, archive, &key, &mut file).for_each_entries(&mut |entry, data| {
+        BlockDecoder::new(THREADS, block, archive, key, &mut file).for_each_entries(&mut |entry, data| {
             let target = std::ptr::eq(entry, wanted);
             let copied = if target {
                 io::copy(data, out)
@@ -319,7 +321,7 @@ pub struct Solid {
 
 impl Solid {
     pub fn open(mut file: impl Read + Seek, password: Option<&Password>) -> Result<Solid> {
-        let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
+        let archive = Archive::read(&mut file, key(password)).map_err(map_err)?;
         Ok(Solid {
             archive: Arc::new(archive),
             spilled: None,
@@ -417,7 +419,7 @@ impl Solid {
         let mut members = HashMap::new();
         let mut at = 0u64;
         let mut buf = vec![0u8; 256 * 1024];
-        let _ = BlockDecoder::new(THREADS, block, &self.archive, &key(password), &mut archive_file)
+        let _ = BlockDecoder::new(THREADS, block, &self.archive, key(password), &mut archive_file)
             .for_each_entries(&mut |entry, data| {
                 let start = at;
                 loop {
@@ -530,7 +532,7 @@ fn unpack_block(
     tx: &SyncSender<io::Result<Vec<u8>>>,
 ) {
     let mut failure = None;
-    let res = BlockDecoder::new(THREADS, block, archive, &key(password), &mut file).for_each_entries(
+    let res = BlockDecoder::new(THREADS, block, archive, key(password), &mut file).for_each_entries(
         &mut |_, data| {
             let mut ready = Vec::new();
             loop {
@@ -568,7 +570,7 @@ mod tests {
         out: &mut dyn Write,
         password: Option<&Password>,
     ) -> Result<()> {
-        let archive = Archive::read(&mut file, &key(password)).map_err(map_err)?;
+        let archive = Archive::read(&mut file, key(password)).map_err(map_err)?;
         let index = position(&archive, name)?;
         copy_member(file, &archive, index, out, password, &AtomicBool::new(false))
     }
@@ -728,6 +730,46 @@ mod tests {
         .unwrap();
         assert!(locked);
         assert_eq!(entries.len(), 2);
+    }
+
+    fn cpu(work: impl FnOnce()) -> std::time::Duration {
+        let now = || {
+            let t = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+            std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+        };
+        let start = now();
+        work();
+        now() - start
+    }
+
+    #[test]
+    fn files_locked_one_by_one_share_one_derived_key() {
+        let mut w = sevenz_rust2::ArchiveWriter::new(io::Cursor::new(Vec::new())).unwrap();
+        let mut aes = sevenz_rust2::encoder_options::AesEncoderOptions::new("pw".into());
+        aes.num_cycles_power = 16;
+        w.set_content_methods(vec![
+            aes.into(),
+            sevenz_rust2::encoder_options::Lzma2Options::from_level(1).into(),
+        ]);
+        for i in 0..40 {
+            let entry = sevenz_rust2::ArchiveEntry::new_file(&i.to_string());
+            w.push_archive_entry(entry, Some(&b"alpha"[..])).unwrap();
+        }
+        let bytes = w.finish().unwrap().into_inner();
+        let pw = Password::new("pw");
+        let read = |archive: &Archive, at: usize, pw: Option<Password>| {
+            let mut out = Vec::new();
+            let stop = AtomicBool::new(false);
+            copy_member(io::Cursor::new(&bytes), archive, at, &mut out, pw.as_ref(), &stop).unwrap();
+            assert_eq!(out, b"alpha");
+        };
+        let (reader, locked) = unlock(io::Cursor::new(&bytes), pw.as_ref(), 100).unwrap();
+        assert!(locked);
+        let archive = reader.archive().clone();
+        assert_eq!(archive.blocks.len(), 40, "every file is locked on its own");
+        let one_key = cpu(|| read(&archive, 0, Password::new("pw")));
+        let all = cpu(|| (0..40).for_each(|at| read(&archive, at, pw.clone())));
+        assert!(all < one_key * 5, "{all:?} for 40 files, {one_key:?} for one key");
     }
 
     fn in_units_of_one_mib(dir: &std::path::Path, password: Option<&str>) -> (File, u64, Vec<u8>) {
@@ -1110,7 +1152,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = solid(dir.path());
         let mut file = File::open(&path).unwrap();
-        let archive = Archive::read(&mut file, &key(None)).unwrap();
+        let archive = Archive::read(&mut file, key(None)).unwrap();
         let index = position(&archive, "b").unwrap();
         let res = copy_member(
             file,
