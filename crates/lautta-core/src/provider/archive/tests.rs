@@ -340,6 +340,65 @@ async fn files_compressed_in_several_streams_open_whole() {
     }
 }
 
+const PACKED_TARS: [(Compression, &str); 4] = [
+    (Compression::Gzip, "t.tar.gz"),
+    (Compression::Bzip2, "t.tar.bz2"),
+    (Compression::Xz, "t.tar.xz"),
+    (Compression::Zstd, "t.tar.zst"),
+];
+
+fn gzip_stored(data: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+#[tokio::test]
+async fn a_packed_tar_that_does_not_match_its_checksum_is_refused() {
+    let tar = tar_bytes(&[
+        ("a.txt", b"first"),
+        ("noise.bin", &noise(300_000, 7)),
+        ("z.txt", b"last"),
+    ]);
+    for (comp, name) in PACKED_TARS {
+        let good = match comp {
+            Compression::Gzip => gzip_stored(&tar),
+            _ => compressed(comp, &tar),
+        };
+        for at in [good.len() / 2, good.len() - 5] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut data = good.clone();
+            data[at] ^= 0x55;
+            data[at + 1] ^= 0xaa;
+            let err = open_named(name, &data, tmp.path()).await.err();
+            assert_eq!(
+                err.map(|e| e.kind),
+                Some(ErrorKind::ProtocolError),
+                "{name} at {at} of {}",
+                good.len()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_packed_tar_with_something_after_its_end_still_opens() {
+    let tar = tar_bytes(&[("a.txt", b"first"), ("z.txt", b"last")]);
+    for (comp, name, tail) in [
+        (Compression::Gzip, "t.tar.gz", &[0u8; 512][..]),
+        (Compression::Gzip, "t.tar.gz", b"signature"),
+        (Compression::Bzip2, "t.tar.bz2", &[0u8; 512]),
+        (Compression::Bzip2, "t.tar.bz2", b"signature"),
+        (Compression::Xz, "t.tar.xz", &[0u8; 512]),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut data = compressed(comp, &tar);
+        data.extend_from_slice(tail);
+        let p = open_named(name, &data, tmp.path()).await.unwrap();
+        assert_eq!(read_entry(&p, "z.txt").await, b"last", "{name}");
+    }
+}
+
 #[tokio::test]
 async fn corrupt_single_compressed_file_fails_to_open() {
     let tmp = tempfile::tempdir().unwrap();

@@ -7,7 +7,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::room::{Meter, Room};
 use std::cell::Cell;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -26,11 +26,58 @@ pub fn decoder<'a, R: Read + Send + 'a>(
 ) -> io::Result<Box<dyn Read + Send + 'a>> {
     Ok(match comp {
         Compression::None => Box::new(input),
-        Compression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(input)),
-        Compression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(input)),
+        Compression::Gzip => {
+            use flate2::bufread::GzDecoder;
+            Box::new(Members::new(input, 0x1f, GzDecoder::new, GzDecoder::into_inner))
+        }
+        Compression::Bzip2 => {
+            use bzip2::bufread::BzDecoder;
+            Box::new(Members::new(input, b'B', BzDecoder::new, BzDecoder::into_inner))
+        }
         Compression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, XZ_MEMORY_KIB)),
         Compression::Zstd => Box::new(super::zstdfmt::ZstdReader::new(input)),
     })
+}
+
+struct Members<R, D> {
+    member: Option<D>,
+    magic: u8,
+    start: fn(BufReader<R>) -> D,
+    finish: fn(D) -> BufReader<R>,
+}
+
+impl<R: Read, D> Members<R, D> {
+    fn new(
+        input: R,
+        magic: u8,
+        start: fn(BufReader<R>) -> D,
+        finish: fn(D) -> BufReader<R>,
+    ) -> Members<R, D> {
+        Members {
+            member: Some(start(BufReader::new(input))),
+            magic,
+            start,
+            finish,
+        }
+    }
+}
+
+impl<R: Read, D: Read> Read for Members<R, D> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while let Some(member) = &mut self.member {
+            let n = member.read(buf)?;
+            if n > 0 || buf.is_empty() {
+                return Ok(n);
+            }
+            let Some(mut rest) = self.member.take().map(self.finish) else {
+                break;
+            };
+            if rest.fill_buf()?.first() == Some(&self.magic) {
+                self.member = Some((self.start)(rest));
+            }
+        }
+        Ok(0)
+    }
 }
 
 fn sparse_name<R: Read>(entry: &mut tar::Entry<'_, R>) -> Option<Vec<u8>> {
@@ -185,6 +232,8 @@ pub fn index_stream(input: impl Read, limit: usize) -> Result<Vec<RawEntry>> {
         left.set(u64::MAX);
         io::copy(&mut entry, &mut io::sink()).map_err(tar_err)?;
     }
+    left.set(u64::MAX);
+    io::copy(&mut archive.into_inner(), &mut io::sink()).map_err(tar_err)?;
     Ok(out)
 }
 
@@ -417,7 +466,6 @@ pub fn decompressed_head(comp: Compression, head: &[u8], limit: usize) -> Vec<u8
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::BufReader;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn tar_bytes() -> Vec<u8> {

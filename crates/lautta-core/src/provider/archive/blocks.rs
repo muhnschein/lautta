@@ -29,7 +29,11 @@ pub fn from_io(err: io::Error) -> Error {
             ErrorKind::TooMuchMemory,
             "this archive needs more memory to unpack than Lautta allows",
         ),
-        None if err.kind() == io::ErrorKind::InvalidData || err.kind() == io::ErrorKind::UnexpectedEof => {
+        None if matches!(
+            err.kind(),
+            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput | io::ErrorKind::UnexpectedEof
+        ) =>
+        {
             Error::new(ErrorKind::ProtocolError, format!("corrupt archive: {err}"))
         }
         None => Error::from_io(&err),
