@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::At as _;
+use crate::num::Num as _;
 use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
@@ -11,9 +13,11 @@ pub struct Scratch {
     marks: Vec<u32>,
 }
 
+crate::opaque_debug!(Scratch);
+
 impl Default for Scratch {
-    fn default() -> Scratch {
-        Scratch {
+    fn default() -> Self {
+        Self {
             matcher: Matcher::new(Config::DEFAULT.match_paths()),
             chars: Vec::new(),
             origin: Vec::new(),
@@ -61,7 +65,7 @@ fn is_subsequence(needle: &str, hay: &str) -> bool {
 }
 
 impl Term {
-    fn new(kind: Kind, inverse: bool, case_sensitive: bool, raw: &str) -> Option<Term> {
+    fn new(kind: Kind, inverse: bool, case_sensitive: bool, raw: &str) -> Option<Self> {
         let mut text = String::new();
         for c in raw.chars() {
             if case_sensitive {
@@ -88,7 +92,7 @@ impl Term {
         let atom = Atom::new(&text, case, Normalization::Never, atom_kind, false);
         let piece = (kind == Kind::Fuzzy)
             .then(|| Atom::new(&text, case, Normalization::Never, AtomKind::Substring, false));
-        Some(Term {
+        Some(Self {
             kind,
             inverse,
             case_sensitive,
@@ -99,21 +103,21 @@ impl Term {
         })
     }
 
-    fn from_token(token: &str, case_sensitive: bool) -> Option<Term> {
+    fn from_token(token: &str, case_sensitive: bool) -> Option<Self> {
         let mut text = token;
         let mut kind = Kind::Fuzzy;
         let inverse = text.starts_with('!');
         if inverse {
             kind = Kind::Exact;
-            text = &text[1..];
+            text = text.get(1..).unwrap_or_default();
         }
         if text != "$" && text.ends_with('$') {
             kind = Kind::Suffix;
-            text = &text[..text.len() - 1];
+            text = text.get(..text.len().saturating_sub(1)).unwrap_or_default();
         }
         if text.len() > 2 && text.starts_with('\'') && text.ends_with('\'') {
             kind = Kind::Boundary;
-            text = &text[1..text.len() - 1];
+            text = text.get(1..text.len().saturating_sub(1)).unwrap_or_default();
         } else if let Some(rest) = text.strip_prefix('\'') {
             kind = if inverse { Kind::Fuzzy } else { Kind::Exact };
             text = rest;
@@ -125,7 +129,7 @@ impl Term {
             };
             text = rest;
         }
-        Term::new(kind, inverse, case_sensitive, text)
+        Self::new(kind, inverse, case_sensitive, text)
     }
 
     fn find(&self, hay: Utf32Str<'_>, matcher: &mut Matcher, marks: Option<&mut Vec<u32>>) -> Option<u32> {
@@ -158,15 +162,15 @@ impl Term {
         marks: Option<&mut Vec<u32>>,
     ) -> Option<u32> {
         let (width, len) = (self.atom.needle_text().len(), hay.len());
-        let in_word = |at: usize| hay.get(at as u32).is_alphanumeric();
+        let in_word = |at: usize| hay.get(at.to_u32()).is_alphanumeric();
         for start in 0..=len.checked_sub(width)? {
-            let end = start + width;
-            if (start > 0 && in_word(start - 1)) || (end < len && in_word(end)) {
+            let end = start.saturating_add(width);
+            if (start > 0 && in_word(start.saturating_sub(1))) || (end < len && in_word(end)) {
                 continue;
             }
             if let Some(score) = self.atom.score(hay.slice(start..end), matcher) {
                 if let Some(marks) = marks {
-                    marks.extend(start as u32..end as u32);
+                    marks.extend(start.to_u32()..end.to_u32());
                 }
                 return Some(u32::from(score));
             }
@@ -174,7 +178,7 @@ impl Term {
         None
     }
 
-    fn within(&self, wider: &Term) -> bool {
+    fn within(&self, wider: &Self) -> bool {
         if wider.case_sensitive && !self.case_sensitive {
             return false;
         }
@@ -193,7 +197,7 @@ impl Term {
         }
     }
 
-    fn implies(&self, other: &Term) -> bool {
+    fn implies(&self, other: &Self) -> bool {
         match (self.inverse, other.inverse) {
             (false, false) => self.within(other),
             (true, true) => other.within(self),
@@ -226,14 +230,16 @@ pub(crate) fn utf16_ranges(name: &str, marked: &[u32]) -> Vec<(u32, u32)> {
     let mut marked = marked.iter().copied().peekable();
     let mut at = 0u32;
     for (index, c) in name.chars().enumerate() {
-        let width = c.len_utf16() as u32;
-        let hit = marked.next_if_eq(&(index as u32)).is_some();
+        let width = c.len_utf16().to_u32();
+        let hit = marked.next_if_eq(&index.to_u32()).is_some();
         match ranges.last_mut() {
-            Some((start, len)) if *start + *len == at && (hit || is_combining_mark(c)) => *len += width,
+            Some((start, len)) if (*start).saturating_add(*len) == at && (hit || is_combining_mark(c)) => {
+                *len = (*len).saturating_add(width);
+            }
             _ if hit => ranges.push((at, width)),
             _ => {}
         }
-        at += width;
+        at = at.saturating_add(width);
     }
     ranges
 }
@@ -250,7 +256,8 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    pub fn parse(text: &str) -> Pattern {
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
         let escaped = text.replace("\\ ", "\t");
         let mut sets = Vec::new();
         let mut set: Vec<Term> = Vec::new();
@@ -276,11 +283,12 @@ impl Pattern {
         if !set.is_empty() {
             sets.push(set);
         }
-        Pattern { sets }
+        Self { sets }
     }
 
-    pub fn literal(text: &str) -> Pattern {
-        Pattern {
+    #[must_use]
+    pub fn literal(text: &str) -> Self {
+        Self {
             sets: Term::new(Kind::Exact, false, false, text)
                 .map(|term| vec![term])
                 .into_iter()
@@ -288,6 +296,7 @@ impl Pattern {
         }
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.sets.is_empty()
     }
@@ -303,9 +312,9 @@ impl Pattern {
                 .for_each(|c| plain(c, |d| chars.push(d)));
             Utf32Str::Unicode(chars)
         };
-        self.sets
-            .iter()
-            .try_fold(0u32, |sum, set| Some(sum + set_score(set, hay, matcher, None)?))
+        self.sets.iter().try_fold(0u32, |sum, set| {
+            Some(sum.saturating_add(set_score(set, hay, matcher, None)?))
+        })
     }
 
     pub fn locate(&self, name: &str, scratch: &mut Scratch) -> Option<Located> {
@@ -324,17 +333,19 @@ impl Pattern {
             for (index, c) in name.chars().enumerate() {
                 plain(c, |d| {
                     chars.push(d);
-                    origin.push(index as u32);
+                    origin.push(index.to_u32());
                 });
             }
             Utf32Str::Unicode(chars)
         };
         let mut score = 0u32;
         for set in &self.sets {
-            score += set_score(set, hay, matcher, Some(marks))?;
+            score = score.saturating_add(set_score(set, hay, matcher, Some(marks))?);
         }
         if !name.is_ascii() {
-            marks.iter_mut().for_each(|m| *m = origin[*m as usize]);
+            for m in marks.iter_mut() {
+                *m = origin.at(*m as usize);
+            }
         }
         marks.sort_unstable();
         marks.dedup();
@@ -344,7 +355,8 @@ impl Pattern {
         })
     }
 
-    pub fn narrows(&self, prior: &Pattern) -> bool {
+    #[must_use]
+    pub fn narrows(&self, prior: &Self) -> bool {
         prior.sets.iter().all(|wide| {
             self.sets.iter().any(|set| {
                 set.iter()
@@ -360,6 +372,7 @@ impl Pattern {
         })
     }
 
+    #[must_use]
     pub fn literal_part(&self) -> &str {
         self.required()
             .filter(|term| term.kind != Kind::Fuzzy)
@@ -368,6 +381,7 @@ impl Pattern {
             .unwrap_or("")
     }
 
+    #[must_use]
     pub fn longest_word(&self) -> &str {
         self.required()
             .map(|term| term.typed.as_str())

@@ -14,28 +14,31 @@ pub enum DateGroup {
 }
 
 impl DateGroup {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            DateGroup::InProgress => "inProgress",
-            DateGroup::Today => "today",
-            DateGroup::Yesterday => "yesterday",
-            DateGroup::LastSevenDays => "last7Days",
-            DateGroup::LastThirtyDays => "last30Days",
-            DateGroup::Older => "older",
+            Self::InProgress => "inProgress",
+            Self::Today => "today",
+            Self::Yesterday => "yesterday",
+            Self::LastSevenDays => "last7Days",
+            Self::LastThirtyDays => "last30Days",
+            Self::Older => "older",
         }
     }
 
-    pub fn of_days_ago(days_ago: i64) -> DateGroup {
+    #[must_use]
+    pub fn of_days_ago(days_ago: i64) -> Self {
         match days_ago {
-            i64::MIN..=0 => DateGroup::Today,
-            1 => DateGroup::Yesterday,
-            2..=6 => DateGroup::LastSevenDays,
-            7..=29 => DateGroup::LastThirtyDays,
-            _ => DateGroup::Older,
+            i64::MIN..=0 => Self::Today,
+            1 => Self::Yesterday,
+            2..=6 => Self::LastSevenDays,
+            7..=29 => Self::LastThirtyDays,
+            _ => Self::Older,
         }
     }
 
-    pub fn at_in(tz: &TimeZone, at_ms: i64, now_ms: i64) -> DateGroup {
+    #[must_use]
+    pub fn at_in(tz: &TimeZone, at_ms: i64, now_ms: i64) -> Self {
         let day = |ms: i64| {
             Timestamp::from_millisecond(ms)
                 .ok()
@@ -48,11 +51,12 @@ impl DateGroup {
             _ if at_ms > now_ms => 0,
             _ => i64::MAX,
         };
-        DateGroup::of_days_ago(days_ago)
+        Self::of_days_ago(days_ago)
     }
 
-    pub fn at(at_ms: i64, now_ms: i64) -> DateGroup {
-        DateGroup::at_in(&TimeZone::system(), at_ms, now_ms)
+    #[must_use]
+    pub fn at(at_ms: i64, now_ms: i64) -> Self {
+        Self::at_in(&TimeZone::system(), at_ms, now_ms)
     }
 }
 

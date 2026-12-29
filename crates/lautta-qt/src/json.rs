@@ -8,10 +8,12 @@ pub fn to_json<T: Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
 
+#[must_use]
 pub fn from_json<T: DeserializeOwned>(text: &str) -> Option<T> {
     serde_json::from_str(text).ok()
 }
 
+#[must_use]
 pub fn json_value_to_qvariant(value: &serde_json::Value) -> QVariant {
     use serde_json::Value;
     match value {
@@ -26,6 +28,7 @@ pub fn json_value_to_qvariant(value: &serde_json::Value) -> QVariant {
     }
 }
 
+#[must_use]
 pub fn qs(s: &str) -> QString {
     QString::from(s)
 }

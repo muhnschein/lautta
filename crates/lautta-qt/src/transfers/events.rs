@@ -19,6 +19,7 @@ const CHANGED_EVERY: Duration = Duration::from_millis(250);
 
 pub const RELOAD: i64 = 0;
 
+#[must_use]
 pub fn is_reload(ev: &TransferEvent) -> bool {
     matches!(ev, TransferEvent::Changed(RELOAD))
 }
@@ -38,7 +39,7 @@ pub fn dispatch(ev: &TransferEvent) {
 }
 
 pub fn reload() {
-    crate::timer::single_shot(std::time::Duration::from_millis(0), || {
+    crate::timer::single_shot(Duration::from_millis(0), || {
         dispatch(&TransferEvent::Changed(RELOAD));
     });
 }
@@ -56,6 +57,7 @@ pub fn ensure_forwarder() {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use cpp::cpp;
@@ -65,12 +67,12 @@ mod tests {
     fn listeners_see_events_and_are_dropped_when_gone() {
         own_process!();
         let seen = Rc::new(RefCell::new(Vec::new()));
-        let s = seen.clone();
+        let s = Rc::clone(&seen);
         listen(move |ev| {
             s.borrow_mut().push(ev.clone());
             s.borrow().len() < 2
         });
-        let s2 = seen.clone();
+        let s2 = Rc::clone(&seen);
         listen(move |_| {
             s2.borrow_mut().push(TransferEvent::Busy(true));
             true
@@ -111,7 +113,7 @@ mod tests {
             }
         });
         let reloads = Rc::new(RefCell::new(0));
-        let r = reloads.clone();
+        let r = Rc::clone(&reloads);
         listen(move |ev| {
             if is_reload(ev) {
                 *r.borrow_mut() += 1;

@@ -22,8 +22,9 @@ pub struct Clipboard {
 }
 
 impl Clipboard {
-    pub fn new() -> Clipboard {
-        Clipboard::default()
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn set(&mut self, mode: ClipboardMode, items: Vec<Uri>) -> Result<()> {
@@ -45,10 +46,12 @@ impl Clipboard {
         self.contents = None;
     }
 
+    #[must_use]
     pub fn contents(&self) -> Option<&ClipboardContents> {
         self.contents.as_ref()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.contents.is_none()
     }
@@ -61,6 +64,7 @@ impl Clipboard {
         }
     }
 
+    #[must_use]
     pub fn can_paste_into(&self, dest: &Uri) -> bool {
         match &self.contents {
             Some(c) => !c.items.iter().any(|item| dest.is_inside(item)),

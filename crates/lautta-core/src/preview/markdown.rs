@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::highlight::{self, ColouredText, Palette};
+use crate::num::Num as _;
 use crate::vpath::VPath;
 use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::time::Instant;
 
 const PRE: &str = "<pre style=\"white-space: pre-wrap; margin: 0px; ";
@@ -32,8 +34,8 @@ pub struct Style {
 }
 
 impl Default for Style {
-    fn default() -> Style {
-        Style {
+    fn default() -> Self {
+        Self {
             heading: None,
             accent: None,
             secondary: None,
@@ -47,10 +49,11 @@ impl Default for Style {
 }
 
 impl Style {
-    pub fn parse(spec: &str) -> Style {
-        let mut style = Style {
+    #[must_use]
+    pub fn parse(spec: &str) -> Self {
+        let mut style = Self {
             syntax: Palette::parse(spec),
-            ..Style::default()
+            ..Self::default()
         };
         for (key, value) in spec.split(',').filter_map(|item| item.split_once('=')) {
             let value = value.trim();
@@ -71,6 +74,7 @@ impl Style {
     }
 }
 
+#[must_use]
 pub fn escape_html(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     push_escaped(&mut out, text);
@@ -102,9 +106,11 @@ pub enum LinkTarget {
 
 fn scheme_of(url: &str) -> Option<String> {
     let end = url.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))?;
-    (end > 0 && url[end..].starts_with(':')).then(|| url[..end].to_ascii_lowercase())
+    (end > 0 && url.get(end..).unwrap_or_default().starts_with(':'))
+        .then(|| url.get(..end).unwrap_or_default().to_ascii_lowercase())
 }
 
+#[must_use]
 pub fn link_target(doc: &VPath, href: &str) -> LinkTarget {
     let href = href.trim();
     if let Some(scheme) = scheme_of(href) {
@@ -146,15 +152,15 @@ pub fn link_target(doc: &VPath, href: &str) -> LinkTarget {
 
 fn followable(url: &str) -> bool {
     let url = url.trim();
-    match scheme_of(url) {
-        Some(scheme) => matches!(scheme.as_str(), "http" | "https" | "mailto"),
-        None => {
-            let rel = url.split(['#', '?']).next().unwrap_or_default();
-            url.len() > 1 && url.starts_with('#') || !rel.is_empty() && !rel.starts_with('/')
-        }
+    if let Some(scheme) = scheme_of(url) {
+        matches!(scheme.as_str(), "http" | "https" | "mailto")
+    } else {
+        let rel = url.split(['#', '?']).next().unwrap_or_default();
+        url.len() > 1 && url.starts_with('#') || !rel.is_empty() && !rel.starts_with('/')
     }
 }
 
+#[must_use]
 pub fn heading_slug(text: &str) -> String {
     text.trim()
         .to_lowercase()
@@ -187,14 +193,12 @@ fn align_attr(a: Alignment) -> &'static str {
     }
 }
 
-fn color(c: &Option<String>) -> String {
-    c.as_deref().map(|c| format!("color: {c}; ")).unwrap_or_default()
+fn color(c: Option<&str>) -> String {
+    c.map(|c| format!("color: {c}; ")).unwrap_or_default()
 }
 
-fn bgcolor(c: &Option<String>) -> String {
-    c.as_deref()
-        .map(|c| format!(" bgcolor=\"{c}\""))
-        .unwrap_or_default()
+fn bgcolor(c: Option<&str>) -> String {
+    c.map(|c| format!(" bgcolor=\"{c}\"")).unwrap_or_default()
 }
 
 fn task_lists(events: &[Event<'_>]) -> HashSet<usize> {
@@ -234,12 +238,13 @@ pub enum BlockKind {
 }
 
 impl BlockKind {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            BlockKind::Text => "text",
-            BlockKind::Heading => "heading",
-            BlockKind::Quote => "quote",
-            BlockKind::Code => "code",
+            Self::Text => "text",
+            Self::Heading => "heading",
+            Self::Quote => "quote",
+            Self::Code => "code",
         }
     }
 }
@@ -272,27 +277,27 @@ enum Open {
 impl Open {
     fn reopen(&self) -> String {
         match self {
-            Open::Quote(html) | Open::Bullets(html) | Open::Table(html) | Open::Paragraph(html) => {
+            Self::Quote(html) | Self::Bullets(html) | Self::Table(html) | Self::Paragraph(html) => {
                 html.clone()
             }
-            Open::Numbers { margins, .. } => numbered_list(margins),
-            Open::Item => "<li>".to_owned(),
-            Open::Step => STEP_GOES_ON.to_owned(),
+            Self::Numbers { margins, .. } => numbered_list(margins),
+            Self::Item => "<li>".to_owned(),
+            Self::Step => STEP_GOES_ON.to_owned(),
         }
     }
 
     fn shows_when_empty(&self) -> bool {
-        !matches!(self, Open::Numbers { .. } | Open::Step | Open::Paragraph(_))
+        !matches!(self, Self::Numbers { .. } | Self::Step | Self::Paragraph(_))
     }
 
     fn close(&self) -> &'static str {
         match self {
-            Open::Quote(_) => "</blockquote>",
-            Open::Bullets(_) => "</ul>",
-            Open::Item => "</li>",
-            Open::Step => "</td></tr>",
-            Open::Numbers { .. } | Open::Table(_) => "</table>",
-            Open::Paragraph(_) => "</p>",
+            Self::Quote(_) => "</blockquote>",
+            Self::Bullets(_) => "</ul>",
+            Self::Item => "</li>",
+            Self::Step => "</td></tr>",
+            Self::Numbers { .. } | Self::Table(_) => "</table>",
+            Self::Paragraph(_) => "</p>",
         }
     }
 }
@@ -325,7 +330,7 @@ struct Renderer<'s> {
 }
 
 impl<'s> Renderer<'s> {
-    fn new(style: &'s Style) -> Renderer<'s> {
+    fn new(style: &'s Style) -> Self {
         Renderer {
             style,
             block_bytes: BLOCK_BYTES,
@@ -336,7 +341,7 @@ impl<'s> Renderer<'s> {
             open: Vec::new(),
             flat: 0,
             inline: 0,
-            deadline: Instant::now() + highlight::LIMITS.budget,
+            deadline: crate::sys::later(Instant::now(), highlight::LIMITS.budget),
             lists: Vec::new(),
             task_line: false,
             done_span: false,
@@ -362,7 +367,7 @@ impl<'s> Renderer<'s> {
         } else {
             format!("{slug}-{seen}")
         };
-        *seen += 1;
+        *seen = (*seen).saturating_add(1);
         unique
     }
 
@@ -427,14 +432,14 @@ impl<'s> Renderer<'s> {
         if open.shows_when_empty() || !self.out.ends_with(&start) {
             self.out.push_str(open.close());
         } else {
-            self.out.truncate(self.out.len() - start.len());
+            self.out.truncate(self.out.len().saturating_sub(start.len()));
         }
     }
 
     fn nest(&mut self, html: &str, open: Open) {
         let item = matches!(open, Open::Item | Open::Step);
         if self.flat > 0 || (!item && self.nesting() >= MAX_NESTING) {
-            self.flat += 1;
+            self.flat = self.flat.saturating_add(1);
             if item && !self.out.ends_with('>') {
                 self.out.push_str("<br/>");
             }
@@ -453,7 +458,7 @@ impl<'s> Renderer<'s> {
 
     fn unnest(&mut self) {
         if self.flat > 0 {
-            self.flat -= 1;
+            self.flat = self.flat.saturating_sub(1);
         } else {
             self.pop_open();
         }
@@ -478,6 +483,7 @@ impl<'s> Renderer<'s> {
         }
     }
 
+    #[allow(clippy::match_same_arms)]
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => self.start_paragraph(),
@@ -501,7 +507,7 @@ impl<'s> Renderer<'s> {
     }
 
     fn start_inline(&mut self, tag: Tag<'_>) {
-        self.inline += 1;
+        self.inline = self.inline.saturating_add(1);
         match tag {
             Tag::Emphasis => self.out.push_str("<em>"),
             Tag::Strong => self.out.push_str("<strong>"),
@@ -517,7 +523,7 @@ impl<'s> Renderer<'s> {
             if self.task_paragraphs > 0 {
                 self.out.push_str("<br/>");
             }
-            self.task_paragraphs += 1;
+            self.task_paragraphs = self.task_paragraphs.saturating_add(1);
             return;
         }
         let gap = self.style.gap;
@@ -531,14 +537,16 @@ impl<'s> Renderer<'s> {
         let n = heading_number(level);
         let gap = self.style.gap;
         let top = if self.out.is_empty() { 0 } else { gap };
-        let colour = color(&self.style.heading);
+        let colour = color(self.style.heading.as_deref());
         if self.top_level() {
             self.heading = Some(String::new());
         }
-        self.out.push_str(&format!(
+        write!(
+            self.out,
             "<h{n} style=\"{colour}font-weight: normal; margin-top: {top}px; margin-bottom: {}px\">",
             gap / 2
-        ));
+        )
+        .ok();
     }
 
     fn start_quote(&mut self) {
@@ -549,7 +557,7 @@ impl<'s> Renderer<'s> {
         let gap = self.style.gap;
         let html = format!(
             "<blockquote style=\"{}margin-top: 0px; margin-bottom: {gap}px; margin-left: {gap}px; margin-right: 0px\">",
-            color(&self.style.secondary)
+            color(self.style.secondary.as_deref())
         );
         self.nest(&html, Open::Quote(html.clone()));
     }
@@ -575,16 +583,16 @@ impl<'s> Renderer<'s> {
         let half = self.block_bytes / 2;
         let lines = coloured.line_count();
         let mut body = String::new();
-        let mut in_body = 0;
+        let mut in_body = 0_usize;
         for index in 0..lines {
             let line = coloured.line(index).unwrap_or_default();
-            let last = index + 1 == lines;
+            let last = index.saturating_add(1) == lines;
             if line.len() < half {
                 if in_body > 0 {
                     body.push('\n');
                 }
                 push_coloured(&mut body, &coloured, index, &self.style.syntax);
-                in_body += 1;
+                in_body = in_body.saturating_add(1);
                 if body.len() >= half && !last {
                     self.code_panel(&std::mem::take(&mut body), false);
                     in_body = 0;
@@ -616,7 +624,7 @@ impl<'s> Renderer<'s> {
                 .code_px
                 .map(|px| format!("; font-size: {px}px"))
                 .unwrap_or_default();
-            self.out.push_str(&format!("{PRE}{MONO}{size}\">{body}</pre>"));
+            write!(self.out, "{PRE}{MONO}{size}\">{body}</pre>").ok();
             if !last {
                 self.end_block(true);
             }
@@ -629,11 +637,11 @@ impl<'s> Renderer<'s> {
             .code_px
             .map(|px| format!("; font-size: {px}px"))
             .unwrap_or_default();
-        self.out.push_str(&format!(
+        write!(self.out,
             "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"{}\"{} style=\"margin-bottom: {bottom}px\"><tr><td>{PRE}{MONO}{size}\">{body}</pre></td></tr></table>",
             gap / 2,
-            bgcolor(&self.style.tint),
-        ));
+            bgcolor(self.style.tint.as_deref()),
+        ).ok();
         self.split_if_full();
     }
 
@@ -673,7 +681,7 @@ impl<'s> Renderer<'s> {
         if !self.in_tasks() {
             if let Some(Open::Numbers { next, .. }) = self.open.last_mut() {
                 let number = *next;
-                *next += 1;
+                *next = (*next).saturating_add(1);
                 self.nest(&format!("<tr>{NUMBER}{number}.&nbsp;</td><td>"), Open::Step);
             } else {
                 self.nest("<li>", Open::Item);
@@ -681,11 +689,19 @@ impl<'s> Renderer<'s> {
             return;
         }
         let gap = self.style.gap;
-        let indent = (self.lists.len() - 1) as u32 * gap * 2;
-        self.out.push_str(&format!(
+        let indent = self
+            .lists
+            .len()
+            .saturating_sub(1)
+            .to_u32()
+            .saturating_mul(gap)
+            .saturating_mul(2);
+        write!(
+            self.out,
             "<p style=\"margin-top: 0px; margin-bottom: {}px; margin-left: {indent}px\">",
             gap / 4
-        ));
+        )
+        .ok();
         self.task_line = true;
         self.task_paragraphs = 0;
     }
@@ -701,13 +717,19 @@ impl<'s> Renderer<'s> {
     fn task_marker(&mut self, done: bool) {
         let glyph = if done { "\u{2611}" } else { "\u{2610}" };
         match &self.style.accent {
-            Some(c) => self.out.push_str(&format!("<font color=\"{c}\">{glyph}</font>")),
+            Some(c) => {
+                write!(self.out, "<font color=\"{c}\">{glyph}</font>").ok();
+            }
             None => self.out.push_str(glyph),
         }
         self.out.push_str("&nbsp;&nbsp;");
         if done && !self.done_span {
-            self.out
-                .push_str(&format!("<span style=\"{}\">", color(&self.style.secondary)));
+            write!(
+                self.out,
+                "<span style=\"{}\">",
+                color(self.style.secondary.as_deref())
+            )
+            .ok();
             self.done_span = true;
         }
     }
@@ -719,7 +741,9 @@ impl<'s> Renderer<'s> {
             self.out.push_str("<a href=\"");
             push_escaped(&mut self.out, url.trim());
             match &self.style.accent {
-                Some(accent) => self.out.push_str(&format!("\" style=\"color: {accent}\">")),
+                Some(accent) => {
+                    write!(self.out, "\" style=\"color: {accent}\">").ok();
+                }
                 None => self.out.push_str("\">"),
             }
         }
@@ -736,41 +760,45 @@ impl<'s> Renderer<'s> {
         )));
     }
 
-    fn rule_row(&mut self, colour: &Option<String>) {
+    fn rule_row(&mut self, colour: Option<&str>) {
         if colour.is_some() {
-            self.out.push_str(&format!(
+            write!(
+                self.out,
                 "<tr style=\"font-size: 1px\"><td colspan=\"{}\"{}></td></tr>",
                 self.aligns.len().max(1),
                 bgcolor(colour)
-            ));
+            )
+            .ok();
         }
     }
 
     fn start_row(&mut self) {
         if self.body_rows > 0 {
             let tint = self.style.tint.clone();
-            self.rule_row(&tint);
+            self.rule_row(tint.as_deref());
         }
-        self.body_rows += 1;
+        self.body_rows = self.body_rows.saturating_add(1);
         self.column = 0;
         self.out.push_str("<tr>");
     }
 
     fn start_cell(&mut self) {
         let align = self.aligns.get(self.column).copied().unwrap_or(Alignment::None);
-        self.column += 1;
+        self.column = self.column.saturating_add(1);
         if self.in_head {
-            let colour = color(&self.style.accent);
-            self.out.push_str(&format!(
+            let colour = color(self.style.accent.as_deref());
+            write!(
+                self.out,
                 "<th{} style=\"{colour}font-weight: normal\">",
                 align_attr(if align == Alignment::None {
                     Alignment::Left
                 } else {
                     align
                 })
-            ));
+            )
+            .ok();
         } else {
-            self.out.push_str(&format!("<td{}>", align_attr(align)));
+            write!(self.out, "<td{}>", align_attr(align)).ok();
         }
     }
 
@@ -778,7 +806,7 @@ impl<'s> Renderer<'s> {
         match tag {
             TagEnd::Paragraph | TagEnd::FootnoteDefinition => self.end_paragraph(),
             TagEnd::Heading(level) => {
-                self.out.push_str(&format!("</h{}>", heading_number(level)));
+                write!(self.out, "</h{}>", heading_number(level)).ok();
                 if let Some(text) = self.heading.take() {
                     self.anchor = Some(self.unique_slug(&text));
                 }
@@ -793,7 +821,7 @@ impl<'s> Renderer<'s> {
                 self.in_head = false;
                 self.out.push_str("</tr>");
                 let rule = self.style.rule.clone();
-                self.rule_row(&rule);
+                self.rule_row(rule.as_deref());
             }
             TagEnd::TableRow => self.out.push_str("</tr>"),
             TagEnd::TableCell => {
@@ -835,8 +863,12 @@ impl<'s> Renderer<'s> {
         } else {
             alt.trim()
         };
-        self.out
-            .push_str(&format!("<em style=\"{}\">[", color(&self.style.secondary)));
+        write!(
+            self.out,
+            "<em style=\"{}\">[",
+            color(self.style.secondary.as_deref())
+        )
+        .ok();
         push_escaped(&mut self.out, label);
         self.out.push_str("]</em>");
     }
@@ -848,7 +880,7 @@ impl<'s> Renderer<'s> {
             .as_deref()
             .map(|t| format!("background-color: {t}; "))
             .unwrap_or_default();
-        self.out.push_str(&format!("<code style=\"{tint}{MONO}\">"));
+        write!(self.out, "<code style=\"{tint}{MONO}\">").ok();
         push_escaped(&mut self.out, c);
         self.out.push_str("</code>");
         if let Some(heading) = &mut self.heading {
@@ -863,7 +895,7 @@ impl<'s> Renderer<'s> {
                     self.end_block(false);
                     self.kind = kind_of(tag);
                 }
-                self.depth += 1;
+                self.depth = self.depth.saturating_add(1);
                 self.handle(event, task_list);
             }
             Event::End(_) => {
@@ -912,7 +944,7 @@ fn push_coloured(out: &mut String, doc: &ColouredText, index: usize, palette: &P
         let piece = line.get(from..to).unwrap_or_default();
         match palette.colour(span.class) {
             Some(c) => {
-                out.push_str(&format!("<span style=\"color: {c}\">"));
+                write!(out, "<span style=\"color: {c}\">").ok();
                 push_escaped(out, piece);
                 out.push_str("</span>");
             }
@@ -940,19 +972,21 @@ fn pieces(text: &str, max: usize) -> impl Iterator<Item = &str> {
         }
         let mut end = rest.len().min(max.max(1));
         while !rest.is_char_boundary(end) {
-            end += 1;
+            end = end.saturating_add(1);
         }
         if end < rest.len() {
             let mut half = end / 2;
             while !rest.is_char_boundary(half) {
-                half += 1;
+                half = half.saturating_add(1);
             }
-            if let Some((space, c)) = rest[half..end]
+            if let Some((space, c)) = rest
+                .get(half..end)
+                .unwrap_or_default()
                 .char_indices()
                 .rev()
                 .find(|(_, c)| c.is_whitespace())
             {
-                end = half + space + c.len_utf8();
+                end = half.saturating_add(space).saturating_add(c.len_utf8());
             }
         }
         let (piece, tail) = rest.split_at(end);
@@ -961,6 +995,7 @@ fn pieces(text: &str, max: usize) -> impl Iterator<Item = &str> {
     })
 }
 
+#[must_use]
 pub fn render(md: &str, style: &Style) -> Vec<Block> {
     render_in(md, style, BLOCK_BYTES)
 }
@@ -980,6 +1015,7 @@ fn render_in(md: &str, style: &Style, block_bytes: usize) -> Vec<Block> {
     r.blocks
 }
 
+#[must_use]
 pub fn render_prose(text: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut rest = text;
@@ -989,11 +1025,11 @@ pub fn render_prose(text: &str) -> Vec<Block> {
             Some(i) if piece.len() < rest.len() && i > 0 => i,
             _ => piece.len(),
         };
-        let mut html = String::with_capacity(cut + 64);
+        let mut html = String::with_capacity(cut.saturating_add(64));
         html.push_str("<p style=\"white-space: pre-wrap; margin: 0px\">");
-        push_escaped(&mut html, &rest[..cut]);
+        push_escaped(&mut html, rest.get(..cut).unwrap_or_default());
         html.push_str("</p>");
-        rest = &rest[cut..];
+        rest = rest.get(cut..).unwrap_or_default();
         rest = rest.strip_prefix('\n').unwrap_or(rest);
         blocks.push(Block {
             html,
@@ -1439,7 +1475,8 @@ mod tests {
     fn deep_nesting_renders_flat_in_output_linear_to_input() {
         let lines: String = (0..300)
             .map(|i| format!("{}- item{i}\n", "  ".repeat(i)))
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         for md in [
             "> ".repeat(3000) + "x",
             "- ".repeat(3000) + "x",
@@ -1643,33 +1680,44 @@ mod tests {
         let words = "ferry lake island harbour stove tent map battery route camp ";
         let mut md = String::new();
         for i in 0..60 {
-            md += &format!(
+            write!(
+                md,
                 "## Section {i}\n\n{} **bold** *it* `c{i}` [l](https://e.org/{i})\n\n",
                 words.repeat(6)
-            );
+            )
+            .ok();
             md += &(0..6)
                 .map(|j| format!("- [{}] {words}\n", if j % 2 == 0 { 'x' } else { ' ' }))
-                .collect::<String>();
+                .collect::<Vec<_>>()
+                .concat();
             md += "\n";
             md += &(0..8)
                 .map(|j| format!("{}- {words}\n", "  ".repeat(j % 4)))
-                .collect::<String>();
-            md += &format!("\n> {}\n> > nested {words}\n\n", words.repeat(4));
-            md += &format!(
+                .collect::<Vec<_>>()
+                .concat();
+            write!(md, "\n> {}\n> > nested {words}\n\n", words.repeat(4)).ok();
+            write!(
+                md,
                 "```rust\n{}```\n\n",
                 "fn f(x: u32) -> String { format!(\"{}\", x) }\n".repeat(10)
-            );
-            md += &format!(
+            )
+            .ok();
+            write!(
+                md,
                 "| a | b |\n|---|--:|\n{}\n",
                 format!("| {words} | {i} |\n").repeat(8)
-            );
+            )
+            .ok();
         }
-        md += &format!("{}\n\n", words.repeat(3000));
-        md += &format!("```\n{}\n```\n\n", "x".repeat(40_000));
-        md += &format!("```sh\n{}```\n\n", "echo \"hi\"\n".repeat(5000));
-        md += &format!("> {}\n\n", format!("{words}\n> \n> ").repeat(400));
-        md += &(1..=2000).map(|n| format!("{n}. {words}\n")).collect::<String>();
-        md += &format!("\n| a |\n|---|\n{}", format!("| {words} |\n").repeat(2000));
+        write!(md, "{}\n\n", words.repeat(3000)).ok();
+        write!(md, "```\n{}\n```\n\n", "x".repeat(40_000)).ok();
+        write!(md, "```sh\n{}```\n\n", "echo \"hi\"\n".repeat(5000)).ok();
+        write!(md, "> {}\n\n", format!("{words}\n> \n> ").repeat(400)).ok();
+        md += &(1..=2000)
+            .map(|n| format!("{n}. {words}\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        write!(md, "\n| a |\n|---|\n{}", format!("| {words} |\n").repeat(2000)).ok();
         md
     }
 
@@ -1681,7 +1729,12 @@ mod tests {
         assert!(blocks.len() > 100, "{}", blocks.len());
         for block in &blocks {
             let b = &block.html;
-            assert!(b.len() <= 3 * BLOCK_BYTES, "{} bytes: {}", b.len(), &b[..200]);
+            assert!(
+                b.len() <= 3 * BLOCK_BYTES,
+                "{} bytes: {:?}",
+                b.len(),
+                b.get(..200)
+            );
             balanced(b);
             assert!(!visible(b).trim().is_empty(), "no empty block: {b}");
         }
@@ -1740,12 +1793,15 @@ mod tests {
             for code in [lines.clone(), format!("{lines}{long}\n")] {
                 let md = format!(
                     "- item\n\n  ```\n{}  ```\n",
-                    code.lines().map(|l| format!("  {l}\n")).collect::<String>()
+                    code.lines()
+                        .map(|l| format!("  {l}\n"))
+                        .collect::<Vec<_>>()
+                        .concat()
                 );
                 let html = html(&render_in(&md, &Style::default(), 128));
                 let margins: Vec<&str> = html
                     .match_indices("style=\"margin-bottom: ")
-                    .map(|(i, _)| &html[i + 22..i + 25])
+                    .map(|(i, _)| html.get(i + 22..i + 25).unwrap())
                     .collect();
                 let (last, rest) = margins.split_last().unwrap();
                 assert!(
@@ -1868,7 +1924,8 @@ mod tests {
         for size in 250..350 {
             let md = (1..=60)
                 .map(|n| format!("{n}. item\n\n   more\n\n"))
-                .collect::<String>();
+                .collect::<Vec<_>>()
+                .concat();
             let blocks = render_in(&md, &Style::default(), size);
             assert!(blocks.len() > 10);
             let html = html(&blocks);
@@ -1877,7 +1934,9 @@ mod tests {
             for empty in ["<td></td></tr>", "\"></p>", "\"></table>"] {
                 assert!(!html.contains(empty), "{size}: {empty} in {html}");
             }
-            blocks.iter().for_each(|block| balanced(&block.html));
+            for block in &blocks {
+                balanced(&block.html);
+            }
             assert!(!blocks.last().unwrap().joined, "{size}");
         }
         assert!(split_steps > 0);
@@ -1885,7 +1944,10 @@ mod tests {
 
     #[test]
     fn a_split_numbered_list_continues_its_numbers() {
-        let md = (1..=300).map(|n| format!("{n}. item\n")).collect::<String>();
+        let md = (1..=300)
+            .map(|n| format!("{n}. item\n"))
+            .collect::<Vec<_>>()
+            .concat();
         let blocks = render_in(&md, &Style::default(), 1024);
         assert!(blocks.len() > 2);
         assert_eq!(numbers(&html(&blocks)), (1..=300).collect::<Vec<_>>());

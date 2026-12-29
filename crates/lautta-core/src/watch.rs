@@ -31,8 +31,8 @@ pub(crate) struct Debouncer<K> {
 }
 
 impl<K: Eq + Hash + Clone> Debouncer<K> {
-    pub(crate) fn new(delay: Duration) -> Debouncer<K> {
-        Debouncer {
+    pub(crate) fn new(delay: Duration) -> Self {
+        Self {
             delay,
             pending: HashMap::new(),
         }
@@ -43,7 +43,10 @@ impl<K: Eq + Hash + Clone> Debouncer<K> {
     }
 
     fn due_at(&self, (first, last): (Instant, Instant)) -> Instant {
-        (last + self.delay).min(first + self.delay * MAX_WAIT_DELAYS)
+        crate::sys::later(last, self.delay).min(crate::sys::later(
+            first,
+            self.delay.saturating_mul(MAX_WAIT_DELAYS),
+        ))
     }
 
     pub(crate) fn take_due(&mut self, now: Instant) -> Vec<K> {
@@ -103,12 +106,12 @@ pub(crate) struct Inotify {
 }
 
 impl Inotify {
-    pub(crate) fn start() -> Result<(Inotify, mpsc::Receiver<RawEvent>)> {
+    pub(crate) fn start() -> Result<(Self, mpsc::Receiver<RawEvent>)> {
         let fd = Arc::new(inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).map_err(watch_error)?);
         let (stop_read, stop_write) = pipe_with(PipeFlags::CLOEXEC)?;
         let watched: Watched = Arc::default();
         let (tx, rx) = mpsc::channel();
-        let (reader_fd, reader_watched) = (fd.clone(), watched.clone());
+        let (reader_fd, reader_watched) = (Arc::clone(&fd), Arc::clone(&watched));
         std::thread::Builder::new()
             .name("lautta-inotify".into())
             .spawn(move || read_events(&reader_fd, &stop_read, &reader_watched, &tx))
@@ -119,7 +122,7 @@ impl Inotify {
                 )
             })?;
         Ok((
-            Inotify {
+            Self {
                 fd,
                 watched,
                 _stop: stop_write,
@@ -128,6 +131,7 @@ impl Inotify {
         ))
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub(crate) fn watch(&self, dir: &Path) -> Result<()> {
         let mut watched = lock(&self.watched);
         let wd = inotify::add_watch(&*self.fd, dir, WATCH_MASK).map_err(watch_error)?;
@@ -150,8 +154,9 @@ impl Inotify {
             .collect();
         for wd in unused {
             watched.remove(&wd);
-            let _ = inotify::remove_watch(&*self.fd, wd);
+            inotify::remove_watch(&*self.fd, wd).ok();
         }
+        drop(watched);
     }
 }
 
@@ -219,7 +224,7 @@ where
             let mut debounce = Debouncer::new(delay);
             loop {
                 let got = match debounce.next_deadline() {
-                    None => raw.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                    None => raw.recv().map_err(|_cause| RecvTimeoutError::Disconnected),
                     Some(d) => raw.recv_timeout(d.saturating_duration_since(Instant::now())),
                 };
                 match got {
@@ -251,6 +256,8 @@ pub struct DirWatcher {
     shared: Arc<Shared>,
 }
 
+crate::opaque_debug!(DirWatcher);
+
 struct Shared {
     watcher: Inotify,
     subs: Arc<Mutex<Subscribers>>,
@@ -263,12 +270,14 @@ pub struct DirWatch {
     id: u64,
 }
 
+crate::opaque_debug!(DirWatch);
+
 impl DirWatcher {
-    pub fn new(debounce: Duration) -> Result<DirWatcher> {
+    pub fn new(debounce: Duration) -> Result<Self> {
         let (watcher, raw) = Inotify::start()?;
         let subs: Arc<Mutex<Subscribers>> = Arc::default();
-        let classify_subs = subs.clone();
-        let emit_subs = subs.clone();
+        let classify_subs = Arc::clone(&subs);
+        let emit_subs = Arc::clone(&subs);
         spawn_worker(
             raw,
             debounce,
@@ -276,13 +285,13 @@ impl DirWatcher {
             move |dir: PathBuf| {
                 if let Some(list) = lock(&emit_subs).get(&dir) {
                     for (_, tx) in list {
-                        let _ = tx.send(WatchEvent::Changed(dir.clone()));
+                        tx.send(WatchEvent::Changed(dir.clone())).ok();
                     }
                 }
                 true
             },
         );
-        Ok(DirWatcher {
+        Ok(Self {
             shared: Arc::new(Shared {
                 watcher,
                 subs,
@@ -299,14 +308,16 @@ impl DirWatcher {
         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = unbounded_channel();
         subs.entry(dir.to_path_buf()).or_default().push((id, tx));
+        drop(subs);
         let watch = DirWatch {
-            shared: self.shared.clone(),
+            shared: Arc::clone(&self.shared),
             dir: dir.to_path_buf(),
             id,
         };
         Ok((watch, rx))
     }
 
+    #[must_use]
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = lock(&self.shared.subs).keys().cloned().collect();
         v.sort();
@@ -315,6 +326,7 @@ impl DirWatcher {
 }
 
 impl Drop for DirWatch {
+    #[allow(clippy::significant_drop_tightening)]
     fn drop(&mut self) {
         let mut subs = lock(&self.shared.subs);
         let Some(list) = subs.get_mut(&self.dir) else {
@@ -418,7 +430,7 @@ mod tests {
 
     #[test]
     fn raw_events_map_to_their_watched_folder() {
-        let watched: HashMap<PathBuf, ()> = [(PathBuf::from("/w/a"), ()), (PathBuf::from("/w/b"), ())].into();
+        let watched: HashMap<PathBuf, u8> = [(PathBuf::from("/w/a"), 1), (PathBuf::from("/w/b"), 2)].into();
         let touched = |e: RawEvent| dirs_touched(&watched, &e);
         assert_eq!(
             touched(RawEvent::Changed(PathBuf::from("/w/a"))),
@@ -434,7 +446,7 @@ mod tests {
 
     #[test]
     fn overflow_marks_every_folder_changed() {
-        let watched: HashMap<PathBuf, ()> = [(PathBuf::from("/w/a"), ()), (PathBuf::from("/w/b"), ())].into();
+        let watched: HashMap<PathBuf, u8> = [(PathBuf::from("/w/a"), 1), (PathBuf::from("/w/b"), 2)].into();
         let mut got = dirs_touched(&watched, &RawEvent::Overflow);
         got.sort();
         assert_eq!(got, [PathBuf::from("/w/a"), PathBuf::from("/w/b")]);
@@ -536,6 +548,7 @@ mod tests {
         std::fs::create_dir(path).unwrap();
     }
 
+    #[allow(clippy::unnecessary_wraps)]
     fn changed(dir: &tempfile::TempDir) -> Option<WatchEvent> {
         Some(WatchEvent::Changed(dir.path().to_path_buf()))
     }
@@ -684,7 +697,7 @@ mod tests {
         struct Ended(mpsc::Sender<()>);
         impl Drop for Ended {
             fn drop(&mut self) {
-                let _ = self.0.send(());
+                self.0.send(()).ok();
             }
         }
         let (raw_tx, raw) = mpsc::channel();
@@ -722,7 +735,7 @@ mod tests {
         drop(raw_tx);
         assert_eq!(
             ended.recv_timeout(Duration::from_secs(30)),
-            Err(mpsc::RecvTimeoutError::Disconnected),
+            Err(RecvTimeoutError::Disconnected),
             "worker thread returns once the raw channel closes"
         );
     }

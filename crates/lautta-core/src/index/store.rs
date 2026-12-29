@@ -3,6 +3,7 @@
 use crate::entry::{ms_to_system_time, system_time_to_ms, Entry, EntryFlags, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::filter::fold_text;
+use crate::num::Num as _;
 use crate::uri::LocationId;
 use crate::vpath::{validate_name, VPath};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -67,21 +68,22 @@ pub enum RootState {
 }
 
 impl RootState {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            RootState::Pending => "pending",
-            RootState::Crawling => "crawling",
-            RootState::Ready => "ready",
-            RootState::Failed => "failed",
+            Self::Pending => "pending",
+            Self::Crawling => "crawling",
+            Self::Ready => "ready",
+            Self::Failed => "failed",
         }
     }
 
-    fn parse(s: &str) -> RootState {
+    fn parse(s: &str) -> Self {
         match s {
-            "crawling" => RootState::Crawling,
-            "ready" => RootState::Ready,
-            "failed" => RootState::Failed,
-            _ => RootState::Pending,
+            "crawling" => Self::Crawling,
+            "ready" => Self::Ready,
+            "failed" => Self::Failed,
+            _ => Self::Pending,
         }
     }
 }
@@ -119,6 +121,8 @@ pub struct IndexStore {
     path: PathBuf,
 }
 
+crate::opaque_debug!(IndexStore);
+
 pub type HiddenFolders = Arc<HashSet<Vec<u8>>>;
 
 type KnownRoot = (i64, String, Vec<u8>, i64);
@@ -143,6 +147,7 @@ fn kind_of(code: i64) -> Kind {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn sql(e: rusqlite::Error) -> Error {
     let full = matches!(
         &e,
@@ -196,7 +201,7 @@ fn fresh(path: &Path) -> rusqlite::Result<Connection> {
     for suffix in ["", "-wal", "-shm"] {
         let mut p = path.as_os_str().to_owned();
         p.push(suffix);
-        let _ = std::fs::remove_file(PathBuf::from(p));
+        std::fs::remove_file(PathBuf::from(p)).ok();
     }
     let conn = Connection::open(path)?;
     configure(&conn)?;
@@ -219,12 +224,16 @@ fn reopen(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-fn ready_where(conn: &Connection, cond: &str, args: impl rusqlite::Params) -> Result<HashMap<i64, RootInfo>> {
+fn ready_where(
+    conn: &Connection,
+    filter: &str,
+    args: impl rusqlite::Params,
+) -> Result<HashMap<i64, RootInfo>> {
     let mut stmt = conn
         .prepare(&format!(
             "SELECT r.id, r.location_id, r.path, r.pass, r.state, r.checked_ms,
                     (SELECT COUNT(*) FROM node n WHERE n.root = r.id)
-             FROM root r WHERE r.checked_ms IS NOT NULL AND {cond}"
+             FROM root r WHERE r.checked_ms IS NOT NULL AND {filter}"
         ))
         .map_err(sql)?;
     let rows = stmt.query_map(args, IndexStore::root_row).map_err(sql)?;
@@ -382,6 +391,7 @@ fn names_sql(below: &VPath) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn wide_after(names: i64) -> usize {
     usize::try_from(names).unwrap_or(0) / WIDE_SHARE
 }
@@ -400,13 +410,14 @@ fn subtree_bounds(folder: &VPath) -> (Vec<u8>, Vec<u8>) {
     }
     let mut high = low.clone();
     if let Some(last) = high.last_mut() {
-        *last += 1;
+        *last = (*last).saturating_add(1);
     }
     (low, high)
 }
 
+#[allow(clippy::significant_drop_tightening)]
 impl IndexStore {
-    pub fn open(path: &Path) -> Result<IndexStore> {
+    pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -419,7 +430,7 @@ impl IndexStore {
             .keys()
             .map(|id| Ok((*id, Arc::new(hidden_in(&conn, *id)?))))
             .collect::<Result<HashMap<_, _>>>()?;
-        Ok(IndexStore {
+        Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             ready: Arc::new(Mutex::new(ready)),
             hidden: Arc::new(Mutex::new(hidden)),
@@ -473,6 +484,7 @@ impl IndexStore {
         Ok(())
     }
 
+    #[must_use]
     pub fn ready_root(&self, location: &str, path: &VPath) -> Option<RootInfo> {
         self.ready()
             .values()
@@ -522,12 +534,12 @@ impl IndexStore {
         })
     }
 
-    fn root_where(conn: &Connection, cond: &str, args: impl rusqlite::Params) -> Result<Option<RootInfo>> {
+    fn root_where(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<Option<RootInfo>> {
         conn.query_row(
             &format!(
                 "SELECT r.id, r.location_id, r.path, r.pass, r.state, r.checked_ms,
                         (SELECT COUNT(*) FROM node n WHERE n.root = r.id)
-                 FROM root r WHERE {cond}"
+                 FROM root r WHERE {filter}"
             ),
             args,
             Self::root_row,
@@ -592,6 +604,7 @@ impl IndexStore {
         let pass = conn
             .query_row("SELECT pass FROM root WHERE id = ?1", params![root], |r| r.get(0))
             .map_err(sql)?;
+        drop(conn);
         Ok((pass, topping_up))
     }
 
@@ -651,32 +664,34 @@ impl IndexStore {
                 .map_err(sql)?;
             rows.collect::<rusqlite::Result<_>>().map_err(sql)?
         };
-        let mut changed = 0;
+        let mut changed = 0_usize;
         for (root, path) in roots {
             let root_path = VPath::parse(&path).unwrap_or_else(|_| VPath::root());
             for folder in folders.iter().filter(|f| f.starts_with(&root_path)) {
-                changed += if folder == &root_path {
-                    conn.execute(
-                        "UPDATE root SET checked_pass = 0, dir_version = NULL WHERE id = ?1",
-                        params![root],
-                    )
-                } else {
-                    let (Some(parent), Some(name)) = (folder.parent(), folder.name()) else {
-                        continue;
-                    };
-                    conn.execute(
-                        "UPDATE node SET checked_pass = 0, dir_version = NULL
+                changed = changed.saturating_add(
+                    if folder == &root_path {
+                        conn.execute(
+                            "UPDATE root SET checked_pass = 0, dir_version = NULL WHERE id = ?1",
+                            params![root],
+                        )
+                    } else {
+                        let (Some(parent), Some(name)) = (folder.parent(), folder.name()) else {
+                            continue;
+                        };
+                        conn.execute(
+                            "UPDATE node SET checked_pass = 0, dir_version = NULL
                          WHERE root = ?1 AND parent = ?2 AND name = ?3 AND kind = 1",
-                        params![root, parent.as_bytes(), name],
-                    )
-                }
-                .map_err(sql)?;
+                            params![root, parent.as_bytes(), name],
+                        )
+                    }
+                    .map_err(sql)?,
+                );
             }
         }
         conn.commit().map_err(sql)?;
         if changed > 0 {
-            let mut changes = self.changes_lock();
-            let n = changes.entry(location.to_owned()).or_default();
+            let mut counts = self.changes_lock();
+            let n = counts.entry(location.to_owned()).or_default();
             *n = n.wrapping_add(1);
         }
         Ok(changed > 0)
@@ -689,10 +704,12 @@ impl IndexStore {
         }
     }
 
+    #[must_use]
     pub fn changes(&self, location: &str) -> u64 {
         self.changes_lock().get(location).copied().unwrap_or(0)
     }
 
+    #[must_use]
     pub fn hidden_folders(&self, root: i64) -> HiddenFolders {
         self.hidden().get(&root).cloned().unwrap_or_default()
     }
@@ -726,7 +743,7 @@ impl IndexStore {
                 )
                 .map_err(sql)?;
             let rows = stmt
-                .query_map(params![root, pass, limit as i64], |r| {
+                .query_map(params![root, pass, limit.to_i64()], |r| {
                     let parent: Vec<u8> = r.get(0)?;
                     let name: Vec<u8> = r.get(1)?;
                     Ok((parent, name, r.get::<_, Option<Vec<u8>>>(2)?))
@@ -838,7 +855,7 @@ impl IndexStore {
     fn entry_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         let name: Vec<u8> = r.get(0)?;
         let mut e = Entry::new(&name, kind_of(r.get(1)?));
-        e.flags = EntryFlags::from_bits_truncate(r.get::<_, i64>(2)? as u16);
+        e.flags = EntryFlags::from_bits_truncate(r.get::<_, i64>(2)?.to_u16());
         e.size = r.get::<_, Option<i64>>(3)?.and_then(|s| u64::try_from(s).ok());
         e.modified = r.get::<_, Option<i64>>(4)?.map(ms_to_system_time);
         Ok(e)
@@ -942,7 +959,7 @@ impl IndexStore {
                 let Some(row) = rows.next().map_err(sql)? else {
                     return Ok(());
                 };
-                holding += 1;
+                holding = holding.saturating_add(1);
                 if holding > wide_after {
                     break;
                 }
@@ -1005,7 +1022,7 @@ impl IndexStore {
             };
             let name: Vec<u8> = r.get(3).map_err(sql)?;
             let mut entry = Entry::new(&name, kind_of(r.get(4).map_err(sql)?));
-            entry.flags = EntryFlags::from_bits_truncate(r.get::<_, i64>(5).map_err(sql)? as u16);
+            entry.flags = EntryFlags::from_bits_truncate(r.get::<_, i64>(5).map_err(sql)?.to_u16());
             entry.size = r
                 .get::<_, Option<i64>>(6)
                 .map_err(sql)?
@@ -1024,14 +1041,15 @@ impl IndexStore {
     }
 
     #[cfg(test)]
+    #[allow(clippy::needless_pass_by_value)]
     pub(crate) fn hold_until(
         &self,
         held: std::sync::mpsc::Sender<()>,
         release: std::sync::mpsc::Receiver<()>,
     ) {
         let _conn = self.lock();
-        let _ = held.send(());
-        let _ = release.recv();
+        held.send(()).ok();
+        release.recv().ok();
     }
 
     #[cfg(test)]
@@ -1058,6 +1076,7 @@ impl IndexStore {
             .unwrap();
     }
 
+    #[must_use]
     pub fn integrity_ok(&self) -> bool {
         self.lock()
             .execute("INSERT INTO node_fts(node_fts) VALUES ('integrity-check')", [])
@@ -1086,6 +1105,7 @@ pub(crate) fn names_containing(store: &IndexStore, root: i64, text: &str) -> Vec
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
@@ -1231,6 +1251,7 @@ mod tests {
         let conn = s.lock();
         let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
         let keys: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        drop(conn);
         assert_eq!((mode.as_str(), keys), ("wal", 1));
     }
 
@@ -1571,6 +1592,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::significant_drop_tightening)]
     fn the_name_scan_reads_only_the_name_index() {
         let (_d, s, _) = tree();
         let conn = s.lock();
@@ -1650,6 +1672,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::significant_drop_tightening)]
     fn a_scan_by_literal_asks_the_trigram_table_first() {
         let (_d, s, _) = tree();
         let conn = s.lock();
@@ -1712,13 +1735,7 @@ mod tests {
             found(&s, &[r.id], ".txt"),
             vec!["Older/older-note.txt", "keep.txt", "new.txt"]
         );
-        let kids: Vec<String> = s
-            .children(r.id, &VPath::root())
-            .unwrap()
-            .iter()
-            .map(|e| e.display_name())
-            .collect();
-        assert_eq!(kids.len(), 2);
+        assert_eq!(s.children(r.id, &VPath::root()).unwrap().len(), 2);
         assert!(s.integrity_ok());
     }
 
@@ -1824,7 +1841,7 @@ mod tests {
         drop(s);
         std::fs::write(&path, b"this is not a database at all, not even close........").unwrap();
         for suffix in ["-wal", "-shm"] {
-            let _ = std::fs::remove_file(dir.path().join(format!("names.db{suffix}")));
+            std::fs::remove_file(dir.path().join(format!("names.db{suffix}"))).ok();
         }
         let s = IndexStore::open(&path).unwrap();
         assert!(s.roots().unwrap().is_empty(), "garbage is replaced");

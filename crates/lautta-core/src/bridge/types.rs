@@ -26,8 +26,9 @@ pub enum BridgeStatus {
 }
 
 impl BridgeStatus {
+    #[must_use]
     pub fn is_ready(self) -> bool {
-        self == BridgeStatus::Ready
+        self == Self::Ready
     }
 }
 
@@ -38,10 +39,11 @@ pub enum Consent {
 }
 
 impl Consent {
-    pub fn from_wire(s: &str) -> Consent {
+    #[must_use]
+    pub fn from_wire(s: &str) -> Self {
         match s {
-            "decided" => Consent::Decided,
-            _ => Consent::Unknown,
+            "decided" => Self::Decided,
+            _ => Self::Unknown,
         }
     }
 }
@@ -58,23 +60,26 @@ pub enum Network {
 }
 
 impl Network {
-    pub fn from_wire(s: &str) -> Network {
+    #[must_use]
+    pub fn from_wire(s: &str) -> Self {
         match s {
-            "wifi" => Network::Wifi,
-            "ethernet" => Network::Ethernet,
-            "mobile" => Network::Mobile,
-            "other" => Network::Other,
-            "none" => Network::Offline,
-            _ => Network::Unknown,
+            "wifi" => Self::Wifi,
+            "ethernet" => Self::Ethernet,
+            "mobile" => Self::Mobile,
+            "other" => Self::Other,
+            "none" => Self::Offline,
+            _ => Self::Unknown,
         }
     }
 
+    #[must_use]
     pub fn is_online(self) -> bool {
-        !matches!(self, Network::Offline | Network::Unknown)
+        !matches!(self, Self::Offline | Self::Unknown)
     }
 
+    #[must_use]
     pub fn unmetered(self) -> bool {
-        matches!(self, Network::Wifi | Network::Ethernet)
+        matches!(self, Self::Wifi | Self::Ethernet)
     }
 }
 
@@ -87,11 +92,12 @@ pub enum Attention {
 }
 
 impl Attention {
-    pub fn from_wire(s: &str) -> Attention {
+    #[must_use]
+    pub fn from_wire(s: &str) -> Self {
         match s {
-            "auth-failed" => Attention::AuthFailed,
-            "server-identity-changed" => Attention::ServerIdentityChanged,
-            _ => Attention::None,
+            "auth-failed" => Self::AuthFailed,
+            "server-identity-changed" => Self::ServerIdentityChanged,
+            _ => Self::None,
         }
     }
 }
@@ -126,20 +132,23 @@ fn connection_from_wire(state: Option<&str>, error: Option<String>) -> Connectio
 
 pub const LOCATION_PREFIX: &str = "nv-";
 
+#[must_use]
 pub fn location_id(bridge_id: &str) -> LocationId {
     format!("{LOCATION_PREFIX}{bridge_id}")
 }
 
+#[must_use]
 pub fn bridge_id(location: &str) -> &str {
     location.strip_prefix(LOCATION_PREFIX).unwrap_or(location)
 }
 
 impl RemoteLocation {
-    pub fn from_wire(w: &WireLocation) -> RemoteLocation {
+    #[must_use]
+    pub fn from_wire(w: &WireLocation) -> Self {
         let str_of = |k: &str| w.info.get(k).and_then(|v| value_str(v));
         let int_of = |k: &str| w.info.get(k).and_then(|v| value_i64(v));
         let path = w.info.get("path").and_then(|v| value_bytes(v));
-        RemoteLocation {
+        Self {
             id: location_id(&w.id),
             bridge_id: w.id.clone(),
             provider: w.provider.clone(),
@@ -167,6 +176,7 @@ impl RemoteLocation {
 }
 
 impl RemoteLocation {
+    #[must_use]
     pub fn root_address(&self) -> Option<String> {
         let url = strip_secrets(self.url.as_deref()?);
         let (scheme, rest) = url.split_once("://")?;
@@ -186,7 +196,7 @@ impl RemoteLocation {
             if !parts.ends_with(&start) {
                 return None;
             }
-            parts.truncate(parts.len() - start.len());
+            parts.truncate(parts.len().saturating_sub(start.len()));
         }
         if self.provider == "sftp" && !self.absolute_paths {
             parts.push(b"~");
@@ -209,8 +219,9 @@ pub struct NearbyServer {
 }
 
 impl NearbyServer {
-    pub fn from_wire(w: &WireNearby) -> NearbyServer {
-        NearbyServer {
+    #[must_use]
+    pub fn from_wire(w: &WireNearby) -> Self {
+        Self {
             name: w.name.clone(),
             provider: w.provider.clone(),
             host: w.host.clone(),
@@ -237,9 +248,10 @@ pub struct Drive {
 }
 
 impl Drive {
-    pub fn from_wire(w: &WireDrive) -> Drive {
+    #[must_use]
+    pub fn from_wire(w: &WireDrive) -> Self {
         let text = |key: &str| w.info.get(key).and_then(|v| value_str(v)).unwrap_or_default();
-        Drive {
+        Self {
             id: w.id.clone(),
             label: w.label.clone(),
             uuid: text(drive_info::UUID),
@@ -263,6 +275,7 @@ impl Drive {
         }
     }
 
+    #[must_use]
     pub fn mount_name(&self) -> String {
         if !self.uuid.is_empty() {
             self.uuid.clone()
@@ -285,8 +298,8 @@ pub struct BridgeConfig {
 }
 
 impl BridgeConfig {
-    pub fn for_app(paths: &AppPaths) -> BridgeConfig {
-        BridgeConfig {
+    pub fn for_app(paths: &AppPaths) -> Self {
+        Self {
             socket: paths.bridge_socket(),
             client_name: format!("lautta {}", env!("CARGO_PKG_VERSION")),
             backoff: [1, 2, 4, 8, 15].map(Duration::from_secs).to_vec(),
@@ -296,6 +309,7 @@ impl BridgeConfig {
         }
     }
 
+    #[must_use]
     pub fn backoff_for(&self, attempt: usize) -> Option<Duration> {
         self.backoff.get(attempt).copied()
     }

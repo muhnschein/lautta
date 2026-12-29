@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::runtime::core;
+use lautta_core::num::Num as _;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::{QByteArray, QVariantList};
@@ -21,6 +22,8 @@ pub struct PathModel {
     steps: Vec<(String, String)>,
 }
 
+lautta_core::opaque_debug!(PathModel);
+
 impl PathModel {
     fn set_uri(&mut self, value: QString) {
         if self.uri == value {
@@ -36,7 +39,7 @@ impl PathModel {
                 .map(|s| (s.uri.to_string(), s.name))
                 .collect();
         }
-        self.count = self.steps.len() as i32;
+        self.count = self.steps.len().to_i32();
         self.trail = self
             .steps
             .iter()
@@ -51,7 +54,7 @@ impl PathModel {
 
 impl QAbstractListModel for PathModel {
     fn row_count(&self) -> i32 {
-        self.steps.len() as i32
+        self.steps.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {

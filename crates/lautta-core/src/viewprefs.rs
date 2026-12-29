@@ -12,23 +12,26 @@ pub enum ViewMode {
 }
 
 impl ViewMode {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            ViewMode::List => "list",
-            ViewMode::Grid => "grid",
+            Self::List => "list",
+            Self::Grid => "grid",
         }
     }
 
-    pub fn parse(s: &str) -> Option<ViewMode> {
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "list" => Some(ViewMode::List),
-            "grid" => Some(ViewMode::Grid),
+            "list" => Some(Self::List),
+            "grid" => Some(Self::Grid),
             _ => None,
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct ViewPrefs {
     pub sort: SortKey,
     pub descending: bool,
@@ -39,8 +42,8 @@ pub struct ViewPrefs {
 }
 
 impl Default for ViewPrefs {
-    fn default() -> ViewPrefs {
-        ViewPrefs {
+    fn default() -> Self {
+        Self {
             sort: SortKey::Name,
             descending: false,
             folders_first: true,
@@ -52,6 +55,7 @@ impl Default for ViewPrefs {
 }
 
 impl ViewPrefs {
+    #[must_use]
     pub fn sort_options(&self) -> SortOptions {
         SortOptions {
             key: self.sort,
@@ -60,7 +64,9 @@ impl ViewPrefs {
         }
     }
 
-    pub fn follow(self, before: ViewPrefs, after: ViewPrefs) -> ViewPrefs {
+    #[must_use]
+    pub fn follow(self, before: Self, after: Self) -> Self {
+        #[allow(clippy::needless_pass_by_value)]
         fn pick<T: PartialEq>(shown: T, before: T, after: T) -> T {
             if before == after {
                 shown
@@ -68,7 +74,7 @@ impl ViewPrefs {
                 after
             }
         }
-        ViewPrefs {
+        Self {
             sort: pick(self.sort, before.sort, after.sort),
             descending: pick(self.descending, before.descending, after.descending),
             folders_first: pick(self.folders_first, before.folders_first, after.folders_first),
@@ -82,12 +88,12 @@ impl ViewPrefs {
 pub fn suggest_grid<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> bool {
     let (mut media, mut all) = (0usize, 0usize);
     for e in entries {
-        all += 1;
+        all = all.saturating_add(1);
         if matches!(mime::category_of(e), FileCategory::Image | FileCategory::Video) {
-            media += 1;
+            media = media.saturating_add(1);
         }
     }
-    media * 10 > all * 6
+    media.saturating_mul(10) > all.saturating_mul(6)
 }
 
 #[cfg(test)]

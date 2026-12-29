@@ -11,6 +11,7 @@ pub fn register() {
     qml_register_type::<ExifModel>(&crate::qml_uri(), 1, 0, &crate::cstr("ExifModel"));
 }
 
+#[must_use]
 pub fn report_json(r: &ExifReport) -> String {
     let i = r.info.as_ref();
     to_json(&serde_json::json!({
@@ -48,6 +49,8 @@ pub struct ExifModel {
     generation: u64,
 }
 
+lautta_core::opaque_debug!(ExifModel);
+
 impl ExifModel {
     fn setUri(&mut self, value: QString) {
         if self.uri == value {
@@ -55,7 +58,7 @@ impl ExifModel {
         }
         self.uri = value;
         self.uriChanged();
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let gen = self.generation;
         self.infoJson = QString::default();
         self.hasExif = false;

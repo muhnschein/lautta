@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hand-assembled audio files for tests: MP3 (ID3v2.4 then silent MPEG frames) and FLAC (Vorbis
 //! comment, picture block).
+#![allow(clippy::arithmetic_side_effects)]
+
+use lautta_pdf::num::Num as _;
 
 /// Text frames by ID (`TIT2`, `TPE1`, `TALB`, `TDRC`, `TRCK`), UTF-8.
 pub fn mp3(texts: &[(&str, &str)], cover: Option<&[u8]>, audio_frames: usize) -> Vec<u8> {
@@ -27,7 +30,7 @@ pub fn mp3_pictures(texts: &[(&str, &str)], pictures: &[(u8, &[u8])], audio_fram
         id3_frame(&mut frames, "APIC", &body);
     }
     let mut out = b"ID3\x04\x00\x00".to_vec();
-    out.extend_from_slice(&synchsafe(frames.len() as u32));
+    out.extend_from_slice(&synchsafe(frames.len().to_u32()));
     out.extend_from_slice(&frames);
     for _ in 0..audio_frames {
         // MPEG-1 layer III, 128 kbit/s, 44.1 kHz: 417 bytes per frame.
@@ -39,16 +42,16 @@ pub fn mp3_pictures(texts: &[(&str, &str)], pictures: &[(u8, &[u8])], audio_fram
 
 fn synchsafe(n: u32) -> [u8; 4] {
     [
-        (n >> 21) as u8 & 0x7F,
-        (n >> 14) as u8 & 0x7F,
-        (n >> 7) as u8 & 0x7F,
-        n as u8 & 0x7F,
+        ((n >> 21) & 0x7F) as u8,
+        ((n >> 14) & 0x7F) as u8,
+        ((n >> 7) & 0x7F) as u8,
+        (n & 0x7F) as u8,
     ]
 }
 
 fn id3_frame(out: &mut Vec<u8>, id: &str, body: &[u8]) {
     out.extend_from_slice(id.as_bytes());
-    out.extend_from_slice(&synchsafe(body.len() as u32));
+    out.extend_from_slice(&synchsafe(body.len().to_u32()));
     out.extend_from_slice(&[0, 0]);
     out.extend_from_slice(body);
 }
@@ -61,16 +64,16 @@ pub fn flac(comments: &[&str], cover: Option<&[u8]>) -> Vec<u8> {
     info.extend_from_slice(&4096u16.to_be_bytes());
     info.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
     // 44100 Hz, 2 channels, 16 bits, 44100 samples.
-    let packed: u64 = (44100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 44100;
+    let packed: u64 = (44100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 0xAC44;
     info.extend_from_slice(&packed.to_be_bytes());
     info.extend_from_slice(&[0u8; 16]);
     let mut vc = Vec::new();
     let vendor = b"lautta-test";
-    vc.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    vc.extend_from_slice(&vendor.len().to_u32().to_le_bytes());
     vc.extend_from_slice(vendor);
-    vc.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+    vc.extend_from_slice(&comments.len().to_u32().to_le_bytes());
     for c in comments {
-        vc.extend_from_slice(&(c.len() as u32).to_le_bytes());
+        vc.extend_from_slice(&c.len().to_u32().to_le_bytes());
         vc.extend_from_slice(c.as_bytes());
     }
     let mut blocks: Vec<(u8, Vec<u8>)> = vec![(0, info), (4, vc)];
@@ -78,11 +81,11 @@ pub fn flac(comments: &[&str], cover: Option<&[u8]>) -> Vec<u8> {
         let mut pic = Vec::new();
         pic.extend_from_slice(&3u32.to_be_bytes());
         let mime = b"image/jpeg";
-        pic.extend_from_slice(&(mime.len() as u32).to_be_bytes());
+        pic.extend_from_slice(&mime.len().to_u32().to_be_bytes());
         pic.extend_from_slice(mime);
         pic.extend_from_slice(&0u32.to_be_bytes());
         pic.extend_from_slice(&[0u8; 16]);
-        pic.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        pic.extend_from_slice(&data.len().to_u32().to_be_bytes());
         pic.extend_from_slice(data);
         blocks.push((6, pic));
     }
@@ -90,7 +93,7 @@ pub fn flac(comments: &[&str], cover: Option<&[u8]>) -> Vec<u8> {
     for (i, (kind, body)) in blocks.into_iter().enumerate() {
         let flag = if i == last { 0x80 } else { 0 };
         out.push(flag | kind);
-        out.extend_from_slice(&(body.len() as u32).to_be_bytes()[1..]);
+        out.extend_from_slice(&body.len().to_u32().to_be_bytes()[1..]);
         out.extend_from_slice(&body);
     }
     // One frame header's worth of audio.

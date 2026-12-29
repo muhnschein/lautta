@@ -46,7 +46,7 @@ fn this_run() -> Option<Run> {
 fn start_of(pid: u32) -> Option<u64> {
     let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
     let close = stat.iter().rposition(|b| *b == b')')?;
-    let rest = std::str::from_utf8(&stat[close + 1..]).ok()?;
+    let rest = std::str::from_utf8(stat.get(close.saturating_add(1)..).unwrap_or_default()).ok()?;
     rest.split_ascii_whitespace().nth(19)?.parse().ok()
 }
 
@@ -58,7 +58,7 @@ pub(super) fn sibling(path: &Path, kind: Leftover) -> PathBuf {
         Leftover::Case => CASE_PREFIX,
         Leftover::Restore => RESTORE_PREFIX,
     };
-    let run = this_run().unwrap_or(Run {
+    let run = this_run().unwrap_or_else(|| Run {
         pid: std::process::id(),
         start: 0,
     });
@@ -182,16 +182,18 @@ fn restore(temp: &Path, dir: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
 
     const GONE: u32 = 4_194_305;
 
     struct Child(std::process::Child);
 
     impl Child {
-        fn start() -> Child {
-            Child(std::process::Command::new("sleep").arg("600").spawn().unwrap())
+        fn start() -> Self {
+            Self(std::process::Command::new("sleep").arg("600").spawn().unwrap())
         }
 
         fn run(&self) -> Run {
@@ -205,8 +207,8 @@ mod tests {
 
     impl Drop for Child {
         fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            self.0.kill().ok();
+            self.0.wait().ok();
         }
     }
 
@@ -230,7 +232,7 @@ mod tests {
     fn ticks_since_boot() -> u64 {
         let uptime = std::fs::read_to_string("/proc/uptime").unwrap();
         let secs: f64 = uptime.split_whitespace().next().unwrap().parse().unwrap();
-        (secs as u64 + 1) * 100
+        (secs.to_u64() + 1) * 100
     }
 
     #[test]
@@ -337,7 +339,7 @@ mod tests {
         );
         let sleeping = std::fs::read(format!("/proc/{}/comm", child.run().pid)).unwrap();
         sweep(d.path(), false, me(), &sleeping);
-        let mut both = vec![folder.clone(), running.clone()];
+        let mut both = vec![folder.clone(), running];
         both.sort();
         assert_eq!(left(d.path()), both);
         sweep(d.path(), false, me(), &own_name());
@@ -401,7 +403,7 @@ mod tests {
     fn uptime_ticks() -> u64 {
         let uptime = std::fs::read_to_string("/proc/uptime").unwrap();
         let secs: f64 = uptime.split_whitespace().next().unwrap().parse().unwrap();
-        (secs * 100.0) as u64
+        (secs * 100.0).to_u64()
     }
 
     #[test]
@@ -426,7 +428,7 @@ mod tests {
         )
         .unwrap();
         sweep(d.path(), false, me(), &own_name());
-        assert!(pipe.symlink_metadata().is_ok());
+        pipe.symlink_metadata().unwrap();
     }
 
     #[test]
@@ -463,8 +465,8 @@ mod tests {
         std::fs::write(&old, b"x").unwrap();
         sweep_once(&folder, false);
         let kept = old.exists();
-        let _ = child.kill();
-        let _ = child.wait();
+        child.kill().ok();
+        child.wait().ok();
         assert!(kept);
     }
 

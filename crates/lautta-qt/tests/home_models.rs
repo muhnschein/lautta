@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(non_snake_case)]
 
+use lautta_core::num::Num as _;
 use lautta_core::org::RecentKind;
 use lautta_core::paths::AppPaths;
 use lautta_core::Uri;
@@ -51,13 +52,14 @@ struct FakeWorld {
     calls: qt_method!(fn(&self, method: QString) -> i32),
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl FakeWorld {
     fn pump(&self, ms: i32) {
         lautta_qt::home::pump_events(ms);
     }
 
     fn calls(&self, method: QString) -> i32 {
-        fake().calls_of(&method.to_string()).len() as i32
+        fake().calls_of(&method.to_string()).len().to_i32()
     }
 
     fn grant(&self) {
@@ -65,7 +67,7 @@ impl FakeWorld {
     }
 
     fn consentRequests(&self) -> i32 {
-        fake().consent_requests() as i32
+        fake().consent_requests().to_i32()
     }
 
     fn setAttention(&self, id: QString, attention: QString) {
@@ -144,6 +146,7 @@ impl FakeWorld {
     }
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl FakeWorld {
     fn putFile(&self, location: QString, path: QString) {
         fake().put_file(&location.to_string(), path.to_string().as_bytes(), b"x");
@@ -154,7 +157,7 @@ impl FakeWorld {
     }
 
     fn setModified(&self, location: QString, path: QString, ms: f64) {
-        fake().set_mtime(&location.to_string(), path.to_string().as_bytes(), ms as i64);
+        fake().set_mtime(&location.to_string(), path.to_string().as_bytes(), ms.to_i64());
     }
 
     fn superuser(&self) -> bool {

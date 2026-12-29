@@ -43,6 +43,7 @@ pub struct TrashItem {
 }
 
 impl TrashItem {
+    #[must_use]
     pub fn stored_path(&self) -> PathBuf {
         self.dir.join(&self.stored_name)
     }
@@ -77,6 +78,9 @@ pub struct Trash {
     stat: StatFn,
 }
 
+crate::opaque_debug!(Trash);
+
+#[must_use]
 pub fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -96,6 +100,8 @@ pub struct Space {
     room: Room,
     dir: PathBuf,
 }
+
+crate::opaque_debug!(Space);
 
 impl Space {
     fn look(&self) -> Result<(u64, u64)> {
@@ -132,8 +138,9 @@ fn exists(path: &Path) -> bool {
 }
 
 impl Trash {
-    pub fn new(dir: PathBuf, db: Db) -> Trash {
-        Trash {
+    #[must_use]
+    pub fn new(dir: PathBuf, db: Db) -> Self {
+        Self {
             dir,
             db,
             turn: Arc::default(),
@@ -145,10 +152,12 @@ impl Trash {
         }
     }
 
-    pub fn sharing(self, room: Room) -> Trash {
-        Trash { room, ..self }
+    #[must_use]
+    pub fn sharing(self, room: Room) -> Self {
+        Self { room, ..self }
     }
 
+    #[must_use]
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -219,6 +228,7 @@ impl Trash {
         Ok(self.space_in(&self.dir))
     }
 
+    #[must_use]
     pub fn space_at(&self, dest: &Path) -> Space {
         self.space_in(nearest_folder(dest))
     }
@@ -251,7 +261,7 @@ impl Trash {
             look,
             leaving,
             partial,
-            stop: watch.stop.clone(),
+            stop: Arc::clone(&watch.stop),
         })
     }
 
@@ -275,7 +285,7 @@ impl Trash {
             match place(&item.stored_path()) {
                 Ok(()) => return Ok(TrashItem { id, ..item }),
                 Err(e) => {
-                    let _ = self.delete_row(id);
+                    self.delete_row(id).ok();
                     if e.kind != ErrorKind::AlreadyExists {
                         return Err(e);
                     }
@@ -301,6 +311,7 @@ impl Trash {
         Ok(conn.last_insert_rowid())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn list(&self) -> Result<Vec<TrashItem>> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare(&format!(
@@ -317,6 +328,7 @@ impl Trash {
         Ok(out)
     }
 
+    #[must_use]
     pub fn holds_something(&self) -> bool {
         self.list().is_ok_and(|items| !items.is_empty())
     }
@@ -333,6 +345,7 @@ impl Trash {
                 rusqlite::Error::QueryReturnedNoRows => Error::new(ErrorKind::NotFound, "no such trash item"),
                 other => other.into(),
             })?;
+        drop(conn);
         raw.into_item(self)
     }
 
@@ -380,7 +393,7 @@ impl Trash {
             dest,
             partial,
             restoring,
-            stop: watch.stop.clone(),
+            stop: Arc::clone(&watch.stop),
         })
     }
 
@@ -434,11 +447,11 @@ impl Trash {
 
     fn delete_all(&self, items: &[TrashItem], keep: &HashSet<i64>) -> Result<usize> {
         let mut first_error = None;
-        let mut removed = 0;
+        let mut removed = 0_usize;
         let stays = |id: &i64| keep.contains(id) || self.is_restoring(*id);
         for item in items.iter().filter(|i| !stays(&i.id)) {
             match self.delete_unlocked(item.id) {
-                Ok(()) => removed += 1,
+                Ok(()) => removed = removed.saturating_add(1),
                 Err(e) => {
                     first_error.get_or_insert(e);
                 }
@@ -448,7 +461,10 @@ impl Trash {
     }
 
     pub fn purge_older_than(&self, days: u32) -> Result<usize> {
-        self.purge_before(now_secs() - i64::from(days) * SECS_PER_DAY, &HashSet::new())
+        self.purge_before(
+            now_secs().saturating_sub(i64::from(days).saturating_mul(SECS_PER_DAY)),
+            &HashSet::new(),
+        )
     }
 
     pub fn purge_expired(&self) -> Result<usize> {
@@ -495,11 +511,11 @@ struct Leaving {
 }
 
 impl Leaving {
-    fn new(trash: &Trash, from: &Path) -> Result<Leaving> {
+    fn new(trash: &Trash, from: &Path) -> Result<Self> {
         if !trash.underway().leaving.insert(from.to_owned()) {
             return Err(being_trashed());
         }
-        Ok(Leaving {
+        Ok(Self {
             trash: trash.clone(),
             from: from.to_owned(),
         })
@@ -518,9 +534,9 @@ struct Partial {
 }
 
 impl Partial {
-    fn new(trash: &Trash, path: PathBuf) -> Partial {
+    fn new(trash: &Trash, path: PathBuf) -> Self {
         trash.underway().partials.insert(path.clone());
-        Partial {
+        Self {
             trash: trash.clone(),
             path,
         }
@@ -542,9 +558,9 @@ struct Restoring {
 }
 
 impl Restoring {
-    fn new(trash: &Trash, id: i64) -> Restoring {
+    fn new(trash: &Trash, id: i64) -> Self {
         trash.underway().restoring.insert(id);
-        Restoring {
+        Self {
             trash: trash.clone(),
             id,
         }
@@ -565,6 +581,8 @@ pub struct CopiedIn {
     stop: Arc<Stop>,
 }
 
+crate::opaque_debug!(CopiedIn);
+
 impl CopiedIn {
     pub fn finish(self) -> Result<TrashItem> {
         let trash = &self.partial.trash;
@@ -578,8 +596,8 @@ impl CopiedIn {
         });
         if let Err(e) = safe {
             let _turn = trash.turn();
-            let _ = remove_tree(&stored);
-            let _ = trash.delete_row(item.id);
+            remove_tree(&stored).ok();
+            trash.delete_row(item.id).ok();
             return Err(e);
         }
         remove_tree(from)?;
@@ -595,6 +613,8 @@ pub struct CopiedBack {
     stop: Arc<Stop>,
 }
 
+crate::opaque_debug!(CopiedBack);
+
 impl CopiedBack {
     pub fn finish(self) -> Result<PathBuf> {
         let trash = &self.restoring.trash;
@@ -603,7 +623,7 @@ impl CopiedBack {
         })?;
         let safe = (trash.sync)(&at).and_then(|()| Ok(self.stop.check()?));
         if let Err(e) = safe {
-            let _ = remove_tree(&at);
+            remove_tree(&at).ok();
             return Err(e);
         }
         trash.delete_row(self.item.id)?;

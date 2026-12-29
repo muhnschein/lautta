@@ -8,6 +8,7 @@ use lautta_core::app_archives::ArchiveHold;
 use lautta_core::app_operations::{parse_choice, ConflictEntry, DeleteSummary, PendingPlans, StartOptions};
 use lautta_core::app_trash::Deleted;
 use lautta_core::compress::ArchiveKind;
+use lautta_core::num::At as _;
 use lautta_core::ops::{OperationKind, Plan};
 use lautta_core::password::{self, Password};
 use lautta_core::{Error, ErrorKind, Result, Uri};
@@ -75,6 +76,8 @@ pub struct Operations {
     state: RefCell<State>,
 }
 
+lautta_core::opaque_debug!(Operations);
+
 impl QSingletonInit for Operations {
     fn init(&mut self) {}
 }
@@ -133,27 +136,27 @@ pub(crate) fn local_path(text: &str) -> std::path::PathBuf {
     while i < bytes.len() {
         let hex = |b: u8| char::from(b).to_digit(16);
         let escaped = match (
-            bytes[i],
-            bytes.get(i + 1).copied().and_then(hex),
-            bytes.get(i + 2).copied().and_then(hex),
+            bytes.at(i),
+            bytes.get(i.saturating_add(1)).copied().and_then(hex),
+            bytes.get(i.saturating_add(2)).copied().and_then(hex),
         ) {
-            (b'%', Some(hi), Some(lo)) if text.starts_with("file://") => u8::try_from(hi * 16 + lo).ok(),
+            (b'%', Some(hi), Some(lo)) if text.starts_with("file://") => {
+                u8::try_from(hi.saturating_mul(16).saturating_add(lo)).ok()
+            }
             _ => None,
         };
-        match escaped {
-            Some(b) => {
-                out.push(b);
-                i += 3;
-            }
-            None => {
-                out.push(bytes[i]);
-                i += 1;
-            }
+        if let Some(b) = escaped {
+            out.push(b);
+            i = i.saturating_add(3);
+        } else {
+            out.push(bytes.at(i));
+            i = i.saturating_add(1);
         }
     }
     <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&out).into()
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl Operations {
     fn emit_failed(&self, e: &Error) {
         if e.kind == ErrorKind::Canceled {
@@ -213,7 +216,7 @@ impl Operations {
         let Some(core) = core() else {
             return self.emit_failed(&plan_gone());
         };
-        let pending = self.pending.clone();
+        let pending = Arc::clone(&self.pending);
         let me = QPointer::from(self);
         spawn_then(
             async move {
@@ -404,7 +407,7 @@ impl Operations {
         let password = password_of(&password);
         let id = {
             let mut state = self.state.borrow_mut();
-            state.next_open += 1;
+            state.next_open = state.next_open.saturating_add(1);
             state.next_open
         };
         let me = QPointer::from(self);
@@ -423,13 +426,14 @@ impl Operations {
                         drop(replaced);
                         this.archiveOpened(uri, QString::from(root.as_str()));
                     }
-                    Err(e) => match asks_password(&e) {
-                        Some(wrong) => this.locked(uri, QString::from("open"), wrong),
-                        None => {
+                    Err(e) => {
+                        if let Some(wrong) = asks_password(&e) {
+                            this.locked(uri, QString::from("open"), wrong);
+                        } else {
                             this.emit_failed(&e);
                             this.archiveOpenFailed(uri);
                         }
-                    },
+                    }
                 }
             },
         );

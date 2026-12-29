@@ -48,12 +48,12 @@ type ProgressLog = Arc<Mutex<Vec<(u64, Option<u64>)>>>;
 
 fn recording_sink() -> (ProgressSink, ProgressLog) {
     let log = Arc::new(Mutex::new(Vec::new()));
-    let l2 = log.clone();
+    let l2 = Arc::clone(&log);
     (Arc::new(move |d, t| l2.lock().unwrap().push((d, t))), log)
 }
 
 fn fat_caps() -> Capabilities {
-    fskind::FsKind::Vfat.capabilities()
+    FsKind::Vfat.capabilities()
 }
 
 fn read_only_provider(root: &Path) -> LocalProvider {
@@ -79,11 +79,7 @@ fn capabilities_come_from_the_filesystem() {
         assert!(c.has(f), "{f}");
     }
     assert!(!c.has(cap::TRASH));
-    assert!(p
-        .clone()
-        .with_capability(cap::TRASH)
-        .capabilities()
-        .has(cap::TRASH));
+    assert!(p.with_capability(cap::TRASH).capabilities().has(cap::TRASH));
 }
 
 #[test]
@@ -91,7 +87,7 @@ fn real_path_stays_under_root() {
     let (d, p) = setup();
     assert_eq!(p.real_path(&VPath::root()), d.path());
     assert_eq!(p.real_path(&vp("a/b")), d.path().join("a/b"));
-    assert!(VPath::parse(b"../etc/passwd").is_err());
+    VPath::parse(b"../etc/passwd").unwrap_err();
     assert_eq!(p.real_path(&vp("a/./b//c")), d.path().join("a/b/c"));
 }
 
@@ -213,8 +209,11 @@ async fn listing_waits_for_a_shared_permit() {
     let sem = new_io_semaphore();
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("f"), "").unwrap();
-    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(sem.clone());
-    let held = sem.clone().acquire_many_owned(IO_PERMITS as u32).await.unwrap();
+    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(Arc::clone(&sem));
+    let held = Arc::clone(&sem)
+        .acquire_many_owned(IO_PERMITS.to_u32())
+        .await
+        .unwrap();
     let (tx, mut rx) = mpsc::channel(4);
     let pc = p.clone();
     let task = tokio::spawn(async move { pc.list(&VPath::root(), Lane::Interactive, tx).await });
@@ -268,6 +267,7 @@ async fn owner_names_come_from_the_injected_tables() {
 }
 
 #[tokio::test]
+#[allow(clippy::many_single_char_names)]
 async fn stat_follow_and_nofollow() {
     let (d, p) = setup();
     std::fs::write(d.path().join("t"), "12345").unwrap();
@@ -578,6 +578,7 @@ fn case_rename_restores_the_name_when_the_second_step_fails() {
 }
 
 #[test]
+#[allow(clippy::many_single_char_names)]
 fn noreplace_fallback_behaves_like_the_syscall() {
     let d = tempfile::tempdir().unwrap();
     let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));
@@ -618,7 +619,7 @@ fn noreplace_fallback_behaves_like_the_syscall() {
 async fn set_attributes_changes_mode_and_mtime() {
     let (d, p) = setup();
     std::fs::write(d.path().join("f"), "x").unwrap();
-    let when = SystemTime::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+    let when = SystemTime::UNIX_EPOCH + Duration::from_mins(25_000_000);
     p.set_attributes(
         &vp("f"),
         AttributeChanges {
@@ -635,14 +636,14 @@ async fn set_attributes_changes_mode_and_mtime() {
         &vp("f"),
         AttributeChanges {
             mode: None,
-            modified: Some(when + Duration::from_secs(60)),
+            modified: Some(when + Duration::from_mins(1)),
         },
     )
     .await
     .unwrap();
     let e = p.stat(&vp("f"), false, Lane::Interactive).await.unwrap();
     assert_eq!(e.mode, Some(0o600), "mode untouched when not requested");
-    assert_eq!(e.modified, Some(when + Duration::from_secs(60)));
+    assert_eq!(e.modified, Some(when + Duration::from_mins(1)));
     let missing = p
         .set_attributes(
             &vp("nope"),
@@ -769,10 +770,11 @@ async fn open_read_errors() {
 }
 
 fn big(len: usize) -> Vec<u8> {
-    (0..len).map(|i| (i % 249) as u8).collect()
+    (0..len).map(|i| (i % 249).to_u8()).collect()
 }
 
 #[tokio::test]
+#[allow(clippy::significant_drop_tightening)]
 async fn upload_creates_and_reports_progress() {
     let (d, p) = setup();
     let data = big(3_000_000);
@@ -890,7 +892,7 @@ async fn upload_from_a_pipe() {
     let (d, p) = setup();
     let (r, w) = rustix::pipe::pipe().unwrap();
     let data = big(30_000);
-    std::io::Write::write_all(&mut File::from(w), &data).unwrap();
+    Write::write_all(&mut File::from(w), &data).unwrap();
     p.upload_from(r, &vp("piped"), WriteOptions::default(), no_progress())
         .await
         .unwrap();
@@ -1114,13 +1116,13 @@ fn gate() -> Gate {
     let (release, release_rx) = std::sync::mpsc::channel::<()>();
     let first = Mutex::new(Some((reached_tx, release_rx)));
     let later = Arc::new(AtomicU64::new(0));
-    let count = later.clone();
+    let count = Arc::clone(&later);
     let sink: ProgressSink = Arc::new(move |_, _| {
         let parked = first.lock().unwrap().take();
         match parked {
             Some((tx, rx)) => {
-                let _ = tx.send(());
-                let _ = rx.recv();
+                tx.send(()).ok();
+                rx.recv().ok();
             }
             None => {
                 count.fetch_add(1, Ordering::SeqCst);
@@ -1146,7 +1148,7 @@ where
     task.abort();
     assert!(task.await.is_err_and(|e| e.is_cancelled()));
     g.release.send(()).unwrap();
-    let all = sem.acquire_many(IO_PERMITS as u32);
+    let all = sem.acquire_many(IO_PERMITS.to_u32());
     drop(tokio::time::timeout(Duration::from_secs(10), all).await.unwrap());
     g.later
 }
@@ -1164,10 +1166,10 @@ fn names_in(dir: &Path) -> Vec<String> {
 async fn a_dropped_server_copy_stops_and_leaves_no_file() {
     let sem = new_io_semaphore();
     let d = tempfile::tempdir().unwrap();
-    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(sem.clone());
+    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(Arc::clone(&sem));
     std::fs::write(d.path().join("a"), vec![7u8; 9 << 20]).unwrap();
     let g = gate();
-    let sink = g.sink.clone();
+    let sink = Arc::clone(&g.sink);
     let call = async move {
         p.server_copy(&vp("a"), &vp("b"), CopyOptions::default(), sink)
             .await
@@ -1178,11 +1180,12 @@ async fn a_dropped_server_copy_stops_and_leaves_no_file() {
 }
 
 #[tokio::test]
+#[allow(clippy::many_single_char_names)]
 async fn a_dropped_upload_stops_reading_and_writing() {
     const SENT: u64 = 16 << 20;
     let sem = new_io_semaphore();
     let d = tempfile::tempdir().unwrap();
-    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(sem.clone());
+    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(Arc::clone(&sem));
     let (r, w) = rustix::pipe::pipe().unwrap();
     let writer = std::thread::spawn(move || {
         let mut f = File::from(w);
@@ -1193,7 +1196,7 @@ async fn a_dropped_upload_stops_reading_and_writing() {
         }
     });
     let g = gate();
-    let sink = g.sink.clone();
+    let sink = Arc::clone(&g.sink);
     let call = async move { p.upload_from(r, &vp("u"), WriteOptions::default(), sink).await };
     let later = drop_while_parked(&sem, call, g).await;
     writer.join().unwrap();
@@ -1203,15 +1206,16 @@ async fn a_dropped_upload_stops_reading_and_writing() {
 }
 
 #[tokio::test]
+#[allow(clippy::many_single_char_names)]
 async fn a_dropped_download_stops_writing() {
     let sem = new_io_semaphore();
     let d = tempfile::tempdir().unwrap();
-    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(sem.clone());
+    let p = LocalProvider::new(d.path().to_path_buf()).with_semaphore(Arc::clone(&sem));
     std::fs::write(d.path().join("a"), vec![7u8; 9 << 20]).unwrap();
     let (r, w) = rustix::pipe::pipe().unwrap();
     let reader = std::thread::spawn(move || std::io::copy(&mut File::from(r), &mut std::io::sink()).unwrap());
     let g = gate();
-    let sink = g.sink.clone();
+    let sink = Arc::clone(&g.sink);
     let call = async move { p.download_into(&vp("a"), w, ReadOptions::default(), sink).await };
     let later = drop_while_parked(&sem, call, g).await;
     assert!(reader.join().unwrap() < 9 << 20, "download ran to the end");
@@ -1223,7 +1227,7 @@ async fn server_copy_reports_progress_to_the_end() {
     let (d, p) = setup();
     std::fs::write(d.path().join("a"), vec![7u8; 9 << 20]).unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
-    let l2 = log.clone();
+    let l2 = Arc::clone(&log);
     let sink: ProgressSink = Arc::new(move |done, total| l2.lock().unwrap().push((done, total)));
     p.server_copy(&vp("a"), &vp("b"), CopyOptions::default(), sink)
         .await
@@ -1231,6 +1235,7 @@ async fn server_copy_reports_progress_to_the_end() {
     let log = log.lock().unwrap();
     assert_eq!(log.last(), Some(&(9 << 20, Some(9 << 20))));
     assert!(log.windows(2).all(|w| w[0].0 <= w[1].0));
+    drop(log);
 }
 
 #[test]
@@ -1238,8 +1243,8 @@ fn a_stopped_checksum_ends() {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("a"), "abc").unwrap();
     let stop = Arc::new(Stop::default());
-    assert!(hash_file(&d.path().join("a"), "sha256", &stop).is_ok());
-    drop(StopOnDrop(stop.clone()));
+    hash_file(&d.path().join("a"), "sha256", &stop).unwrap();
+    drop(StopOnDrop(Arc::clone(&stop)));
     let e = hash_file(&d.path().join("a"), "sha256", &stop).unwrap_err();
     assert_eq!(e.kind, ErrorKind::Canceled);
 }
@@ -1369,6 +1374,7 @@ async fn space_reports_free_and_total() {
 }
 
 #[tokio::test]
+#[allow(clippy::verbose_file_reads)]
 async fn caller_file_offsets_are_ignored() {
     use std::io::{Read, Seek, SeekFrom, Write};
     let (d, p) = setup();
@@ -1414,12 +1420,11 @@ fn special_files(d: &Path) {
 }
 
 async fn unblocked<T>(d: &Path, op: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-    match tokio::time::timeout(Duration::from_secs(10), op).await {
-        Ok(r) => r,
-        Err(_) => {
-            let _writer = OpenOptions::new().write(true).open(d.join("pipe.mp3"));
-            panic!("opening a special file hung");
-        }
+    if let Ok(r) = tokio::time::timeout(Duration::from_secs(10), op).await {
+        r
+    } else {
+        let _writer = OpenOptions::new().write(true).open(d.join("pipe.mp3"));
+        panic!("opening a special file hung");
     }
 }
 
@@ -1570,7 +1575,7 @@ async fn nothing_moves_or_copies_onto_the_top_folder() {
 async fn an_upload_from_a_pipe_cannot_start_part_way() {
     let (d, p) = setup();
     let (r, w) = rustix::pipe::pipe().unwrap();
-    std::io::Write::write_all(&mut File::from(w), b"0123456789").unwrap();
+    Write::write_all(&mut File::from(w), b"0123456789").unwrap();
     let opts = WriteOptions {
         offset: 5,
         ..WriteOptions::default()
@@ -1593,7 +1598,7 @@ async fn a_download_into_a_pipe_cannot_start_part_way() {
         .await
         .unwrap_err();
     let mut got = Vec::new();
-    std::io::Read::read_to_end(&mut File::from(r), &mut got).unwrap();
+    Read::read_to_end(&mut File::from(r), &mut got).unwrap();
     assert!(got.is_empty(), "{got:?}");
 }
 
@@ -1602,10 +1607,11 @@ fn hashing_stops_at_a_read_error() {
     let d = tempfile::tempdir().unwrap();
     let dir = File::open(d.path()).unwrap();
     let stop = Arc::new(Stop::default());
-    let worker = stop.clone();
+    let worker = Arc::clone(&stop);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(hash_reader::<sha2::Sha256>(dir, &worker).map_err(|e| e.kind()));
+        tx.send(hash_reader::<sha2::Sha256>(dir, &worker).map_err(|e| e.kind()))
+            .ok();
     });
     let _stop = StopOnDrop(stop);
     let hashed = rx.recv_timeout(Duration::from_secs(10)).expect("hashing ended");
@@ -1622,7 +1628,8 @@ fn a_read_stops_at_a_read_error() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let _ = tx.send(rt.block_on(reader.read_at(0, 10)).map_err(|e| e.kind));
+        tx.send(rt.block_on(reader.read_at(0, 10)).map_err(|e| e.kind))
+            .ok();
     });
     let read = rx.recv_timeout(Duration::from_secs(10)).expect("reading ended");
     assert_eq!(read.unwrap_err(), ErrorKind::IsADirectory);
@@ -1732,7 +1739,7 @@ struct Interrupted<'a> {
     data: &'a [u8],
 }
 
-impl std::io::Read for Interrupted<'_> {
+impl Read for Interrupted<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if std::mem::take(&mut self.first) {
             return Err(std::io::ErrorKind::Interrupted.into());
@@ -1760,7 +1767,7 @@ fn a_read_goes_on_after_an_interrupted_read() {
         first: true,
         data: b"abc",
     };
-    let got = read_retrying(8, |buf| std::io::Read::read(&mut reader, buf)).unwrap();
+    let got = read_retrying(8, |buf| Read::read(&mut reader, buf)).unwrap();
     assert_eq!(got, b"abc");
 }
 

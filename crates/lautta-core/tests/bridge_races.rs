@@ -29,10 +29,10 @@ async fn a_late_location_list_does_not_resurrect_a_withdrawn_consent() {
     rig.fake.set_consent(Consent::Unknown).await;
     eventually("the late list", || rig.fake.location_replies() > replies).await;
     rig.fake.set_latency(Duration::ZERO);
-    let _ = rig
-        .provider()
+    rig.provider()
         .stat(&VPath::root(), false, Lane::Interactive)
-        .await;
+        .await
+        .ok();
     status(&rig.client, BridgeStatus::ConsentUnknown).await;
     assert!(
         rig.client.locations().is_empty(),
@@ -112,7 +112,7 @@ async fn a_read_dropped_while_its_lost_handle_reopens_leaves_no_handle_open() {
     rig.fake.set_latency(Duration::from_millis(300));
     let handle = std::sync::Arc::new(handle);
     let read = tokio::spawn({
-        let handle = handle.clone();
+        let handle = std::sync::Arc::clone(&handle);
         async move { handle.read_at(1, 4).await.map(|_| ()) }
     });
     eventually("the reopen to reach the bridge", || {

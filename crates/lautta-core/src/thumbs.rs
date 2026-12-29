@@ -3,6 +3,8 @@
 use crate::entry::{Entry, EntryFlags};
 use crate::error::{Error, ErrorKind, Result};
 use crate::mime::{category_of, mime_of, shows_in_app, FileCategory};
+use crate::num::At as _;
+use crate::num::Num as _;
 use crate::preview::exif;
 use crate::provider::{read_all, ReadHandle};
 use crate::settings::Settings;
@@ -30,13 +32,15 @@ const SVG_MIME: &str = "image/svg+xml";
 const MAX_PIXELS: u64 = 64_000_000;
 const JPEG_QUALITY: u8 = 85;
 pub const MAX_IN_FLIGHT_PER_LOCATION: usize = 2;
-pub const THUMB_SIZES: [u32; 4] = [128, 256, 512, 1024];
+const LARGEST_THUMB: u32 = 1024;
+pub const THUMB_SIZES: [u32; 4] = [128, 256, 512, LARGEST_THUMB];
 
+#[must_use]
 pub fn thumb_bucket(size: u32) -> u32 {
     THUMB_SIZES
         .into_iter()
         .find(|b| *b >= size)
-        .unwrap_or(THUMB_SIZES[THUMB_SIZES.len() - 1])
+        .unwrap_or(LARGEST_THUMB)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,13 +57,15 @@ pub struct ThumbSettings {
 }
 
 impl ThumbSettings {
-    pub fn new(s: &Settings) -> ThumbSettings {
-        ThumbSettings {
+    #[must_use]
+    pub fn new(s: &Settings) -> Self {
+        Self {
             remote: s.thumbnails_remote,
         }
     }
 }
 
+#[must_use]
 pub fn thumbnail_source(entry: &Entry, local: bool, shown: bool, set: &ThumbSettings) -> ThumbSource {
     if !shown || entry.is_special() || entry.flags.contains(EntryFlags::NOT_ACCESSIBLE) {
         return ThumbSource::Icon;
@@ -93,14 +99,17 @@ pub fn thumbnail_source(entry: &Entry, local: bool, shown: bool, set: &ThumbSett
     }
 }
 
+#[must_use]
 pub fn is_svg(entry: &Entry) -> bool {
     mime_of(entry).as_deref() == Some(SVG_MIME)
 }
 
+#[must_use]
 pub fn app_thumbnail_url(uri: &Uri) -> String {
     format!("image://lautta-thumb/{uri}")
 }
 
+#[must_use]
 pub fn thumb_key(uri: &str, size: u32, mtime_ms: Option<i64>, etag: Option<&[u8]>) -> String {
     let mut h = Sha256::new();
     h.update((uri.len() as u64).to_le_bytes());
@@ -111,7 +120,10 @@ pub fn thumb_key(uri: &str, size: u32, mtime_ms: Option<i64>, etag: Option<&[u8]
         b[1..].copy_from_slice(&m.to_le_bytes());
         b
     }));
-    h.update(etag.map_or(0u64, |e| e.len() as u64 + 1).to_le_bytes());
+    h.update(
+        etag.map_or(0u64, |e| (e.len() as u64).saturating_add(1))
+            .to_le_bytes(),
+    );
     h.update(etag.unwrap_or_default());
     hex::encode(h.finalize())
 }
@@ -120,6 +132,7 @@ fn thumb_error(msg: &str) -> Error {
     Error::new(ErrorKind::Unsupported, msg)
 }
 
+#[must_use]
 pub fn apply_orientation(img: DynamicImage, orientation: u8) -> DynamicImage {
     match orientation {
         2 => img.fliph(),
@@ -169,14 +182,18 @@ fn decode_gif(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
         .map_err(gif_error)?
         .ok_or_else(|| gif_error("no image in file"))?;
     let (left, top, width, height) = (frame.left, frame.top, frame.width, frame.height);
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+    if u64::from(width).saturating_mul(u64::from(height)) > MAX_PIXELS {
         return Err(too_many_pixels());
     }
     let line = usize::from(width) * 4;
-    let mut pixels = vec![0u8; line * usize::from(height)];
+    let mut pixels = vec![0u8; line.saturating_mul(usize::from(height))];
     for row in gif_rows(usize::from(height), frame.interlaced) {
         if !decoder
-            .fill_buffer(&mut pixels[row * line..(row + 1) * line])
+            .fill_buffer(
+                pixels
+                    .get_mut(row.saturating_mul(line)..row.saturating_add(1).saturating_mul(line))
+                    .unwrap_or_default(),
+            )
             .map_err(gif_error)?
         {
             break;
@@ -204,7 +221,7 @@ fn too_many_pixels() -> image::ImageError {
 fn decode_webp(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
     let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(webp_error)?;
     let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+    if u64::from(width).saturating_mul(u64::from(height)) > MAX_PIXELS {
         return Err(too_many_pixels());
     }
     let size = decoder
@@ -247,8 +264,17 @@ fn jpeg_error(e: jpeg_decoder::Error) -> image::ImageError {
 fn cmyk_to_rgb(cmyk: &[u8]) -> Vec<u8> {
     cmyk.chunks_exact(4)
         .flat_map(|p| {
-            let k = 255 - u16::from(p[3]);
-            [p[0], p[1], p[2]].map(|c| u8::try_from((255 - u16::from(c)) * k / 255).unwrap_or(u8::MAX))
+            let k = 255_u16.saturating_sub(u16::from(p.at(3)));
+            [p.at(0), p.at(1), p.at(2)].map(|c| {
+                u8::try_from(
+                    255_u16
+                        .saturating_sub(u16::from(c))
+                        .saturating_mul(k)
+                        .checked_div(255)
+                        .unwrap_or(0),
+                )
+                .unwrap_or(u8::MAX)
+            })
         })
         .collect()
 }
@@ -267,7 +293,7 @@ pub(crate) fn decode_jpeg_scaled(bytes: &[u8], target: u32) -> image::ImageResul
         Some(jpeg_decoder::PixelFormat::L16) => {
             let luma = pixels
                 .chunks_exact(2)
-                .map(|p| u16::from_ne_bytes([p[0], p[1]]))
+                .map(|p| u16::from_ne_bytes([p.at(0), p.at(1)]))
                 .collect();
             image::ImageBuffer::from_raw(width, height, luma).map(DynamicImage::ImageLuma16)
         }
@@ -291,14 +317,19 @@ const MAX_STRETCH: u64 = 4;
 fn longer_side((w, h): (u32, u32), target: u32) -> u32 {
     let (long, short) = (u64::from(w.max(h)), u64::from(w.min(h)).max(1));
     let target = u64::from(target);
-    let side = (target * 3 * long / (4 * short)).clamp(target, MAX_STRETCH * target);
+    let side = target
+        .saturating_mul(3)
+        .saturating_mul(long)
+        .checked_div(short.saturating_mul(4))
+        .unwrap_or(0)
+        .clamp(target, MAX_STRETCH * target);
     u32::try_from(side).unwrap_or(u32::MAX)
 }
 
 pub fn render_thumbnail(bytes: &[u8], target: u32, orientation: u8) -> Result<Vec<u8>> {
     let target = target.max(1);
     let (w, h) = dimensions(bytes).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
-    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+    if u64::from(w).saturating_mul(u64::from(h)) > MAX_PIXELS {
         return Err(thumb_error("image too large to thumbnail"));
     }
     let target = longer_side((w, h), target);
@@ -318,7 +349,7 @@ pub fn render_glow(cover: &[u8]) -> Result<Vec<u8>> {
     let img =
         decode_at_least(cover, GLOW_SIDE).map_err(|e| thumb_error(&format!("not a decodable image: {e}")))?;
     let small = img.resize_exact(GLOW_SIDE, GLOW_SIDE, FilterType::Triangle);
-    let soft = image::imageops::blur(&small.to_rgb8(), GLOW_SIDE as f32 / 12.0);
+    let soft = image::imageops::blur(&small.to_rgb8(), GLOW_SIDE.to_f32() / 12.0);
     encode(&DynamicImage::ImageRgb8(soft))
 }
 
@@ -362,7 +393,7 @@ pub async fn remote_thumb(handle: &dyn ReadHandle, target_size: u32, max_bytes: 
                     bytes,
                     stand_in: true,
                 })
-                .map_err(|_| e),
+                .map_err(|_cause| e),
             None => Err(e),
         },
     }
@@ -396,7 +427,7 @@ impl CacheIndex {
         self.order.remove(&entry.1);
         entry.1 = self.next_seq;
         self.order.insert(self.next_seq, key.to_owned());
-        self.next_seq += 1;
+        self.next_seq = self.next_seq.saturating_add(1);
         true
     }
 
@@ -404,14 +435,14 @@ impl CacheIndex {
         self.remove(key);
         self.entries.insert(key.to_owned(), (size, self.next_seq));
         self.order.insert(self.next_seq, key.to_owned());
-        self.next_seq += 1;
-        self.total += size;
+        self.next_seq = self.next_seq.saturating_add(1);
+        self.total = self.total.saturating_add(size);
     }
 
     fn remove(&mut self, key: &str) {
         if let Some((size, seq)) = self.entries.remove(key) {
             self.order.remove(&seq);
-            self.total -= size;
+            self.total = self.total.saturating_sub(size);
         }
     }
 
@@ -426,8 +457,11 @@ pub struct ThumbnailCache {
     index: Mutex<CacheIndex>,
 }
 
+crate::opaque_debug!(ThumbnailCache);
+
 impl ThumbnailCache {
-    pub fn new(dir: impl Into<PathBuf>, max_bytes: u64) -> Result<ThumbnailCache> {
+    #[allow(clippy::case_sensitive_file_extension_comparisons)]
+    pub fn new(dir: impl Into<PathBuf>, max_bytes: u64) -> Result<Self> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
         let mut found: Vec<(std::time::SystemTime, String, u64)> = Vec::new();
@@ -435,7 +469,7 @@ impl ThumbnailCache {
             let item = item?;
             let name = item.file_name().to_string_lossy().into_owned();
             if name.ends_with(".tmp") {
-                let _ = std::fs::remove_file(item.path());
+                std::fs::remove_file(item.path()).ok();
                 continue;
             }
             let Some(key) = name.strip_suffix(".thumb") else {
@@ -450,7 +484,7 @@ impl ThumbnailCache {
         for (_, key, size) in found {
             index.insert(&key, size);
         }
-        let cache = ThumbnailCache {
+        let cache = Self {
             dir,
             max_bytes,
             index: Mutex::new(index),
@@ -498,12 +532,11 @@ impl ThumbnailCache {
         if !valid_key(key) || !self.lock().touch(key) {
             return None;
         }
-        match std::fs::read(self.file(key)) {
-            Ok(data) => Some(data),
-            Err(_) => {
-                self.lock().remove(key);
-                None
-            }
+        if let Ok(data) = std::fs::read(self.file(key)) {
+            Some(data)
+        } else {
+            self.lock().remove(key);
+            None
         }
     }
 
@@ -516,7 +549,7 @@ impl ThumbnailCache {
         }
         let tmp = self.dir.join(format!("{key}.tmp"));
         if let Err(e) = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, self.file(key))) {
-            let _ = std::fs::remove_file(&tmp);
+            std::fs::remove_file(&tmp).ok();
             return Err(e.into());
         }
         self.lock().insert(key, data.len() as u64);
@@ -524,6 +557,7 @@ impl ThumbnailCache {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn clear(&self) {
         let mut index = self.lock();
         index.entries.clear();
@@ -537,7 +571,7 @@ impl ThumbnailCache {
     pub fn remove(&self, key: &str) {
         if valid_key(key) {
             self.lock().remove(key);
-            let _ = std::fs::remove_file(self.file(key));
+            std::fs::remove_file(self.file(key)).ok();
         }
     }
 
@@ -545,7 +579,7 @@ impl ThumbnailCache {
         loop {
             let victim = {
                 let mut index = self.lock();
-                if index.total + reserve <= self.max_bytes() {
+                if index.total.saturating_add(reserve) <= self.max_bytes() {
                     return;
                 }
                 let Some(key) = index.oldest() else {
@@ -554,7 +588,7 @@ impl ThumbnailCache {
                 index.remove(&key);
                 key
             };
-            let _ = std::fs::remove_file(self.file(&victim));
+            std::fs::remove_file(self.file(&victim)).ok();
         }
     }
 }
@@ -600,6 +634,7 @@ struct SlotGuard {
 }
 
 impl Drop for SlotGuard {
+    #[allow(clippy::significant_drop_tightening)]
     fn drop(&mut self) {
         if !self.started {
             return;
@@ -632,7 +667,7 @@ fn pump(st: &mut JobState, shared: &SharedJobs, rt: &tokio::runtime::Handle, loc
         rt.spawn(async move {
             guard.started = true;
             let _slot = guard;
-            let _ = job.await;
+            job.await.ok();
         });
         loc.running.insert(next.key, abort);
     }
@@ -647,18 +682,23 @@ pub struct ThumbJobs {
     rt: tokio::runtime::Handle,
 }
 
+crate::opaque_debug!(ThumbJobs);
+
 impl ThumbJobs {
-    pub fn new(rt: tokio::runtime::Handle) -> ThumbJobs {
-        ThumbJobs {
+    #[must_use]
+    pub fn new(rt: tokio::runtime::Handle) -> Self {
+        Self {
             state: Arc::default(),
             rt,
         }
     }
 
+    #[must_use]
     pub fn runtime(&self) -> &tokio::runtime::Handle {
         &self.rt
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn request(&self, key: &str, location: &str, job: impl Future<Output = ()> + Send + 'static) -> bool {
         let mut st = lock_jobs(&self.state);
         if st.keys.contains_key(key) {
@@ -677,16 +717,18 @@ impl ThumbJobs {
         true
     }
 
+    #[allow(clippy::must_use_candidate)]
     pub fn cancel(&self, key: &str) -> bool {
         let aborted = {
             let mut st = lock_jobs(&self.state);
             let Some(location) = st.keys.get(key).cloned() else {
                 return false;
             };
-            let loc = st.locations.entry(location.clone()).or_default();
+            let loc = st.locations.entry(location).or_default();
             if let Some(at) = loc.pending.iter().position(|p| p.key == key) {
                 loc.pending.remove(at);
                 st.keys.remove(key);
+                drop(st);
                 None
             } else {
                 loc.running.get(key).cloned()
@@ -698,6 +740,7 @@ impl ThumbJobs {
         true
     }
 
+    #[must_use]
     pub fn queued(&self, location: &str) -> usize {
         lock_jobs(&self.state)
             .locations
@@ -705,6 +748,7 @@ impl ThumbJobs {
             .map_or(0, |l| l.pending.len())
     }
 
+    #[must_use]
     pub fn running(&self, location: &str) -> usize {
         lock_jobs(&self.state)
             .locations
@@ -714,6 +758,7 @@ impl ThumbJobs {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::preview::exif::testutil;
@@ -946,7 +991,7 @@ mod tests {
     #[tokio::test]
     async fn files_of_unknown_size_are_read_one_byte_past_the_limit() {
         let h = Unsized(handle_for(&padded_jpeg(3_000_000)).await);
-        assert!(remote_thumbnail(&h, 32, 3_000_000).await.is_ok());
+        remote_thumbnail(&h, 32, 3_000_000).await.unwrap();
         let refused = remote_thumbnail(&h, 32, 2_999_999).await;
         assert_eq!(refused.err().map(|e| e.kind), Some(ErrorKind::Unsupported));
     }
@@ -962,19 +1007,19 @@ mod tests {
             Some(ErrorKind::Unsupported)
         );
         let h = handle_for(b"").await;
-        assert!(remote_thumbnail(h.as_ref(), 32, LIMIT).await.is_err());
+        remote_thumbnail(h.as_ref(), 32, LIMIT).await.unwrap_err();
     }
 
     #[test]
     fn decompression_bomb_dimensions_are_refused() {
         let mut img = Cursor::new(Vec::new());
-        DynamicImage::ImageLuma8(image::GrayImage::new(1, 1))
+        DynamicImage::ImageLuma8(GrayImage::new(1, 1))
             .write_to(&mut img, ImageFormat::Png)
             .unwrap();
         let mut png = img.into_inner();
         png[16..20].copy_from_slice(&20_000u32.to_be_bytes());
         png[20..24].copy_from_slice(&20_000u32.to_be_bytes());
-        assert!(render_thumbnail(&png, 64, 1).is_err());
+        render_thumbnail(&png, 64, 1).unwrap_err();
     }
 
     const RED: [u8; 4] = [255, 0, 0, 255];
@@ -1031,7 +1076,12 @@ mod tests {
     #[test]
     fn complete_gif_decodes_like_the_image_crate() {
         let img = RgbaImage::from_fn(7, 5, |x, y| {
-            Rgba([(x * 36) as u8, (y * 60) as u8, 90, if x == y { 0 } else { 255 }])
+            Rgba([
+                (x * 36).to_u8(),
+                (y * 60).to_u8(),
+                90,
+                if x == y { 0 } else { 255 },
+            ])
         });
         let mut gif = Vec::new();
         image::codecs::gif::GifEncoder::new(&mut gif)
@@ -1045,7 +1095,7 @@ mod tests {
 
     #[test]
     fn gif_without_an_image_is_refused() {
-        assert!(decode_at_least(b"GIF87a\x01\x00\x01\x00\x00\x00\x00\x3B\x00", 64).is_err());
+        decode_at_least(b"GIF87a\x01\x00\x01\x00\x00\x00\x00\x3B\x00", 64).unwrap_err();
     }
 
     #[test]
@@ -1056,7 +1106,7 @@ mod tests {
             false,
             &LZW_CLEAR_RED_GREEN_BLUE_NO_END,
         );
-        assert!(decode_at_least(&gif, 64).is_err());
+        decode_at_least(&gif, 64).unwrap_err();
     }
 
     #[test]
@@ -1614,7 +1664,7 @@ mod tests {
     fn a_52_byte_webp_claiming_20_megapixels_is_refused_not_decoded() {
         let err = render_thumbnail(&WEBP_CLAIMS_20_MEGAPIXELS, 128, 1).unwrap_err();
         assert!(err.message.contains("not a decodable image"), "{}", err.message);
-        assert!(render_glow(&WEBP_CLAIMS_20_MEGAPIXELS).is_err());
+        render_glow(&WEBP_CLAIMS_20_MEGAPIXELS).unwrap_err();
     }
 
     #[test]
@@ -1649,8 +1699,8 @@ mod tests {
 
     #[test]
     fn the_glow_is_small_and_keeps_the_colour() {
-        let mut cover = std::io::Cursor::new(Vec::new());
-        DynamicImage::ImageRgb8(image::RgbImage::from_pixel(128, 128, image::Rgb([30, 200, 60])))
+        let mut cover = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(image::RgbImage::from_pixel(128, 128, Rgb([30, 200, 60])))
             .write_to(&mut cover, ImageFormat::Png)
             .unwrap();
         let glow = image::load_from_memory(&render_glow(cover.get_ref()).unwrap())
@@ -1659,19 +1709,19 @@ mod tests {
         assert_eq!(glow.dimensions(), (GLOW_SIDE, GLOW_SIDE));
         let p = glow.get_pixel(GLOW_SIDE / 2, GLOW_SIDE / 2).0;
         assert!(p[1] > 150 && p[0] < 80 && p[2] < 110, "{p:?}");
-        assert!(render_glow(b"not an image").is_err());
+        render_glow(b"not an image").unwrap_err();
     }
 
     #[test]
     fn the_glow_is_soft_near_edges_and_keeps_far_colours() {
         let img = image::RgbImage::from_fn(128, 128, |x, _| {
             if x < 64 {
-                image::Rgb([220, 20, 20])
+                Rgb([220, 20, 20])
             } else {
-                image::Rgb([20, 20, 220])
+                Rgb([20, 20, 220])
             }
         });
-        let mut cover = std::io::Cursor::new(Vec::new());
+        let mut cover = Cursor::new(Vec::new());
         DynamicImage::ImageRgb8(img)
             .write_to(&mut cover, ImageFormat::Png)
             .unwrap();
@@ -1856,14 +1906,14 @@ mod tests {
     struct Probe {
         running: AtomicUsize,
         peak: AtomicUsize,
-        started: std::sync::Mutex<Vec<String>>,
+        started: Mutex<Vec<String>>,
     }
 
     fn probe() -> Arc<Probe> {
         Arc::new(Probe {
             running: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
-            started: std::sync::Mutex::new(Vec::new()),
+            started: Mutex::new(Vec::new()),
         })
     }
 
@@ -2031,7 +2081,7 @@ mod tests {
         let jobs = ThumbJobs::new(tokio::runtime::Handle::current());
         let (tx, rx) = oneshot::channel();
         jobs.request("k", "loc", async move {
-            let _ = tx.send(42);
+            tx.send(42).ok();
         });
         assert_eq!(rx.await.unwrap(), 42);
         eventually("the slot freed", || jobs.running("loc") == 0).await;

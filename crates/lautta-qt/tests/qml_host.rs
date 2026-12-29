@@ -78,7 +78,7 @@ fn check_one(file: &str) {
     std::env::set_var("FONTCONFIG_FILE", &fonts_conf);
     let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fonts");
     assert_eq!(
-        lautta_qt::qml_check(&["-F".into(), fonts.display().to_string(), file.to_string()]),
+        lautta_qt::qml_check(&["-F".into(), fonts.display().to_string(), file.to_owned()]),
         0,
         "QML host test failed: {file}"
     );

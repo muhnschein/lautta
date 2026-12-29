@@ -24,23 +24,20 @@ pub enum TransferGroup {
 }
 
 impl TransferGroup {
-    pub const ALL: [TransferGroup; 4] = [
-        TransferGroup::Active,
-        TransferGroup::Waiting,
-        TransferGroup::Paused,
-        TransferGroup::History,
-    ];
+    pub const ALL: [Self; 4] = [Self::Active, Self::Waiting, Self::Paused, Self::History];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            TransferGroup::Active => "active",
-            TransferGroup::Waiting => "waiting",
-            TransferGroup::Paused => "paused",
-            TransferGroup::History => "history",
+            Self::Active => "active",
+            Self::Waiting => "waiting",
+            Self::Paused => "paused",
+            Self::History => "history",
         }
     }
 }
 
+#[must_use]
 pub fn group_of(state: TransferState) -> TransferGroup {
     match state {
         TransferState::Queued | TransferState::Running => TransferGroup::Active,
@@ -50,10 +47,12 @@ pub fn group_of(state: TransferState) -> TransferGroup {
     }
 }
 
+#[must_use]
 pub fn state_name(state: TransferState) -> &'static str {
     state.to_db().0
 }
 
+#[must_use]
 pub fn wait_reason_name(state: TransferState) -> &'static str {
     match state {
         TransferState::Waiting(r) => WaitReason::name(r),
@@ -71,17 +70,19 @@ pub enum Direction {
 }
 
 impl Direction {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Direction::Upload => "upload",
-            Direction::Download => "download",
-            Direction::Local => "local",
-            Direction::Remote => "remote",
-            Direction::Delete => "delete",
+            Self::Upload => "upload",
+            Self::Download => "download",
+            Self::Local => "local",
+            Self::Remote => "remote",
+            Self::Delete => "delete",
         }
     }
 }
 
+#[must_use]
 pub fn direction_of(locations: &LocationRegistry, kind: OperationKind, src: &Uri, dst: &Uri) -> Direction {
     if kind == OperationKind::Delete {
         return Direction::Delete;
@@ -95,6 +96,7 @@ pub fn direction_of(locations: &LocationRegistry, kind: OperationKind, src: &Uri
     }
 }
 
+#[must_use]
 pub fn split_error(text: &str) -> (String, String) {
     let (head, tail) = text.split_once(": ").unwrap_or((text, ""));
     if ErrorKind::ALL.iter().any(|k| k.name() == head) {
@@ -104,6 +106,7 @@ pub fn split_error(text: &str) -> (String, String) {
     }
 }
 
+#[must_use]
 pub fn choice_name(c: ConflictChoice) -> &'static str {
     match c {
         ConflictChoice::Replace => "Replace",
@@ -115,6 +118,7 @@ pub fn choice_name(c: ConflictChoice) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn parse_choice(name: &str) -> Option<ConflictChoice> {
     [
         ConflictChoice::Replace,
@@ -140,6 +144,7 @@ pub struct QuestionAbout {
     pub keep_both_name: String,
 }
 
+#[must_use]
 pub fn conflict_json(id: TransferId, item: u32, about: &QuestionAbout, c: &Conflict) -> serde_json::Value {
     serde_json::json!({
         "transferId": id,
@@ -205,6 +210,7 @@ impl ProgressBook {
         self.live.retain(|id, _| ids.contains(id));
     }
 
+    #[must_use]
     pub fn of(&self, s: &TransferSummary) -> (u64, u64, Option<u64>) {
         let group = group_of(s.state);
         let live = self
@@ -220,34 +226,40 @@ impl ProgressBook {
         }
     }
 
+    #[must_use]
     pub fn aggregate(&self, list: &[TransferSummary]) -> Aggregate {
         let mut a = Aggregate::default();
-        let (mut paused_done, mut paused_total, mut paused_items) = (0, 0, 0);
+        let (mut paused_done, mut paused_total, mut paused_items) = (0_u64, 0_u64, 0_u64);
         for s in list {
             match group_of(s.state) {
                 TransferGroup::Active => {
                     let (done, rate, _) = self.of(s);
-                    a.active += 1;
-                    a.items_done += s.items_done;
-                    a.bytes_done += done;
-                    a.bytes_total += s.bytes_total;
-                    a.rate += rate;
+                    a.active = a.active.saturating_add(1);
+                    a.items_done = a.items_done.saturating_add(s.items_done);
+                    a.bytes_done = a.bytes_done.saturating_add(done);
+                    a.bytes_total = a.bytes_total.saturating_add(s.bytes_total);
+                    a.rate = a.rate.saturating_add(rate);
                 }
-                TransferGroup::Waiting => a.waiting += 1,
+                TransferGroup::Waiting => a.waiting = a.waiting.saturating_add(1),
                 TransferGroup::Paused => {
-                    a.paused += 1;
-                    paused_done += self.of(s).0;
-                    paused_total += s.bytes_total;
-                    paused_items += s.items_done;
+                    a.paused = a.paused.saturating_add(1);
+                    paused_done = paused_done.saturating_add(self.of(s).0);
+                    paused_total = paused_total.saturating_add(s.bytes_total);
+                    paused_items = paused_items.saturating_add(s.items_done);
                 }
-                _ => {}
+                TransferGroup::History => {}
             }
         }
         if a.active == 0 {
             (a.bytes_done, a.bytes_total, a.items_done) = (paused_done, paused_total, paused_items);
         }
-        a.unfinished = a.active + a.waiting + a.paused;
-        a.eta_secs = (a.rate > 0).then(|| a.bytes_total.saturating_sub(a.bytes_done) / a.rate);
+        a.unfinished = a.active.saturating_add(a.waiting).saturating_add(a.paused);
+        a.eta_secs = (a.rate > 0).then(|| {
+            a.bytes_total
+                .saturating_sub(a.bytes_done)
+                .checked_div(a.rate)
+                .unwrap_or(0)
+        });
         a
     }
 }
@@ -266,6 +278,7 @@ pub struct TransferRow {
     pub dest_address: String,
 }
 
+#[must_use]
 pub fn shown_kind(s: &TransferSummary) -> &'static str {
     if s.kind == OperationKind::Delete && s.options.trash {
         "trash"
@@ -274,6 +287,7 @@ pub fn shown_kind(s: &TransferSummary) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn shown_state(s: &TransferSummary) -> &'static str {
     if is_preparing(s.id) {
         "preparing"
@@ -283,6 +297,7 @@ pub fn shown_state(s: &TransferSummary) -> &'static str {
 }
 
 impl TransferRow {
+    #[must_use]
     pub fn kind_name(&self) -> &'static str {
         shown_kind(&self.summary)
     }
@@ -298,6 +313,7 @@ fn ended_ms(s: &TransferSummary) -> i64 {
     s.finished_ms.unwrap_or(s.created_ms)
 }
 
+#[must_use]
 pub fn date_group_of(s: &TransferSummary, now_ms: i64) -> DateGroup {
     if s.state.is_finished() {
         DateGroup::at(ended_ms(s), now_ms)
@@ -337,7 +353,7 @@ impl Core {
             .iter()
             .filter(|s| s.state == TransferState::Paused)
             .count();
-        let _ = self.working_copies.expire().await;
+        self.working_copies.expire().await.ok();
         Ok(StartReport { restored, paused })
     }
 
@@ -483,6 +499,7 @@ impl Core {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::paths::AppPaths;

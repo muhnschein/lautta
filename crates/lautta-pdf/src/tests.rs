@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
+
 use super::sample::{
     build, page, Spec, LOCKED_AES256, LOCKED_OWNER_PASSWORD, LOCKED_PASSWORD, LOCKED_RC4, RED_SQUARE,
 };
@@ -29,7 +31,7 @@ fn pages_and_sizes_are_read() {
             }
         ]
     );
-    assert_eq!(format!("{doc:?}"), "PdfDocument { pages: 2 }");
+    assert_eq!(format!("{doc:?}"), "PdfDocument { pages: 2, .. }");
 }
 
 #[test]
@@ -45,7 +47,7 @@ fn a_page_renders_at_the_asked_width_on_white() {
 
 #[test]
 fn annotations_are_drawn_like_the_page() {
-    let mut doc = super::sample::Doc::new(vec![page(100, 100, "")]);
+    let mut doc = sample::Doc::new(vec![page(100, 100, "")]);
     let appearance = doc.ahead(1);
     let annot = doc.object(&format!(
         "<< /Type /Annot /Subtype /Square /Rect [0 0 50 50] /AP << /N {appearance} >> >>"
@@ -66,7 +68,7 @@ fn rotated_pages_are_shown_upright() {
         w: 100,
         h: 200,
         rotate: 90,
-        content: RED_SQUARE.to_string(),
+        content: RED_SQUARE.to_owned(),
     };
     let doc = PdfDocument::open(build(&[rotated])).unwrap();
     assert_eq!(
@@ -129,7 +131,7 @@ fn password_protected_documents_are_named_as_such() {
 
 #[test]
 fn oversized_files_are_refused_before_parsing() {
-    let big = vec![b' '; MAX_PDF_BYTES as usize + 1];
+    let big = vec![b' '; MAX_PDF_BYTES.to_usize() + 1];
     assert_eq!(PdfDocument::open(big).unwrap_err(), PdfError::TooLarge);
 }
 
@@ -144,12 +146,12 @@ fn renders_stay_within_the_edge_limit() {
         (render_scale(a4, 0) - 1.0 / 595.0).abs() < 1e-9,
         "at least one pixel"
     );
-    assert!((render_scale(a4, 100_000) * 842.0 - MAX_EDGE as f32).abs() < 0.01);
+    assert!((render_scale(a4, 100_000) * 842.0 - MAX_EDGE.to_f32()).abs() < 0.01);
     let strip = PageSize {
         width: 100.0,
         height: 10_000.0,
     };
-    assert!((render_scale(strip, 1000) * 10_000.0 - MAX_EDGE as f32).abs() < 0.01);
+    assert!((render_scale(strip, 1000) * 10_000.0 - MAX_EDGE.to_f32()).abs() < 0.01);
     let zero = PageSize {
         width: 0.0,
         height: 0.0,
@@ -200,11 +202,11 @@ fn square_renders_stay_within_the_edge_limit() {
     );
     assert_eq!(
         square_scale(size(100.0, 100.0), 100_000),
-        (MAX_EDGE as f32 / 100.0, 4096)
+        (MAX_EDGE.to_f32() / 100.0, 4096)
     );
     for strip in [size(100.0, 10_000.0), size(10_000.0, 100.0)] {
         let (scale, edge) = square_scale(strip, 64);
-        assert!((scale * 10_000.0 - MAX_EDGE as f32).abs() < 0.01, "{scale}");
+        assert!((scale * 10_000.0 - MAX_EDGE.to_f32()).abs() < 0.01, "{scale}");
         assert_eq!(edge, 41, "the long edge stays within the limit");
     }
     assert_eq!(square_scale(size(1.0, 14_400.0), 64).1, 1, "at least one pixel");
@@ -274,7 +276,7 @@ const BOUNDED_CHILD: &str = "LAUTTA_PDF_BOUNDED_CHILD";
 const BOUNDED_TEST: &str = "tests::a_tiling_pattern_with_huge_steps_is_drawn_in_bounded_memory";
 
 fn huge_step_tiling_pattern() -> Vec<u8> {
-    let mut doc = super::sample::Doc::new(vec![page(4000, 400, "/Pattern cs /P1 scn 50 50 3900 300 re f")]);
+    let mut doc = sample::Doc::new(vec![page(4000, 400, "/Pattern cs /P1 scn 50 50 3900 300 re f")]);
     let cell = "1 0 0 rg 50 50 3850 250 re f";
     let pattern = doc.object(&format!(
         "<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 3950 350] /XStep 90000 /YStep 90000 /Resources << >> /Length {} >>\nstream\n{cell}\nendstream",

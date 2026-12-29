@@ -121,7 +121,7 @@ fn empty_data_still_carries_a_tag() {
     let stored = seal(b"", "pw");
     assert_eq!(stored.len() as u64, Strength::Aes256.overhead());
     assert_eq!(read_all(&stored, "pw").expect("read"), Vec::<u8>::new());
-    let mut bad = stored.clone();
+    let mut bad = stored;
     bad[20] ^= 1;
     assert!(read_all(&bad, "pw").is_err(), "tag of empty data is checked too");
 }

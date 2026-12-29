@@ -54,10 +54,12 @@ fn unwrapped(mut name: &[u8]) -> &[u8] {
     name
 }
 
+#[must_use]
 pub fn list_kind(file_name: &[u8]) -> Option<Option<Algorithm>> {
     inner_kind(unwrapped(file_name))
 }
 
+#[allow(clippy::option_option)]
 fn inner_kind(file_name: &[u8]) -> Option<Option<Algorithm>> {
     let lower = String::from_utf8_lossy(file_name).to_lowercase();
     let name = lower.as_str();
@@ -132,14 +134,20 @@ fn by_length(len: usize, hint: Option<Algorithm>) -> Option<Algorithm> {
 fn parse_tag(line: &[u8]) -> Option<ListEntry> {
     let open = line.iter().position(|b| *b == b'(')?;
     let close = line.windows(4).rposition(|w| w == b") = ")?;
-    let tag = std::str::from_utf8(line[..open].strip_suffix(b" ")?).ok()?;
+    let tag = std::str::from_utf8(line.get(..open).unwrap_or_default().strip_suffix(b" ")?).ok()?;
     let algorithm = match tag {
         "BLAKE2b" | "BLAKE2b-512" => Algorithm::Blake2b,
         "XXH3_128" => Algorithm::Xxh128,
         t => Algorithm::parse(t)?,
     };
-    let digest = hex_digest(line[close + 4..].trim_ascii())?;
-    let name = line.get(open + 1..close).filter(|n| !n.is_empty())?;
+    let digest = hex_digest(
+        line.get(close.saturating_add(4)..)
+            .unwrap_or_default()
+            .trim_ascii(),
+    )?;
+    let name = line
+        .get(open.saturating_add(1)..close)
+        .filter(|n| !n.is_empty())?;
     (digest.len() == algorithm.digest_len()).then(|| ListEntry {
         name: name.to_vec(),
         algorithm,
@@ -153,8 +161,8 @@ fn parse_gnu(line: &[u8], hint: Option<Algorithm>) -> Option<ListEntry> {
         None => (false, line),
     };
     let space = line.iter().position(|b| *b == b' ')?;
-    let digest = hex_digest(&line[..space])?;
-    let rest = &line[space + 1..];
+    let digest = hex_digest(line.get(..space).unwrap_or_default())?;
+    let rest = line.get(space.saturating_add(1)..).unwrap_or_default();
     let raw = rest.strip_prefix(b" ").or_else(|| rest.strip_prefix(b"*"))?;
     let name = if escaped { unescape(raw)? } else { raw.to_vec() };
     if name.is_empty() {
@@ -192,8 +200,8 @@ fn parse_sfv(line: &[u8]) -> Option<ListEntry> {
     }
     let line = line.trim_ascii_end();
     let space = line.iter().rposition(|b| *b == b' ')?;
-    let digest = hex_digest(&line[space + 1..])?;
-    let name = line[..space].trim_ascii_end();
+    let digest = hex_digest(line.get(space.saturating_add(1)..).unwrap_or_default())?;
+    let name = line.get(..space).unwrap_or_default().trim_ascii_end();
     (digest.len() == Algorithm::Crc32.digest_len() && !name.is_empty()).then(|| ListEntry {
         name: name.to_vec(),
         algorithm: Algorithm::Crc32,
@@ -208,7 +216,7 @@ fn single_hash(file_name: &[u8], data: &[u8], hint: Algorithm) -> Option<ListEnt
         .find(|l| !l.is_empty())?;
     let digest = hex_digest(text)?;
     let dot = file_name.iter().rposition(|b| *b == b'.')?;
-    let name = &file_name[..dot];
+    let name = file_name.get(..dot).unwrap_or_default();
     let algorithm = by_length(digest.len(), Some(hint))?;
     (!name.is_empty()).then(|| ListEntry {
         name: name.to_vec(),

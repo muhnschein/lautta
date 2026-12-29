@@ -21,6 +21,7 @@ struct Line {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct IndexInfo {
     base: qt_base_class!(trait QObject),
     statusJson: qt_property!(QString; NOTIFY changed),
@@ -109,6 +110,7 @@ fn servers(core: &lautta_core::app::Core) -> Vec<Server> {
         .collect()
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl IndexInfo {
     fn serversJson(&self) -> QString {
         core().map_or_else(QString::default, |core| {
@@ -203,6 +205,7 @@ impl IndexInfo {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use cpp::cpp;
@@ -253,11 +256,14 @@ mod tests {
 
     #[test]
     fn each_place_shows_once_with_its_kind() {
+        use lautta_core::locations::{Location, LocationKind};
+
+        use lautta_core::provider::memory::MemoryProvider;
+
+        use std::sync::Arc;
+
         own_process!();
         qt_app();
-        use lautta_core::locations::{Location, LocationKind};
-        use lautta_core::provider::memory::MemoryProvider;
-        use std::sync::Arc;
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join("Documents")).unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
@@ -317,13 +323,18 @@ mod tests {
 
     #[test]
     fn a_busy_index_never_holds_up_the_screen() {
+        use lautta_core::entry::{Entry, Kind};
+
+        use lautta_core::locations::{Location, LocationKind};
+
+        use lautta_core::provider::memory::MemoryProvider;
+
+        use lautta_core::vpath::VPath;
+
+        use std::sync::{mpsc, Arc};
+
         own_process!();
         qt_app();
-        use lautta_core::entry::{Entry, Kind};
-        use lautta_core::locations::{Location, LocationKind};
-        use lautta_core::provider::memory::MemoryProvider;
-        use lautta_core::vpath::VPath;
-        use std::sync::{mpsc, Arc};
         let home = tempfile::tempdir().unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let server = LocationKind::Server {
@@ -338,13 +349,13 @@ mod tests {
         store
             .replace_folder(root, &VPath::root(), &[Entry::new(b"a.txt", Kind::File)])
             .unwrap();
-        let (hold, held) = mpsc::channel();
+        let (inside, held) = mpsc::channel();
         let (release, released) = mpsc::channel::<()>();
         let holder = std::thread::spawn(move || {
             let mut in_time = false;
             store
                 .names_each(root, &VPath::root(), "", 0, |_, _, _| {
-                    hold.send(()).unwrap();
+                    inside.send(()).unwrap();
                     in_time = released.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
                     true
                 })
@@ -359,7 +370,7 @@ mod tests {
         info.pinned()
             .borrow_mut()
             .setServerIndexed(QString::from("nv-qt-busy"), true);
-        let _ = release.send(());
+        release.send(()).ok();
         assert!(holder.join().unwrap(), "the screen waited for the index");
         assert_eq!(
             servers,
@@ -423,18 +434,21 @@ mod tests {
 
     #[test]
     fn a_crawl_of_the_phone_alone_shows_as_running() {
+        use lautta_core::locations::{Location, LocationKind};
+
+        use lautta_core::provider::memory::MemoryProvider;
+
+        use std::sync::Arc;
+
         own_process!();
         qt_app();
-        use lautta_core::locations::{Location, LocationKind};
-        use lautta_core::provider::memory::MemoryProvider;
-        use std::sync::Arc;
         let home = tempfile::tempdir().unwrap();
         let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         let card = MemoryProvider::default();
         card.add_file("/a.txt", b"a", 1_000);
         let (release, held) = std::sync::mpsc::channel::<()>();
         card.call_on_next("list", "/", move || {
-            let _ = held.recv();
+            held.recv().ok();
         });
         core.locations.register(
             Location::local(
@@ -458,6 +472,6 @@ mod tests {
         let info = info();
         refreshed(&info);
         assert!(info.pinned().borrow().running);
-        let _ = release.send(());
+        release.send(()).ok();
     }
 }

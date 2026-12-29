@@ -37,7 +37,7 @@ pub struct PlanOptions {
 
 impl Default for PlanOptions {
     fn default() -> Self {
-        PlanOptions {
+        Self {
             threshold_items: DEFAULT_THRESHOLD_ITEMS,
             threshold_bytes: DEFAULT_THRESHOLD_BYTES,
             link_policy: LinkPolicy::Auto,
@@ -49,6 +49,8 @@ impl Default for PlanOptions {
 }
 
 pub struct Planner;
+
+crate::opaque_debug!(Planner);
 
 type Progress<'a> = &'a (dyn Fn(u64) + Send + Sync);
 
@@ -93,26 +95,30 @@ fn finish(
     let mut totals = PlanTotals::default();
     for it in &items {
         if it.kind == Kind::Dir {
-            totals.dirs += 1;
+            totals.dirs = totals.dirs.saturating_add(1);
         } else {
-            totals.files += 1;
+            totals.files = totals.files.saturating_add(1);
         }
         let moves_bytes = !(renames && kind == OperationKind::Move);
         if it.kind != Kind::Dir && moves_bytes {
             totals.bytes = totals.bytes.saturating_add(it.size.unwrap_or(0));
         }
-        totals.conflicts += u64::from(it.conflict.is_some() && it.failure.is_none());
-        totals.renamed += u64::from(it.proposed_name.is_some());
+        totals.conflicts = totals
+            .conflicts
+            .saturating_add(u64::from(it.conflict.is_some() && it.failure.is_none()));
+        totals.renamed = totals
+            .renamed
+            .saturating_add(u64::from(it.proposed_name.is_some()));
     }
-    let needs_summary =
-        totals.files + totals.dirs > opts.threshold_items || totals.bytes > opts.threshold_bytes;
+    let needs_summary = totals.files.saturating_add(totals.dirs) > opts.threshold_items
+        || totals.bytes > opts.threshold_bytes;
     Plan {
         kind,
         destination,
         items,
         totals,
         needs_summary,
-        hold: Default::default(),
+        hold: crate::ops::PlanHold::default(),
     }
 }
 
@@ -194,14 +200,13 @@ impl FoldersAbove {
         }
         for dir in item.path.ancestors() {
             let dir = Uri::new(item.location.clone(), dir);
-            let known = match self.0.get(&dir) {
-                Some(known) => *known,
-                None => {
-                    let listing = children(provider, &dir.path).await.unwrap_or_default();
-                    let found = print(&listing);
-                    self.0.insert(dir, found);
-                    found
-                }
+            let known = if let Some(known) = self.0.get(&dir) {
+                *known
+            } else {
+                let listing = children(provider, &dir.path).await.unwrap_or_default();
+                let found = print(&listing);
+                self.0.insert(dir, found);
+                found
             };
             out.push(known);
         }
@@ -305,7 +310,11 @@ impl DeleteScan<'_> {
                     prints.push(print);
                     let mut visits = Vec::with_capacity(listing.len());
                     for child in listing {
-                        visits.push(DeleteStep::Visit(src.join(&child.name)?, child, depth + 1));
+                        visits.push(DeleteStep::Visit(
+                            src.join(&child.name)?,
+                            child,
+                            depth.saturating_add(1),
+                        ));
                     }
                     stack.push(DeleteStep::Emit(src, entry, None));
                     stack.extend(visits.into_iter().rev());
@@ -432,8 +441,8 @@ struct Frame {
 }
 
 impl Node {
-    fn at(src: &Uri, entry: Entry) -> Node {
-        Node {
+    fn at(src: &Uri, entry: Entry) -> Self {
+        Self {
             src: src.clone(),
             real: src.path.clone(),
             entry,
@@ -444,7 +453,7 @@ impl Node {
 }
 
 impl Frame {
-    const TOP: Frame = Frame {
+    const TOP: Self = Self {
         check_dst: true,
         link_depth: 0,
         through_link: false,
@@ -627,7 +636,9 @@ impl Scan<'_> {
                 node.link.clone(),
             )
             .await?;
-        let item = &self.items[added.index];
+        let Some(item) = self.items.get(added.index) else {
+            return Ok(None);
+        };
         let merging = item.conflict.as_ref().is_some_and(|c| c.dst_is_dir);
         if self.rename_move && !merging {
             return Ok(None);
@@ -637,14 +648,14 @@ impl Scan<'_> {
         let listing = match children(&*provider, &node.real).await {
             Ok(listing) => listing,
             Err(e) if !ancestors.is_empty() && fails_one_entry(&e) => {
-                self.fail(added.index, e);
+                self.fail(added.index, &e);
                 return Ok(None);
             }
             Err(e) => return Err(e.about(&node.src)),
         };
         let print = listing_print(&listing, self.hidden_links);
         if repeats(print, prints) || repeats(print, &self.above) {
-            self.fail(added.index, Error::kind(ErrorKind::LinkLoop));
+            self.fail(added.index, &Error::kind(ErrorKind::LinkLoop));
             return Ok(None);
         }
         let mut kids = Vec::with_capacity(listing.len());
@@ -671,13 +682,14 @@ impl Scan<'_> {
         }))
     }
 
-    fn fail(&mut self, index: usize, e: Error) {
-        let item = &mut self.items[index];
-        item.conflict = None;
-        item.failure = Some(e.to_string());
+    fn fail(&mut self, index: usize, e: &Error) {
+        if let Some(item) = self.items.get_mut(index) {
+            item.conflict = None;
+            item.failure = Some(e.to_string());
+        }
     }
 
-    fn add_failed(&mut self, src: &Uri, entry: &Entry, parent: &Uri, e: Error) -> Result<()> {
+    fn add_failed(&mut self, src: &Uri, entry: &Entry, parent: &Uri, e: &Error) -> Result<()> {
         let dst = parent.join(&safe_name(&entry.name, self.rules))?;
         let mut item = item_from(src.clone(), dst, entry.kind, entry);
         item.failure = Some(e.to_string());
@@ -692,7 +704,7 @@ impl Scan<'_> {
             Ok(link) => Some(link),
             Err(e) if leads_somewhere_untold(&node.entry, &e) => None,
             Err(e) if fails_one_entry(&e) => {
-                self.add_failed(&node.src, &node.entry, parent, e)?;
+                self.add_failed(&node.src, &node.entry, parent, &e)?;
                 return Ok(None);
             }
             Err(e) => return Err(e.about(&node.src)),
@@ -702,9 +714,9 @@ impl Scan<'_> {
                 .await?;
             return Ok(None);
         }
-        let link_depth = frame.link_depth + 1;
+        let link_depth = frame.link_depth.saturating_add(1);
         if link_depth > MAX_LINK_DEPTH {
-            self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::LinkLoop))?;
+            self.add_failed(&node.src, &node.entry, parent, &Error::kind(ErrorKind::LinkLoop))?;
             return Ok(None);
         }
         let resolved = link
@@ -722,7 +734,7 @@ impl Scan<'_> {
                 &node.src,
                 &node.entry,
                 parent,
-                Error::kind(ErrorKind::LinkOutside),
+                &Error::kind(ErrorKind::LinkOutside),
             )?;
             return Ok(None);
         }
@@ -732,13 +744,13 @@ impl Scan<'_> {
                 return Ok(None)
             }
             Err(e) if fails_one_entry(&e) => {
-                self.add_failed(&node.src, &node.entry, parent, e)?;
+                self.add_failed(&node.src, &node.entry, parent, &e)?;
                 return Ok(None);
             }
             Err(e) => return Err(e.about(&node.src)),
         };
         if target.kind == Kind::Symlink {
-            self.add_failed(&node.src, &node.entry, parent, Error::kind(ErrorKind::NotFound))?;
+            self.add_failed(&node.src, &node.entry, parent, &Error::kind(ErrorKind::NotFound))?;
             return Ok(None);
         }
         let followed_link = link.clone().unwrap_or_default();
@@ -782,7 +794,7 @@ impl Scan<'_> {
         link_target: Option<Vec<u8>>,
     ) -> Result<Added> {
         if frame.link_depth > 0 {
-            self.linked += 1;
+            self.linked = self.linked.saturating_add(1);
             if self.linked > self.opts.max_linked_items {
                 return Err(Error::new(
                     ErrorKind::Unsupported,
@@ -836,7 +848,10 @@ impl Scan<'_> {
                 return Ok((Some(make_conflict(src, dst, ctx)), dst.is_dir));
             }
         }
-        let earlier = self.planned.get(&self.key(&item.dst)).map(|i| &self.items[*i]);
+        let earlier = self
+            .planned
+            .get(&self.key(&item.dst))
+            .and_then(|i| self.items.get(*i));
         let conflict = earlier.map(|e| {
             let dst = Side {
                 is_dir: e.kind == Kind::Dir,
@@ -1120,7 +1135,7 @@ mod tests {
             }
         }
         mem.add_dir("ab");
-        assert!(plan(OperationKind::Copy, &["a"], "ab", &r).await.is_ok());
+        plan(OperationKind::Copy, &["a"], "ab", &r).await.unwrap();
     }
 
     #[tokio::test]
@@ -1379,9 +1394,9 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e.kind, ErrorKind::ReadOnlyFilesystem);
-        assert!(go(OperationKind::Copy, uri("ro", "f"), uri("m", "w"))
+        go(OperationKind::Copy, uri("ro", "f"), uri("m", "w"))
             .await
-            .is_ok());
+            .unwrap();
         let e = go(OperationKind::Move, uri("ro", "f"), uri("m", "w"))
             .await
             .unwrap_err();
@@ -1864,9 +1879,9 @@ mod tests {
             max_linked_items: 3,
             ..follow()
         };
-        assert!(plan_with(OperationKind::Copy, &["s"], "dst", &r, &over)
+        plan_with(OperationKind::Copy, &["s"], "dst", &r, &over)
             .await
-            .is_err());
+            .unwrap_err();
     }
 
     #[tokio::test]

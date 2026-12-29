@@ -41,6 +41,8 @@ pub struct TrashWatch<'a> {
     pub waiting: &'a (dyn Fn(bool) + Send + Sync),
 }
 
+crate::opaque_debug!(TrashWatch<'_>);
+
 #[async_trait]
 pub trait LeftoverKeeper: Send + Sync {
     async fn keep(&self, part: Uri);
@@ -107,7 +109,7 @@ pub(crate) mod testutil {
             items,
             totals: PlanTotals::default(),
             needs_summary: false,
-            hold: Default::default(),
+            hold: crate::ops::PlanHold::default(),
         }
     }
 }

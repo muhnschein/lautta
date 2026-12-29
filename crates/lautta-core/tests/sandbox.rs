@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 mod wait;
 
@@ -77,7 +82,7 @@ fn project(dir: &Path) -> SystemTime {
     write(&dir.join("thesis.odt"), b"draft");
     std::fs::set_permissions(dir.join("thesis.odt"), std::fs::Permissions::from_mode(0o640)).unwrap();
     symlink("thesis.odt", dir.join("latest")).unwrap();
-    let when = SystemTime::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+    let when = SystemTime::UNIX_EPOCH + Duration::from_mins(25_000_000);
     let f = std::fs::File::options()
         .write(true)
         .open(dir.join("thesis.odt"))
@@ -139,7 +144,7 @@ async fn followers_hear_of_an_item_copied_to_the_trash() {
     let deleted = s.core.delete(&[doc.clone(), missing]).await.unwrap();
     assert_eq!(deleted.transfer, None);
     assert_eq!(left.try_recv().unwrap().from, doc);
-    assert!(left.try_recv().is_err());
+    left.try_recv().unwrap_err();
 }
 
 #[tokio::test]

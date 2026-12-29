@@ -10,6 +10,7 @@ use lautta_core::bridge::{BridgeStatus, Level, FEATURE_DRIVES, FEATURE_STORAGE_S
 use lautta_core::date_group::DateGroup;
 use lautta_core::home_layout::SECTION_ITEM;
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
+use lautta_core::num::Num as _;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
 use lautta_core::settings::{LocationPrefs, Settings};
@@ -314,12 +315,12 @@ async fn a_file_tile_is_what_a_recent_tile_shows() {
         tile.look.thumbnail_source,
         format!("file://{}/Documents/a%20b.jpg", e.home.path().display())
     );
-    let none = Settings {
+    let hidden = Settings {
         thumbnails_local: false,
         ..Settings::default()
     };
     assert_eq!(
-        core.file_tile(&uri("lautta://user-documents/a b.jpg"), &none)
+        core.file_tile(&uri("lautta://user-documents/a b.jpg"), &hidden)
             .look
             .thumbnail_source,
         ""
@@ -374,11 +375,11 @@ async fn tiles_get_thumbnails_as_folders_do() {
     };
     assert_eq!(sources(&no_remote)[3], "", "Thumbnails from servers off");
     assert_eq!(sources(&no_remote)[1], local);
-    let none = Settings {
+    let hidden = Settings {
         thumbnails_local: false,
         ..Settings::default()
     };
-    assert_eq!(sources(&none), ["", "", "", ""], "Show thumbnails off");
+    assert_eq!(sources(&hidden), ["", "", "", ""], "Show thumbnails off");
     assert_eq!(core.recent_tiles(2, &Settings::default()).unwrap().len(), 2);
 }
 
@@ -630,7 +631,8 @@ async fn recents_rows_say_where_and_when() {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_millis() as i64;
+        .as_millis()
+        .to_i64();
     for (name, days) in [("old.txt", 12), ("older.txt", 400)] {
         let at = uri(&format!("lautta://user-documents/{name}"));
         e.core
@@ -1042,7 +1044,7 @@ async fn without_drives_the_volumes_are_as_before() {
         let rows = e.core.home_rows().await;
         assert_eq!(volumes(&rows), [volume("SD", "ready", "", "vol-SD")]);
         assert_eq!(of(&rows, "volumes")[0].icon, "image://theme/icon-m-usb");
-        assert!(e.core.mount_drive("mmcblk1p1").await.is_err());
+        e.core.mount_drive("mmcblk1p1").await.unwrap_err();
     }
 }
 
@@ -1313,7 +1315,7 @@ fn remembered(core: &Core, n: i32) -> bool {
 fn counted_purge(core: &Arc<Core>) -> Arc<AtomicUsize> {
     remember_account(core, 9);
     let purges = Arc::new(AtomicUsize::new(0));
-    let p = purges.clone();
+    let p = Arc::clone(&purges);
     core.spawn_account_purge(move || {
         p.fetch_add(1, Ordering::SeqCst);
     });

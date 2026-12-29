@@ -57,7 +57,7 @@ fn server(h: &Home, mem: MemoryProvider) -> Arc<MemoryProvider> {
             "NAS",
             None,
         ),
-        mem.clone(),
+        Arc::<MemoryProvider>::clone(&mem),
     );
     mem
 }
@@ -74,7 +74,7 @@ async fn local_file_with_progress_to_the_end() {
     let h = home().await;
     write(&h.root.join("Documents/a.txt"), b"abc");
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let s = seen.clone();
+    let s = Arc::clone(&seen);
     let d = h
         .core
         .checksum(
@@ -366,12 +366,14 @@ type Sink = Arc<dyn Fn(VerifyEvent) + Send + Sync>;
 
 fn collect() -> (Sink, Arc<Mutex<Vec<VerifyEvent>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let s = seen.clone();
+    let s = Arc::clone(&seen);
     (Arc::new(move |e| s.lock().unwrap().push(e)), seen)
 }
 
 #[tokio::test]
 async fn verify_reports_every_state() {
+    use ItemState::*;
+
     let h = home().await;
     let d = h.root.join("Documents/rel");
     write(&d.join("good.iso"), b"abc");
@@ -392,7 +394,8 @@ async fn verify_reports_every_state() {
     ]
     .iter()
     .map(|n| format!("{ABC256}  {n}\n"))
-    .collect::<String>();
+    .collect::<Vec<_>>()
+    .concat();
     write(&d.join("SHA256SUMS"), list.as_bytes());
     let (sink, seen) = collect();
     h.core
@@ -415,7 +418,6 @@ async fn verify_reports_every_state() {
             _ => None,
         })
         .collect();
-    use ItemState::*;
     assert_eq!(
         states,
         [
@@ -434,6 +436,7 @@ async fn verify_reports_every_state() {
         done: 3,
         total: Some(3)
     }));
+    drop(seen);
 }
 
 #[tokio::test]
@@ -468,6 +471,7 @@ async fn verify_on_a_server_marks_read_errors_per_file() {
         index: 2,
         state: ItemState::Failed(ErrorKind::ConnectionLost)
     }));
+    drop(seen);
 }
 
 #[tokio::test]
@@ -478,7 +482,7 @@ async fn verify_refuses_a_list_that_grew_past_the_largest_size_after_it_was_look
     let line = format!("{ABC_MD5}  a\n");
     mem.add_file("r/MD5SUMS", line.as_bytes(), 0);
     let grown = {
-        let mem = mem.clone();
+        let mem = Arc::clone(&mem);
         move || {
             let mut data = line.into_bytes();
             data.resize(1 << 20, b' ');
@@ -516,6 +520,7 @@ async fn verify_marks_a_file_gone_before_it_was_read_as_missing() {
 }
 
 #[tokio::test]
+#[allow(clippy::significant_drop_tightening)]
 async fn verify_stopped_during_a_file_marks_no_file_as_failed() {
     let h = home().await;
     let mem = server(&h, MemoryProvider::new(Capabilities::with(&[cap::WRITE])));
@@ -525,7 +530,7 @@ async fn verify_stopped_during_a_file_marks_no_file_as_failed() {
     let cancel = Cancel::default();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink: Sink = {
-        let (seen, cancel) = (seen.clone(), cancel.clone());
+        let (seen, cancel) = (Arc::clone(&seen), cancel.clone());
         Arc::new(move |e| {
             if matches!(e, VerifyEvent::Progress { .. }) {
                 cancel.cancel();
@@ -641,7 +646,7 @@ async fn canceled_verify_stops_before_the_next_file() {
     let cancel = Cancel::default();
     let c = cancel.clone();
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let s = seen.clone();
+    let s = Arc::clone(&seen);
     let sink: Arc<dyn Fn(VerifyEvent) + Send + Sync> = Arc::new(move |e| {
         if matches!(e, VerifyEvent::Checked { index: 0, .. }) {
             c.cancel();
@@ -662,6 +667,7 @@ async fn canceled_verify_stops_before_the_next_file() {
 }
 
 #[tokio::test]
+#[allow(clippy::significant_drop_tightening)]
 async fn verification_rejects_a_truncated_file_even_when_its_prefix_matches() {
     let h = home().await;
     let path = h.root.join("Documents/log");

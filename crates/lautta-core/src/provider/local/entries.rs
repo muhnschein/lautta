@@ -27,6 +27,8 @@ pub fn kind_of(st: &FileStat) -> Kind {
     }
 }
 
+#[must_use]
+#[allow(clippy::similar_names)]
 pub fn is_readonly(mode: u32, uid: u32, gid: u32, euid: u32, egid: u32) -> bool {
     if euid == 0 {
         return false;
@@ -41,6 +43,7 @@ pub fn is_readonly(mode: u32, uid: u32, gid: u32, euid: u32, egid: u32) -> bool 
     mode & bit == 0
 }
 
+#[must_use]
 pub fn lexical_normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
@@ -60,9 +63,10 @@ pub fn lexical_normalize(path: &Path) -> PathBuf {
 }
 
 impl EntryBuilder {
-    pub fn new(root: PathBuf, names: Arc<Names>) -> EntryBuilder {
+    #[allow(clippy::similar_names)]
+    pub fn new(root: PathBuf, names: Arc<Names>) -> Self {
         let (euid, egid) = sys::effective_ids();
-        EntryBuilder {
+        Self {
             root,
             names,
             euid,
@@ -340,7 +344,7 @@ mod tests {
         .unwrap();
     }
 
-    fn deep_dir(top: &Path) -> std::path::PathBuf {
+    fn deep_dir(top: &Path) -> PathBuf {
         let mut dir = top.to_path_buf();
         while dir.as_os_str().len() < 4000 {
             dir.push("d".repeat(200));
@@ -372,10 +376,11 @@ mod tests {
 
     #[test]
     fn a_link_into_a_folder_closed_to_us_is_not_accessible() {
+        use std::os::unix::fs::PermissionsExt;
+
         if sys::effective_ids().0 == 0 {
             return;
         }
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let closed = d.path().join("closed");
         std::fs::create_dir(&closed).unwrap();

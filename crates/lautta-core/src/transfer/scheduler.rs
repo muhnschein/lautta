@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::model::TransferId;
+use crate::num::At as _;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub const LOCAL_LIMIT: usize = 2;
@@ -8,6 +9,7 @@ pub const DEFAULT_REMOTE_LIMIT: usize = 2;
 pub const MIN_REMOTE_LIMIT: usize = 1;
 pub const MAX_REMOTE_LIMIT: usize = 2;
 
+#[must_use]
 pub fn is_bridge_location(location: &str) -> bool {
     location.starts_with("nv-")
 }
@@ -61,7 +63,7 @@ pub struct Scheduler {
 
 impl Default for Scheduler {
     fn default() -> Self {
-        Scheduler {
+        Self {
             entries: Vec::new(),
             local_limit: LOCAL_LIMIT,
             remote_limit: DEFAULT_REMOTE_LIMIT,
@@ -73,8 +75,9 @@ impl Default for Scheduler {
 }
 
 impl Scheduler {
-    pub fn new() -> Scheduler {
-        Scheduler::default()
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn set_limits(&mut self, local: usize, remote: usize) {
@@ -93,6 +96,7 @@ impl Scheduler {
         self.global_limit = limit.map(|l| l.max(1));
     }
 
+    #[must_use]
     pub fn limit_for(&self, location: &str) -> usize {
         if !is_bridge_location(location) {
             return self.local_limit;
@@ -127,6 +131,7 @@ impl Scheduler {
         self.entries.retain(|e| e.id != id);
     }
 
+    #[must_use]
     pub fn contains(&self, id: TransferId) -> bool {
         self.entries.iter().any(|e| e.id == id)
     }
@@ -152,6 +157,7 @@ impl Scheduler {
         }
     }
 
+    #[must_use]
     pub fn pending_count(&self, id: TransferId) -> usize {
         self.entries
             .iter()
@@ -159,6 +165,7 @@ impl Scheduler {
             .map_or(0, |e| e.pending.len())
     }
 
+    #[must_use]
     pub fn running_count(&self, id: TransferId) -> usize {
         self.entries
             .iter()
@@ -174,6 +181,7 @@ impl Scheduler {
             .sum()
     }
 
+    #[must_use]
     pub fn order(&self) -> Vec<TransferId> {
         self.entries.iter().map(|e| e.id).collect()
     }
@@ -181,7 +189,7 @@ impl Scheduler {
     pub fn move_up(&mut self, id: TransferId) -> bool {
         match self.entries.iter().position(|e| e.id == id) {
             Some(i) if i > 0 => {
-                self.entries.swap(i, i - 1);
+                self.entries.swap(i, i.saturating_sub(1));
                 true
             }
             _ => false,
@@ -190,8 +198,8 @@ impl Scheduler {
 
     pub fn move_down(&mut self, id: TransferId) -> bool {
         match self.entries.iter().position(|e| e.id == id) {
-            Some(i) if i + 1 < self.entries.len() => {
-                self.entries.swap(i, i + 1);
+            Some(i) if i.saturating_add(1) < self.entries.len() => {
+                self.entries.swap(i, i.saturating_add(1));
                 true
             }
             _ => false,
@@ -229,6 +237,7 @@ impl Scheduler {
         }
     }
 
+    #[must_use]
     pub fn next_runnable(&self) -> Vec<ItemRef> {
         self.compute().0.into_iter().map(|(item, _)| item).collect()
     }
@@ -239,7 +248,7 @@ impl Scheduler {
         for (item, barrier) in &picked {
             if let Some(e) = self.entry_mut(item.transfer) {
                 e.pending.pop_front();
-                e.running += 1;
+                e.running = e.running.saturating_add(1);
                 e.barrier_running = *barrier;
             }
         }
@@ -266,7 +275,7 @@ impl Scheduler {
         if n == 0 {
             return (Vec::new(), 0);
         }
-        let start = self.cursor % n;
+        let start = self.cursor.checked_rem(n).unwrap_or(0);
         let mut sims: Vec<Sim> = self
             .entries
             .iter()
@@ -287,13 +296,13 @@ impl Scheduler {
         for _ in 0..rounds {
             let before = picked.len();
             for k in 0..n {
-                let li = (start + k) % n;
-                let loc = locations[li];
+                let li = start.saturating_add(k).checked_rem(n).unwrap_or(0);
+                let loc = locations.at(li);
                 if self.global_limit.is_some_and(|g| total >= g) {
                     continue;
                 }
                 if let Some(item) = self.pick_from(loc, &mut sims, &mut load) {
-                    total += 1;
+                    total = total.saturating_add(1);
                     picked.push(item);
                     last = Some(li);
                 }
@@ -302,7 +311,10 @@ impl Scheduler {
                 break;
             }
         }
-        (picked, last.map_or(self.cursor, |l| (l + 1) % n))
+        (
+            picked,
+            last.map_or(self.cursor, |l| l.saturating_add(1).checked_rem(n).unwrap_or(0)),
+        )
     }
 
     fn pick_from<'a>(
@@ -317,27 +329,30 @@ impl Scheduler {
         let mut kept_free: HashSet<&str> = HashSet::new();
         for (i, e) in self.entries.iter().enumerate() {
             let blocked = e.uses().any(|l| full(l, load));
-            if blocked && e.runnable && sims[i].running == 0 && !e.pending.is_empty() {
+            if blocked && e.runnable && sims.at(i).running == 0 && !e.pending.is_empty() {
                 kept_free.extend(e.uses());
             }
-            if sims[i].running > 0 && e.uses().any(|l| kept_free.contains(l)) {
+            if sims.at(i).running > 0 && e.uses().any(|l| kept_free.contains(l)) {
                 continue;
             }
             if e.location != location || !e.runnable || blocked || !e.aside.is_empty() {
                 continue;
             }
-            let sim = &mut sims[i];
+            let Some(sim) = sims.get_mut(i) else {
+                continue;
+            };
             let Some(&(seq, barrier)) = e.pending.get(sim.taken) else {
                 continue;
             };
             if sim.barrier_running || (barrier && sim.running > 0) {
                 continue;
             }
-            sim.taken += 1;
-            sim.running += 1;
+            sim.taken = sim.taken.saturating_add(1);
+            sim.running = sim.running.saturating_add(1);
             sim.barrier_running = barrier;
             for l in e.uses() {
-                *load.entry(l).or_default() += 1;
+                let count = load.entry(l).or_default();
+                *count = count.saturating_add(1);
             }
             return Some((ItemRef { transfer: e.id, seq }, barrier));
         }

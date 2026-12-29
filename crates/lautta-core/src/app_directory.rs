@@ -6,6 +6,7 @@ use crate::error::Result;
 use crate::foldercount::{count_entries, FolderCount, COUNT_CAP};
 use crate::locations::Location;
 use crate::provider::Lane;
+use crate::sys;
 use crate::uri::Uri;
 use crate::vpath::display_name;
 use std::os::unix::ffi::OsStrExt;
@@ -32,7 +33,7 @@ const BATCH_QUEUE: usize = 8;
 pub const WINDOW_GROWS_EVERY: usize = 10_000;
 
 fn window(every: Duration, sent: usize) -> Duration {
-    every * u32::try_from(1 + sent / WINDOW_GROWS_EVERY).unwrap_or(u32::MAX)
+    every.saturating_mul(u32::try_from((sent / WINDOW_GROWS_EVERY).saturating_add(1)).unwrap_or(u32::MAX))
 }
 
 pub async fn forward_coalesced(
@@ -43,36 +44,37 @@ pub async fn forward_coalesced(
     let mut next_flush = Instant::now();
     let mut held: Option<Vec<Entry>> = None;
     let mut sent = 0usize;
-    let mut send = |ev: ListEvent, sent: &mut usize| {
+    let mut deliver = |ev: ListEvent, sent: &mut usize| {
         if let ListEvent::Batch(batch) = &ev {
-            *sent += batch.len();
+            *sent = (*sent).saturating_add(batch.len());
         }
         emit(ev);
-        Instant::now() + window(every, *sent)
+        sys::later_tick(Instant::now(), window(every, *sent))
     };
     loop {
         let ev = match held {
             None => rx.recv().await,
-            Some(_) => match tokio::time::timeout_at(next_flush, rx.recv()).await {
-                Ok(ev) => ev,
-                Err(_) => {
-                    next_flush = send(ListEvent::Batch(held.take().unwrap_or_default()), &mut sent);
+            Some(_) => {
+                if let Ok(ev) = tokio::time::timeout_at(next_flush, rx.recv()).await {
+                    ev
+                } else {
+                    next_flush = deliver(ListEvent::Batch(held.take().unwrap_or_default()), &mut sent);
                     continue;
                 }
-            },
+            }
         };
         match ev {
             Some(ListEvent::Batch(batch)) if held.is_none() && Instant::now() >= next_flush => {
-                next_flush = send(ListEvent::Batch(batch), &mut sent);
+                next_flush = deliver(ListEvent::Batch(batch), &mut sent);
             }
             Some(ListEvent::Batch(batch)) => held.get_or_insert_with(Vec::new).extend(batch),
             other => {
                 if let Some(batch) = held.take() {
-                    send(ListEvent::Batch(batch), &mut sent);
+                    deliver(ListEvent::Batch(batch), &mut sent);
                 }
                 match other {
                     Some(ev) => {
-                        send(ev, &mut sent);
+                        deliver(ev, &mut sent);
                     }
                     None => return,
                 }
@@ -84,7 +86,7 @@ pub async fn forward_coalesced(
 impl Core {
     pub async fn list_stream(&self, dir: &Uri, use_cache: bool, out: UnboundedSender<ListEvent>) {
         let result = self.stream_listing(dir, use_cache, &out).await;
-        let _ = out.send(ListEvent::Done(result));
+        out.send(ListEvent::Done(result)).ok();
     }
 
     async fn stream_listing(
@@ -95,10 +97,11 @@ impl Core {
     ) -> Result<()> {
         if use_cache {
             if let Ok(Some(hit)) = self.dircache.get(dir) {
-                let _ = out.send(ListEvent::Cached {
+                out.send(ListEvent::Cached {
                     entries: hit.entries,
                     fetched_ms: hit.fetched_ms,
-                });
+                })
+                .ok();
             }
         }
         let provider = self.provider(&dir.location)?;
@@ -107,7 +110,7 @@ impl Core {
         let collect = async {
             let mut all = Vec::new();
             while let Some(batch) = rx.recv().await {
-                let _ = out.send(ListEvent::Batch(batch.clone()));
+                out.send(ListEvent::Batch(batch.clone())).ok();
                 all.extend(batch);
             }
             all
@@ -131,7 +134,7 @@ impl Core {
             && self
                 .locations
                 .to_local_path(dir)
-                .is_none_or(|path| crate::sys::can_change(&path))
+                .is_none_or(|path| sys::can_change(&path))
     }
 
     pub fn path_steps(&self, uri: &Uri) -> Vec<PathStep> {
@@ -176,6 +179,7 @@ const URL_SET: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
     .remove(b'.')
     .remove(b'~');
 
+#[must_use]
 pub fn file_url(path: &Path) -> String {
     format!(
         "file://{}",

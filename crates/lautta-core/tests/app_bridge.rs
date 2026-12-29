@@ -12,6 +12,7 @@ use lautta_core::bridge::{Level, Network};
 use lautta_core::compress::ArchiveKind;
 use lautta_core::error::ErrorKind;
 use lautta_core::locations::{ConnectionState, LocationRegistry, LocationStatus, PathToCopy};
+use lautta_core::num::Num as _;
 use lautta_core::ops::OperationKind;
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
@@ -152,12 +153,7 @@ async fn download_from_a_server() {
     );
 }
 
-async fn compressed(
-    core: &Core,
-    sources: &[Uri],
-    dest: &Uri,
-    name: &str,
-) -> std::result::Result<Uri, Option<String>> {
+async fn compressed(core: &Core, sources: &[Uri], dest: &Uri, name: &str) -> Result<Uri, Option<String>> {
     let id = core
         .compress(sources, dest, name, ArchiveKind::Zip, None)
         .await
@@ -569,7 +565,8 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_millis() as i64
+        .as_millis()
+        .to_i64()
 }
 
 fn recent_names(core: &Core) -> Vec<String> {
@@ -719,9 +716,7 @@ async fn a_scan_is_saved_at_every_level_that_allows_adding() {
         let folder = Uri::parse("lautta://nv-account:1/photos").unwrap();
         let mut saved = Vec::new();
         for _ in 0..2 {
-            let scan = core
-                .save_scan(&pdf, &folder, "Scan", lautta_core::provider::no_progress())
-                .await;
+            let scan = core.save_scan(&pdf, &folder, "Scan", no_progress()).await;
             saved.push(scan.unwrap().name().unwrap().to_vec());
         }
         assert_eq!(saved, [b"Scan.pdf".to_vec(), b"Scan 2.pdf".to_vec()], "{level:?}");
@@ -749,7 +744,7 @@ async fn on_mobile_data_a_photo_tile_is_its_small_preview_and_gets_sharp_on_wifi
     let previews = core.previews(&tokio::runtime::Handle::current()).unwrap();
     let tile = |name: &str| {
         let uri = Uri::parse(&format!("lautta://nv-account:1/{name}")).unwrap();
-        let asked = previews.request(core.clone(), uri, 512);
+        let asked = previews.request(Arc::clone(&core), uri, 512);
         async move { asked.rx.await.unwrap().map(|bytes| width_of(&bytes)) }
     };
     on_network(&fake, &core, "mobile", Network::Mobile).await;
@@ -783,7 +778,7 @@ async fn a_photo_out_of_reach_loads_once_its_server_connects_or_the_network_is_b
         .await;
         fake.fail(Failure::new("*", "NetworkUnreachable", "no route"));
         let shown = tokio::spawn({
-            let (core, photo) = (core.clone(), photo.clone());
+            let (core, photo) = (Arc::clone(&core), photo.clone());
             async move { core.shown_image(&photo).await }
         });
         eventually("the photo waits", || core.out_of_reach(&photo).is_some()).await;

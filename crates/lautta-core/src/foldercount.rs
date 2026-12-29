@@ -20,7 +20,7 @@ pub fn count_entries(dir: &Path, show_hidden: bool, cap: usize) -> io::Result<Fo
             return Ok(FolderCount { shown, capped: true });
         }
         if show_hidden || item.file_name().as_bytes().first() != Some(&b'.') {
-            shown += 1;
+            shown = shown.saturating_add(1);
         }
     }
     Ok(FolderCount { shown, capped: false })
@@ -120,12 +120,12 @@ mod tests {
     #[test]
     fn a_missing_folder_is_an_error() {
         let dir = folder(&[]);
-        assert!(count_entries(&dir.path().join("gone"), false, COUNT_CAP).is_err());
+        count_entries(&dir.path().join("gone"), false, COUNT_CAP).unwrap_err();
     }
 
     #[test]
     fn a_file_is_not_a_folder() {
         let dir = folder(&["a.txt"]);
-        assert!(count_entries(&dir.path().join("a.txt"), false, COUNT_CAP).is_err());
+        count_entries(&dir.path().join("a.txt"), false, COUNT_CAP).unwrap_err();
     }
 }

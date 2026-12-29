@@ -11,6 +11,8 @@ use lautta_core::departures::Departure;
 use lautta_core::fuzzy::Scratch;
 use lautta_core::locations::LocationKind;
 use lautta_core::mime::{self, category_of_name};
+use lautta_core::num::At as _;
+use lautta_core::num::Num;
 use lautta_core::search::{MatchMode, NameMatcher, Relevance, SearchHit, SearchSummary};
 use lautta_core::settings::Settings;
 use lautta_core::Uri;
@@ -24,6 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)]
 struct Row {
     group: usize,
     group_key: String,
@@ -191,7 +194,7 @@ impl Drop for SearchModel {
 
 impl QAbstractListModel for SearchModel {
     fn row_count(&self) -> i32 {
-        (self.rows.len() + self.rest.len()) as i32
+        self.rows.len().saturating_add(self.rest.len()).to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
@@ -202,7 +205,7 @@ impl QAbstractListModel for SearchModel {
             return QVariant::default();
         };
         let text = |s: &str| QVariant::from(QString::from(s));
-        match role - USER_ROLE {
+        match role.saturating_sub(USER_ROLE) {
             0 => text(&r.uri),
             1 => text(&r.name),
             2 => QVariant::from(r.lossy),
@@ -219,7 +222,7 @@ impl QAbstractListModel for SearchModel {
             13 => QVariant::from(r.text_thumb),
             14 => QVariant::from(r.text_mono),
             15 => text(r.type_icon),
-            16 => QVariant::from(r.group as i32),
+            16 => QVariant::from(r.group.to_i32()),
             17 => QVariant::from(self.selected.contains(&r.uri)),
             _ => QVariant::default(),
         }
@@ -229,7 +232,7 @@ impl QAbstractListModel for SearchModel {
         ROLES
             .iter()
             .enumerate()
-            .map(|(i, n)| (USER_ROLE + i as i32, QByteArray::from(*n)))
+            .map(|(i, n)| (USER_ROLE.saturating_add(i.to_i32()), QByteArray::from(*n)))
             .collect()
     }
 }
@@ -242,8 +245,8 @@ struct RowMaker {
 }
 
 impl RowMaker {
-    fn new(groups: Vec<SearchGroup>, request: &SearchRequest, settings: Settings) -> RowMaker {
-        RowMaker {
+    fn new(groups: Vec<SearchGroup>, request: &SearchRequest, settings: Settings) -> Self {
+        Self {
             groups,
             names: NameMatcher::new(request.text.trim(), request.mode).ok(),
             scratch: Scratch::default(),
@@ -293,6 +296,7 @@ impl RowMaker {
     }
 }
 
+#[allow(clippy::unused_self)]
 impl SearchModel {
     fn set_root_uri(&mut self, uri: QString) {
         self.rootUri = uri;
@@ -401,7 +405,7 @@ impl SearchModel {
         let key = self.recents_key();
         let text = self.query.to_string();
         if let (Some(core), false) = (core(), key.is_empty()) {
-            let _ = core.recent_searches.remember(&key, &text);
+            core.recent_searches.remember(&key, &text).ok();
         }
         self.refreshRecent();
     }
@@ -409,7 +413,7 @@ impl SearchModel {
     fn clearRecent(&mut self) {
         let key = self.recents_key();
         if let (Some(core), false) = (core(), key.is_empty()) {
-            let _ = core.recent_searches.clear(&key);
+            core.recent_searches.clear(&key).ok();
         }
         self.refreshRecent();
     }
@@ -440,7 +444,7 @@ impl SearchModel {
         if let Some(flag) = self.cancel_flag.take() {
             flag.store(true, Ordering::Relaxed);
         }
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let mut changed = false;
         for g in &mut self.groups {
             if g.state == "searching" {
@@ -491,7 +495,10 @@ impl SearchModel {
         }
         let gone: HashSet<String> = left.iter().map(|d| d.from.to_string()).collect();
         let departed = |uri: &str| {
-            gone.contains(uri) || uri.rmatch_indices('/').any(|(end, _)| gone.contains(&uri[..end]))
+            gone.contains(uri)
+                || uri
+                    .rmatch_indices('/')
+                    .any(|(end, _)| gone.contains(uri.get(..end).unwrap_or_default()))
         };
         self.edited |= self.running;
         if let Some(finished) = &mut self.finished {
@@ -537,7 +544,7 @@ impl SearchModel {
         self.edited = false;
         self.running_search = Some((scope.clone(), root.clone(), request.clone(), groups.clone()));
         self.depthLimit = match (&scope, &root) {
-            (SearchScope::Folder, Some(r)) => core.search_depth(r).map_or(-1, |d| d as i32),
+            (SearchScope::Folder, Some(r)) => core.search_depth(r).map_or(-1, Num::to_i32),
             _ => -1,
         };
         self.group_sizes = vec![0; groups.len()];
@@ -560,7 +567,7 @@ impl SearchModel {
         self.runningChanged();
         self.publish_groups();
         let cancel = Arc::new(AtomicBool::new(false));
-        self.cancel_flag = Some(cancel.clone());
+        self.cancel_flag = Some(Arc::clone(&cancel));
         let generation = self.generation;
         let me = QPointer::from(&*self);
         let post = queued_callback(move |event: Event| {
@@ -571,7 +578,7 @@ impl SearchModel {
         let mut maker = RowMaker::new(groups.clone(), &request, settings);
         handle().spawn(async move {
             let (tx, mut rx) = tokio::sync::mpsc::channel(8);
-            let search_core = core.clone();
+            let search_core = Arc::clone(&core);
             let search = tokio::spawn(async move {
                 search_core.search_scope(&groups, &request, cancel, tx).await;
             });
@@ -588,7 +595,7 @@ impl SearchModel {
                     }
                     ScopeEvent::Progress { group, folders } => post(Event::Progress(group, folders)),
                     ScopeEvent::Gone { group, uris } => {
-                        post(Event::Gone(group, uris.iter().map(ToString::to_string).collect()))
+                        post(Event::Gone(group, uris.iter().map(ToString::to_string).collect()));
                     }
                     ScopeEvent::Done { group, result } => post(Event::GroupDone(
                         group,
@@ -596,7 +603,7 @@ impl SearchModel {
                     )),
                 }
             }
-            let _ = search.await;
+            search.await.ok();
             post(Event::Finished);
         });
         true
@@ -616,7 +623,7 @@ impl SearchModel {
                 if let Some(g) = self.groups.get_mut(group) {
                     g.folders = g.folders.max(folders);
                 }
-                self.folderCount = self.groups.iter().map(|g| g.folders).sum::<u64>() as i32;
+                self.folderCount = self.groups.iter().map(|g| g.folders).sum::<u64>().to_i32();
                 self.publish_groups();
             }
             Event::GroupDone(group, result) => {
@@ -631,7 +638,7 @@ impl SearchModel {
                         }
                         Err((kind, message)) => {
                             g.state = "failed";
-                            g.error_kind = kind.clone();
+                            g.error_kind.clone_from(&kind);
                             if self.groups.len() == 1 {
                                 self.errorKind = QString::from(kind.as_str());
                                 self.errorMessage = QString::from(message.as_str());
@@ -639,8 +646,8 @@ impl SearchModel {
                         }
                     }
                 }
-                self.folderCount = self.groups.iter().map(|g| g.folders).sum::<u64>() as i32;
-                self.errorCount = self.groups.iter().map(|g| g.errors).sum::<u64>() as i32;
+                self.folderCount = self.groups.iter().map(|g| g.folders).sum::<u64>().to_i32();
+                self.errorCount = self.groups.iter().map(|g| g.errors).sum::<u64>().to_i32();
                 self.publish_groups();
             }
             Event::Finished => {
@@ -681,8 +688,8 @@ impl SearchModel {
             .collect();
         let mut by_group: Vec<Vec<Row>> = (0..prior.groups.len()).map(|_| Vec::new()).collect();
         for (group, root, hit) in kept {
-            if let Some(row) = maker.row(core, *group, *root, hit) {
-                by_group[*group].push(row);
+            if let (Some(row), Some(rows)) = (maker.row(core, *group, *root, hit), by_group.get_mut(*group)) {
+                rows.push(row);
             }
         }
         for (group, mut rows) in by_group.into_iter().enumerate() {
@@ -697,13 +704,13 @@ impl SearchModel {
                 self.errorKind = QString::from(only.error_kind.as_str());
             }
         }
-        self.folderCount = self.groups.iter().map(|g| g.folders).sum::<u64>() as i32;
-        self.errorCount = self.groups.iter().map(|g| g.errors).sum::<u64>() as i32;
+        self.folderCount = self.groups.iter().map(|g| g.folders).sum::<u64>().to_i32();
+        self.errorCount = self.groups.iter().map(|g| g.errors).sum::<u64>().to_i32();
         self.publish_groups();
     }
 
     fn remove_rows(&mut self, group: usize, uris: &[String]) {
-        let gone: std::collections::HashSet<&str> = uris.iter().map(String::as_str).collect();
+        let gone: HashSet<&str> = uris.iter().map(String::as_str).collect();
         self.remove_matching(|g, uri| g == group && gone.contains(uri));
     }
 
@@ -713,9 +720,9 @@ impl SearchModel {
         let before = self.rows.len();
         let mut i = before;
         while i > 0 {
-            i -= 1;
-            if gone(self.rows[i].group, &self.rows[i].uri) {
-                self.begin_remove_rows(i as i32, i as i32);
+            i = i.saturating_sub(1);
+            if self.rows.get(i).is_some_and(|row| gone(row.group, &row.uri)) {
+                self.begin_remove_rows(i.to_i32(), i.to_i32());
                 let row = self.rows.remove(i);
                 self.end_remove_rows();
                 self.selected.remove(&row.uri);
@@ -731,7 +738,7 @@ impl SearchModel {
         if self.rows.len() == before {
             return;
         }
-        self.hitCount = self.rows.len() as i32;
+        self.hitCount = self.rows.len().to_i32();
         self.publish_groups();
         self.publish_selection();
     }
@@ -742,32 +749,36 @@ impl SearchModel {
         }
         let n = rows.len();
         merge_ranked(self, rows, EXACT_RUNS);
-        self.group_sizes[group] += n;
-        if let Some(g) = self.groups.get_mut(group) {
-            g.rows = self.group_sizes[group];
+        if let Some(size) = self.group_sizes.get_mut(group) {
+            *size = size.saturating_add(n);
         }
-        self.hitCount = self.rows.len() as i32;
+        if let Some(g) = self.groups.get_mut(group) {
+            g.rows = self.group_sizes.at(group);
+        }
+        self.hitCount = self.rows.len().to_i32();
         self.publish_groups();
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl SearchModel {
     fn index_of(&self, uri: &str) -> Option<usize> {
         self.rows.iter().position(|r| r.uri == uri)
     }
 
     fn row_changed(&mut self, i: usize) {
-        let at = self.row_index(i as i32);
+        let at = self.row_index(i.to_i32());
         self.data_changed(at, at);
     }
 
     fn publish_selection(&mut self) {
-        let count = self.selected.len() as i32;
+        let count = self.selected.len().to_i32();
         let folders = self
             .rows
             .iter()
             .filter(|r| r.is_dir && self.selected.contains(&r.uri))
-            .count() as i32;
+            .count()
+            .to_i32();
         if count != self.selectedCount || folders != self.selectedFolders {
             self.selectedCount = count;
             self.selectedFolders = folders;
@@ -792,14 +803,21 @@ impl SearchModel {
             return;
         }
         self.selected = self.rows.iter().map(|r| r.uri.clone()).collect();
-        let (first, last) = (self.row_index(0), self.row_index(self.rows.len() as i32 - 1));
+        let (first, last) = (
+            self.row_index(0),
+            self.row_index(self.rows.len().to_i32().saturating_sub(1)),
+        );
         self.data_changed(first, last);
         self.publish_selection();
     }
 
     fn clearSelection(&mut self) {
-        let shown: Vec<usize> = (0..self.rows.len())
-            .filter(|&i| self.selected.contains(&self.rows[i].uri))
+        let shown: Vec<usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| self.selected.contains(&row.uri))
+            .map(|(i, _)| i)
             .collect();
         self.selected.clear();
         for i in shown {
@@ -817,7 +835,11 @@ impl SearchModel {
     }
 
     fn kindOf(&self, uri: QString) -> QString {
-        let kind = match self.index_of(&uri.to_string()).map(|i| self.rows[i].is_dir) {
+        let kind = match self
+            .index_of(&uri.to_string())
+            .and_then(|i| self.rows.get(i))
+            .map(|row| row.is_dir)
+        {
             Some(true) => "folder",
             Some(false) => "file",
             None => "",
@@ -835,7 +857,7 @@ impl SearchModel {
     fn shareType(&self, uris_json: QString) -> QString {
         let uris: Vec<String> = from_json(&uris_json.to_string()).unwrap_or_default();
         let types = uris.iter().map(|u| {
-            let r = self.index_of(u).map(|i| &self.rows[i])?;
+            let r = self.index_of(u).and_then(|i| self.rows.get(i))?;
             match (r.is_dir, r.mime_type.as_str()) {
                 (true, _) => Some("inode/directory"),
                 (false, "") => None,
@@ -865,7 +887,9 @@ impl SearchModel {
         self.finished = None;
         self.edited = true;
         let settings = core.settings();
-        let row = &mut self.rows[i];
+        let Some(row) = self.rows.get_mut(i) else {
+            return;
+        };
         let name = uri.name().unwrap_or_default();
         let look = core.item_look(&uri, row.is_dir, &settings);
         row.name = String::from_utf8_lossy(name).into_owned();
@@ -879,7 +903,7 @@ impl SearchModel {
         row.text_thumb = look.text_thumb;
         row.text_mono = look.text_mono;
         row.type_icon = look.type_icon;
-        row.uri = new.clone();
+        row.uri.clone_from(&new);
         if self.selected.remove(&old) {
             self.selected.insert(new);
         }
@@ -893,7 +917,7 @@ impl Ranked for SearchModel {
     }
 
     fn inserting(&mut self, at: usize, count: usize) {
-        self.begin_insert_rows(at as i32, (at + count) as i32 - 1);
+        self.begin_insert_rows(at.to_i32(), at.saturating_add(count).to_i32().saturating_sub(1));
     }
 
     fn inserted(&mut self) {
@@ -901,7 +925,7 @@ impl Ranked for SearchModel {
     }
 
     fn removing(&mut self, at: usize, count: usize) {
-        self.begin_remove_rows(at as i32, (at + count) as i32 - 1);
+        self.begin_remove_rows(at.to_i32(), at.saturating_add(count).to_i32().saturating_sub(1));
     }
 
     fn removed(&mut self) {
@@ -932,7 +956,7 @@ fn merge_ranked(list: &mut impl Ranked, mut new: Vec<Row>, exact: usize) {
     let mut taken = 0;
     for (before, run) in runs {
         let (rows, rest) = list.parts();
-        rows.extend(rest.by_ref().take(before - taken));
+        rows.extend(rest.by_ref().take(before.saturating_sub(taken)));
         taken = before;
         let at = rows.len();
         list.inserting(at, run.len());
@@ -962,10 +986,14 @@ fn merge_ranked(list: &mut impl Ranked, mut new: Vec<Row>, exact: usize) {
 fn runs(old: &[Row], new: Vec<Row>, exact: usize) -> (Vec<(usize, Vec<Row>)>, Vec<Row>) {
     let mut out: Vec<(usize, Vec<Row>)> = Vec::new();
     let mut late = Vec::new();
-    let mut from = 0;
+    let mut from = 0_usize;
     let mut new = new.into_iter();
     for row in new.by_ref() {
-        from += old[from..].partition_point(|r| r.rank <= row.rank);
+        from = from.saturating_add(
+            old.get(from..)
+                .unwrap_or_default()
+                .partition_point(|r| r.rank <= row.rank),
+        );
         let full = out.len() == exact;
         match out.last_mut() {
             Some((before, run)) if *before == from => run.push(row),
@@ -981,7 +1009,7 @@ fn runs(old: &[Row], new: Vec<Row>, exact: usize) -> (Vec<(usize, Vec<Row>)>, Ve
 }
 
 fn merged(old: Vec<Row>, new: Vec<Row>) -> Vec<Row> {
-    let mut out = Vec::with_capacity(old.len() + new.len());
+    let mut out = Vec::with_capacity(old.len().saturating_add(new.len()));
     let mut new = new.into_iter().peekable();
     for row in old {
         while let Some(first) = new.next_if(|n| n.rank < row.rank) {
@@ -1007,6 +1035,7 @@ impl Finished {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::{
         category_of_name, merge_ranked, merged, runs, shown, Event, Finished, GroupState, Ranked, Row,
@@ -1018,6 +1047,7 @@ mod tests {
     use lautta_core::entry::{Entry, Kind};
     use lautta_core::fuzzy::Scratch;
     use lautta_core::locations::{Location, LocationKind};
+    use lautta_core::num::Num;
     use lautta_core::provider::memory::MemoryProvider;
     use lautta_core::search::SearchHit;
     use lautta_core::search::{MatchMode, NameMatcher};
@@ -1197,11 +1227,11 @@ mod tests {
     }
 
     impl Watched {
-        fn holding(rows: Vec<Row>) -> Watched {
-            Watched {
+        fn holding(rows: Vec<Row>) -> Self {
+            Self {
                 seen: rows.iter().map(|r| r.uri.clone()).collect(),
                 rows,
-                ..Watched::default()
+                ..Self::default()
             }
         }
 
@@ -1397,7 +1427,7 @@ mod tests {
         }
     }
 
-    fn with_core() -> (tempfile::TempDir, std::sync::Arc<lautta_core::app::Core>) {
+    fn with_core() -> (tempfile::TempDir, Arc<lautta_core::app::Core>) {
         let home = tempfile::tempdir().unwrap();
         for d in ["Documents", "Downloads", "Pictures"] {
             std::fs::create_dir_all(home.path().join(d)).unwrap();
@@ -1420,7 +1450,7 @@ mod tests {
         own_process!();
         let flag = Arc::new(AtomicBool::new(false));
         let mut model = SearchModel::default();
-        model.cancel_flag = Some(flag.clone());
+        model.cancel_flag = Some(Arc::clone(&flag));
         drop(model);
         assert!(flag.load(Ordering::Relaxed));
     }
@@ -1454,7 +1484,7 @@ mod tests {
         });
         model.selected.insert("lautta://user-documents/a.txt".into());
         let at = model.row_index(0);
-        let shown: Vec<String> = (0..ROLES.len() as i32 + 1)
+        let shown: Vec<String> = (0..=ROLES.len().to_i32())
             .map(|k| model.data(at, USER_ROLE + k).to_qstring().to_string())
             .collect();
         assert_eq!(
@@ -1726,7 +1756,10 @@ mod tests {
         model.scope = QString::from("folder");
         model.rootUri = QString::from("lautta://nv-qt-search/");
         assert!(model.start());
-        assert_eq!(model.depthLimit, lautta_core::search::SERVER_SEARCH_DEPTH as i32);
+        assert_eq!(
+            model.depthLimit,
+            lautta_core::search::SERVER_SEARCH_DEPTH.to_i32()
+        );
         model.cancel();
     }
 

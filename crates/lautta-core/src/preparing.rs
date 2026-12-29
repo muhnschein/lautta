@@ -2,6 +2,7 @@
 
 use crate::error::{Error, ErrorKind, Result};
 use crate::ops::OperationKind;
+use crate::sys;
 use crate::transfer::{Reading, TransferId, TransferOptions, TransferState, TransferSummary};
 use crate::uri::Uri;
 use std::future::Future;
@@ -15,6 +16,7 @@ const SHOWN_AFTER: Duration = Duration::from_secs(1);
 
 type Announce = Box<dyn Fn(TransferId) + Send + Sync>;
 
+#[must_use]
 pub fn is_preparing(id: TransferId) -> bool {
     id < 0
 }
@@ -82,20 +84,23 @@ impl Shared {
 #[derive(Clone)]
 pub struct Preparations(Arc<Shared>);
 
+crate::opaque_debug!(Preparations);
+
 impl Preparations {
     pub fn new(announce: impl Fn(TransferId) + Send + Sync + 'static) -> Self {
-        Preparations(Arc::new(Shared {
+        Self(Arc::new(Shared {
             table: Mutex::default(),
             announce: Box::new(announce),
         }))
     }
 
+    #[must_use]
     pub fn begin(&self, request: Request, title: String) -> Option<Preparing> {
         let mut table = self.0.lock();
         if table.entries.iter().any(|e| e.request == request) {
             return None;
         }
-        table.last -= 1;
+        table.last = table.last.saturating_sub(1);
         let id = table.last;
         let cancel = Arc::new(Notify::new());
         table.entries.push(Entry {
@@ -104,13 +109,14 @@ impl Preparations {
             title,
             created_ms: crate::org::now_ms(),
             shown: false,
-            cancel: cancel.clone(),
+            cancel: Arc::clone(&cancel),
         });
+        drop(table);
         Some(Preparing {
-            shared: self.0.clone(),
+            shared: Arc::clone(&self.0),
             id,
             cancel,
-            show_at: Instant::now() + SHOWN_AFTER,
+            show_at: sys::later_tick(Instant::now(), SHOWN_AFTER),
             reading: None,
         })
     }
@@ -125,6 +131,8 @@ impl Preparations {
             .collect()
     }
 
+    #[must_use]
+    #[allow(clippy::significant_drop_tightening)]
     pub fn source(&self, id: TransferId) -> Option<Uri> {
         let table = self.0.lock();
         let entry = table.entries.iter().find(|e| e.id == id)?;
@@ -145,6 +153,8 @@ pub struct Preparing {
     show_at: Instant,
     reading: Option<Arc<Reading>>,
 }
+
+crate::opaque_debug!(Preparing);
 
 impl Preparing {
     pub(crate) fn reads(&mut self, reading: Reading) {
@@ -210,7 +220,7 @@ mod tests {
 
     fn world() -> (Preparations, Arc<Mutex<Vec<TransferId>>>) {
         let told: Arc<Mutex<Vec<TransferId>>> = Arc::default();
-        let t = told.clone();
+        let t = Arc::clone(&told);
         (Preparations::new(move |id| t.lock().unwrap().push(id)), told)
     }
 
@@ -230,7 +240,7 @@ mod tests {
         let id = slow.id;
         let seen = slow
             .watch(async {
-                tokio::time::sleep(SHOWN_AFTER - Duration::from_millis(1)).await;
+                tokio::time::sleep(SHOWN_AFTER.checked_sub(Duration::from_millis(1)).unwrap()).await;
                 let before = p.list().len();
                 tokio::time::sleep(Duration::from_millis(2)).await;
                 Ok((before, p.list()))

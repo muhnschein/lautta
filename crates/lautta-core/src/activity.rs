@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app_transfers::ProgressBook;
+use crate::num::Num as _;
 use crate::ops::OperationKind;
 use crate::preparing::is_preparing;
 use crate::transfer::{TransferId, TransferState, TransferSummary, WaitReason};
@@ -20,15 +21,16 @@ pub enum BarMode {
 }
 
 impl BarMode {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            BarMode::Hidden => "hidden",
-            BarMode::Question => "question",
-            BarMode::Running => "running",
-            BarMode::Waiting => "waiting",
-            BarMode::Paused => "paused",
-            BarMode::Failed => "failed",
-            BarMode::Done => "done",
+            Self::Hidden => "hidden",
+            Self::Question => "question",
+            Self::Running => "running",
+            Self::Waiting => "waiting",
+            Self::Paused => "paused",
+            Self::Failed => "failed",
+            Self::Done => "done",
         }
     }
 }
@@ -47,9 +49,10 @@ pub struct Task {
 }
 
 impl Task {
+    #[must_use]
     pub fn new(s: &TransferSummary, book: &ProgressBook) -> Self {
         let (bytes_done, rate, _) = book.of(s);
-        Task {
+        Self {
             id: s.id,
             kind: s.kind,
             state: s.state,
@@ -78,8 +81,8 @@ pub struct BarView {
 }
 
 impl BarView {
-    fn of(mode: BarMode, lead: Option<TransferId>, count: usize) -> BarView {
-        BarView {
+    fn of(mode: BarMode, lead: Option<TransferId>, count: usize) -> Self {
+        Self {
             mode,
             lead,
             count,
@@ -126,13 +129,13 @@ fn snapshot(unfinished: &[Task]) -> Vec<(TransferId, TransferState)> {
 }
 
 fn fraction_of<'a>(tasks: impl Iterator<Item = &'a Task>) -> f64 {
-    let (mut bytes, mut all_bytes, mut items, mut all_items) = (0, 0, 0, 0);
+    let (mut bytes, mut all_bytes, mut items, mut all_items) = (0_u64, 0_u64, 0_u64, 0_u64);
     for t in tasks {
         let ended = t.state.is_finished();
-        bytes += if ended { t.bytes_total } else { t.bytes_done };
-        all_bytes += t.bytes_total;
-        items += if ended { t.items_total } else { t.items_done };
-        all_items += t.items_total;
+        bytes = bytes.saturating_add(if ended { t.bytes_total } else { t.bytes_done });
+        all_bytes = all_bytes.saturating_add(t.bytes_total);
+        items = items.saturating_add(if ended { t.items_total } else { t.items_done });
+        all_items = all_items.saturating_add(t.items_total);
     }
     let (done, total) = if all_bytes > 0 {
         (bytes, all_bytes)
@@ -142,7 +145,7 @@ fn fraction_of<'a>(tasks: impl Iterator<Item = &'a Task>) -> f64 {
     if total == 0 {
         return 0.0;
     }
-    (done as f64 / total as f64).min(1.0)
+    (done.to_f64() / total.to_f64()).min(1.0)
 }
 
 fn eta_of(moving: &[&Task]) -> Option<u64> {
@@ -215,7 +218,9 @@ impl ActivityBar {
         }
         let listed = |id: TransferId| tasks.iter().any(|t| t.id == id);
         match self.done {
-            Some((id, at)) if listed(id) && now_ms - at < FLASH_MS => BarView::of(BarMode::Done, Some(id), 1),
+            Some((id, at)) if listed(id) && now_ms.saturating_sub(at) < FLASH_MS => {
+                BarView::of(BarMode::Done, Some(id), 1)
+            }
             _ => BarView::of(BarMode::Hidden, None, 0),
         }
     }
@@ -273,14 +278,16 @@ impl ActivityBar {
         }
     }
 
+    #[must_use]
     pub fn next_change_in(&self, now_ms: i64) -> Option<i64> {
         self.done
-            .map(|(_, at)| at + FLASH_MS - now_ms)
+            .map(|(_, at)| at.saturating_add(FLASH_MS).saturating_sub(now_ms))
             .filter(|ms| *ms > 0)
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     use TransferState::*;

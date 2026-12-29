@@ -6,6 +6,8 @@ use lautta_core::app::Core;
 use lautta_core::app_home::{LayoutRow, SECTION_KIND};
 use lautta_core::error::{Error, ErrorKind};
 use lautta_core::home_layout::SWITCHED_SECTIONS;
+use lautta_core::num::At as _;
+use lautta_core::num::Num as _;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use std::collections::{HashMap, HashSet};
@@ -28,7 +30,12 @@ fn cells(rows: &[LayoutRow]) -> Vec<Vec<Cell>> {
             let index = if switch {
                 -1
             } else {
-                rows[..i].iter().filter(|o| own(r, o)).count() as i64
+                rows.get(..i)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|o| own(r, o))
+                    .count()
+                    .to_i64()
             };
             let size = rows.iter().filter(|o| own(r, o)).count();
             let movable = !switch && MOVABLE.contains(&r.section) && size > 1;
@@ -79,7 +86,7 @@ fn steps(old: &[Vec<Cell>], new: &[Vec<Cell>]) -> Option<Vec<Step>> {
     let (old_keys, new_keys) = (keys(old)?, keys(new)?);
     let mut out: Vec<Step> = (0..old_keys.len())
         .rev()
-        .filter(|i| !new_keys.contains(&old_keys[*i]))
+        .filter(|i| !new_keys.contains(&old_keys.at(*i)))
         .map(Step::Remove)
         .collect();
     let mut kept: Vec<Key> = old_keys
@@ -91,7 +98,7 @@ fn steps(old: &[Vec<Cell>], new: &[Vec<Cell>]) -> Option<Vec<Step>> {
     for (i, k) in new_keys.iter().enumerate() {
         match old_keys.iter().position(|o| o == k) {
             None => out.push(Step::Insert(i)),
-            Some(j) if old[j] != new[i] => out.push(Step::Change(i)),
+            Some(j) if old.get(j) != new.get(i) => out.push(Step::Change(i)),
             Some(_) => {}
         }
     }
@@ -117,7 +124,10 @@ fn moves(kept: &mut Vec<Key>, new: &[Key]) -> Vec<Step> {
         };
         let moving = kept.remove(from);
         let to = match t.checked_sub(1) {
-            Some(before) => kept.iter().position(|o| *o == order[before]).map_or(0, |p| p + 1),
+            Some(before) => kept
+                .iter()
+                .position(|o| *o == order.at(before))
+                .map_or(0, |p| p.saturating_add(1)),
             None => 0,
         };
         kept.insert(to, moving);
@@ -132,16 +142,16 @@ fn in_order(places: &[usize]) -> Vec<bool> {
     let mut runs: Vec<(usize, Option<usize>)> = Vec::with_capacity(places.len());
     for (i, place) in places.iter().enumerate() {
         let best = (0..i)
-            .filter(|j| places[*j] < *place)
-            .max_by_key(|j| runs[*j].0)
-            .map_or((1, None), |j| (runs[j].0 + 1, Some(j)));
+            .filter(|j| places.at(*j) < *place)
+            .max_by_key(|j| runs.at(*j).0)
+            .map_or((1, None), |j| (runs.at(j).0.saturating_add(1), Some(j)));
         runs.push(best);
     }
     let mut stays = vec![false; places.len()];
-    let mut at = (0..runs.len()).max_by_key(|i| runs[*i].0);
+    let mut at = (0..runs.len()).max_by_key(|i| runs.at(*i).0);
     while let Some(i) = at {
-        stays[i] = true;
-        at = runs[i].1;
+        stays.put(i, true);
+        at = runs.at(i).1;
     }
     stays
 }
@@ -161,7 +171,7 @@ fn carried(rows: &[Vec<Cell>], from: i32, to: i32) -> Option<(String, String, us
 }
 
 fn renumber(rows: &mut [Vec<Cell>], first: usize, last: usize, base: i64) {
-    for (place, row) in (base..).zip(rows[first..=last].iter_mut()) {
+    for (place, row) in (base..).zip(rows.get_mut(first..=last).unwrap_or_default()) {
         if let Some(cell) = row.get_mut(5) {
             *cell = Cell::Int(place);
         }
@@ -177,8 +187,12 @@ fn apply_step(rows: &mut Vec<Vec<Cell>>, new: &[Vec<Cell>], step: Step) {
             let row = rows.remove(from);
             rows.insert(to, row);
         }
-        Step::Insert(i) => rows.insert(i, new[i].clone()),
-        Step::Change(i) => rows[i] = new[i].clone(),
+        Step::Insert(i) => rows.insert(i, new.get(i).cloned().unwrap_or_default()),
+        Step::Change(i) => {
+            if let (Some(row), Some(to)) = (rows.get_mut(i), new.get(i)) {
+                row.clone_from(to);
+            }
+        }
     }
 }
 
@@ -214,9 +228,10 @@ async fn blocking(
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl HomeLayoutModel {
     fn reload(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let generation = self.generation;
         let Some(core) = core() else { return };
         if !self.watching {
@@ -246,26 +261,27 @@ impl HomeLayoutModel {
     }
 
     fn show(&mut self, rows: Vec<Vec<Cell>>) {
-        match steps(&self.rows, &rows).filter(|_| !self.rows.is_empty()) {
-            Some(steps) => steps.into_iter().for_each(|s| self.make(s, &rows)),
-            None => {
-                self.begin_reset_model();
-                self.rows = rows;
-                self.end_reset_model();
+        if let Some(steps) = steps(&self.rows, &rows).filter(|_| !self.rows.is_empty()) {
+            for step in steps {
+                self.make(step, &rows);
             }
+        } else {
+            self.begin_reset_model();
+            self.rows = rows;
+            self.end_reset_model();
         }
-        self.count = self.rows.len() as i32;
+        self.count = self.rows.len().to_i32();
         self.countChanged();
     }
 
     fn make(&mut self, step: Step, new: &[Vec<Cell>]) {
         match step {
-            Step::Remove(i) => self.begin_remove_rows(i as i32, i as i32),
-            Step::Insert(i) => self.begin_insert_rows(i as i32, i as i32),
+            Step::Remove(i) => self.begin_remove_rows(i.to_i32(), i.to_i32()),
+            Step::Insert(i) => self.begin_insert_rows(i.to_i32(), i.to_i32()),
             Step::Move { from, to } => {
                 let top = QModelIndex::default();
-                let before = if to > from { to + 1 } else { to };
-                self.begin_move_rows(top, from as i32, from as i32, top, before as i32);
+                let before = if to > from { to.saturating_add(1) } else { to };
+                self.begin_move_rows(top, from.to_i32(), from.to_i32(), top, before.to_i32());
             }
             Step::Change(_) => {}
         }
@@ -275,7 +291,7 @@ impl HomeLayoutModel {
             Step::Insert(_) => self.end_insert_rows(),
             Step::Move { .. } => self.end_move_rows(),
             Step::Change(i) => {
-                let index = self.row_index(i as i32);
+                let index = self.row_index(i.to_i32());
                 self.data_changed(index, index);
             }
         }
@@ -298,8 +314,8 @@ impl HomeLayoutModel {
         F: Future<Output = lautta_core::Result<()>> + Send + 'static,
     {
         let Some(core) = core() else { return };
-        self.pending += 1;
-        self.generation += 1;
+        self.pending = self.pending.saturating_add(1);
+        self.generation = self.generation.saturating_add(1);
         let before = self.last.take();
         let (stored, after) = oneshot::channel();
         self.last = Some(after);
@@ -307,10 +323,10 @@ impl HomeLayoutModel {
         spawn_then(
             async move {
                 if let Some(before) = before {
-                    let _ = before.await;
+                    before.await.ok();
                 }
                 let res = work(core).await;
-                let _ = stored.send(());
+                stored.send(()).ok();
                 res
             },
             move |res| Self::changed(&me, res),
@@ -332,15 +348,15 @@ impl HomeLayoutModel {
         let Some((section, item, place)) = carried(&self.rows, from, to) else {
             return false;
         };
-        let (from, to) = (from as usize, to as usize);
+        let (from, to) = (from.to_usize(), to.to_usize());
         let (first, last) = (from.min(to), from.max(to));
-        let base = match self.rows[first].get(5) {
+        let base = match self.rows.get(first).and_then(|row| row.get(5)) {
             Some(Cell::Int(p)) => *p,
             _ => 0,
         };
         self.make(Step::Move { from, to }, &[]);
         renumber(&mut self.rows, first, last, base);
-        let (top, bottom) = (self.row_index(first as i32), self.row_index(last as i32));
+        let (top, bottom) = (self.row_index(first.to_i32()), self.row_index(last.to_i32()));
         self.data_changed(top, bottom);
         self.change(move |core| async move { core.move_home_row(&section, &item, place).await });
         true
@@ -367,7 +383,7 @@ impl HomeLayoutModel {
 
     fn placeAt(&self, row: i32) -> i32 {
         match cell_at(&self.rows, row, 5) {
-            Some(Cell::Int(i)) => *i as i32,
+            Some(Cell::Int(i)) => (*i).to_i32(),
             _ => -1,
         }
     }
@@ -375,7 +391,7 @@ impl HomeLayoutModel {
 
 impl QAbstractListModel for HomeLayoutModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        self.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
@@ -402,7 +418,7 @@ mod tests {
         let reloaded = model.borrow().generation;
         let (release, held) = oneshot::channel::<()>();
         model.borrow_mut().change(move |_| async move {
-            let _ = held.await;
+            held.await.ok();
             Ok(())
         });
         let changed = model.borrow().generation;

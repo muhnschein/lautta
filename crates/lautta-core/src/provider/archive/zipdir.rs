@@ -4,6 +4,7 @@ use super::blocks::{from_io, BlockReader, BlockSource};
 use super::{Loc, RawEntry};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
 use crate::password::Password;
 use crate::zipaes::{self, AesField, Decryptor};
 use crate::zipcrypto;
@@ -90,12 +91,12 @@ fn corrupt(what: &str) -> Error {
 
 fn le16(b: &[u8], at: usize) -> Option<u16> {
     let s = b.get(at..at.checked_add(2)?)?;
-    Some(u16::from_le_bytes([s[0], s[1]]))
+    Some(u16::from_le_bytes([s.at(0), s.at(1)]))
 }
 
 fn le32(b: &[u8], at: usize) -> Option<u32> {
     let s = b.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    Some(u32::from_le_bytes([s.at(0), s.at(1), s.at(2), s.at(3)]))
 }
 
 fn le64(b: &[u8], at: usize) -> Option<u64> {
@@ -119,7 +120,7 @@ pub fn read_entries(reader: &mut BlockReader, limit: usize) -> Result<Vec<RawEnt
     if dir.size > MAX_DIRECTORY || dir.offset.checked_add(dir.size).is_none_or(|e| e > reader.size()) {
         return Err(corrupt("central directory out of range"));
     }
-    let len = usize::try_from(dir.size).map_err(|_| corrupt("central directory too large"))?;
+    let len = usize::try_from(dir.size).map_err(|_cause| corrupt("central directory too large"))?;
     let bytes = reader.read_exact_at(dir.offset, len).map_err(from_io)?;
     parse_directory(&bytes, dir.count)
 }
@@ -129,17 +130,17 @@ fn locate_directory(reader: &mut BlockReader) -> Result<Directory> {
     if size < EOCD_LEN as u64 {
         return Err(corrupt("too small"));
     }
-    let tail_len = size.min(EOCD_LEN as u64 + MAX_COMMENT);
-    let tail_start = size - tail_len;
+    let tail_len = size.min((EOCD_LEN as u64).saturating_add(MAX_COMMENT));
+    let tail_start = size.saturating_sub(tail_len);
     let tail = reader
         .read_exact_at(tail_start, usize::try_from(tail_len).unwrap_or(0))
         .map_err(from_io)?;
     let at = tail
         .windows(4)
         .rposition(|w| w == EOCD_SIG)
-        .filter(|p| p + EOCD_LEN <= tail.len())
+        .filter(|p| p.saturating_add(EOCD_LEN) <= tail.len())
         .ok_or_else(|| corrupt("no end of central directory"))?;
-    let eocd = &tail[at..];
+    let eocd = tail.get(at..).unwrap_or_default();
     let count = u64::from(le16(eocd, 10).unwrap_or(0));
     let dir_size = u64::from(le32(eocd, 12).unwrap_or(0));
     let dir_offset = u64::from(le32(eocd, 16).unwrap_or(0));
@@ -151,7 +152,7 @@ fn locate_directory(reader: &mut BlockReader) -> Result<Directory> {
             count,
         });
     }
-    locate_zip64(reader, tail_start + at as u64)
+    locate_zip64(reader, tail_start.saturating_add(at as u64))
 }
 
 fn locate_zip64(reader: &mut BlockReader, eocd_pos: u64) -> Result<Directory> {
@@ -189,25 +190,28 @@ fn parse_central_entry(b: &[u8], at: usize) -> Result<(RawEntry, usize)> {
     if le32(b, at) != Some(CENTRAL_SIG) {
         return Err(bad());
     }
-    let made_by = le16(b, at + 4).ok_or_else(bad)?;
-    let flags = le16(b, at + 8).ok_or_else(bad)?;
-    let method = le16(b, at + 10).ok_or_else(bad)?;
-    let dos_time = le16(b, at + 12).ok_or_else(bad)?;
-    let dos_date = le16(b, at + 14).ok_or_else(bad)?;
-    let crc = le32(b, at + 16).ok_or_else(bad)?;
-    let mut compressed = u64::from(le32(b, at + 20).ok_or_else(bad)?);
-    let mut size = u64::from(le32(b, at + 24).ok_or_else(bad)?);
-    let name_len = usize::from(le16(b, at + 28).ok_or_else(bad)?);
-    let extra_len = usize::from(le16(b, at + 30).ok_or_else(bad)?);
-    let comment_len = usize::from(le16(b, at + 32).ok_or_else(bad)?);
-    let attrs = le32(b, at + 38).ok_or_else(bad)?;
-    let mut header_offset = u64::from(le32(b, at + 42).ok_or_else(bad)?);
-    let name_at = at + CENTRAL_FIXED;
-    let name = b.get(name_at..name_at + name_len).ok_or_else(bad)?;
+    let made_by = le16(b, at.saturating_add(4)).ok_or_else(bad)?;
+    let flags = le16(b, at.saturating_add(8)).ok_or_else(bad)?;
+    let method = le16(b, at.saturating_add(10)).ok_or_else(bad)?;
+    let dos_time = le16(b, at.saturating_add(12)).ok_or_else(bad)?;
+    let dos_date = le16(b, at.saturating_add(14)).ok_or_else(bad)?;
+    let crc = le32(b, at.saturating_add(16)).ok_or_else(bad)?;
+    let mut compressed = u64::from(le32(b, at.saturating_add(20)).ok_or_else(bad)?);
+    let mut size = u64::from(le32(b, at.saturating_add(24)).ok_or_else(bad)?);
+    let name_len = usize::from(le16(b, at.saturating_add(28)).ok_or_else(bad)?);
+    let extra_len = usize::from(le16(b, at.saturating_add(30)).ok_or_else(bad)?);
+    let comment_len = usize::from(le16(b, at.saturating_add(32)).ok_or_else(bad)?);
+    let attrs = le32(b, at.saturating_add(38)).ok_or_else(bad)?;
+    let mut header_offset = u64::from(le32(b, at.saturating_add(42)).ok_or_else(bad)?);
+    let name_at = at.saturating_add(CENTRAL_FIXED);
+    let name = b.get(name_at..name_at.saturating_add(name_len)).ok_or_else(bad)?;
     let extra = b
-        .get(name_at + name_len..name_at + name_len + extra_len)
+        .get(name_at.saturating_add(name_len)..name_at.saturating_add(name_len).saturating_add(extra_len))
         .ok_or_else(bad)?;
-    let next = name_at + name_len + extra_len + comment_len;
+    let next = name_at
+        .saturating_add(name_len)
+        .saturating_add(extra_len)
+        .saturating_add(comment_len);
     if next > b.len() {
         return Err(bad());
     }
@@ -251,7 +255,7 @@ fn parse_central_entry(b: &[u8], at: usize) -> Result<(RawEntry, usize)> {
 
 fn name_field(data: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     let text = data.get(5..)?;
-    let fits = data[0] == 1 && le32(data, 1) == Some(crc32fast::hash(name));
+    let fits = data.at(0) == 1 && le32(data, 1) == Some(crc32fast::hash(name));
     (fits && !text.is_empty() && std::str::from_utf8(text).is_ok()).then(|| text.to_vec())
 }
 
@@ -263,7 +267,7 @@ fn entry_name(made_by: u16, flags: u16, name: &[u8]) -> Vec<u8> {
     let text: String = name
         .iter()
         .map(|b| match b.checked_sub(0x80) {
-            Some(high) => CP850[usize::from(high)],
+            Some(high) => CP850.at(usize::from(high)),
             None => char::from(*b),
         })
         .collect();
@@ -278,7 +282,7 @@ fn extra_fields(mut extra: &[u8]) -> Vec<(u16, &[u8])> {
             Some(data) => out.push((id, data)),
             None => break,
         }
-        extra = &extra[end..];
+        extra = extra.get(end..).unwrap_or_default();
     }
     out
 }
@@ -291,7 +295,7 @@ fn apply_zip64(data: &[u8], size: &mut u64, compressed: &mut u64, offset: &mut u
                 Some(v) => *slot = v,
                 None => return,
             }
-            at += 8;
+            at = at.saturating_add(8);
         }
     }
 }
@@ -302,7 +306,7 @@ fn unix_mtime(data: &[u8]) -> Option<SystemTime> {
         return None;
     }
     let secs = le32(data, 1)?;
-    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(u64::from(secs)))
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(u64::from(secs)))
 }
 
 fn classify(made_by: u16, attrs: u32, name: &[u8]) -> (Kind, Option<u32>) {
@@ -330,26 +334,45 @@ pub fn dos_to_time(date: u16, time: u16) -> SystemTime {
 }
 
 pub(crate) fn dos_to_time_in(tz: &TimeZone, date: u16, time: u16) -> SystemTime {
-    let year = 1980 + i64::from(date >> 9);
+    let year = i64::from(date >> 9).saturating_add(1980);
     let month = i64::from((date >> 5) & 0xF).clamp(1, 12);
     let day = i64::from(date & 0x1F).max(1);
-    let wall = days_from_civil(year, month, day) * 86_400
-        + i64::from(time >> 11) * 3600
-        + i64::from((time >> 5) & 0x3F) * 60
-        + i64::from(time & 0x1F) * 2;
+    let wall = days_from_civil(year, month, day)
+        .saturating_mul(86_400)
+        .saturating_add(i64::from(time >> 11).saturating_mul(3600))
+        .saturating_add(i64::from((time >> 5) & 0x3F).saturating_mul(60))
+        .saturating_add(i64::from(time & 0x1F).saturating_mul(2));
     let offset = jiff::Timestamp::from_second(wall).map_or(0, |t| tz.to_offset(t).seconds());
-    let secs = wall - i64::from(offset);
-    SystemTime::UNIX_EPOCH + Duration::from_secs(u64::try_from(secs).unwrap_or(0))
+    let secs = wall.saturating_sub(i64::from(offset));
+    SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_secs(u64::try_from(secs).unwrap_or(0)))
+        .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
+    let y = if month <= 2 { year.saturating_sub(1) } else { year };
     let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    let yoe = y.saturating_sub(era.saturating_mul(400));
+    let mp = if month > 2 {
+        month.saturating_sub(3)
+    } else {
+        month.saturating_add(9)
+    };
+    let doy = mp
+        .saturating_mul(153)
+        .saturating_add(2)
+        .checked_div(5)
+        .unwrap_or(0)
+        .saturating_add(day)
+        .saturating_sub(1);
+    let doe = yoe
+        .saturating_mul(365)
+        .saturating_add(yoe / 4)
+        .saturating_sub(yoe / 100)
+        .saturating_add(doy);
+    era.saturating_mul(146_097)
+        .saturating_add(doe)
+        .saturating_sub(719_468)
 }
 
 fn stored_data(src: &Arc<BlockSource>, loc: &ZipLoc) -> Result<(io::Take<BlockReader>, u16)> {
@@ -361,7 +384,11 @@ fn stored_data(src: &Arc<BlockSource>, loc: &ZipLoc) -> Result<(io::Take<BlockRe
     let local_time = le16(&head, 10).unwrap_or(0);
     let name_len = u64::from(le16(&head, 26).unwrap_or(0));
     let extra_len = u64::from(le16(&head, 28).unwrap_or(0));
-    let data_at = loc.header_offset + 30 + name_len + extra_len;
+    let data_at = loc
+        .header_offset
+        .saturating_add(30)
+        .saturating_add(name_len)
+        .saturating_add(extra_len);
     if data_at.checked_add(loc.compressed).is_none_or(|e| e > src.size()) {
         return Err(corrupt("entry data out of range"));
     }
@@ -483,12 +510,12 @@ struct Checked {
 }
 
 impl Checked {
-    fn new(inner: Box<dyn Read + Send>, loc: &ZipLoc, finish: Option<Finish>) -> Checked {
-        Checked {
+    fn new(inner: Box<dyn Read + Send>, loc: &ZipLoc, finish: Option<Finish>) -> Self {
+        Self {
             inner: inner.take(loc.size),
             crc: flate2::Crc::new(),
             len: 0,
-            expect_crc: loc.aes().is_none_or(|a| a.has_crc()).then_some(loc.crc),
+            expect_crc: loc.aes().is_none_or(AesField::has_crc).then_some(loc.crc),
             expect_len: loc.size,
             finish,
         }
@@ -499,8 +526,8 @@ impl Read for Checked {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(out)?;
         if n > 0 {
-            self.crc.update(&out[..n]);
-            self.len += n as u64;
+            self.crc.update(out.get(..n).unwrap_or_default());
+            self.len = self.len.saturating_add(n as u64);
             return Ok(n);
         }
         let more = self.inner.limit() == 0 && self.inner.get_mut().read(&mut [0u8; 1])? > 0;
@@ -519,8 +546,10 @@ impl Read for Checked {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
     use jiff::tz::{offset, TimeZone};
 
     #[test]
@@ -528,10 +557,9 @@ mod tests {
         let date = ((2024 - 1980) << 9) | (3 << 5) | 5;
         let time = (12 << 11) | (34 << 5) | (56 / 2);
         let secs = |tz: &TimeZone| {
-            dos_to_time_in(tz, date as u16, time as u16)
+            dos_to_time_in(tz, date.to_u16(), time.to_u16())
                 .duration_since(SystemTime::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0)
+                .map_or(0, |d| d.as_secs())
         };
         assert_eq!(secs(&TimeZone::fixed(offset(0))), 1_709_642_096);
         assert_eq!(secs(&TimeZone::fixed(offset(1))), 1_709_642_096 - 3600);
@@ -645,8 +673,8 @@ mod tests {
             time: 0,
             date: (1 << 5) | 1,
             crc: crc32fast::hash(data),
-            compressed: data.len() as u32,
-            size: data.len() as u32,
+            compressed: data.len().to_u32(),
+            size: data.len().to_u32(),
             extra: Vec::new(),
             comment: Vec::new(),
             attrs: 0,
@@ -656,9 +684,9 @@ mod tests {
 
     fn sealed(name: &str, password: &[u8], plain: &[u8]) -> Member {
         let mut m = member(name, plain);
-        m.data = crate::zipcrypto::tests::encrypt(password, m.crc.to_be_bytes()[0], plain);
+        m.data = zipcrypto::tests::encrypt(password, m.crc.to_be_bytes()[0], plain);
         m.flags = FLAG_ENCRYPTED;
-        m.compressed = m.data.len() as u32;
+        m.compressed = m.data.len().to_u32();
         m
     }
 
@@ -674,7 +702,7 @@ mod tests {
         let mut body = Vec::new();
         let mut dir = Vec::new();
         for m in members {
-            let offset = body.len() as u32;
+            let offset = body.len().to_u32();
             put32(&mut body, LOCAL_SIG);
             put16(&mut body, 20);
             put16(&mut body, m.flags);
@@ -684,7 +712,7 @@ mod tests {
             put32(&mut body, m.crc);
             put32(&mut body, m.compressed);
             put32(&mut body, m.size);
-            put16(&mut body, m.name.len() as u16);
+            put16(&mut body, m.name.len().to_u16());
             put16(&mut body, 0);
             body.extend_from_slice(&m.name);
             body.extend_from_slice(&m.data);
@@ -698,9 +726,9 @@ mod tests {
             put32(&mut dir, m.crc);
             put32(&mut dir, m.compressed);
             put32(&mut dir, m.size);
-            put16(&mut dir, m.name.len() as u16);
-            put16(&mut dir, m.extra.len() as u16);
-            put16(&mut dir, m.comment.len() as u16);
+            put16(&mut dir, m.name.len().to_u16());
+            put16(&mut dir, m.extra.len().to_u16());
+            put16(&mut dir, m.comment.len().to_u16());
             put16(&mut dir, 0);
             put16(&mut dir, 0);
             put32(&mut dir, m.attrs);
@@ -726,9 +754,9 @@ mod tests {
 
     fn zip_of(members: &[Member]) -> Vec<u8> {
         let (mut out, dir) = central(members);
-        let offset = out.len() as u32;
+        let offset = out.len().to_u32();
         out.extend_from_slice(&dir);
-        out.extend_from_slice(&end_record(members.len() as u16, dir.len() as u32, offset));
+        out.extend_from_slice(&end_record(members.len().to_u16(), dir.len().to_u32(), offset));
         out
     }
 
@@ -753,9 +781,9 @@ mod tests {
         put32(&mut out, 1);
         let [count, size, at] = marked;
         out.extend_from_slice(&end_record(
-            if count { 0xFFFF } else { members.len() as u16 },
-            if size { 0xFFFF_FFFF } else { dir.len() as u32 },
-            if at { 0xFFFF_FFFF } else { offset as u32 },
+            if count { 0xFFFF } else { members.len().to_u16() },
+            if size { 0xFFFF_FFFF } else { dir.len().to_u32() },
+            if at { 0xFFFF_FFFF } else { offset.to_u32() },
         ));
         out
     }
@@ -804,6 +832,7 @@ mod tests {
             }
         }
 
+        #[allow(clippy::unwrap_in_result)]
         fn check(&self, password: &str) -> Result<bool> {
             let pw = Password::new(password).unwrap();
             check_password(&self.src, &self.entries().unwrap(), Some(&pw))
@@ -948,7 +977,7 @@ mod tests {
     fn with_unicode_name(raw: &[u8], version: u8, crc: u32, text: &[u8]) -> Member {
         let mut extra = Vec::new();
         put16(&mut extra, 0x7075);
-        put16(&mut extra, 5 + text.len() as u16);
+        put16(&mut extra, 5 + text.len().to_u16());
         extra.push(version);
         put32(&mut extra, crc);
         extra.extend_from_slice(text);
@@ -974,7 +1003,7 @@ mod tests {
         };
         assert_eq!(listed_name(marked), b"a\x81");
         let unix = Member {
-            made_by: HOST_UNIX << 8 | 30,
+            made_by: HOST_UNIX << 8 | 0x1E,
             ..named(b"a\x81")
         };
         assert_eq!(listed_name(unix), b"a\x81");
@@ -1042,8 +1071,7 @@ mod tests {
             let time = (h << 11) | (mi << 5) | (s / 2);
             dos_to_time_in(&utc, date, time)
                 .duration_since(SystemTime::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0)
+                .map_or(0, |d| d.as_secs())
         };
         assert_eq!(secs(1980, 1, 1, 0, 0, 0), 315_532_800);
         assert_eq!(secs(1999, 2, 28, 23, 59, 58), 920_246_398);
@@ -1079,10 +1107,10 @@ mod tests {
     }
 
     fn passing_wrong_password(right: &str, check: u8) -> String {
-        (0..)
+        (0..u32::MAX)
             .map(|i| format!("wrong{i}"))
             .find(|guess| {
-                let head = crate::zipcrypto::tests::encrypt(right.as_bytes(), check, b"");
+                let head = zipcrypto::tests::encrypt(right.as_bytes(), check, b"");
                 let pw = Password::new(guess).unwrap();
                 zipcrypto::Decryptor::new(&head[..], &pw, check).is_ok()
             })
@@ -1135,7 +1163,7 @@ mod tests {
                 seed ^= seed << 13;
                 seed ^= seed >> 7;
                 seed ^= seed << 17;
-                (seed >> 24) as u8
+                ((seed >> 24) & 0xFF) as u8
             })
             .collect()
     }

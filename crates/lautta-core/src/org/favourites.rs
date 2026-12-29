@@ -50,6 +50,7 @@ pub struct Favourite {
 }
 
 impl Favourite {
+    #[must_use]
     pub fn icon_source(&self) -> String {
         match known_icon(self.icon.as_deref()) {
             Some(icon) if icon.starts_with("file-") => icon.to_owned(),
@@ -58,6 +59,7 @@ impl Favourite {
         }
     }
 
+    #[must_use]
     pub fn default_icon(&self) -> &'static str {
         if self.is_dir {
             return "image://theme/icon-m-favorite";
@@ -94,6 +96,8 @@ impl Favourite {
 pub struct Favourites {
     db: Db,
 }
+
+crate::opaque_debug!(Favourites);
 
 type RawRow = (i64, String, String, Option<String>, i64, bool, Option<String>);
 
@@ -157,9 +161,11 @@ fn read(conn: &Connection, id: i64) -> Result<Favourite> {
     build(raw)
 }
 
+#[allow(clippy::significant_drop_tightening)]
 impl Favourites {
-    pub fn new(db: Db) -> Favourites {
-        Favourites { db }
+    #[must_use]
+    pub fn new(db: Db) -> Self {
+        Self { db }
     }
 
     pub fn add(&self, uri: &Uri, label: &str, colour: Option<&str>, is_dir: bool) -> Result<Favourite> {
@@ -222,6 +228,7 @@ impl Favourites {
                 from_row,
             )
             .optional()?;
+        drop(conn);
         raw.map(build).transpose()
     }
 

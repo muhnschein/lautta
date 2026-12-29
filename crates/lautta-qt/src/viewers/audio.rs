@@ -27,10 +27,13 @@ pub struct AudioInfoModel {
     generation: u64,
 }
 
+lautta_core::opaque_debug!(AudioInfoModel);
+
 fn number(n: Option<impl Into<u64>>) -> i32 {
     n.map_or(0, |v| i32::try_from(v.into()).unwrap_or(0))
 }
 
+#[must_use]
 pub fn cover_name(c: CoverFrom) -> &'static str {
     match c {
         CoverFrom::File => "file",
@@ -58,7 +61,7 @@ impl AudioInfoModel {
         }
         self.uri = value;
         self.uriChanged();
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let gen = self.generation;
         self.show(None);
         let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {

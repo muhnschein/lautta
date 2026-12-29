@@ -5,6 +5,7 @@ use crate::json::to_json;
 use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::{core, spawn_then};
 use lautta_core::app_home::Row;
+use lautta_core::num::Num as _;
 use lautta_core::provider::SpaceInfo;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
@@ -90,6 +91,7 @@ pub struct LocationsModel {
     guard: Guard,
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl LocationsModel {
     fn refresh(&mut self) {
         let Some(core) = core() else { return };
@@ -97,7 +99,7 @@ impl LocationsModel {
             self.watching = true;
             watch_sources(QPointer::from(&*self), &core, &self.guard, Self::refresh);
         }
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let generation = self.generation;
         let me = QPointer::from(&*self);
         spawn_then(
@@ -125,7 +127,7 @@ impl LocationsModel {
 
     fn sectionCount(&self, section: QString) -> i32 {
         let section = section.to_string();
-        self.sections.iter().filter(|s| **s == section).count() as i32
+        self.sections.iter().filter(|s| **s == section).count().to_i32()
     }
 
     fn serverCleared(&self, item_id: QString) -> bool {
@@ -139,9 +141,9 @@ impl LocationsModel {
             .map(|r| r.item_id.clone())
             .collect();
         self.sections = rows.iter().map(|r| r.section.to_owned()).collect();
-        self.nearbyCount = rows.iter().filter(|r| r.kind == "nearby").count() as i32;
+        self.nearbyCount = rows.iter().filter(|r| r.kind == "nearby").count().to_i32();
         update_rows(self, rows.iter().map(cells).collect());
-        self.count = self.rows.len() as i32;
+        self.count = self.rows.len().to_i32();
         self.countChanged();
     }
 }
@@ -154,13 +156,13 @@ impl KeyedRows for LocationsModel {
     }
 
     fn same_item(a: &Vec<Cell>, b: &Vec<Cell>) -> bool {
-        KEY_COLUMNS.iter().all(|c| a[*c] == b[*c])
+        KEY_COLUMNS.iter().all(|c| a.get(*c) == b.get(*c))
     }
 }
 
 impl QAbstractListModel for LocationsModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        self.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {

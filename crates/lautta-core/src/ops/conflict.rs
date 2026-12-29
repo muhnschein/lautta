@@ -22,6 +22,7 @@ pub struct ConflictContext {
     pub dest_add_only: bool,
 }
 
+#[must_use]
 pub fn make_conflict(src: Side, dst: Side, ctx: ConflictContext) -> Conflict {
     let resumable = !ctx.same_item && !ctx.dest_add_only && is_resumable(src, dst, ctx.dest_can_resume);
     let mut conflict = Conflict {
@@ -42,6 +43,7 @@ pub fn make_conflict(src: Side, dst: Side, ctx: ConflictContext) -> Conflict {
     conflict
 }
 
+#[must_use]
 pub fn replaces(c: ConflictChoice) -> bool {
     matches!(
         c,
@@ -79,6 +81,7 @@ fn choices_for(c: &Conflict, same_item: bool) -> Vec<ConflictChoice> {
     out
 }
 
+#[must_use]
 pub fn default_choice(c: &Conflict) -> ConflictChoice {
     if c.src_is_dir && c.dst_is_dir && c.choices.contains(&ConflictChoice::Merge) {
         ConflictChoice::Merge
@@ -96,12 +99,13 @@ pub enum ConflictType {
 }
 
 impl ConflictType {
-    pub fn of(c: &Conflict) -> ConflictType {
+    #[must_use]
+    pub fn of(c: &Conflict) -> Self {
         match (c.src_is_dir, c.dst_is_dir) {
-            (true, false) | (false, true) => ConflictType::Mismatch,
-            (true, true) if c.choices.contains(&ConflictChoice::Merge) => ConflictType::FolderOnFolder,
-            (false, false) if c.choices.contains(&ConflictChoice::Replace) => ConflictType::FileOnFile,
-            _ => ConflictType::SameItem,
+            (true, false) | (false, true) => Self::Mismatch,
+            (true, true) if c.choices.contains(&ConflictChoice::Merge) => Self::FolderOnFolder,
+            (false, false) if c.choices.contains(&ConflictChoice::Replace) => Self::FileOnFile,
+            _ => Self::SameItem,
         }
     }
 }
@@ -112,14 +116,16 @@ pub struct ConflictPolicy {
 }
 
 impl ConflictPolicy {
-    pub fn new() -> ConflictPolicy {
-        ConflictPolicy::default()
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn remember(&mut self, c: &Conflict, choice: ConflictChoice) {
         self.remembered.insert(ConflictType::of(c), choice);
     }
 
+    #[must_use]
     pub fn choice_for(&self, c: &Conflict) -> Option<ConflictChoice> {
         self.remembered
             .get(&ConflictType::of(c))
@@ -132,6 +138,7 @@ impl ConflictPolicy {
     }
 }
 
+#[must_use]
 pub fn unresolved(plan: &Plan) -> Vec<usize> {
     plan.items
         .iter()
@@ -161,11 +168,11 @@ pub async fn resolve(
     if apply_to_all {
         policy.remember(&conflict, choice);
         for i in unresolved(plan) {
-            let Some(c) = plan.items[i].conflict.clone() else {
+            let Some(c) = plan.items.get(i).and_then(|item| item.conflict.clone()) else {
                 continue;
             };
             if let Some(ch) = policy.choice_for(&c) {
-                done += apply_one(plan, i, ch, resolver, &mut names).await?;
+                done = done.saturating_add(apply_one(plan, i, ch, resolver, &mut names).await?);
             }
         }
     }
@@ -186,33 +193,42 @@ async fn apply_one(
     resolver: &dyn ProviderResolver,
     names: &mut NameCache,
 ) -> Result<usize> {
-    if plan.items[index].resolution.is_some() {
-        return Ok(0);
-    }
-    let old_dst = plan.items[index].dst.clone();
     let end = subtree_end(&plan.items, index);
-    plan.items[index].resolution = Some(choice);
+    let Some(item) = plan.items.get_mut(index).filter(|item| item.resolution.is_none()) else {
+        return Ok(0);
+    };
+    item.resolution = Some(choice);
+    let old_dst = item.dst.clone();
     match choice {
         ConflictChoice::KeepBoth => {
             let new_dst = keep_both_dst(plan, index, resolver, names).await?;
-            move_subtree(&mut plan.items[index..end], &old_dst, &new_dst);
+            move_subtree(
+                plan.items.get_mut(index..end).unwrap_or_default(),
+                &old_dst,
+                &new_dst,
+            );
         }
-        ConflictChoice::Skip => mark_unanswered(&mut plan.items[index..end], choice),
+        ConflictChoice::Skip => mark_unanswered(plan.items.get_mut(index..end).unwrap_or_default(), choice),
         _ => {}
     }
     Ok(1)
 }
 
 fn subtree_end(items: &[PlanItem], index: usize) -> usize {
-    if items[index].kind != Kind::Dir {
-        return index + 1;
-    }
-    let root = &items[index].dst;
-    let below = items[index + 1..]
+    let Some(root) = items
+        .get(index)
+        .filter(|item| item.kind == Kind::Dir)
+        .map(|item| &item.dst)
+    else {
+        return index.saturating_add(1);
+    };
+    let below = items
+        .get(index.saturating_add(1)..)
+        .unwrap_or_default()
         .iter()
         .take_while(|it| it.dst.path != root.path && it.dst.is_inside(root))
         .count();
-    index + 1 + below
+    index.saturating_add(1).saturating_add(below)
 }
 
 fn mark_unanswered(items: &mut [PlanItem], choice: ConflictChoice) {
@@ -256,7 +272,10 @@ async fn keep_both_dst(
     resolver: &dyn ProviderResolver,
     cache: &mut NameCache,
 ) -> Result<Uri> {
-    let item = &plan.items[index];
+    let item = plan
+        .items
+        .get(index)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "no such item"))?;
     let (parent, name) = match (item.dst.parent(), item.dst.name()) {
         (Some(p), Some(n)) => (p, n.to_vec()),
         _ => return Err(Error::new(ErrorKind::InvalidArgument, "destination has no name")),
@@ -535,14 +554,16 @@ mod tests {
             items,
             totals: PlanTotals::default(),
             needs_summary: false,
-            hold: Default::default(),
+            hold: crate::ops::PlanHold::default(),
         }
     }
 
+    #[allow(clippy::unnecessary_wraps)]
     fn ff() -> Option<Conflict> {
         Some(make_conflict(file(1, 1), file(1, 1), ctx(false)))
     }
 
+    #[allow(clippy::unnecessary_wraps)]
     fn dd() -> Option<Conflict> {
         Some(make_conflict(DIR, DIR, ctx(false)))
     }

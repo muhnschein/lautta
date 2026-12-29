@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::num::Num as _;
 
 pub const DEFAULT_ALPHA: f64 = 0.3;
 
@@ -15,13 +16,14 @@ pub struct RateEstimator {
 
 impl Default for RateEstimator {
     fn default() -> Self {
-        RateEstimator::new(DEFAULT_ALPHA)
+        Self::new(DEFAULT_ALPHA)
     }
 }
 
 impl RateEstimator {
-    pub fn new(alpha: f64) -> RateEstimator {
-        RateEstimator {
+    #[must_use]
+    pub fn new(alpha: f64) -> Self {
+        Self {
             alpha: alpha.clamp(0.01, 1.0),
             rate: None,
             last: None,
@@ -33,28 +35,30 @@ impl RateEstimator {
             self.last = Some((now_ms, bytes_done));
             return;
         };
-        if now_ms - t0 < MIN_SAMPLE_SPAN_MS {
+        if now_ms.saturating_sub(t0) < MIN_SAMPLE_SPAN_MS {
             return;
         }
         self.last = Some((now_ms, bytes_done));
-        let delta = bytes_done.saturating_sub(b0) as f64;
-        let inst = delta * 1000.0 / (now_ms - t0) as f64;
+        let delta = bytes_done.saturating_sub(b0).to_f64();
+        let inst = delta * 1000.0 / now_ms.saturating_sub(t0).to_f64();
         self.rate = Some(match self.rate {
             None => inst,
             Some(prev) => self.alpha * inst + (1.0 - self.alpha) * prev,
         });
     }
 
+    #[must_use]
     pub fn rate(&self) -> u64 {
-        self.rate.map_or(0, |r| r.max(0.0) as u64)
+        self.rate.map_or(0, |r| r.max(0.0).to_u64())
     }
 
+    #[must_use]
     pub fn eta_secs(&self, remaining: u64) -> Option<u64> {
         let r = self.rate?;
         if r < MIN_RATE_FOR_ETA {
             return None;
         }
-        Some((remaining as f64 / r).ceil() as u64)
+        Some((remaining.to_f64() / r).ceil().to_u64())
     }
 
     pub fn reset(&mut self) {
@@ -114,8 +118,8 @@ mod tests {
         r.sample(0, 0);
         for k in 1..=40 {
             let t = k * 100;
-            r.sample(t, (2 * k as u64 - 1) * 500_000);
-            r.sample(t + 1, 2 * k as u64 * 500_000);
+            r.sample(t, (2 * k.to_u64() - 1) * 500_000);
+            r.sample(t + 1, 2 * k.to_u64() * 500_000);
         }
         let rate = r.rate();
         assert!((9_000_000..=11_000_000).contains(&rate), "{rate}");

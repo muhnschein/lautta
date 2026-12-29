@@ -26,6 +26,7 @@ fn is_real_dir(e: &Entry) -> bool {
     e.kind == Kind::Dir
 }
 
+#[must_use]
 pub fn build_conflict(
     plan: &PlanItem,
     dst: &Entry,
@@ -80,6 +81,7 @@ pub fn build_conflict(
     }
 }
 
+#[must_use]
 pub fn decide(
     plan: &PlanItem,
     dst: Option<&Entry>,

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{TransferEvent, TransferId};
+use crate::sys;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::time::Instant;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Forwarded {
     Event(TransferEvent),
     Lagged,
@@ -24,7 +25,7 @@ pub async fn forward_throttled(
             .iter()
             .filter_map(|id| last.get(id))
             .min()
-            .map(|t| *t + every);
+            .map(|t| sys::later_tick(*t, every));
         let next = match due {
             Some(at) => tokio::time::timeout_at(at, rx.recv()).await.ok(),
             None => Some(rx.recv().await),
@@ -33,7 +34,7 @@ pub async fn forward_throttled(
         match next {
             None => {
                 held.retain(|id| {
-                    let ready = last.get(id).is_none_or(|t| *t + every <= now);
+                    let ready = last.get(id).is_none_or(|t| sys::later_tick(*t, every) <= now);
                     if ready {
                         last.insert(*id, now);
                         emit(Forwarded::Event(TransferEvent::Changed(*id)));
@@ -42,7 +43,7 @@ pub async fn forward_throttled(
                 });
             }
             Some(Ok(TransferEvent::Changed(id))) => match last.get(&id) {
-                Some(t) if *t + every > now => {
+                Some(t) if sys::later_tick(*t, every) > now => {
                     if !held.contains(&id) {
                         held.push(id);
                     }
@@ -75,7 +76,7 @@ mod tests {
         let start = Instant::now();
         let every = Duration::from_millis(200);
         let fwd = tokio::spawn(forward_throttled(rx, every, move |f| {
-            let _ = out_tx.send(((Instant::now() - start).as_millis(), f));
+            out_tx.send(((Instant::now() - start).as_millis(), f)).ok();
         }));
         let changed = |id| Forwarded::Event(TransferEvent::Changed(id));
         for _ in 0..50 {
@@ -113,7 +114,7 @@ mod tests {
         let (out_tx, mut out) = tokio::sync::mpsc::unbounded_channel();
         let start = Instant::now();
         let fwd = tokio::spawn(forward_throttled(rx, Duration::from_millis(200), move |f| {
-            let _ = out_tx.send(((Instant::now() - start).as_millis(), f));
+            out_tx.send(((Instant::now() - start).as_millis(), f)).ok();
         }));
         let changed = |id| Forwarded::Event(TransferEvent::Changed(id));
         for (at, id) in [(0, 1), (50, 1), (100, 2), (150, 2)] {

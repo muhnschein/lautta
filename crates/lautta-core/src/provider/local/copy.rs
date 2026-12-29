@@ -11,6 +11,8 @@ const BUF: usize = 256 * 1024;
 #[derive(Default)]
 pub struct Stop(Mutex<bool>);
 
+crate::opaque_debug!(Stop);
+
 impl Stop {
     fn lock(&self) -> MutexGuard<'_, bool> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -28,6 +30,7 @@ impl Stop {
         }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn commit<T, E: From<io::Error>>(&self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         let stopped = self.lock();
         if *stopped {
@@ -67,7 +70,7 @@ pub fn copy_fd(
     let mut copied = 0u64;
     let kernel = sys::copy_range_all(src, dst, &mut |t| {
         copied = t;
-        progress(base + t, total);
+        progress(base.saturating_add(t), total);
         stop.check()
     });
     match kernel {
@@ -88,10 +91,10 @@ fn copy_rest_buffered(
     stop: &Stop,
 ) -> io::Result<u64> {
     let rest = copy_buffered(src, dst, &mut |t| {
-        progress(base + done + t, total);
+        progress(base.saturating_add(done).saturating_add(t), total);
         stop.check()
     })?;
-    Ok(done + rest)
+    Ok(done.saturating_add(rest))
 }
 
 pub fn from_the_start(base: u64, offset: u64) -> bool {
@@ -112,28 +115,30 @@ pub fn copy_buffered(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         };
-        dst.write_all(&buf[..n])?;
-        total += n as u64;
+        dst.write_all(buf.get(..n).unwrap_or_default())?;
+        total = total.saturating_add(n as u64);
         progress(total)?;
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
     use crate::provider::no_progress;
     use std::io::{Seek, SeekFrom};
     use std::sync::{Arc, Mutex};
 
     fn pattern(len: usize) -> Vec<u8> {
-        (0..len).map(|i| (i * 7 % 253) as u8).collect()
+        (0..len).map(|i| (i * 7 % 253).to_u8()).collect()
     }
 
     type ProgressLog = Arc<Mutex<Vec<(u64, Option<u64>)>>>;
 
     fn recorder() -> (ProgressSink, ProgressLog) {
         let log = Arc::new(Mutex::new(Vec::new()));
-        let l2 = log.clone();
+        let l2 = Arc::clone(&log);
         (Arc::new(move |d, t| l2.lock().unwrap().push((d, t))), log)
     }
 
@@ -151,6 +156,7 @@ mod tests {
         let log = log.lock().unwrap();
         assert_eq!(log.last(), Some(&(1_000_000, Some(1_000_000))));
         assert!(log.windows(2).all(|w| w[0].0 <= w[1].0));
+        drop(log);
     }
 
     #[test]
@@ -271,6 +277,6 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let src = File::open(d.path()).unwrap();
         let dst = File::create(d.path().join("d")).unwrap();
-        assert!(copy_fd(&src, &dst, 0, None, true, &no_progress(), &Stop::default()).is_err());
+        copy_fd(&src, &dst, 0, None, true, &no_progress(), &Stop::default()).unwrap_err();
     }
 }

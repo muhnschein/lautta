@@ -31,7 +31,7 @@ impl Rows {
             .iter()
             .filter(|p| !self.gone.contains(&p.id))
             .filter_map(|p| match self.index_of(p.id) {
-                Some(i) if self.pages[i] == *p => None,
+                Some(i) if self.pages.get(i) == Some(p) => None,
                 Some(i) => Some(Step::Change(i)),
                 None => Some(Step::Append(p.clone())),
             })

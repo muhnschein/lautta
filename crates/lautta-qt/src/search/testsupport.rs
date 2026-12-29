@@ -28,8 +28,10 @@ fn path_of(rel: &QString) -> Option<PathBuf> {
     Some(home.join(rel.trim_start_matches('/')))
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl SearchTestSupport {
     fn spin(&self, ms: i32) {
+        // SAFETY: `ms` is a plain integer and the event loop runs on the thread that owns it.
         unsafe {
             cpp!([ms as "int"] {
                 QElapsedTimer t;
@@ -38,14 +40,14 @@ impl SearchTestSupport {
                     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
                     QThread::msleep(2);
                 }
-            })
+            });
         }
     }
 
     fn prepare(&self) {
         for dir in ["Documents", "Downloads", "Pictures"] {
             if let Some(path) = path_of(&QString::from(dir)) {
-                let _ = std::fs::create_dir_all(path);
+                std::fs::create_dir_all(path).ok();
             }
         }
         if let Some(core) = crate::runtime::core() {
@@ -69,7 +71,10 @@ impl SearchTestSupport {
             Some(secs) => std::fs::File::options()
                 .write(true)
                 .open(&path)
-                .and_then(|f| f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)))
+                .and_then(|f| {
+                    let when = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(secs));
+                    f.set_modified(when.unwrap_or(std::time::UNIX_EPOCH))
+                })
                 .is_ok(),
             None => true,
         }

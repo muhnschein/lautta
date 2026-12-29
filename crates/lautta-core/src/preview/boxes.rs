@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::Result;
+use crate::num::At as _;
+use crate::num::Num as _;
 use crate::provider::ReadHandle;
 
 const MAX_BOX_DEPTH: usize = 64;
@@ -42,20 +44,25 @@ impl Window {
         let held = at
             .checked_sub(self.start)
             .and_then(|skip| usize::try_from(skip).ok())
-            .filter(|&skip| skip + need <= self.data.len());
+            .filter(|&skip| skip.saturating_add(need) <= self.data.len());
         if held.is_none() {
             self.start = at;
             self.data = file.read_at(at, WINDOW).await?;
             while self.data.len() < need {
-                let more = file.read_at(at + self.data.len() as u64, WINDOW).await?;
+                let more = file
+                    .read_at(at.saturating_add(self.data.len() as u64), WINDOW)
+                    .await?;
                 if more.is_empty() {
                     break;
                 }
                 self.data.extend_from_slice(&more);
             }
         }
-        let skip = (at - self.start) as usize;
-        Ok(&self.data[skip.min(self.data.len())..(skip + need).min(self.data.len())])
+        let skip = at.saturating_sub(self.start).to_usize();
+        Ok(self
+            .data
+            .get(skip.min(self.data.len())..skip.saturating_add(need).min(self.data.len()))
+            .unwrap_or_default())
     }
 
     async fn header(&mut self, file: &dyn ReadHandle, at: u64, limit: u64) -> Result<Option<Header>> {
@@ -66,13 +73,18 @@ impl Window {
         if head.len() < 8 {
             return Ok(None);
         }
-        let short = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
-        let kind = [head[4], head[5], head[6], head[7]];
+        let short = u64::from(u32::from_be_bytes([
+            head.at(0),
+            head.at(1),
+            head.at(2),
+            head.at(3),
+        ]));
+        let kind = [head.at(4), head.at(5), head.at(6), head.at(7)];
         let (size, header) = match short {
-            0 => (limit - at, 8),
+            0 => (limit.saturating_sub(at), 8),
             1 if head.len() == 16 => {
                 let mut long = [0u8; 8];
-                long.copy_from_slice(&head[8..16]);
+                long.copy_from_slice(head.get(8..16).unwrap_or_default());
                 (u64::from_be_bytes(long), 16)
             }
             1 => return Ok(None),
@@ -87,7 +99,7 @@ impl Window {
             b"avc1" | b"avc3" => 78,
             _ => 0,
         };
-        let body = end.min(at + header + fields);
+        let body = end.min(at.saturating_add(header).saturating_add(fields));
         Ok(Some(Header { kind, body, end }))
     }
 }
@@ -138,6 +150,7 @@ pub async fn boxes_of(file: &dyn ReadHandle) -> Result<Boxes> {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::provider::memory::MemoryProvider;
@@ -147,6 +160,7 @@ mod tests {
 
     const FTYP: &[u8] = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
 
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut out = u32::try_from(body.len() + 8).unwrap().to_be_bytes().to_vec();
         out.extend_from_slice(kind);
@@ -154,6 +168,7 @@ mod tests {
         out
     }
 
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     fn nested(kind: &[u8; 4], depth: usize, inner: &[u8]) -> Vec<u8> {
         (0..depth).fold(inner.to_vec(), |body, _| boxed(kind, &body))
     }
@@ -188,6 +203,7 @@ mod tests {
         assert!(check(&corpus).await, "the corpus file of #295");
     }
 
+    #[allow(clippy::large_stack_arrays, clippy::trivially_copy_pass_by_ref)]
     fn film(entry: &[u8; 4], profiles: &[u8]) -> Vec<u8> {
         let traks = profiles.iter().flat_map(|&profile| {
             let avcc = boxed(b"avcC", &[1, profile, 0, 30, 255, 225, 0, 0]);
@@ -278,6 +294,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::large_stack_arrays)]
     async fn nesting_counts_in_every_kind_of_container_and_after_earlier_boxes() {
         let deep_udta = nested(b"udta", MAX_BOX_DEPTH + 1, &[]);
         let file = [
@@ -364,7 +381,7 @@ mod tests {
 
         async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
             self.reads.fetch_add(1, Ordering::Relaxed);
-            let start = (offset as usize).min(self.bytes.len());
+            let start = offset.to_usize().min(self.bytes.len());
             let end = (start + max.min(self.piece)).min(self.bytes.len());
             Ok(self.bytes[start..end].to_vec())
         }
@@ -414,6 +431,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::large_stack_arrays)]
     async fn one_read_holds_the_headers_of_a_file_smaller_than_sixty_four_kib() {
         let file = Counting {
             bytes: [

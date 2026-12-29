@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(unsafe_code)]
 
+use crate::num::Num as _;
 use rustix::fs::{
     copy_file_range, fadvise, fstatvfs as rx_fstatvfs, ioctl_ficlone, renameat_with, statvfs as rx_statvfs,
     utimensat, Access, Advice, AtFlags, RenameFlags, StatxFlags, Timespec, Timestamps, CWD, UTIME_OMIT,
@@ -34,24 +35,29 @@ pub struct FileStat {
 }
 
 impl FileStat {
+    #[must_use]
     pub fn is_dir(&self) -> bool {
         self.mode & S_IFMT == S_IFDIR
     }
 
+    #[must_use]
     pub fn is_file(&self) -> bool {
         self.mode & S_IFMT == S_IFREG
     }
 
+    #[must_use]
     pub fn is_symlink(&self) -> bool {
         self.mode & S_IFMT == S_IFLNK
     }
 
+    #[must_use]
     pub fn permissions(&self) -> u32 {
         self.mode & 0o7777
     }
 
-    pub fn from_metadata(m: &std::fs::Metadata) -> FileStat {
-        FileStat {
+    #[must_use]
+    pub fn from_metadata(m: &std::fs::Metadata) -> Self {
+        Self {
             mode: m.mode(),
             size: m.size(),
             uid: m.uid(),
@@ -65,12 +71,23 @@ impl FileStat {
     }
 }
 
+#[must_use]
+pub fn later(at: std::time::Instant, by: Duration) -> std::time::Instant {
+    at.checked_add(by).unwrap_or(at)
+}
+
+pub(crate) fn later_tick(at: tokio::time::Instant, by: Duration) -> tokio::time::Instant {
+    at.checked_add(by).unwrap_or(at)
+}
+
+#[must_use]
 pub fn timestamp(sec: i64, nsec: u32) -> SystemTime {
     let whole = if sec >= 0 {
-        SystemTime::UNIX_EPOCH + Duration::from_secs(sec.unsigned_abs())
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(sec.unsigned_abs()))
     } else {
-        SystemTime::UNIX_EPOCH - Duration::from_secs(sec.unsigned_abs())
-    };
+        SystemTime::UNIX_EPOCH.checked_sub(Duration::from_secs(sec.unsigned_abs()))
+    }
+    .unwrap_or(SystemTime::UNIX_EPOCH);
     whole
         .checked_add(Duration::from_nanos(u64::from(nsec)))
         .unwrap_or(whole)
@@ -139,6 +156,7 @@ pub fn same_device(a: &Path, b: &Path) -> io::Result<bool> {
     Ok(stat(a, true)?.dev == stat(b, true)?.dev)
 }
 
+#[must_use]
 pub fn can_change(dir: &Path) -> bool {
     rustix::fs::access(dir, Access::WRITE_OK | Access::EXEC_OK).is_ok()
 }
@@ -147,6 +165,7 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
 }
 
+#[must_use]
 pub fn is_flag_unsupported(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(code)
         if [Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP].iter().any(|k| k.raw_os_error() == code))
@@ -166,7 +185,7 @@ pub fn copy_range_all(
         match copy_file_range(src, None, dst, None, COPY_CHUNK) {
             Ok(0) => return Ok(total),
             Ok(n) => {
-                total += n as u64;
+                total = total.saturating_add(n as u64);
                 progress(total)?;
             }
             Err(Errno::INTR) => {}
@@ -177,7 +196,7 @@ pub fn copy_range_all(
 
 pub fn fs_magic(path: &Path) -> io::Result<u64> {
     let st = rustix::fs::statfs(path)?;
-    Ok(st.f_type as u64 & 0xFFFF_FFFF)
+    Ok(st.f_type.to_u64() & 0xFFFF_FFFF)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,8 +238,11 @@ pub fn set_mtime(path: &Path, mtime: SystemTime) -> io::Result<()> {
             let d = e.duration();
             let whole = i64::try_from(d.as_secs()).unwrap_or(i64::MAX);
             match d.subsec_nanos() {
-                0 => (-whole, 0),
-                n => (-whole - 1, 1_000_000_000 - i64::from(n)),
+                0 => (whole.saturating_neg(), 0),
+                n => (
+                    whole.saturating_neg().saturating_sub(1),
+                    1_000_000_000_i64.saturating_sub(i64::from(n)),
+                ),
             }
         }
     };
@@ -238,9 +260,10 @@ pub fn set_mtime(path: &Path, mtime: SystemTime) -> io::Result<()> {
 }
 
 pub fn advise_willneed(file: &File, offset: u64, len: u64) {
-    let _ = fadvise(file, offset, std::num::NonZeroU64::new(len), Advice::WillNeed);
+    fadvise(file, offset, std::num::NonZeroU64::new(len), Advice::WillNeed).ok();
 }
 
+#[must_use]
 pub fn effective_ids() -> (u32, u32) {
     (
         rustix::process::geteuid().as_raw(),
@@ -253,19 +276,23 @@ pub struct InstalledBuild {
     at_start: Option<Vec<u8>>,
 }
 
+crate::opaque_debug!(InstalledBuild);
+
 impl InstalledBuild {
-    pub fn note(stamp: impl Into<PathBuf>) -> InstalledBuild {
+    pub fn note(stamp: impl Into<PathBuf>) -> Self {
         let stamp = stamp.into();
         let at_start = std::fs::read(&stamp).ok();
-        InstalledBuild { stamp, at_start }
+        Self { stamp, at_start }
     }
 
+    #[must_use]
     pub fn replaced(&self) -> bool {
         self.at_start.is_some() && std::fs::read(&self.stamp).ok() != self.at_start
     }
 }
 
 pub fn cap_malloc_arenas(arenas: i32) -> io::Result<()> {
+    // SAFETY: `mallopt` takes plain integers.
     let ok = unsafe { libc::mallopt(libc::M_ARENA_MAX, arenas) };
     if ok == 1 {
         Ok(())
@@ -275,10 +302,12 @@ pub fn cap_malloc_arenas(arenas: i32) -> io::Result<()> {
 }
 
 pub fn trim_heap() {
+    // SAFETY: `malloc_trim` takes a plain integer and may be called from any thread.
     unsafe { libc::malloc_trim(0) };
 }
 
 pub fn readable_fd(fd: std::os::fd::OwnedFd) -> io::Result<tokio::io::unix::AsyncFd<std::os::fd::OwnedFd>> {
+    // SAFETY: `OwnedFd` keeps one descriptor open for as long as the `AsyncFd` owns it.
     unsafe { tokio::io::unix::AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE) }
         .map_err(io::Error::from)
 }
@@ -366,6 +395,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::many_single_char_names)]
     fn clone_either_works_or_reports_unsupported() {
         let d = tmp();
         let (a, b) = (d.path().join("a"), d.path().join("b"));
@@ -411,7 +441,7 @@ mod tests {
         let d = tmp();
         let src = File::open(d.path()).unwrap();
         let dst = File::create(d.path().join("o")).unwrap();
-        assert!(copy_range_all(&src, &dst, &mut |_| Ok(())).is_err());
+        copy_range_all(&src, &dst, &mut |_| Ok(())).unwrap_err();
     }
 
     #[test]
@@ -424,7 +454,7 @@ mod tests {
         assert_eq!(st.size, 5);
         assert!(st.nlink >= 1);
         let age = SystemTime::now().duration_since(st.mtime).unwrap_or_default();
-        assert!(age < Duration::from_secs(60));
+        assert!(age < Duration::from_mins(1));
         assert!(stat(d.path(), true).unwrap().is_dir());
         assert_eq!(st.btime, std::fs::metadata(&f).unwrap().created().ok());
     }
@@ -558,7 +588,7 @@ mod tests {
         let old = SystemTime::UNIX_EPOCH - Duration::new(86_400, 250_000_000);
         set_mtime(&f, old).unwrap();
         assert_eq!(stat(&f, true).unwrap().mtime, old);
-        let whole = SystemTime::UNIX_EPOCH - Duration::from_secs(86_400);
+        let whole = SystemTime::UNIX_EPOCH - Duration::from_hours(24);
         set_mtime(&f, whole).unwrap();
         assert_eq!(stat(&f, true).unwrap().mtime, whole);
         assert_eq!(
@@ -584,7 +614,7 @@ mod tests {
         let f = d.path().join("f");
         std::fs::write(&f, "x").unwrap();
         assert!(same_device(&f, d.path()).unwrap());
-        assert!(same_device(&f, &d.path().join("missing")).is_err());
+        same_device(&f, &d.path().join("missing")).unwrap_err();
     }
 
     #[test]

@@ -65,7 +65,8 @@ pub(crate) async fn check_name(provider: &dyn Provider, name: &[u8]) -> Result<(
 fn parents_worth_listing(items: &[Uri]) -> Vec<Uri> {
     let mut counts: HashMap<Uri, usize> = HashMap::new();
     for parent in items.iter().filter_map(Uri::parent) {
-        *counts.entry(parent).or_default() += 1;
+        let count = counts.entry(parent).or_default();
+        *count = count.saturating_add(1);
     }
     let mut parents: Vec<Uri> = counts
         .into_iter()
@@ -109,6 +110,8 @@ pub struct Core {
     pub(crate) open_archives: OpenArchives,
 }
 
+crate::opaque_debug!(Core);
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     match m.lock() {
         Ok(g) => g,
@@ -127,15 +130,15 @@ impl MoveListener for FollowChanges {
     fn moved(&self, from: &Uri, to: &Uri) {
         self.departures.tell(from, Some(to));
         if from.parent() != to.parent() {
-            let _ = self.favourites.on_moved(from, to);
-            let _ = self.recents.on_moved(from, to);
+            self.favourites.on_moved(from, to).ok();
+            self.recents.on_moved(from, to).ok();
         }
     }
 
     fn deleted(&self, uri: &Uri) {
         self.departures.tell(uri, None);
         if self.locations.to_local_path(uri).is_none() {
-            let _ = self.recents.forget(uri);
+            self.recents.forget(uri).ok();
         }
     }
 }
@@ -152,25 +155,27 @@ fn clear_playback_copies(paths: &AppPaths) {
 impl Core {
     pub async fn prepare_exit(&self) {
         self.engine.halt();
-        let _ = tokio::time::timeout(EXIT_IO_LIMIT, self.locations.local_io_idle()).await;
+        tokio::time::timeout(EXIT_IO_LIMIT, self.locations.local_io_idle())
+            .await
+            .ok();
         self.engine.flush().await;
     }
 
-    pub async fn open(paths: AppPaths) -> Result<Arc<Core>> {
+    pub async fn open(paths: AppPaths) -> Result<Arc<Self>> {
         let bridge = BridgeConfig::for_app(&paths);
-        Core::open_full(paths.clone(), LocationRegistry::new(paths), Some(bridge)).await
+        Self::open_full(paths.clone(), LocationRegistry::new(paths), Some(bridge)).await
     }
 
-    pub async fn open_with(paths: AppPaths, locations: LocationRegistry) -> Result<Arc<Core>> {
-        Core::open_full(paths, locations, None).await
+    pub async fn open_with(paths: AppPaths, locations: LocationRegistry) -> Result<Arc<Self>> {
+        Self::open_full(paths, locations, None).await
     }
 
     pub async fn open_full(
         paths: AppPaths,
         locations: LocationRegistry,
         bridge: Option<BridgeConfig>,
-    ) -> Result<Arc<Core>> {
-        Core::open_in(paths, locations, bridge, Room::default()).await
+    ) -> Result<Arc<Self>> {
+        Self::open_in(paths, locations, bridge, Room::default()).await
     }
 
     pub(crate) async fn open_in(
@@ -178,7 +183,7 @@ impl Core {
         locations: LocationRegistry,
         bridge: Option<BridgeConfig>,
         room: Room,
-    ) -> Result<Arc<Core>> {
+    ) -> Result<Arc<Self>> {
         let db_path = paths.database();
         let db = tokio::task::spawn_blocking(move || Db::open(&db_path))
             .await
@@ -226,7 +231,7 @@ impl Core {
             .map_err(|e| log::warn!("search index not opened: {e}"))
             .ok()
             .map(crate::app_index::NameIndex::new);
-        let core = Core {
+        let core = Self {
             archive_parts,
             index,
             runtime: tokio::runtime::Handle::current(),
@@ -247,7 +252,7 @@ impl Core {
             reach: Reach::default(),
             app_active: AtomicBool::new(true),
             heap_trims: AtomicU64::new(0),
-            shown_images: Default::default(),
+            shown_images: crate::app_viewers::ShownImages::default(),
             open_archives,
             paths,
             db,
@@ -318,7 +323,8 @@ impl Core {
         }
         let previous = std::mem::replace(&mut *lock(&self.settings), settings.clone());
         if previous != settings {
-            self.settings_changed.send_modify(|generation| *generation += 1);
+            self.settings_changed
+                .send_modify(|generation| *generation = (*generation).saturating_add(1));
         }
     }
 
@@ -361,7 +367,7 @@ impl Core {
 
     pub(crate) fn listed(&self, provider: &dyn Provider, dir: &Uri, entries: &[Entry]) {
         if !provider.opened_with_password() {
-            let _ = self.dircache.put(dir, entries);
+            self.dircache.put(dir, entries).ok();
         }
         self.archive_parts.listed(dir);
         self.server_returned(&dir.location);
@@ -401,8 +407,8 @@ impl Core {
     }
 
     fn after_move(&self, from: &Uri, to: &Uri) {
-        let _ = self.favourites.on_moved(from, to);
-        let _ = self.recents.on_moved(from, to);
+        self.favourites.on_moved(from, to).ok();
+        self.recents.on_moved(from, to).ok();
         self.departures.tell(from, Some(to));
     }
 
@@ -518,7 +524,7 @@ impl Core {
     }
 
     pub fn invalidate(&self, dir: &Uri) {
-        let _ = self.dircache.invalidate(dir);
+        self.dircache.invalidate(dir).ok();
         self.index_mark_changed(std::slice::from_ref(dir));
     }
 }
@@ -605,7 +611,7 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
     let weak = Arc::downgrade(core);
     let mut locations = client.watch_locations();
     let mut status = client.watch_status();
-    let mut states = ServerStates::default();
+    let mut servers = ServerStates::default();
     tokio::spawn(async move {
         let mut news = BridgeNews::default();
         loop {
@@ -614,7 +620,7 @@ fn spawn_bridge_sync(core: &Arc<Core>, client: BridgeClient) {
             let ready = current == BridgeStatus::Ready;
             let remote = locations.borrow_and_update().clone();
             let entries = remote_entries(&client, &remote, current);
-            let returned = states.returned(entries.iter().map(|(location, _)| location));
+            let returned = servers.returned(entries.iter().map(|(location, _)| location));
             core.locations.set_remote(entries);
             if news.bridge_changed(ready) {
                 core.engine.bridge_available(ready);

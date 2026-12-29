@@ -3,6 +3,7 @@
 use super::{parse_uri, qstr, run_then};
 use crate::runtime::core;
 use lautta_core::app_viewers::ViewedText;
+use lautta_core::num::Num;
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::highlight::{ColourJob, ColouredText, Palette};
 use lautta_core::preview::markdown::{heading_slug, link_target, Block, LinkTarget, Style};
@@ -17,6 +18,7 @@ pub fn register() {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct TextDocument {
     base: qt_base_class!(trait QObject),
     uri: qt_property!(QString; WRITE setUri NOTIFY uriChanged),
@@ -46,6 +48,9 @@ pub struct TextDocument {
     rows: TextRows,
 }
 
+lautta_core::opaque_debug!(TextDocument);
+
+#[allow(clippy::needless_pass_by_value)]
 impl TextDocument {
     fn setUri(&mut self, value: QString) {
         if self.uri == value {
@@ -57,7 +62,7 @@ impl TextDocument {
     }
 
     fn reload(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let gen = self.generation;
         let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {
             self.clear_content();
@@ -69,7 +74,7 @@ impl TextDocument {
         self.clear_error();
         self.stateChanged();
         let seen = uri.clone();
-        let c = core.clone();
+        let c = std::sync::Arc::clone(&core);
         run_then(self, async move { core.view_text(&uri).await }, move |me, res| {
             if me.generation == gen {
                 me.loaded_with(res, &c, &seen);
@@ -81,7 +86,7 @@ impl TextDocument {
         &mut self,
         res: lautta_core::Result<ViewedText>,
         core: &lautta_core::app::Core,
-        uri: &lautta_core::Uri,
+        uri: &Uri,
     ) {
         self.loading = false;
         match res {
@@ -101,7 +106,7 @@ impl TextDocument {
 
     fn apply(&mut self, v: ViewedText) -> Option<ColourJob> {
         self.loaded = true;
-        self.size = v.size.map_or(-1.0, |s| s as f64);
+        self.size = v.size.map_or(-1.0, Num::to_f64);
         self.text = QString::from(v.lines.text());
         self.truncated = v.truncated;
         self.validUtf8 = v.valid_utf8;
@@ -159,7 +164,12 @@ impl TextDocument {
         let palette = Palette::parse(&colours.to_string());
         QString::from(
             self.lines
-                .styled_row(row.line, row.start + skip, &row.text[skip..], &palette)
+                .styled_row(
+                    row.line,
+                    row.start.saturating_add(skip),
+                    row.text.get(skip..).unwrap_or_default(),
+                    &palette,
+                )
                 .as_str(),
         )
     }
@@ -209,6 +219,8 @@ pub struct MarkdownDocument {
     blocks: Vec<Block>,
 }
 
+lautta_core::opaque_debug!(MarkdownDocument);
+
 impl MarkdownDocument {
     fn setUri(&mut self, value: QString) {
         if self.uri == value {
@@ -231,7 +243,7 @@ impl MarkdownDocument {
     }
 
     fn reload(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let gen = self.generation;
         let (Some(core), Some(uri)) = (core(), parse_uri(&self.uri)) else {
             return;
@@ -241,7 +253,7 @@ impl MarkdownDocument {
         self.errorKind = QString::default();
         self.stateChanged();
         let seen = uri.clone();
-        let c = core.clone();
+        let c = std::sync::Arc::clone(&core);
         run_then(
             self,
             async move { core.render_reading(&uri, style).await },
@@ -270,6 +282,7 @@ impl MarkdownDocument {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl MarkdownDocument {
     fn at(&self, index: i32) -> Option<&Block> {
         usize::try_from(index).ok().and_then(|i| self.blocks.get(i))

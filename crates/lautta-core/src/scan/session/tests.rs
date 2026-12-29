@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
+
 use super::*;
 use crate::preview::exif::testutil;
 use image::{Rgb, RgbImage};
@@ -10,7 +12,7 @@ const PAPER: [u8; 3] = [235, 235, 235];
 const RED: [u8; 3] = [200, 30, 30];
 
 struct Desk {
-    home: tempfile::TempDir,
+    home: TempDir,
     session: ScanSession,
 }
 
@@ -22,7 +24,7 @@ fn desk() -> Desk {
 
 fn sheet_photo(w: u32, h: u32) -> RgbImage {
     RgbImage::from_fn(w, h, |x, y| {
-        let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+        let (fx, fy) = (x.to_f32() / w.to_f32(), y.to_f32() / h.to_f32());
         Rgb(match (fx, fy) {
             _ if !(0.2..0.8).contains(&fx) || !(0.2..0.8).contains(&fy) => TABLE,
             _ if fx < 0.5 && fy < 0.5 => RED,
@@ -203,7 +205,7 @@ fn oversized_picture_is_refused() {
     let mut d = desk();
     let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     let mut chunk = |kind: &[u8; 4], data: &[u8]| {
-        png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        png.extend_from_slice(&data.len().to_u32().to_be_bytes());
         let mut crc = flate2::Crc::new();
         crc.update(kind);
         crc.update(data);
@@ -229,7 +231,7 @@ fn exif_orientation_turns_the_photo_upright() {
         thumbnail: None,
         gps: false,
     };
-    let lying = image::imageops::rotate270(&sheet_photo(800, 600));
+    let lying = imageops::rotate270(&sheet_photo(800, 600));
     let photo = d.file("lying.jpg", &testutil::with_exif(&jpeg_bytes(&lying), &spec));
     d.session.add(&photo).unwrap();
     assert_eq!(image::image_dimensions(d.info(0).picture).unwrap(), (800, 600));
@@ -455,7 +457,7 @@ fn pdf_has_every_page_in_order_as_shown() {
     let sizes: Vec<(i32, i32)> = doc
         .page_sizes()
         .iter()
-        .map(|s| (s.width.round() as i32, s.height.round() as i32))
+        .map(|s| (s.width.round().to_i32(), s.height.round().to_i32()))
         .collect();
     assert!(sizes[0].0 == 842 && (sizes[0].1 - 631).abs() <= 12, "{sizes:?}");
     assert!(sizes[1].1 == 842 && (sizes[1].0 - 631).abs() <= 12, "{sizes:?}");
@@ -508,7 +510,7 @@ fn saving_reports_each_page() {
     let seen = std::sync::Mutex::new(Vec::new());
     d.session
         .write_pdf(Vec::new(), "t", "D:20261112101500Z", &|done, of| {
-            seen.lock().unwrap().push((done, of))
+            seen.lock().unwrap().push((done, of));
         })
         .unwrap();
     assert_eq!(*seen.lock().unwrap(), [(1, 2), (2, 2)]);

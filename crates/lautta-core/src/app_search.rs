@@ -35,6 +35,7 @@ pub struct SearchRequest {
     pub include_hidden: bool,
 }
 
+#[must_use]
 pub fn size_bounds(preset: &str) -> (Option<u64>, Option<u64>) {
     match preset {
         "gt1m" => (Some(MB), None),
@@ -46,8 +47,12 @@ pub fn size_bounds(preset: &str) -> (Option<u64>, Option<u64>) {
     }
 }
 
+#[must_use]
 pub fn date_lower_bound(preset: &str, now: &ZonedDateTime) -> Option<SystemTime> {
-    let days_back = |days: i64| now.checked_sub(SignedDuration::from_hours(24 * days)).ok();
+    let days_back = |days: i64| {
+        now.checked_sub(SignedDuration::from_hours(days.saturating_mul(24)))
+            .ok()
+    };
     let bound = match preset {
         "today" => now.start_of_day().ok()?,
         "week" => days_back(7)?,
@@ -59,6 +64,7 @@ pub fn date_lower_bound(preset: &str, now: &ZonedDateTime) -> Option<SystemTime>
 }
 
 impl SearchRequest {
+    #[must_use]
     pub fn is_restricted(&self) -> bool {
         !self.text.trim().is_empty()
             || !self.types.is_empty()
@@ -66,7 +72,8 @@ impl SearchRequest {
             || date_lower_bound(&self.date_preset, &ZonedDateTime::now()).is_some()
     }
 
-    pub fn narrows(&self, prior: &SearchRequest) -> bool {
+    #[must_use]
+    pub fn narrows(&self, prior: &Self) -> bool {
         let unset = |preset: &str| preset.is_empty() || preset == "any";
         let (text, prior_text) = (self.text.trim(), prior.text.trim());
         let text_narrows = match (self.mode, prior.mode) {
@@ -87,6 +94,7 @@ impl SearchRequest {
         search::filter_hits(items, hit, &self.to_query(&ZonedDateTime::now()), &filter_type)
     }
 
+    #[must_use]
     pub fn to_query(&self, now: &ZonedDateTime) -> SearchQuery {
         let (min_size, max_size) = size_bounds(&self.size_preset);
         SearchQuery {
@@ -118,25 +126,27 @@ pub enum SearchScope {
 pub const LOCATION_SCOPE_PREFIX: &str = "location:";
 
 impl SearchScope {
-    pub fn parse(name: &str) -> Option<SearchScope> {
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
         match name {
-            "folder" => Some(SearchScope::Folder),
-            "device" => Some(SearchScope::Device),
-            "everywhere" => Some(SearchScope::Everywhere),
+            "folder" => Some(Self::Folder),
+            "device" => Some(Self::Device),
+            "everywhere" => Some(Self::Everywhere),
             _ => name
                 .strip_prefix(LOCATION_SCOPE_PREFIX)
                 .filter(|id| !id.is_empty())
-                .map(|id| SearchScope::Location(id.to_owned())),
+                .map(|id| Self::Location(id.to_owned())),
         }
     }
 
+    #[must_use]
     pub fn recents_key(&self, folder: Option<&Uri>) -> String {
         match (self, folder) {
-            (SearchScope::Folder, Some(f)) => f.location.clone(),
-            (SearchScope::Folder, None) => String::new(),
-            (SearchScope::Device, _) => "@device".to_owned(),
-            (SearchScope::Everywhere, _) => "@everywhere".to_owned(),
-            (SearchScope::Location(id), _) => id.clone(),
+            (Self::Folder, Some(f)) => f.location.clone(),
+            (Self::Folder, None) => String::new(),
+            (Self::Device, _) => "@device".to_owned(),
+            (Self::Everywhere, _) => "@everywhere".to_owned(),
+            (Self::Location(id), _) => id.clone(),
         }
     }
 }
@@ -158,12 +168,13 @@ pub enum GroupKind {
 }
 
 impl GroupKind {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            GroupKind::Folder => "folder",
-            GroupKind::Device => "device",
-            GroupKind::Volume => "volume",
-            GroupKind::Server => "server",
+            Self::Folder => "folder",
+            Self::Device => "device",
+            Self::Volume => "volume",
+            Self::Server => "server",
         }
     }
 }
@@ -306,8 +317,11 @@ pub struct CacheSizes {
 }
 
 impl CacheSizes {
+    #[must_use]
     pub fn total(&self) -> u64 {
-        self.thumbnails + self.listings + self.archives
+        self.thumbnails
+            .saturating_add(self.listings)
+            .saturating_add(self.archives)
     }
 }
 
@@ -318,7 +332,7 @@ pub fn dir_size(path: &Path) -> u64 {
     read.filter_map(Result::ok)
         .map(|e| match e.file_type() {
             Ok(t) if t.is_dir() => dir_size(&e.path()),
-            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
             _ => 0,
         })
         .sum()
@@ -334,7 +348,7 @@ fn remove_contents_but(dir: &Path, keep: impl Fn(&Path) -> bool) -> Result<u64> 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(e) => return Err(e.into()),
     };
-    let mut freed = 0;
+    let mut freed = 0_u64;
     for entry in read {
         let entry = entry?;
         let path = entry.path();
@@ -342,10 +356,10 @@ fn remove_contents_but(dir: &Path, keep: impl Fn(&Path) -> bool) -> Result<u64> 
             continue;
         }
         if entry.file_type()?.is_dir() {
-            freed += dir_size(&path);
+            freed = freed.saturating_add(dir_size(&path));
             std::fs::remove_dir_all(path)?;
         } else {
-            freed += entry.metadata().map_or(0, |m| m.len());
+            freed = freed.saturating_add(entry.metadata().map_or(0, |m| m.len()));
             std::fs::remove_file(path)?;
         }
     }
@@ -384,7 +398,9 @@ impl Core {
                 root.location.clone(),
                 query.text.clone(),
             );
-            let _ = tokio::task::spawn_blocking(move || searches.add(&location, &text)).await;
+            tokio::task::spawn_blocking(move || searches.add(&location, &text))
+                .await
+                .ok();
         }
         search::search(&self.locations, root, &query, options, &filter_type, out).await
     }
@@ -440,7 +456,7 @@ impl Core {
         let runs = groups
             .iter()
             .enumerate()
-            .map(|(index, group)| self.search_group(index, group, &query, cancel.clone(), out.clone()));
+            .map(|(index, group)| self.search_group(index, group, &query, Arc::clone(&cancel), out.clone()));
         futures_util::future::join_all(runs).await;
     }
 
@@ -448,11 +464,11 @@ impl Core {
         self: &Arc<Self>,
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
-        query: &search::SearchQuery,
+        query: &SearchQuery,
         cancel: &Arc<AtomicBool>,
     ) -> Result<(Vec<SearchHit>, bool)> {
-        let (core, root, indexed, query) = (self.clone(), root.clone(), indexed.clone(), query.clone());
-        let cancel = cancel.clone();
+        let (core, root, indexed, query) = (Arc::clone(self), root.clone(), indexed.clone(), query.clone());
+        let cancel = Arc::clone(cancel);
         tokio::task::spawn_blocking(move || core.indexed_hits_now(&root, &indexed, &query, &cancel))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, format!("index query failed: {e}")))?
@@ -462,7 +478,7 @@ impl Core {
         &self,
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
-        query: &search::SearchQuery,
+        query: &SearchQuery,
         cancel: &AtomicBool,
     ) -> Result<(Vec<SearchHit>, bool)> {
         let matcher = search::Matcher::new(query)?;
@@ -495,7 +511,7 @@ impl Core {
     async fn server_hits(
         &self,
         root: &SearchRoot,
-        query: &search::SearchQuery,
+        query: &SearchQuery,
     ) -> Option<Result<(Vec<SearchHit>, bool)>> {
         if self.locations.to_local_path(&root.uri).is_some() {
             return None;
@@ -544,20 +560,20 @@ impl Core {
         root_index: usize,
         root: &SearchRoot,
         indexed: &crate::index::store::RootInfo,
-        query: &search::SearchQuery,
+        query: &SearchQuery,
         cancel: &Arc<AtomicBool>,
         out: &mpsc::Sender<ScopeEvent>,
     ) -> Result<(u64, bool)> {
         let (first, limited) = self.indexed_hits(root, indexed, query, cancel).await?;
         let mut shown: std::collections::HashSet<Uri> = first.iter().map(|h| h.uri.clone()).collect();
         if !first.is_empty() {
-            let _ = out
-                .send(ScopeEvent::Hits {
-                    group,
-                    root: root_index,
-                    hits: first,
-                })
-                .await;
+            out.send(ScopeEvent::Hits {
+                group,
+                root: root_index,
+                hits: first,
+            })
+            .await
+            .ok();
         }
         let local = self
             .locations
@@ -574,26 +590,27 @@ impl Core {
         let gone: Vec<Uri> = shown.iter().filter(|u| !now.contains(*u)).cloned().collect();
         let added: Vec<SearchHit> = fresh.into_iter().filter(|h| !shown.contains(&h.uri)).collect();
         if !gone.is_empty() {
-            let _ = out.send(ScopeEvent::Gone { group, uris: gone }).await;
+            out.send(ScopeEvent::Gone { group, uris: gone }).await.ok();
         }
         if !added.is_empty() {
-            let _ = out
-                .send(ScopeEvent::Hits {
-                    group,
-                    root: root_index,
-                    hits: added,
-                })
-                .await;
+            out.send(ScopeEvent::Hits {
+                group,
+                root: root_index,
+                hits: added,
+            })
+            .await
+            .ok();
         }
         shown = now;
         Ok((shown.len() as u64, limited))
     }
 
+    #[allow(clippy::too_many_lines)]
     async fn search_group(
         self: &Arc<Self>,
         group: usize,
         spec: &SearchGroup,
-        query: &search::SearchQuery,
+        query: &SearchQuery,
         cancel: Arc<AtomicBool>,
         out: mpsc::Sender<ScopeEvent>,
     ) {
@@ -610,12 +627,12 @@ impl Core {
                     .await
                 {
                     Ok((hits, limited)) => {
-                        searched += 1;
-                        total.hits += hits;
+                        searched = searched.saturating_add(1);
+                        total.hits = total.hits.saturating_add(hits);
                         total.limited |= limited;
                     }
                     Err(e) => {
-                        total.errors += 1;
+                        total.errors = total.errors.saturating_add(1);
                         failure.get_or_insert(e);
                     }
                 }
@@ -623,22 +640,22 @@ impl Core {
             }
             match self.server_hits(root, query).await {
                 Some(Ok((hits, limited))) => {
-                    searched += 1;
-                    total.hits += hits.len() as u64;
+                    searched = searched.saturating_add(1);
+                    total.hits = total.hits.saturating_add(hits.len() as u64);
                     total.limited |= limited;
                     if !hits.is_empty() {
-                        let _ = out
-                            .send(ScopeEvent::Hits {
-                                group,
-                                root: root_index,
-                                hits,
-                            })
-                            .await;
+                        out.send(ScopeEvent::Hits {
+                            group,
+                            root: root_index,
+                            hits,
+                        })
+                        .await
+                        .ok();
                     }
                     continue;
                 }
                 Some(Err(e)) => {
-                    total.errors += 1;
+                    total.errors = total.errors.saturating_add(1);
                     failure.get_or_insert(e);
                     continue;
                 }
@@ -648,14 +665,16 @@ impl Core {
             let progress_out = out.clone();
             let progress: search::FolderProgress = Arc::new(move |folders: u64| {
                 if folders.is_multiple_of(PROGRESS_EVERY_FOLDERS) {
-                    let _ = progress_out.try_send(ScopeEvent::Progress {
-                        group,
-                        folders: before + folders,
-                    });
+                    progress_out
+                        .try_send(ScopeEvent::Progress {
+                            group,
+                            folders: before.saturating_add(folders),
+                        })
+                        .ok();
                 }
             });
             let options =
-                SearchOptions::new(self.search_depth(&root.uri), cancel.clone()).with_progress(progress);
+                SearchOptions::new(self.search_depth(&root.uri), Arc::clone(&cancel)).with_progress(progress);
             let (tx, mut rx) = mpsc::channel::<Vec<SearchHit>>(4);
             let forward_out = out.clone();
             let forward = async move {
@@ -684,14 +703,14 @@ impl Core {
             let (result, ()) = tokio::join!(walk, forward);
             match result {
                 Ok(summary) => {
-                    searched += 1;
-                    total.folders += summary.folders;
-                    total.hits += summary.hits;
-                    total.errors += summary.errors;
+                    searched = searched.saturating_add(1);
+                    total.folders = total.folders.saturating_add(summary.folders);
+                    total.hits = total.hits.saturating_add(summary.hits);
+                    total.errors = total.errors.saturating_add(summary.errors);
                     total.canceled |= summary.canceled;
                 }
                 Err(e) => {
-                    total.errors += 1;
+                    total.errors = total.errors.saturating_add(1);
                     failure.get_or_insert(e);
                 }
             }
@@ -700,7 +719,7 @@ impl Core {
             Some(e) if searched == 0 => Err(e),
             _ => Ok(total),
         };
-        let _ = out.send(ScopeEvent::Done { group, result }).await;
+        out.send(ScopeEvent::Done { group, result }).await.ok();
     }
 
     pub fn recent_searches_of(&self, root: &Uri) -> Vec<String> {
@@ -733,7 +752,10 @@ impl Core {
             remove_contents_but(&self.paths.cache_dir().join("archives"), archive::is_held)?
         };
         self.dircache.clear()?;
-        Ok(before.thumbnails + before.listings + archives)
+        Ok(before
+            .thumbnails
+            .saturating_add(before.listings)
+            .saturating_add(archives))
     }
 
     pub fn clear_app_data(&self) -> Result<()> {
@@ -751,6 +773,7 @@ impl Core {
         remove_tree(&self.paths.data_dir().join("netvfs"))
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn wipe_tables(&self) -> Result<()> {
         let mut conn = self.db.lock();
         let tx = conn.transaction()?;
@@ -946,7 +969,7 @@ mod tests {
         assert!(!base.narrows(&sized));
         assert!(!SearchRequest {
             size_preset: "gt10m".into(),
-            ..base.clone()
+            ..base
         }
         .narrows(&sized));
     }
@@ -1086,7 +1109,7 @@ mod tests {
     fn date_presets_are_relative_to_now() {
         let now = at(2026, 10, 3, 15);
         assert_eq!(date_lower_bound("any", &now), None);
-        let day = system_time(&at(2026, 10, 3, 0)) - std::time::Duration::from_secs(30 * 60);
+        let day = system_time(&at(2026, 10, 3, 0)) - std::time::Duration::from_mins(30);
         assert_eq!(date_lower_bound("today", &now), Some(day));
         let hours = |h: u64| std::time::Duration::from_secs(h * 3600);
         assert_eq!(
@@ -1097,7 +1120,7 @@ mod tests {
             date_lower_bound("month", &now),
             Some(system_time(&now) - hours(30 * 24))
         );
-        let jan = system_time(&at(2026, 1, 1, 0)) - std::time::Duration::from_secs(30 * 60);
+        let jan = system_time(&at(2026, 1, 1, 0)) - std::time::Duration::from_mins(30);
         assert_eq!(date_lower_bound("year", &now), Some(jan));
     }
 
@@ -1232,11 +1255,11 @@ mod tests {
             ..SearchRequest::default()
         };
         let (tx, mut rx) = mpsc::channel(8);
-        let searching = core.clone();
+        let searching = Arc::clone(&core);
         let search = tokio::spawn(async move {
             searching
                 .search_scope(&groups, &request, Arc::new(AtomicBool::new(false)), tx)
-                .await
+                .await;
         });
         let nas_hit = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             while let Some(event) = rx.recv().await {

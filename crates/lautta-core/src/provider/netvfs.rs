@@ -29,17 +29,20 @@ pub struct NetvfsProvider {
     caps: RwLock<Option<Capabilities>>,
 }
 
+crate::opaque_debug!(NetvfsProvider);
+
 impl NetvfsProvider {
-    pub fn new(client: BridgeClient, location: &str) -> NetvfsProvider {
-        NetvfsProvider {
+    #[must_use]
+    pub fn new(client: BridgeClient, location: &str) -> Self {
+        Self {
             client,
             loc: bridge_id(location).to_owned(),
             caps: RwLock::new(None),
         }
     }
 
-    pub async fn connect(client: BridgeClient, location: &str) -> Result<NetvfsProvider> {
-        let provider = NetvfsProvider::new(client, location);
+    pub async fn connect(client: BridgeClient, location: &str) -> Result<Self> {
+        let provider = Self::new(client, location);
         provider.refresh_capabilities().await?;
         Ok(provider)
     }
@@ -83,11 +86,12 @@ fn counted_from(offset: u64, progress: ProgressSink) -> ProgressSink {
         progress(
             offset.saturating_add(done),
             total.map(|t| offset.saturating_add(t)),
-        )
+        );
     })
 }
 
 impl BridgeClient {
+    #[must_use]
     pub fn provider(&self, location: &str) -> NetvfsProvider {
         NetvfsProvider::new(self.clone(), location)
     }
@@ -97,17 +101,23 @@ const CHECK_CALL_BYTES: usize = 32;
 const CHECK_ITEM_BYTES: usize = 26;
 
 fn check_parts(loc: &str, items: &[WireCheckItem]) -> Vec<std::ops::Range<usize>> {
-    let room = MAX_CALL_BODY - CHECK_CALL_BYTES - loc.len();
+    let room = MAX_CALL_BODY
+        .saturating_sub(CHECK_CALL_BYTES)
+        .saturating_sub(loc.len());
     let mut parts = Vec::new();
-    let (mut start, mut used) = (0, 0);
+    let (mut start, mut used) = (0_usize, 0_usize);
     for (i, item) in items.iter().enumerate() {
-        let size = item.path.len() + item.etag.len() + CHECK_ITEM_BYTES;
-        if i > start && (i - start == MAX_CHECK_ITEMS || used + size > room) {
+        let size = item
+            .path
+            .len()
+            .saturating_add(item.etag.len())
+            .saturating_add(CHECK_ITEM_BYTES);
+        if i > start && (i.saturating_sub(start) == MAX_CHECK_ITEMS || used.saturating_add(size) > room) {
             parts.push(start..i);
             start = i;
             used = 0;
         }
-        used += size;
+        used = used.saturating_add(size);
     }
     if start < items.len() {
         parts.push(start..items.len());
@@ -119,9 +129,8 @@ fn upload_opts(opts: &WriteOptions) -> Opts {
     let resume = opts.disposition == Disposition::Resume && opts.offset > 0;
     let disposition = match opts.disposition {
         Disposition::Create => "create",
-        Disposition::Truncate => "truncate",
         Disposition::Resume if resume => "resume",
-        Disposition::Resume => "truncate",
+        Disposition::Truncate | Disposition::Resume => "truncate",
     };
     let mut b = OptsBuilder::new()
         .str("lane", opts.lane.wire())
@@ -262,7 +271,9 @@ impl Provider for NetvfsProvider {
             .collect();
         let mut out = Vec::with_capacity(folders.len());
         for part in check_parts(&self.loc, &items) {
-            let results = link.check(&self.loc, &items[part.clone()], lane).await?;
+            let results = link
+                .check(&self.loc, items.get(part.clone()).unwrap_or_default(), lane)
+                .await?;
             out.extend(folder_checks(part.len(), results));
         }
         Ok(out)
@@ -384,7 +395,7 @@ impl Provider for NetvfsProvider {
         let size = opened.size();
         let rt = tokio::runtime::Handle::current();
         let stamping = {
-            let (link, loc, wire) = (link.clone(), self.loc.clone(), wire.clone());
+            let (link, loc, wire) = (Arc::clone(&link), self.loc.clone(), wire.clone());
             rt.spawn(async move { stamp_of(&link, &loc, &wire, lane).await })
         };
         Ok(Box::new(NetvfsReadHandle {
@@ -486,8 +497,9 @@ impl Provider for NetvfsProvider {
 fn space_told(free: i64, total: i64, used: i64) -> Result<SpaceInfo> {
     let known = |v: i64| u64::try_from(v).unwrap_or(0);
     Ok(SpaceInfo {
-        free: u64::try_from(free)
-            .map_err(|_| Error::new(ErrorKind::Unsupported, "the server does not say how much is free"))?,
+        free: u64::try_from(free).map_err(|_cause| {
+            Error::new(ErrorKind::Unsupported, "the server does not say how much is free")
+        })?,
         total: known(total),
         used: known(used),
     })
@@ -548,12 +560,15 @@ impl Piece {
     }
 
     fn soon_has(&self, offset: u64) -> bool {
-        let reach = (self.arrived_bytes() + FIRST_RANGE_BYTES).min(self.length);
-        offset >= self.offset && offset < self.offset + reach
+        let reach = self
+            .arrived_bytes()
+            .saturating_add(FIRST_RANGE_BYTES)
+            .min(self.length);
+        offset >= self.offset && offset < self.offset.saturating_add(reach)
     }
 
     async fn read(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
-        let start = usize::try_from(offset - self.offset).unwrap_or(usize::MAX);
+        let start = usize::try_from(offset.saturating_sub(self.offset)).unwrap_or(usize::MAX);
         let whole = usize::try_from(self.length).unwrap_or(usize::MAX);
         let want = start.saturating_add(max).min(whole);
         let mut arrived = self.arrived.subscribe();
@@ -572,7 +587,7 @@ impl Piece {
 
 impl Drop for Piece {
     fn drop(&mut self) {
-        if self.length - self.arrived_bytes() > FIRST_RANGE_BYTES {
+        if self.length.saturating_sub(self.arrived_bytes()) > FIRST_RANGE_BYTES {
             self.task.abort();
         }
     }
@@ -585,14 +600,14 @@ fn drain(mut reader: std::io::Take<std::fs::File>, arrived: &watch::Sender<Arriv
         if n == 0 {
             return Ok(());
         }
-        arrived.send_modify(|a| a.bytes.extend_from_slice(&chunk[..n]));
+        arrived.send_modify(|a| a.bytes.extend_from_slice(chunk.get(..n).unwrap_or_default()));
     }
 }
 
 fn length_after(left: Option<Piece>, offset: u64) -> u64 {
     match left {
-        Some(piece) if piece.offset + piece.arrived_bytes() == offset => {
-            (piece.length * 2).min(MAX_RANGE_BYTES)
+        Some(piece) if piece.offset.saturating_add(piece.arrived_bytes()) == offset => {
+            piece.length.saturating_mul(2).min(MAX_RANGE_BYTES)
         }
         _ => FIRST_RANGE_BYTES,
     }
@@ -625,7 +640,7 @@ impl RangedReadHandle {
             drop(writer);
             started
         };
-        let (link, ended) = (self.link.clone(), arrived.clone());
+        let (link, ended) = (Arc::clone(&self.link), arrived.clone());
         let task = tokio::spawn(async move {
             let job = link.run_job(start, &no_progress()).await;
             let end = match drained.await {
@@ -741,9 +756,9 @@ impl NetvfsReadHandle {
     }
 
     fn close_later(&self, handle: u32) {
-        let link = self.link.clone();
+        let link = Arc::clone(&self.link);
         self.rt.spawn(async move {
-            let _ = link.proxy().close(handle).await;
+            link.proxy().close(handle).await.ok();
         });
     }
 }
@@ -758,8 +773,8 @@ impl ReadHandle for NetvfsReadHandle {
         if max == 0 {
             return Ok(Vec::new());
         }
-        let offset =
-            i64::try_from(offset).map_err(|_| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
+        let offset = i64::try_from(offset)
+            .map_err(|_cause| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
         let want = u32::try_from(max).unwrap_or(u32::MAX).min(MAX_READ);
         self.stamp().await;
         let handle = self.handle.load(Ordering::Acquire);
@@ -773,8 +788,8 @@ impl ReadHandle for NetvfsReadHandle {
     }
 
     async fn read_ahead(&self, offset: u64, bytes: u64) -> Result<()> {
-        let offset =
-            i64::try_from(offset).map_err(|_| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
+        let offset = i64::try_from(offset)
+            .map_err(|_cause| Error::new(ErrorKind::InvalidArgument, "offset too large"))?;
         rpc(self
             .link
             .proxy()
@@ -905,7 +920,7 @@ mod tests {
         let o = upload_opts(&WriteOptions {
             disposition: Disposition::Truncate,
             size: Some(10),
-            mode: Some(0o100600),
+            mode: Some(0o100_600),
             modified: Some(UNIX_EPOCH + Duration::from_millis(1234)),
             ..WriteOptions::default()
         });

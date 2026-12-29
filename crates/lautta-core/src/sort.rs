@@ -2,6 +2,7 @@
 
 use crate::entry::Entry;
 use crate::mime::{self, FileCategory};
+use crate::num::Num as _;
 use std::cmp::Ordering;
 use unicode_normalization::UnicodeNormalization;
 
@@ -15,21 +16,23 @@ pub enum SortKey {
 }
 
 impl SortKey {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            SortKey::Name => "name",
-            SortKey::Size => "size",
-            SortKey::Modified => "modified",
-            SortKey::Type => "type",
+            Self::Name => "name",
+            Self::Size => "size",
+            Self::Modified => "modified",
+            Self::Type => "type",
         }
     }
 
-    pub fn parse(s: &str) -> Option<SortKey> {
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "name" => Some(SortKey::Name),
-            "size" => Some(SortKey::Size),
-            "modified" => Some(SortKey::Modified),
-            "type" => Some(SortKey::Type),
+            "name" => Some(Self::Name),
+            "size" => Some(Self::Size),
+            "modified" => Some(Self::Modified),
+            "type" => Some(Self::Type),
             _ => None,
         }
     }
@@ -43,8 +46,8 @@ pub struct SortOptions {
 }
 
 impl Default for SortOptions {
-    fn default() -> SortOptions {
-        SortOptions {
+    fn default() -> Self {
+        Self {
             key: SortKey::Name,
             descending: false,
             folders_first: true,
@@ -52,6 +55,7 @@ impl Default for SortOptions {
     }
 }
 
+#[must_use]
 pub fn fold_name(name: &[u8]) -> String {
     String::from_utf8_lossy(name)
         .nfc()
@@ -59,38 +63,46 @@ pub fn fold_name(name: &[u8]) -> String {
         .to_lowercase()
 }
 
+#[must_use]
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        let ord = if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+    while let (Some(x), Some(y)) = (a.get(i), b.get(j)) {
+        let ord = if x.is_ascii_digit() && y.is_ascii_digit() {
             let (ra, ni) = digit_run(a, i);
             let (rb, nj) = digit_run(b, j);
             i = ni;
             j = nj;
             cmp_digit_runs(ra, rb)
         } else {
-            let ord = a[i].cmp(&b[j]);
-            i += 1;
-            j += 1;
-            ord
+            i = i.saturating_add(1);
+            j = j.saturating_add(1);
+            x.cmp(y)
         };
         if ord != Ordering::Equal {
             return ord;
         }
     }
-    (a.len() - i).cmp(&(b.len() - j))
+    a.len().saturating_sub(i).cmp(&b.len().saturating_sub(j))
 }
 
 fn digit_run(s: &[u8], start: usize) -> (&[u8], usize) {
-    let len = s[start..].iter().take_while(|b| b.is_ascii_digit()).count();
-    (&s[start..start + len], start + len)
+    let len = s
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    (
+        s.get(start..start.saturating_add(len)).unwrap_or_default(),
+        start.saturating_add(len),
+    )
 }
 
 fn cmp_digit_runs(a: &[u8], b: &[u8]) -> Ordering {
     fn strip(s: &[u8]) -> &[u8] {
         let zeros = s.iter().take_while(|b| **b == b'0').count();
-        &s[zeros..]
+        s.get(zeros..).unwrap_or_default()
     }
     let (a, b) = (strip(a), strip(b));
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
@@ -104,16 +116,18 @@ pub struct SortRecord {
 }
 
 impl SortRecord {
-    pub fn empty() -> SortRecord {
-        SortRecord {
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
             name_key: String::new(),
             category: FileCategory::Other,
             extension: String::new(),
         }
     }
 
-    pub fn for_entry(e: &Entry) -> SortRecord {
-        SortRecord {
+    #[must_use]
+    pub fn for_entry(e: &Entry) -> Self {
+        Self {
             name_key: fold_name(&e.name),
             category: mime::category_of(e),
             extension: mime::extension_of(&e.name).unwrap_or_default(),
@@ -125,6 +139,7 @@ fn name_order(ea: &Entry, ra: &SortRecord, eb: &Entry, rb: &SortRecord) -> Order
     natural_cmp(&ra.name_key, &rb.name_key).then_with(|| ea.name.cmp(&eb.name))
 }
 
+#[must_use]
 pub fn compare_entries(
     ea: &Entry,
     ra: &SortRecord,
@@ -155,16 +170,28 @@ pub fn compare_entries(
     primary.then_with(|| name_order(ea, ra, eb, rb))
 }
 
+#[must_use]
+pub fn compare_rows(
+    entries: &[Entry],
+    records: &[SortRecord],
+    a: u32,
+    b: u32,
+    opts: &SortOptions,
+) -> Ordering {
+    let row = |i: u32| Some((entries.get(i as usize)?, records.get(i as usize)?));
+    match (row(a), row(b)) {
+        (Some((ea, ra)), Some((eb, rb))) => compare_entries(ea, ra, eb, rb, opts),
+        _ => a.cmp(&b),
+    }
+}
+
 pub fn sort_indices(indices: &mut [u32], entries: &[Entry], records: &[SortRecord], opts: &SortOptions) {
-    indices.sort_by(|&a, &b| {
-        let (a, b) = (a as usize, b as usize);
-        compare_entries(&entries[a], &records[a], &entries[b], &records[b], opts)
-    });
+    indices.sort_by(|&a, &b| compare_rows(entries, records, a, b, opts));
 }
 
 pub fn sort_permutation(entries: &[Entry], opts: &SortOptions) -> Vec<u32> {
     let records: Vec<SortRecord> = entries.iter().map(SortRecord::for_entry).collect();
-    let mut idx: Vec<u32> = (0..entries.len() as u32).collect();
+    let mut idx: Vec<u32> = (0..entries.len().to_u32()).collect();
     sort_indices(&mut idx, entries, &records, opts);
     idx
 }

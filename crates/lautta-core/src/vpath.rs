@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
 use std::fmt;
 
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct VPath(Vec<u8>);
 
 impl VPath {
-    pub fn root() -> VPath {
-        VPath(Vec::new())
+    #[must_use]
+    pub fn root() -> Self {
+        Self(Vec::new())
     }
 
-    pub fn parse(raw: &[u8]) -> Result<VPath> {
+    pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut out: Vec<u8> = Vec::with_capacity(raw.len());
         for comp in raw.split(|b| *b == b'/') {
             if comp.is_empty() || comp == b"." {
@@ -25,21 +27,24 @@ impl VPath {
             }
             out.extend_from_slice(comp);
         }
-        Ok(VPath(out))
+        Ok(Self(out))
     }
 
-    pub fn from_str_lossless(s: &str) -> Result<VPath> {
-        VPath::parse(s.as_bytes())
+    pub fn from_str_lossless(s: &str) -> Result<Self> {
+        Self::parse(s.as_bytes())
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
 
+    #[must_use]
     pub fn is_root(&self) -> bool {
         self.0.is_empty()
     }
@@ -48,41 +53,45 @@ impl VPath {
         self.0.split(|b| *b == b'/').filter(|c| !c.is_empty())
     }
 
+    #[must_use]
     pub fn depth(&self) -> usize {
         self.components().count()
     }
 
+    #[must_use]
     pub fn name(&self) -> Option<&[u8]> {
         if self.0.is_empty() {
             return None;
         }
         Some(match self.0.iter().rposition(|b| *b == b'/') {
-            Some(i) => &self.0[i + 1..],
+            Some(i) => self.0.get(i.saturating_add(1)..).unwrap_or_default(),
             None => &self.0[..],
         })
     }
 
-    pub fn parent(&self) -> Option<VPath> {
+    #[must_use]
+    pub fn parent(&self) -> Option<Self> {
         if self.0.is_empty() {
             return None;
         }
         Some(match self.0.iter().rposition(|b| *b == b'/') {
-            Some(i) => VPath(self.0[..i].to_vec()),
-            None => VPath::root(),
+            Some(i) => Self(self.0.get(..i).unwrap_or_default().to_vec()),
+            None => Self::root(),
         })
     }
 
-    pub fn join(&self, name: &[u8]) -> Result<VPath> {
+    pub fn join(&self, name: &[u8]) -> Result<Self> {
         validate_name(name)?;
         let mut out = self.0.clone();
         if !out.is_empty() {
             out.push(b'/');
         }
         out.extend_from_slice(name);
-        Ok(VPath(out))
+        Ok(Self(out))
     }
 
-    pub fn join_path(&self, rel: &VPath) -> VPath {
+    #[must_use]
+    pub fn join_path(&self, rel: &Self) -> Self {
         if rel.is_root() {
             return self.clone();
         }
@@ -92,18 +101,22 @@ impl VPath {
         let mut out = self.0.clone();
         out.push(b'/');
         out.extend_from_slice(&rel.0);
-        VPath(out)
+        Self(out)
     }
 
-    pub fn starts_with(&self, other: &VPath) -> bool {
+    #[must_use]
+    pub fn starts_with(&self, other: &Self) -> bool {
         if other.is_root() {
             return true;
         }
         self.0 == other.0
-            || (self.0.len() > other.0.len() && self.0.starts_with(&other.0) && self.0[other.0.len()] == b'/')
+            || (self.0.len() > other.0.len()
+                && self.0.starts_with(&other.0)
+                && self.0.at(other.0.len()) == b'/')
     }
 
-    pub fn strip_prefix(&self, base: &VPath) -> Option<VPath> {
+    #[must_use]
+    pub fn strip_prefix(&self, base: &Self) -> Option<Self> {
         if !self.starts_with(base) {
             return None;
         }
@@ -111,17 +124,23 @@ impl VPath {
             return Some(self.clone());
         }
         if self.0.len() == base.0.len() {
-            return Some(VPath::root());
+            return Some(Self::root());
         }
-        Some(VPath(self.0[base.0.len() + 1..].to_vec()))
+        Some(Self(
+            self.0
+                .get(base.0.len().saturating_add(1)..)
+                .unwrap_or_default()
+                .to_vec(),
+        ))
     }
 
-    pub fn ancestors(&self) -> Vec<VPath> {
-        let mut out = vec![VPath::root()];
-        let mut cur = VPath::root();
+    #[must_use]
+    pub fn ancestors(&self) -> Vec<Self> {
+        let mut out = vec![Self::root()];
+        let mut cur = Self::root();
         let comps: Vec<&[u8]> = self.components().collect();
         for comp in comps.iter().take(comps.len().saturating_sub(1)) {
-            cur = VPath(if cur.0.is_empty() {
+            cur = Self(if cur.0.is_empty() {
                 comp.to_vec()
             } else {
                 [cur.0.as_slice(), b"/", comp].concat()
@@ -134,6 +153,7 @@ impl VPath {
         out
     }
 
+    #[must_use]
     pub fn display(&self) -> String {
         String::from_utf8_lossy(&self.0).into_owned()
     }
@@ -146,6 +166,7 @@ pub fn validate_name(name: &[u8]) -> Result<()> {
     Ok(())
 }
 
+#[must_use]
 pub fn display_name(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
@@ -173,8 +194,8 @@ mod tests {
 
     #[test]
     fn rejects_escape_and_nul() {
-        assert!(VPath::parse(b"a/../b").is_err());
-        assert!(VPath::parse(b"a/b\0c").is_err());
+        VPath::parse(b"a/../b").unwrap_err();
+        VPath::parse(b"a/b\0c").unwrap_err();
     }
 
     #[test]
@@ -187,9 +208,9 @@ mod tests {
         assert_eq!(VPath::root().name(), None);
         assert_eq!(VPath::root().join(b"x").unwrap(), p("x"));
         assert_eq!(p("a").join(b"x").unwrap(), p("a/x"));
-        assert!(p("a").join(b"x/y").is_err());
-        assert!(p("a").join(b"..").is_err());
-        assert!(p("a").join(b"").is_err());
+        p("a").join(b"x/y").unwrap_err();
+        p("a").join(b"..").unwrap_err();
+        p("a").join(b"").unwrap_err();
         assert_eq!(p("a").join_path(&p("b/c")), p("a/b/c"));
         assert_eq!(VPath::root().join_path(&p("b")), p("b"));
         assert_eq!(p("a").join_path(&VPath::root()), p("a"));

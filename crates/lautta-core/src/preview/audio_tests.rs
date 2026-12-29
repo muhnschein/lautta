@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
+
 use super::{
     clean, folder_cover, parse, read_audio, AudioTags, RangeReader, BLOCK, MAX_TEXT_CHARS, READ_BUDGET,
 };
 use crate::entry::{Entry, Kind};
+use crate::num::Num as _;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 #[path = "../../tests/fixtures/audio.rs"]
 #[allow(dead_code)]
@@ -25,7 +28,7 @@ fn tagged_mp3(cover: Option<&[u8]>) -> Vec<u8> {
 
 fn ranged(data: &[u8], budget: u64) -> RangeReader<impl FnMut(u64, usize) -> io::Result<Vec<u8>> + '_> {
     RangeReader::new(data.len() as u64, budget, move |off, max| {
-        let start = (off as usize).min(data.len());
+        let start = off.to_usize().min(data.len());
         Ok(data[start..(start + max).min(data.len())].to_vec())
     })
 }
@@ -137,7 +140,7 @@ fn bad_numbers_are_dropped() {
 #[test]
 fn a_big_file_costs_only_its_tag_blocks() {
     let file = tagged_mp3(Some(&jpeg(64, [9, 9, 9])));
-    let mut big = file.clone();
+    let mut big = file;
     big.extend(std::iter::repeat_n(0u8, 20 * 1024 * 1024));
     let mut reader = ranged(&big, READ_BUDGET);
     let read = parse(&mut reader, true).expect("parsed");
@@ -165,7 +168,7 @@ fn range_reader_reads_and_seeks_like_a_cursor() {
     let mut calls = 0;
     let mut r = RangeReader::new(data.len() as u64, u64::MAX, |off, max| {
         calls += 1;
-        let s = off as usize;
+        let s = off.to_usize();
         Ok(data[s..(s + max.min(1000)).min(data.len())].to_vec())
     });
     let mut buf = [0u8; 10];
@@ -177,7 +180,7 @@ fn range_reader_reads_and_seeks_like_a_cursor() {
     r.read_to_end(&mut tail).unwrap();
     assert_eq!(tail, data[199_995..]);
     assert_eq!(r.seek(SeekFrom::Current(-100)).unwrap(), 199_900);
-    assert!(r.seek(SeekFrom::Current(-300_000)).is_err());
+    r.seek(SeekFrom::Current(-300_000)).unwrap_err();
     assert_eq!(r.seek(SeekFrom::Start(500_000)).unwrap(), 500_000);
     assert_eq!(r.read(&mut buf).unwrap(), 0, "past the end reads nothing");
     assert_eq!(r.fetched(), BLOCK + (200_000 - 3 * BLOCK));
@@ -194,7 +197,7 @@ fn range_reader_reads_and_seeks_like_a_cursor() {
 fn range_reader_stops_at_an_early_end() {
     let data = vec![7u8; 1000];
     let mut r = RangeReader::new(5000, u64::MAX, |off, max| {
-        let s = (off as usize).min(data.len());
+        let s = off.to_usize().min(data.len());
         Ok(data[s..(s + max).min(data.len())].to_vec())
     });
     let mut all = Vec::new();
@@ -206,7 +209,7 @@ fn range_reader_stops_at_an_early_end() {
 fn a_block_past_a_short_end_reads_as_end_of_file() {
     let data = [7u8; 10];
     let mut r = RangeReader::new(2 * BLOCK, u64::MAX, |off, max| {
-        let s = (off as usize).min(data.len());
+        let s = off.to_usize().min(data.len());
         Ok(data[s..(s + max).min(data.len())].to_vec())
     });
     r.seek(SeekFrom::Start(BLOCK + 100)).unwrap();
@@ -227,7 +230,7 @@ fn a_server_that_claims_a_bigger_size_still_gives_tags_and_cover() {
         file.extend_from_slice(&id3v1);
         let claimed = file.len() as u64 + 30_000;
         let reader = RangeReader::new(claimed, READ_BUDGET, |off, max| {
-            let start = (off as usize).min(file.len());
+            let start = off.to_usize().min(file.len());
             Ok(file[start..(start + max).min(file.len())].to_vec())
         });
         let read = read_audio(reader, true).expect("parsed");
@@ -247,11 +250,11 @@ fn a_server_that_claims_a_bigger_size_still_gives_tags_and_cover() {
 
 #[test]
 fn the_true_end_of_a_short_file_is_found_from_its_last_blocks() {
-    let data = vec![3u8; 3 * BLOCK as usize + 10];
+    let data = vec![3u8; (3 * BLOCK).to_usize() + 10];
     let mut probes = Vec::new();
     let mut r = RangeReader::new(5 * BLOCK - 7, u64::MAX, |off, max| {
         probes.push(off / BLOCK);
-        let s = (off as usize).min(data.len());
+        let s = off.to_usize().min(data.len());
         Ok(data[s..(s + max).min(data.len())].to_vec())
     });
     assert_eq!(r.seek(SeekFrom::End(-4)).unwrap(), 3 * BLOCK + 6);
@@ -269,7 +272,7 @@ fn a_wildly_wrong_size_costs_only_a_few_probes() {
     let mut probes = Vec::new();
     let mut r = RangeReader::new(1000 * BLOCK, u64::MAX, |off, max| {
         probes.push(off / BLOCK);
-        let s = (off as usize).min(data.len());
+        let s = off.to_usize().min(data.len());
         Ok(data[s..(s + max).min(data.len())].to_vec())
     });
     assert_eq!(
@@ -285,7 +288,7 @@ fn a_wildly_wrong_size_costs_only_a_few_probes() {
 #[test]
 fn range_reader_passes_fetch_errors_on() {
     let mut r = RangeReader::new(100, u64::MAX, |_, _| Err(io::Error::other("gone")));
-    assert!(r.read(&mut [0u8; 4]).is_err());
+    r.read(&mut [0u8; 4]).unwrap_err();
 }
 
 fn file(name: &str) -> Entry {
@@ -361,7 +364,7 @@ fn a_few_megabyte_cover_fits_the_budget() {
 
 #[test]
 fn the_last_block_costs_only_its_own_bytes() {
-    let data = vec![5u8; BLOCK as usize + 10];
+    let data = vec![5u8; BLOCK.to_usize() + 10];
     let mut r = ranged(&data, BLOCK + 10);
     let mut all = Vec::new();
     r.read_to_end(&mut all).unwrap();
@@ -375,7 +378,7 @@ fn fetches_never_ask_past_the_block_and_extra_bytes_are_dropped() {
     let mut asked = Vec::new();
     let mut r = RangeReader::new(data.len() as u64, u64::MAX, |off, max| {
         asked.push((off, max));
-        let s = off as usize;
+        let s = off.to_usize();
         let n = if max > 1000 { 1000 } else { max + 50 };
         Ok(data[s..(s + n).min(data.len())].to_vec())
     });
@@ -397,7 +400,7 @@ fn ogg_page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
     let mut lacing = Vec::new();
     for packet in packets {
         lacing.extend(std::iter::repeat_n(255u8, packet.len() / 255));
-        lacing.push((packet.len() % 255) as u8);
+        lacing.push((packet.len() % 255).to_u8());
     }
     let mut page = b"OggS\x00".to_vec();
     page.push(flags);
@@ -405,16 +408,18 @@ fn ogg_page(flags: u8, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
     page.extend_from_slice(&0x1234u32.to_le_bytes());
     page.extend_from_slice(&sequence.to_le_bytes());
     page.extend_from_slice(&[0; 4]);
-    page.push(lacing.len() as u8);
+    page.push(lacing.len().to_u8());
     page.extend_from_slice(&lacing);
-    packets.iter().for_each(|p| page.extend_from_slice(p));
+    for packet in packets {
+        page.extend_from_slice(packet);
+    }
     page
 }
 
 fn ogg(first_packet: &[u8], packet: &[u8], per_page: usize, bytes: usize) -> Vec<u8> {
     let mut out = ogg_page(0x02, 0, &[first_packet]);
     let page = vec![packet; per_page];
-    for sequence in 1..=(bytes / (packet.len() * per_page)) as u32 {
+    for sequence in 1..=(bytes / (packet.len() * per_page)).to_u32() {
         out.extend(ogg_page(0, sequence, &page));
     }
     out
@@ -427,7 +432,7 @@ fn noise(bytes: usize) -> Vec<u8> {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            (state >> 24) as u8
+            ((state >> 24) & 0xFF) as u8
         })
         .collect()
 }

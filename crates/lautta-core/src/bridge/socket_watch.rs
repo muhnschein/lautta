@@ -32,7 +32,7 @@ fn level(path: &Path) -> Option<Level> {
 }
 
 impl SocketWatch {
-    pub(super) fn new(socket: &Path) -> Option<SocketWatch> {
+    pub(super) fn new(socket: &Path) -> Option<Self> {
         let near = level(socket)?;
         let far = level(&near.dir)?;
         let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
@@ -41,7 +41,7 @@ impl SocketWatch {
         let fd = crate::sys::readable_fd(fd)
             .map_err(|e| log::warn!("bridge socket not watched: {e}"))
             .ok()?;
-        let mut watch = SocketWatch {
+        let mut watch = Self {
             fd,
             levels: [far, near],
         };
@@ -74,7 +74,7 @@ impl SocketWatch {
             loop {
                 match reader.next() {
                     Ok(event) => {
-                        let name = event.file_name().map(|n| n.to_bytes());
+                        let name = event.file_name().map(std::ffi::CStr::to_bytes);
                         changed |= self
                             .levels
                             .iter()

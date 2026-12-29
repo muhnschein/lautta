@@ -7,6 +7,7 @@ use crate::runtime::{core, spawn_then};
 use lautta_core::activity::{ActivityBar, BarMode, BarView, Task};
 use lautta_core::app::Started;
 use lautta_core::app_transfers::{Aggregate, ProgressBook, StartReport};
+use lautta_core::num::Num as _;
 use lautta_core::ops::OperationKind;
 use lautta_core::preparing::is_preparing;
 use lautta_core::transfer::{Clock, SystemClock, TransferEvent, TransferState, WaitReason};
@@ -17,6 +18,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Transfers {
     base: qt_base_class!(trait QObject),
     activeCount: qt_property!(i32; NOTIFY changed),
@@ -81,6 +83,8 @@ pub struct Transfers {
     started: bool,
 }
 
+lautta_core::opaque_debug!(Transfers);
+
 impl QSingletonInit for Transfers {
     fn init(&mut self) {
         events::ensure_forwarder();
@@ -107,6 +111,7 @@ fn to_i64(v: u64) -> i64 {
     i64::try_from(v).unwrap_or(i64::MAX)
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl Transfers {
     fn on_event(&mut self, ev: &TransferEvent) {
         match ev {
@@ -118,7 +123,7 @@ impl Transfers {
             } => self.book.update(*id, *bytes_done, *rate, *eta_secs),
             TransferEvent::Finished(id) => self.notify_finished(*id),
             TransferEvent::NeedsAnswer { id, item } => {
-                self.notify_question(*id, i32::try_from(*item).unwrap_or(i32::MAX))
+                self.notify_question(*id, i32::try_from(*item).unwrap_or(i32::MAX));
             }
             _ => {}
         }
@@ -133,7 +138,7 @@ impl Transfers {
         self.book.retain(&ids);
         self.notified.retain(|id| ids.contains(id));
         let mut agg = self.book.aggregate(&list);
-        agg.unfinished -= preparing;
+        agg.unfinished = agg.unfinished.saturating_sub(preparing);
         let questions = list
             .iter()
             .filter(|s| s.state == TransferState::Waiting(WaitReason::Question))
@@ -194,7 +199,7 @@ impl Transfers {
         }
         self.flash_timer = true;
         let me = QPointer::from(&*self);
-        let wait = Duration::from_millis(u64::try_from(ms).unwrap_or(0) + 50);
+        let wait = Duration::from_millis(u64::try_from(ms).unwrap_or(0).saturating_add(50));
         crate::timer::single_shot(wait, move || {
             if let Some(p) = me.as_pinned() {
                 let mut t = p.borrow_mut();
@@ -223,11 +228,11 @@ impl Transfers {
 
     fn apply_summary(&mut self, a: &Aggregate, questions: usize, busy: bool) -> bool {
         let next = (
-            a.active as i32,
-            a.unfinished as i32,
-            a.paused as i32,
-            a.waiting as i32,
-            questions as i32,
+            a.active.to_i32(),
+            a.unfinished.to_i32(),
+            a.paused.to_i32(),
+            a.waiting.to_i32(),
+            questions.to_i32(),
             busy,
             to_i64(a.items_done),
             to_i64(a.bytes_done),
@@ -356,7 +361,7 @@ impl Transfers {
     fn resume(&mut self, id: i64) -> bool {
         let ok = self.report(core().map_or(Ok(()), |c| c.engine.resume(id)));
         if ok && self.pendingAtStart > 0 {
-            self.pendingAtStart -= 1;
+            self.pendingAtStart = self.pendingAtStart.saturating_sub(1);
             self.changed();
         }
         ok
@@ -413,10 +418,7 @@ impl Transfers {
     fn answer(&self, id: i64, item: i32, choice: QString, apply_to_all: bool) -> bool {
         let Some(core) = core() else { return false };
         let Ok(item) = u32::try_from(item) else {
-            return self.report(Err(Error::new(
-                lautta_core::ErrorKind::InvalidArgument,
-                "bad item",
-            )));
+            return self.report(Err(Error::new(ErrorKind::InvalidArgument, "bad item")));
         };
         self.report(core.answer_question(id, item, &choice.to_string(), apply_to_all))
     }
@@ -464,10 +466,7 @@ impl Transfers {
             .filter_map(|s| Uri::parse(s).ok())
             .collect();
         let Ok(dest) = Uri::parse(&dest.to_string()) else {
-            self.report(Err(Error::new(
-                lautta_core::ErrorKind::InvalidArgument,
-                "bad destination",
-            )));
+            self.report(Err(Error::new(ErrorKind::InvalidArgument, "bad destination")));
             return;
         };
         let me = QPointer::from(self);
@@ -500,6 +499,7 @@ impl Transfers {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use lautta_core::app::Core;
@@ -524,6 +524,7 @@ mod tests {
     }
 
     impl World {
+        #[allow(clippy::used_underscore_binding)]
         fn file(&self, rel: &str) -> std::path::PathBuf {
             self._home.path().join(rel)
         }
@@ -565,6 +566,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::many_single_char_names)]
     fn waiting_transfers_can_be_reordered_paused_and_resumed() {
         own_process!();
         let w = world();
@@ -622,7 +624,7 @@ mod tests {
         assert!(row.contains("\"state\":\"preparing\""), "{row}");
         assert!(t.cancel(id));
         let end = crate::runtime::handle().block_on(prepared).unwrap();
-        assert_eq!(end.unwrap_err().kind, lautta_core::ErrorKind::Canceled);
+        assert_eq!(end.unwrap_err().kind, ErrorKind::Canceled);
         t.recompute();
         assert_eq!((t.activeCount, t.busy), (0, false));
         assert_eq!(t.barMode.to_string(), "hidden");

@@ -52,7 +52,9 @@ fn server(h: &Home, caps: &[&str]) -> Arc<MemoryProvider> {
         "NAS",
         Some("sftp://nas.home".into()),
     );
-    h.core.locations.register(location, mem.clone());
+    h.core
+        .locations
+        .register(location, Arc::<MemoryProvider>::clone(&mem));
     mem
 }
 
@@ -99,7 +101,7 @@ async fn scan_is_uploaded_to_a_server_folder_with_progress() {
     let mem = server(&h, &[cap::WRITE]);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink: ProgressSink = {
-        let seen = seen.clone();
+        let seen = Arc::clone(&seen);
         Arc::new(move |done, total| seen.lock().unwrap().push((done, total)))
     };
     let saved = h
@@ -119,7 +121,7 @@ async fn cut_upload_leaves_no_file_behind() {
     let h = home().await;
     let mem = server(&h, &[cap::WRITE]);
     let dest = uri("lautta://nas/scans");
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |name| {
         server.fail_next("upload_from", name, Error::kind(ErrorKind::ConnectionLost));
     });
@@ -130,7 +132,7 @@ async fn cut_upload_leaves_no_file_behind() {
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::ConnectionLost);
     assert_eq!(mem.paths(), ["scans"]);
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("rename", move |name| {
         server.fail_next("rename", name, Error::kind(ErrorKind::NoSpace));
     });
@@ -235,9 +237,9 @@ async fn a_failed_scan_keeps_another_upload() {
     let dest = uri("lautta://nas/scans");
     let part = "scans/.contract.pdf.lautta-part";
     mem.add_file(part, b"other upload", 10);
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |name| {
-        server.fail_next("upload_from", name, Error::kind(ErrorKind::ConnectionLost))
+        server.fail_next("upload_from", name, Error::kind(ErrorKind::ConnectionLost));
     });
     let result = h.core.save_scan(&h.pdf, &dest, "contract", no_progress()).await;
     assert_eq!(result.unwrap_err().kind, ErrorKind::ConnectionLost);
@@ -248,7 +250,7 @@ async fn a_failed_scan_keeps_another_upload() {
 async fn a_part_claimed_by_another_writer_is_never_overwritten_or_removed() {
     let h = home().await;
     let mem = server(&h, &[cap::WRITE]);
-    let other = mem.clone();
+    let other = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |part| other.add_file(part, b"theirs", 1));
     let err = h
         .core
@@ -279,7 +281,7 @@ async fn a_scan_with_a_full_length_pdf_name_fits_on_disk() {
 async fn a_scan_is_written_once_and_numbered_past_a_name_taken_meanwhile() {
     let h = home().await;
     let mem = server(&h, &[cap::WRITE]);
-    let other = mem.clone();
+    let other = Arc::clone(&mem);
     mem.call_on_next_of_any_path("rename", move |_| {
         other.add_file("scans/contract.pdf", b"theirs", 1);
         other.add_file("scans/contract 2.pdf", b"theirs too", 1);
@@ -305,7 +307,7 @@ async fn a_shared_text_becomes_a_file_of_its_name() {
     let h = home().await;
     let dest = uri("lautta://user-documents/Letters");
     let save = |text: &str| {
-        let (core, dest, text) = (h.core.clone(), dest.clone(), text.to_owned());
+        let (core, dest, text) = (Arc::clone(&h.core), dest.clone(), text.to_owned());
         async move { core.save_shared_text(text, &dest, "milk/eggs.txt").await }
     };
     let saved = save("Käse, 5 €\n").await.unwrap();

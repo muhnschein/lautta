@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::Result;
+use crate::num::At as _;
+use crate::num::Num as _;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
+use std::fmt::Write as _;
 use std::io::Write;
 
 pub const LONG_SIDE_PT: f32 = 841.89;
@@ -24,12 +27,14 @@ pub struct PageImage {
     pub pixels: Pixels,
 }
 
+#[must_use]
 pub fn page_points(width: u32, height: u32) -> (f32, f32) {
-    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let (w, h) = (width.max(1).to_f32(), height.max(1).to_f32());
     let scale = LONG_SIDE_PT / w.max(h);
     (w * scale, h * scale)
 }
 
+#[must_use]
 pub fn created_now() -> String {
     jiff::Timestamp::now().strftime("D:%Y%m%d%H%M%SZ").to_string()
 }
@@ -37,12 +42,13 @@ pub fn created_now() -> String {
 fn text_string(text: &str) -> String {
     let mut out = String::from("<FEFF");
     for unit in text.encode_utf16() {
-        out.push_str(&format!("{unit:04X}"));
+        write!(out, "{unit:04X}").ok();
     }
     out.push('>');
     out
 }
 
+#[derive(Debug)]
 pub struct PdfWriter<W: Write> {
     out: W,
     written: u64,
@@ -51,8 +57,8 @@ pub struct PdfWriter<W: Write> {
 }
 
 impl<W: Write> PdfWriter<W> {
-    pub fn new(out: W) -> Result<PdfWriter<W>> {
-        let mut writer = PdfWriter {
+    pub fn new(out: W) -> Result<Self> {
+        let mut writer = Self {
             out,
             written: 0,
             offsets: vec![0; INFO + 1],
@@ -64,12 +70,12 @@ impl<W: Write> PdfWriter<W> {
 
     fn put(&mut self, bytes: &[u8]) -> Result<()> {
         self.out.write_all(bytes)?;
-        self.written += bytes.len() as u64;
+        self.written = self.written.saturating_add(bytes.len() as u64);
         Ok(())
     }
 
     fn begin(&mut self, number: usize) -> Result<()> {
-        self.offsets[number] = self.written;
+        self.offsets.put(number, self.written);
         self.put(format!("{number} 0 obj\n").as_bytes())
     }
 
@@ -143,12 +149,14 @@ impl<W: Write> PdfWriter<W> {
         let start = self.written;
         let count = self.offsets.len();
         let mut table = format!("xref\n0 {count}\n0000000000 65535 f \n");
-        for offset in &self.offsets[1..] {
-            table.push_str(&format!("{offset:010} 00000 n \n"));
+        for offset in self.offsets.get(1..).unwrap_or_default() {
+            writeln!(table, "{offset:010} 00000 n ").ok();
         }
-        table.push_str(&format!(
+        write!(
+            table,
             "trailer\n<< /Size {count} /Root {CATALOG} 0 R /Info {INFO} 0 R >>\nstartxref\n{start}\n%%EOF\n"
-        ));
+        )
+        .ok();
         self.put(table.as_bytes())?;
         self.out.flush()?;
         Ok(self.out)
@@ -224,13 +232,13 @@ mod tests {
     #[test]
     fn creation_date_is_utc_in_pdf_form() {
         let now = created_now();
-        let year: i32 = now[2..6].parse().unwrap();
+        let year: i32 = now.get(2..6).unwrap().parse().unwrap();
         assert!(
             now.starts_with("D:") && now.ends_with('Z') && now.len() == 17,
             "{now}"
         );
         assert!(
-            now[2..16].bytes().all(|b| b.is_ascii_digit()) && year >= 2026,
+            now.get(2..16).unwrap().bytes().all(|b| b.is_ascii_digit()) && year >= 2026,
             "{now}"
         );
     }
@@ -254,7 +262,7 @@ mod tests {
         let sizes: Vec<(i32, i32)> = doc
             .page_sizes()
             .iter()
-            .map(|s| (s.width.round() as i32, s.height.round() as i32))
+            .map(|s| (s.width.round().to_i32(), s.height.round().to_i32()))
             .collect();
         assert_eq!(sizes, vec![(421, 842), (842, 281), (842, 842)]);
     }
@@ -323,7 +331,7 @@ mod tests {
             .lines()
             .skip(3)
             .take(6)
-            .map(|l| l[..10].parse().unwrap())
+            .map(|l| l.get(..10).unwrap().parse().unwrap())
             .collect();
         for (i, offset) in offsets.iter().enumerate() {
             assert!(
@@ -350,6 +358,7 @@ mod tests {
         assert!(pdf[data + length..].starts_with(b"\nendstream\nendobj\n"));
     }
 
+    #[derive(Debug)]
     struct Full;
 
     impl Write for Full {
@@ -364,6 +373,6 @@ mod tests {
 
     #[test]
     fn write_errors_come_back() {
-        assert!(PdfWriter::new(Full).is_err());
+        PdfWriter::new(Full).unwrap_err();
     }
 }

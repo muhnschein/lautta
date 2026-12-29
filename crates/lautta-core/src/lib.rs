@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#[macro_export]
+macro_rules! opaque_debug {
+    ($name:ty) => {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!($name)).finish_non_exhaustive()
+            }
+        }
+    };
+}
+
 pub mod app;
 pub mod app_archives;
 pub mod app_checksum;
@@ -79,5 +90,6 @@ pub mod settings;
 mod wait;
 
 pub use error::{Error, ErrorKind, Result};
+pub use lautta_pdf::num;
 pub use uri::{LocationId, Uri};
 pub use vpath::VPath;

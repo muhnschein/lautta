@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::float_cmp)]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 use std::path::PathBuf;
 
@@ -29,9 +35,9 @@ fn path_points(d: &str) -> Vec<(Option<f64>, Option<f64>)> {
     let mut points = Vec::new();
     let mut rest = d.trim();
     while let Some(command) = rest.chars().next() {
-        let body = &rest[command.len_utf8()..];
+        let body = rest.get(command.len_utf8()..).unwrap();
         let end = body.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(body.len());
-        let values = numbers(&body[..end]);
+        let values = numbers(body.get(..end).unwrap());
         match command {
             'M' | 'L' | 'C' => points.extend(values.chunks(2).map(|p| (Some(p[0]), Some(p[1])))),
             'H' => points.extend(values.iter().map(|x| (Some(*x), None))),
@@ -39,7 +45,7 @@ fn path_points(d: &str) -> Vec<(Option<f64>, Option<f64>)> {
             'Z' => {}
             other => panic!("path command {other} is not one this test reads: {d}"),
         }
-        rest = body[end..].trim_start();
+        rest = body.get(end..).unwrap().trim_start();
     }
     points
 }

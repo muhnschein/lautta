@@ -18,29 +18,33 @@ pub enum FsKind {
 }
 
 impl FsKind {
-    pub fn from_magic(magic: u64) -> FsKind {
+    #[must_use]
+    pub fn from_magic(magic: u64) -> Self {
         match magic {
-            0x4d44 => FsKind::Vfat,
-            0x2011_BAB0 => FsKind::Exfat,
-            0x5346_544e | 0x7366_746e => FsKind::Ntfs,
-            0xEF53 => FsKind::Ext,
-            0x9123_683E => FsKind::Btrfs,
-            0x5846_5342 => FsKind::Xfs,
-            0xF2F5_2010 => FsKind::F2fs,
-            0x0102_1994 => FsKind::Tmpfs,
-            0x794c_7630 => FsKind::Overlay,
-            other => FsKind::Other(other),
+            0x4d44 => Self::Vfat,
+            0x2011_BAB0 => Self::Exfat,
+            0x5346_544e | 0x7366_746e => Self::Ntfs,
+            0xEF53 => Self::Ext,
+            0x9123_683E => Self::Btrfs,
+            0x5846_5342 => Self::Xfs,
+            0xF2F5_2010 => Self::F2fs,
+            0x0102_1994 => Self::Tmpfs,
+            0x794c_7630 => Self::Overlay,
+            other => Self::Other(other),
         }
     }
 
+    #[must_use]
     pub fn is_fat_like(self) -> bool {
-        matches!(self, FsKind::Vfat | FsKind::Exfat)
+        matches!(self, Self::Vfat | Self::Exfat)
     }
 
+    #[must_use]
     pub fn case_insensitive(self) -> bool {
         self.is_fat_like()
     }
 
+    #[must_use]
     pub fn capabilities(self) -> Capabilities {
         let mut flags = vec![
             cap::WRITE,
@@ -60,11 +64,12 @@ impl FsKind {
         let mut caps = Capabilities::with(&flags);
         caps.checksum_algorithms = vec!["sha256".into(), "sha1".into(), "md5".into()];
         caps.max_name_bytes = Some(255);
-        caps.max_file_bytes = (self == FsKind::Vfat).then_some(u64::from(u32::MAX));
+        caps.max_file_bytes = (self == Self::Vfat).then_some(u64::from(u32::MAX));
         caps
     }
 }
 
+#[must_use]
 pub fn fs_kind(path: &Path) -> FsKind {
     match crate::sys::fs_magic(path) {
         Ok(m) => FsKind::from_magic(m),
