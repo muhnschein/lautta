@@ -60,6 +60,110 @@ fn annotations_are_drawn_like_the_page() {
     assert_eq!(pixel(&r, 80, 20), WHITE_PX);
 }
 
+const BLACK_LEFT_HALF: &str = "0 g 0 0 50 100 re f";
+const YELLOW_PAGE: &str = "1 1 0 rg 0 0 100 100 re f";
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+const YELLOW: [u8; 4] = [255, 255, 0, 255];
+
+fn form(entries: &str, content: &str) -> String {
+    format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] {entries} /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    )
+}
+
+fn state(entries: &str) -> String {
+    format!("/Resources << /ExtGState << /G << {entries} >> >> >>")
+}
+
+fn drawn_over_black_left_half(content: &str, state: &str, group: &str) -> [[u8; 4]; 2] {
+    let mut doc = super::sample::Doc::new(vec![page(
+        100,
+        100,
+        &format!("{BLACK_LEFT_HALF} {content} /X Do"),
+    )]);
+    let group = doc.object(group);
+    doc.page_resource(
+        0,
+        &format!("/XObject << /X {group} >> /ExtGState << /G << {state} >> >>"),
+    );
+    let r = PdfDocument::open(doc.build()).unwrap().render(0, 100).unwrap();
+    [pixel(&r, 25, 50), pixel(&r, 75, 50)]
+}
+
+#[test]
+fn a_highlight_keeps_the_text_under_it() {
+    let multiply = state("/BM /Multiply");
+    let highlight = format!("/G gs {YELLOW_PAGE}");
+    for group in [
+        "",
+        "/Group << /S /Transparency >>",
+        "/Group << /S /Transparency /K true >>",
+    ] {
+        let mut doc = super::sample::Doc::new(vec![page(100, 100, BLACK_LEFT_HALF)]);
+        let appearance = doc.object(&form(&format!("{group} {multiply}"), &highlight));
+        let annot = doc.object(&format!(
+            "<< /Type /Annot /Subtype /Highlight /Rect [0 0 100 100] /AP << /N {appearance} >> >>"
+        ));
+        doc.page_entry(0, &format!("/Annots [{annot}]"));
+        let r = PdfDocument::open(doc.build()).unwrap().render(0, 100).unwrap();
+        assert_eq!(pixel(&r, 25, 50), BLACK, "{group}");
+        assert_eq!(pixel(&r, 75, 50), YELLOW, "{group}");
+    }
+}
+
+#[test]
+fn a_group_in_the_page_blends_with_what_is_under_it() {
+    let inside = form(
+        &format!("/Group << /S /Transparency >> {}", state("/BM /Multiply")),
+        &format!("/G gs {YELLOW_PAGE}"),
+    );
+    assert_eq!(drawn_over_black_left_half("", "", &inside), [BLACK, YELLOW]);
+    let plain = form("/Group << /S /Transparency >>", YELLOW_PAGE);
+    assert_eq!(
+        drawn_over_black_left_half("/G gs", "/BM /Multiply", &plain),
+        [BLACK, YELLOW],
+        "the blend mode of the group itself"
+    );
+}
+
+#[test]
+fn an_isolated_group_does_not_blend_with_the_page() {
+    let group = form(
+        &format!("/Group << /S /Transparency /I true >> {}", state("/BM /Multiply")),
+        &format!("/G gs {YELLOW_PAGE}"),
+    );
+    assert_eq!(drawn_over_black_left_half("", "", &group), [YELLOW, YELLOW]);
+}
+
+#[test]
+fn a_see_through_group_fades_as_one() {
+    let group = form(
+        "/Group << /S /Transparency >>",
+        &format!("{BLACK_LEFT_HALF} {YELLOW_PAGE}"),
+    );
+    let [left, right] = drawn_over_black_left_half("1 g 0 0 100 100 re f /G gs", "/ca 0.5", &group);
+    assert_eq!(left, right, "the black inside the group stays hidden");
+    assert!((126..=129).contains(&right[2]), "half of the yellow: {right:?}");
+}
+
+#[test]
+fn a_mask_hides_parts_of_a_group() {
+    let mut doc = super::sample::Doc::new(vec![page(100, 100, "/G gs /X Do")]);
+    let group = doc.object(&form("/Group << /S /Transparency >>", YELLOW_PAGE));
+    let mask = doc.object(&form(
+        "/Group << /S /Transparency /CS /DeviceGray >>",
+        "1 g 50 0 50 100 re f",
+    ));
+    doc.page_resource(
+        0,
+        &format!("/XObject << /X {group} >> /ExtGState << /G << /SMask << /S /Luminosity /G {mask} >> >> >>"),
+    );
+    let r = PdfDocument::open(doc.build()).unwrap().render(0, 100).unwrap();
+    assert_eq!(pixel(&r, 25, 50), WHITE_PX);
+    assert_eq!(pixel(&r, 75, 50), YELLOW);
+}
+
 #[test]
 fn rotated_pages_are_shown_upright() {
     let rotated = Spec {

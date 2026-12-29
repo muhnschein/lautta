@@ -53,4 +53,5 @@ debug = false
 
 [patch.crates-io]
 cpp_common = { path = "third_party/cpp_common" }
+hayro = { path = "third_party/hayro" }
 qttypes = { path = "third_party/qttypes" }
