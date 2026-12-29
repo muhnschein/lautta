@@ -148,6 +148,38 @@ fn a_see_through_group_fades_as_one() {
 }
 
 #[test]
+fn groups_inside_groups_each_end_where_they_should() {
+    const PLAIN: &str = "/X Do";
+    const HALF: &str = "/G gs /X Do";
+    let half = "/ExtGState << /G << /ca 0.5 >> >>";
+    let group = "/Group << /S /Transparency >>";
+    for (outer, inner) in [(HALF, PLAIN), (PLAIN, HALF)] {
+        let mut doc = super::sample::Doc::new(vec![page(
+            100,
+            100,
+            &format!("q {outer} Q 1 0 0 rg 0 0 100 20 re f"),
+        )]);
+        let innermost = doc.object(&form(group, YELLOW_PAGE));
+        let around = doc.object(&form(
+            &format!("{group} /Resources << /XObject << /X {innermost} >> {half} >>"),
+            &format!("q {inner} Q 0 g 0 80 100 20 re f"),
+        ));
+        doc.page_resource(0, &format!("/XObject << /X {around} >> {half}"));
+        let r = PdfDocument::open(doc.build()).unwrap().render(0, 100).unwrap();
+        let black = if outer == HALF { 126..=129 } else { 0..=0 };
+        assert!(
+            black.contains(&pixel(&r, 50, 10)[0]),
+            "{outer}: after the inner group"
+        );
+        assert!(
+            (126..=129).contains(&pixel(&r, 50, 50)[2]),
+            "{outer}: the inner group"
+        );
+        assert_eq!(pixel(&r, 50, 90), RED, "{outer}: after both groups");
+    }
+}
+
+#[test]
 fn a_mask_hides_parts_of_a_group() {
     let mut doc = super::sample::Doc::new(vec![page(100, 100, "/G gs /X Do")]);
     let group = doc.object(&form("/Group << /S /Transparency >>", YELLOW_PAGE));
