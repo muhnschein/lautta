@@ -26,7 +26,9 @@ sdk=${SDK_CROSS_DIR:-$root/build-sdk-cross}
 mkdir -p "$src/prebuilt"
 cp "$root/prebuilt/harbour-lautta" "$src/prebuilt/"
 chmod -R a+rwX "$work"
-docker run --rm ${DOCKER_ARGS:-} \
+set --
+for arg in ${DOCKER_ARGS:-}; do set -- "$@" "$arg"; done
+docker run --rm "$@" \
     ${SOURCE_DATE_EPOCH:+-e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"} \
     -v "$src:/home/mersdk/src" -w /home/mersdk/src "$SDK_IMAGE" \
     bash -euc "${SDK_PREPARE:-true}; ./tools/ci/sdk-build.sh '$TARGET'"

@@ -1,7 +1,12 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests = false
+allow-print-in-tests = true
 disallowed-methods = [
+    { path = "std::thread::sleep", reason = "wait on a condition, not the clock" },
     { path = "qmetaobject::single_shot", reason = "drops the sub-second part of its delay; use crate::timer::single_shot" },
     { path = "qmetaobject::queued_callback", reason = "posts to a Qt thread object that dies with its thread; use crate::runtime::queued_callback" },
 ]
+arithmetic-side-effects-allowed = ["hayro::kurbo::Affine"]
