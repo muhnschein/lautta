@@ -23,8 +23,8 @@ pub struct Registry<T> {
 }
 
 impl<T> Default for Registry<T> {
-    fn default() -> Registry<T> {
-        Registry {
+    fn default() -> Self {
+        Self {
             inner: Mutex::new(Inner {
                 slots: HashMap::new(),
                 ignored: VecDeque::new(),
@@ -76,7 +76,7 @@ impl<T> Registry<T> {
         }
         if let Some(Slot::Waiting(buffer)) = g.slots.remove(&id) {
             for event in buffer {
-                let _ = tx.send(event);
+                tx.send(event).ok();
             }
         }
         g.slots.insert(id, Slot::Open(tx));
@@ -107,6 +107,7 @@ impl<T> Registry<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
 
     #[test]
     fn events_before_subscription_are_kept_in_order() {
@@ -118,7 +119,7 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), 1);
         assert_eq!(rx.try_recv().unwrap(), 2);
         assert_eq!(rx.try_recv().unwrap(), 3);
-        assert!(rx.try_recv().is_err());
+        rx.try_recv().unwrap_err();
     }
 
     #[test]
@@ -140,13 +141,13 @@ mod tests {
         r.push(1, 9);
         assert_eq!(r.len(), 0);
         let mut again = r.subscribe(1);
-        assert!(again.try_recv().is_err());
+        again.try_recv().unwrap_err();
     }
 
     #[test]
     fn the_last_256_forgotten_ids_stay_ignored() {
         let r: Registry<u32> = Registry::default();
-        for id in 0..=MAX_IGNORED_IDS as u32 {
+        for id in 0..=MAX_IGNORED_IDS.to_u32() {
             r.forget(id);
         }
         r.push(1, 1);
@@ -175,14 +176,14 @@ mod tests {
     #[test]
     fn unclaimed_ids_are_bounded() {
         let r: Registry<u32> = Registry::default();
-        for id in 0..(MAX_BUFFERED_IDS as u32 + 10) {
+        for id in 0..(MAX_BUFFERED_IDS.to_u32() + 10) {
             r.push(id, id);
         }
         assert_eq!(r.len(), MAX_BUFFERED_IDS);
-        let mut newest = r.subscribe(MAX_BUFFERED_IDS as u32 + 9);
-        assert_eq!(newest.try_recv().unwrap(), MAX_BUFFERED_IDS as u32 + 9);
+        let mut newest = r.subscribe(MAX_BUFFERED_IDS.to_u32() + 9);
+        assert_eq!(newest.try_recv().unwrap(), MAX_BUFFERED_IDS.to_u32() + 9);
         let mut oldest = r.subscribe(0);
-        assert!(oldest.try_recv().is_err());
+        oldest.try_recv().unwrap_err();
     }
 
     #[test]

@@ -3,7 +3,7 @@
 const STUB_QMLDIR: &str =
     "module Nemo.Notifications\nNotification 1.0 Notification.qml\nNoteLog 1.0 NoteLog.js\n";
 
-const STUB_LOG: &str = r#".pragma library
+const STUB_LOG: &str = r".pragma library
 var next = 1
 var shown = ({})
 var said = ({})
@@ -15,7 +15,7 @@ function count(category) {
             ++n
     return n
 }
-"#;
+";
 
 const STUB_NOTE: &str = r#"import QtQuick 2.6
 import "NoteLog.js" as NoteLog
@@ -291,7 +291,7 @@ fn conflict_notifications_close_once_nothing_waits() {
     std::fs::write(&qml, flow).unwrap();
 
     let rc = lautta_qt::qml_check(&[
-        "-I".to_string(),
+        "-I".to_owned(),
         home.path().join("stub").display().to_string(),
         qml.display().to_string(),
     ]);

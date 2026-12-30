@@ -11,6 +11,7 @@ use super::{ArchiveOpener, LeftoverKeeper, MoveListener, TransferEvent, Trasher}
 use crate::db::Db;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::provider::archive::is_archive_location;
@@ -39,6 +40,7 @@ pub struct EngineConfig {
 }
 
 impl EngineConfig {
+    #[must_use]
     pub fn wait_delay(&self, waits: u32) -> Duration {
         self.wait_retry
             .saturating_mul(2u32.saturating_pow(waits))
@@ -48,7 +50,7 @@ impl EngineConfig {
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        EngineConfig {
+        Self {
             backoff_base: Duration::from_secs(1),
             max_retries: 3,
             scratch_dir: std::env::temp_dir(),
@@ -56,7 +58,7 @@ impl Default for EngineConfig {
             retention_days: DEFAULT_RETENTION_DAYS,
             progress_event_interval_ms: 250,
             wait_retry: Duration::from_secs(15),
-            wait_retry_max: Duration::from_secs(300),
+            wait_retry_max: Duration::from_mins(5),
         }
     }
 }
@@ -79,9 +81,11 @@ pub struct EngineDeps {
     pub clock: Arc<dyn Clock>,
 }
 
+crate::opaque_debug!(EngineDeps);
+
 impl EngineDeps {
-    pub fn new(db: Db, resolver: Arc<dyn ProviderResolver>) -> EngineDeps {
-        EngineDeps {
+    pub fn new(db: Db, resolver: Arc<dyn ProviderResolver>) -> Self {
+        Self {
             db,
             resolver,
             trasher: None,
@@ -110,7 +114,7 @@ struct Live {
 }
 
 impl Live {
-    fn new(t: Transfer, born: u64) -> Live {
+    fn new(t: Transfer, born: u64) -> Self {
         let mut locations: HashSet<String> = t
             .items
             .iter()
@@ -122,7 +126,7 @@ impl Live {
         let archives = t.options.archive.iter().flat_map(|a| a.files());
         locations.extend(archives.map(|file| file.location.clone()));
         let revs = vec![born; t.items.len()];
-        Live {
+        Self {
             t,
             born,
             revs,
@@ -161,7 +165,10 @@ impl Live {
 
     fn summary(&self) -> TransferSummary {
         let mut s = self.t.summary();
-        s.bytes_done = (s.bytes_done + self.live_bytes()).min(s.bytes_total.max(s.bytes_done));
+        s.bytes_done = s
+            .bytes_done
+            .saturating_add(self.live_bytes())
+            .min(s.bytes_total.max(s.bytes_done));
         s
     }
 
@@ -185,6 +192,7 @@ fn is_barrier(op: OperationKind, kind: Kind, trash: bool) -> bool {
 }
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)]
 struct State {
     live: BTreeMap<TransferId, Live>,
     sched: Scheduler,
@@ -219,6 +227,8 @@ struct Inner {
 pub struct Engine {
     inner: Arc<Inner>,
 }
+
+crate::opaque_debug!(Engine);
 
 enum Next {
     Stop,
@@ -255,7 +265,7 @@ struct Files<'a> {
 }
 
 impl<'a> Files<'a> {
-    fn of(uris: impl IntoIterator<Item = &'a Uri>) -> Files<'a> {
+    fn of(uris: impl IntoIterator<Item = &'a Uri>) -> Self {
         let mut files = Files::default();
         for uri in uris {
             if files.named.insert((&uri.location, &uri.path)) {
@@ -454,7 +464,9 @@ struct MovedDir {
 
 fn moved_dirs(t: &Transfer) -> Vec<MovedDir> {
     let whole_subtree_done = |at: usize| {
-        t.items[at..t.subtree_end(at)]
+        t.items
+            .get(at..t.subtree_end(at))
+            .unwrap_or_default()
             .iter()
             .all(|i| i.state == ItemState::Done)
     };
@@ -504,7 +516,7 @@ fn spawn_writer(store: Store) -> mpsc::UnboundedSender<Cmd> {
                 Err(e) => log::warn!("queue writer failed: {e}"),
             }
             for f in flushes {
-                let _ = f.send(());
+                f.send(()).ok();
             }
         }
     });
@@ -517,8 +529,10 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
 }
 
+#[allow(clippy::significant_drop_tightening)]
 impl Engine {
-    pub fn new(deps: EngineDeps, cfg: EngineConfig) -> Engine {
+    #[must_use]
+    pub fn new(deps: EngineDeps, cfg: EngineConfig) -> Self {
         let store = Store::new(deps.db.clone());
         let (events, _) = broadcast::channel(1024);
         let state = State {
@@ -526,7 +540,7 @@ impl Engine {
             network_up: true,
             ..State::default()
         };
-        Engine {
+        Self {
             inner: Arc::new(Inner {
                 writer: spawn_writer(store.clone()),
                 rt: tokio::runtime::Handle::current(),
@@ -542,6 +556,7 @@ impl Engine {
         }
     }
 
+    #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<TransferEvent> {
         self.inner.events.subscribe()
     }
@@ -615,6 +630,7 @@ impl Engine {
         Ok(id)
     }
 
+    #[must_use]
     pub fn reading(&self, kind: OperationKind, sources: &[Uri]) -> Reading {
         let key = self.inner.next_rev();
         let archives = self.inner.archives_of(sources);
@@ -622,7 +638,7 @@ impl Engine {
         st.reading.insert(key, (kind, [sources, &archives].concat()));
         self.inner.gate_those_behind_copies(&mut st);
         Reading {
-            inner: self.inner.clone(),
+            inner: Arc::clone(&self.inner),
             key,
         }
     }
@@ -672,6 +688,7 @@ impl Engine {
         })
     }
 
+    #[must_use]
     pub fn landed(&self, id: TransferId) -> Vec<Uri> {
         self.inner
             .lock()
@@ -681,6 +698,7 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    #[must_use]
     pub fn unfinished_archives(&self, dir: &Uri) -> Vec<Vec<u8>> {
         let st = self.inner.lock();
         st.live
@@ -692,6 +710,7 @@ impl Engine {
             .collect()
     }
 
+    #[must_use]
     pub fn may_still_run(&self, id: TransferId) -> bool {
         let st = self.inner.lock();
         st.live.get(&id).is_some_and(|l| match l.t.state {
@@ -704,6 +723,7 @@ impl Engine {
         })
     }
 
+    #[must_use]
     pub fn reads_from(&self, id: TransferId, location: &str) -> bool {
         let st = self.inner.lock();
         st.live.get(&id).is_some_and(|l| {
@@ -716,11 +736,13 @@ impl Engine {
         })
     }
 
+    #[must_use]
     pub fn first_item(&self, id: TransferId) -> Option<PlanItem> {
         let st = self.inner.lock();
         st.live.get(&id)?.t.items.first().map(|i| i.plan.clone())
     }
 
+    #[must_use]
     pub fn first_refused(&self, id: TransferId) -> Option<PlanItem> {
         let st = self.inner.lock();
         let refused = ErrorKind::PermissionDenied.name();
@@ -730,6 +752,7 @@ impl Engine {
         })
     }
 
+    #[must_use]
     pub fn weakest_check(&self, id: TransferId) -> Option<Check> {
         let st = self.inner.lock();
         let items = &st.live.get(&id)?.t.items;
@@ -761,7 +784,7 @@ impl Engine {
             if pred(&s) {
                 return Ok(s);
             }
-            if let Err(broadcast::error::RecvError::Closed) = rx.recv().await {
+            if rx.recv().await == Err(broadcast::error::RecvError::Closed) {
                 return Err(Error::new(ErrorKind::Internal, "engine stopped"));
             }
         }
@@ -843,6 +866,7 @@ impl Engine {
         self.inner.retry_locked(&mut st, id, agreed)
     }
 
+    #[must_use]
     pub fn kept_files(&self, id: TransferId) -> Vec<Uri> {
         let st = self.inner.lock();
         let Some(live) = st.live.get(&id) else {
@@ -853,14 +877,17 @@ impl Engine {
         items.map(|i| i.plan.src.clone()).collect()
     }
 
+    #[must_use]
     pub fn move_up(&self, id: TransferId) -> bool {
         self.reorder(|s| s.move_up(id))
     }
 
+    #[must_use]
     pub fn move_down(&self, id: TransferId) -> bool {
         self.reorder(|s| s.move_down(id))
     }
 
+    #[must_use]
     pub fn move_to_top(&self, id: TransferId) -> bool {
         self.reorder(|s| s.move_to_top(id))
     }
@@ -942,6 +969,7 @@ impl Engine {
         self.inner.pump(&mut st);
     }
 
+    #[must_use]
     pub fn limit_for(&self, location: &str) -> usize {
         self.inner.lock().sched.limit_for(location)
     }
@@ -960,10 +988,12 @@ impl Engine {
         self.inner.emit(TransferEvent::Changed(id));
     }
 
+    #[must_use]
     pub fn is_busy(&self) -> bool {
         self.inner.lock().busy
     }
 
+    #[must_use]
     pub fn pending_summary(&self) -> usize {
         self.inner
             .lock()
@@ -990,7 +1020,7 @@ impl Engine {
         let (now, days) = (self.inner.deps.clock.now_ms(), self.inner.retention_days());
         self.flush().await;
         let n = blocking(move || store.purge_history(now, days)).await?;
-        let cutoff = now - i64::from(days) * 86_400_000;
+        let cutoff = now.saturating_sub(i64::from(days).saturating_mul(86_400_000));
         let mut st = self.inner.lock();
         st.live
             .retain(|_, l| !(l.t.state.is_finished() && l.t.finished_ms.unwrap_or(l.t.created_ms) < cutoff));
@@ -1017,7 +1047,10 @@ pub struct Reading {
     key: u64,
 }
 
+crate::opaque_debug!(Reading);
+
 impl Reading {
+    #[allow(clippy::significant_drop_tightening)]
     pub fn hand_over(&self) {
         let mut st = self.inner.lock();
         st.reading.remove(&self.key);
@@ -1034,6 +1067,7 @@ impl Drop for Reading {
     }
 }
 
+#[allow(clippy::significant_drop_tightening)]
 impl Inner {
     fn archives_of<'a>(&self, sources: impl IntoIterator<Item = &'a Uri>) -> Vec<Uri> {
         let locations: HashSet<&str> = sources.into_iter().map(|uri| uri.location.as_str()).collect();
@@ -1058,7 +1092,9 @@ impl Inner {
                 .collect();
             for seq in &kept {
                 live.t.set_item_state(*seq, ItemState::Failed);
-                live.t.items[*seq as usize].error = Some(Error::kind(ErrorKind::NotCopied).to_string());
+                if let Some(item) = live.t.items.get_mut(*seq as usize) {
+                    item.error = Some(Error::kind(ErrorKind::NotCopied).to_string());
+                }
                 self.write_item(live, *seq);
             }
             if !kept.is_empty() {
@@ -1091,7 +1127,7 @@ impl Inner {
     async fn flush(&self) {
         let (tx, rx) = oneshot::channel();
         if self.writer.send(Cmd::Flush(tx)).is_ok() {
-            let _ = rx.await;
+            rx.await.ok();
         }
     }
 
@@ -1103,11 +1139,11 @@ impl Inner {
     }
 
     fn emit(&self, e: TransferEvent) {
-        let _ = self.events.send(e);
+        self.events.send(e).ok();
     }
 
     fn send(&self, w: Write) {
-        let _ = self.writer.send(Cmd::Write(Box::new(w)));
+        self.writer.send(Cmd::Write(Box::new(w))).ok();
     }
 
     fn write_summary(&self, live: &Live) {
@@ -1119,7 +1155,7 @@ impl Inner {
     }
 
     fn next_rev(&self) -> u64 {
-        self.rev.fetch_add(1, Ordering::AcqRel) + 1
+        self.rev.fetch_add(1, Ordering::AcqRel).saturating_add(1)
     }
 
     fn write_item(&self, live: &mut Live, seq: u32) {
@@ -1142,7 +1178,7 @@ impl Inner {
         }
     }
 
-    fn live_mut<'a>(&self, st: &'a mut State, id: TransferId) -> Result<&'a mut Live> {
+    fn live_mut(st: &mut State, id: TransferId) -> Result<&mut Live> {
         st.live.get_mut(&id).ok_or_else(|| not_found(id))
     }
 
@@ -1192,7 +1228,7 @@ impl Inner {
 
     fn set_state(&self, st: &mut State, id: TransferId, to: TransferState) -> Result<()> {
         let now = self.deps.clock.now_ms();
-        let live = self.live_mut(st, id)?;
+        let live = Self::live_mut(st, id)?;
         live.t.transition(to)?;
         if to.is_finished() {
             live.t.finished_ms = Some(now);
@@ -1232,7 +1268,7 @@ impl Inner {
             handle.abort();
             live.t.set_item_state(seq, ItemState::Pending);
             self.write_item(live, seq);
-            let kind = live.t.items[seq as usize].plan.kind;
+            let kind = live.t.kind_of(seq);
             requeue.push((seq, is_barrier(op, kind, live.t.options.trash)));
             st.sched.item_finished(ItemRef { transfer: id, seq });
         }
@@ -1265,7 +1301,7 @@ impl Inner {
         let again: Vec<(u32, bool)> = reopened
             .iter()
             .map(|s| {
-                let kind = live.t.items[*s as usize].plan.kind;
+                let kind = live.t.kind_of(*s);
                 (*s, is_barrier(op, kind, live.t.options.trash))
             })
             .collect();
@@ -1303,7 +1339,7 @@ impl Inner {
         self.set_state(st, id, TransferState::Canceled)?;
         self.emit(TransferEvent::Finished(id));
         self.let_deletes_go(st, id);
-        let inner = self.clone();
+        let inner = Arc::clone(self);
         self.rt.spawn(async move {
             inner.remove_leftovers(op, stopped, leftovers).await;
             drop(clearing);
@@ -1318,7 +1354,7 @@ impl Inner {
         items: Vec<TransferItem>,
     ) {
         for task in stopped {
-            let _ = task.await;
+            task.await.ok();
         }
         if op == OperationKind::Delete {
             return;
@@ -1357,7 +1393,7 @@ impl Inner {
 
     fn retry_locked(self: &Arc<Self>, st: &mut State, id: TransferId, agreed: &[Uri]) -> Result<()> {
         let kept = st.live.get(&id).map(|l| kept(st, l, agreed)).unwrap_or_default();
-        let live = self.live_mut(st, id)?;
+        let live = Self::live_mut(st, id)?;
         if live.t.state != TransferState::Failed {
             return Err(bad_state("retry", live.t.state));
         }
@@ -1370,10 +1406,11 @@ impl Inner {
             .collect();
         for seq in failed {
             live.t.set_item_state(seq, ItemState::Pending);
-            let item = &mut live.t.items[seq as usize];
-            item.attempts = 0;
-            item.error = None;
-            item.unreadable = None;
+            if let Some(item) = live.t.items.get_mut(seq as usize) {
+                item.attempts = 0;
+                item.error = None;
+                item.unreadable = None;
+            }
             self.write_item(live, seq);
         }
         live.t.error = None;
@@ -1491,8 +1528,12 @@ impl Inner {
             };
             live.t.set_item_state(pick.seq, ItemState::Running);
             self.write_item(live, pick.seq);
-            let running = runs_in(&self.cfg.room, &live.t, &live.t.items[pick.seq as usize].plan);
-            let inner = self.clone();
+            let running = live
+                .t
+                .items
+                .get(pick.seq as usize)
+                .and_then(|item| runs_in(&self.cfg.room, &live.t, &item.plan));
+            let inner = Arc::clone(self);
             let handle = self.rt.spawn(async move {
                 run_item_task(inner, pick).await;
                 drop(running);
@@ -1515,14 +1556,14 @@ impl Inner {
             live.t.state,
             TransferState::Queued | TransferState::Running | TransferState::Waiting(WaitReason::Question)
         );
-        let settled = live.t.items_done + live.t.items_failed == live.t.items_total;
+        let settled = live.t.items_done.saturating_add(live.t.items_failed) == live.t.items_total;
         if !open || !settled || !live.running.is_empty() || live.finalizer.is_some() {
             return;
         }
         if live.t.kind == OperationKind::Move {
             let dirs = moved_dirs(&live.t);
             if !dirs.is_empty() {
-                let inner = self.clone();
+                let inner = Arc::clone(self);
                 let handle = self.rt.spawn(async move {
                     inner.remove_moved_dirs(dirs).await;
                     let mut st = inner.lock();
@@ -1615,7 +1656,7 @@ impl Inner {
         }
     }
 
-    fn release(&self, st: &mut State, pick: ItemRef) -> bool {
+    fn release(st: &mut State, pick: ItemRef) -> bool {
         let Some(live) = st.live.get_mut(&pick.transfer) else {
             return false;
         };
@@ -1653,7 +1694,7 @@ impl Inner {
 
     fn settle(self: &Arc<Self>, pick: ItemRef, state: ItemState, error: Option<String>) {
         let mut st = self.lock();
-        if !self.release(&mut st, pick) {
+        if !Self::release(&mut st, pick) {
             return;
         }
         let Some(live) = st.live.get_mut(&pick.transfer) else {
@@ -1671,13 +1712,16 @@ impl Inner {
             live.waits = 0;
         }
         self.write_item(live, pick.seq);
-        let plan = &live.t.items[pick.seq as usize].plan;
-        let not_moved_yet =
-            live.t.kind == OperationKind::Move && (plan.kind == Kind::Dir || plan.keep_source);
+        let not_moved_yet = live.t.kind == OperationKind::Move
+            && live
+                .t
+                .items
+                .get(pick.seq as usize)
+                .is_some_and(|item| item.plan.kind == Kind::Dir || item.plan.keep_source);
         if state == ItemState::Done && !not_moved_yet {
             self.report_move(live, pick.seq);
         }
-        if state == ItemState::Skipped && live.t.items[pick.seq as usize].plan.kind == Kind::Dir {
+        if state == ItemState::Skipped && live.t.kind_of(pick.seq) == Kind::Dir {
             self.settle_subtree(&mut st, pick, ItemState::Skipped);
         }
         self.after_settle(&mut st, pick.transfer);
@@ -1710,7 +1754,9 @@ impl Inner {
         let Some(live) = st.live.get_mut(&pick.transfer) else {
             return;
         };
-        let root_item = &live.t.items[pick.seq as usize];
+        let Some(root_item) = live.t.items.get(pick.seq as usize) else {
+            return;
+        };
         if root_item.plan.kind == Kind::File {
             return;
         }
@@ -1744,7 +1790,7 @@ impl Inner {
 
     fn subtree_done(self: &Arc<Self>, pick: ItemRef) {
         let mut st = self.lock();
-        if !self.release(&mut st, pick) {
+        if !Self::release(&mut st, pick) {
             return;
         }
         let Some(live) = st.live.get_mut(&pick.transfer) else {
@@ -1759,7 +1805,7 @@ impl Inner {
 
     fn unpacked(self: &Arc<Self>, pick: ItemRef, contents: Vec<PlanItem>) {
         let mut st = self.lock();
-        if !self.release(&mut st, pick) {
+        if !Self::release(&mut st, pick) {
             return;
         }
         let Some(live) = st.live.get_mut(&pick.transfer) else {
@@ -1770,18 +1816,19 @@ impl Inner {
         let added = live.t.append(contents).to_vec();
         live.revs.resize(live.t.items.len(), 0);
         for seq in added.iter().map(|i| i.seq).chain([pick.seq]) {
-            live.revs[seq as usize] = self.next_rev();
+            live.revs.put(seq as usize, self.next_rev());
         }
         let pending = live.pending_items(live.t.kind);
-        let folder = Box::new(live.t.items[pick.seq as usize].clone());
-        self.send(Write::Unpacked(pick.transfer, folder, added));
+        if let Some(folder) = live.t.items.get(pick.seq as usize) {
+            self.send(Write::Unpacked(pick.transfer, Box::new(folder.clone()), added));
+        }
         st.sched.requeue(pick.transfer, pending);
         self.after_settle(&mut st, pick.transfer);
     }
 
     fn ask(self: &Arc<Self>, pick: ItemRef, conflict: Conflict) {
         let mut st = self.lock();
-        if !self.release(&mut st, pick) {
+        if !Self::release(&mut st, pick) {
             return;
         }
         let id = pick.transfer;
@@ -1789,7 +1836,9 @@ impl Inner {
             return;
         };
         live.t.set_item_state(pick.seq, ItemState::NeedsAnswer);
-        live.t.items[pick.seq as usize].plan.conflict = Some(conflict);
+        if let Some(item) = live.t.items.get_mut(pick.seq as usize) {
+            item.plan.conflict = Some(conflict);
+        }
         self.write_item(live, pick.seq);
         if live.t.state != TransferState::Waiting(WaitReason::Question) {
             let to = TransferState::Waiting(WaitReason::Question);
@@ -1801,13 +1850,20 @@ impl Inner {
         self.pump(&mut st);
     }
 
-    fn rebase(&self, pick: ItemRef, job: &mut ItemJob, new_dst: Uri) -> bool {
+    fn rebase(&self, pick: ItemRef, job: &mut ItemJob, new_dst: &Uri) -> bool {
         let mut st = self.lock();
         let Some(live) = st.live.get_mut(&pick.transfer).filter(|l| l.is_current(pick.seq)) else {
             return false;
         };
         let op = live.t.kind;
-        let old = live.t.items[pick.seq as usize].plan.dst.clone();
+        let Some(old) = live
+            .t
+            .items
+            .get(pick.seq as usize)
+            .map(|item| item.plan.dst.clone())
+        else {
+            return false;
+        };
         let below = pick.seq as usize..live.t.subtree_end(pick.seq as usize);
         let mut touched = vec![pick.seq];
         for item in &mut live.t.items {
@@ -1845,7 +1901,7 @@ impl Inner {
             Ok(Outcome::Unpacked(contents)) => self.unpacked(pick, contents),
             Ok(Outcome::Ask(c)) => self.ask(pick, c),
             Ok(Outcome::KeepBoth(uri)) => {
-                if self.rebase(pick, job, uri) {
+                if self.rebase(pick, job, &uri) {
                     return Next::Rerun;
                 }
             }
@@ -1860,9 +1916,9 @@ impl Inner {
             return Next::Fail(e);
         }
         if attempt < self.cfg.max_retries {
-            let backoff = self.cfg.backoff_base * 2u32.pow(attempt);
+            let backoff = self.cfg.backoff_base.saturating_mul(2u32.pow(attempt));
             let hint = Duration::from_millis(e.retry_after_ms.unwrap_or(0));
-            self.note_attempt(pick, attempt + 1);
+            self.note_attempt(pick, attempt.saturating_add(1));
             return Next::Retry(backoff.max(hint));
         }
         match wait_reason_for(e.kind) {
@@ -1942,7 +1998,7 @@ impl Inner {
         choice: ConflictChoice,
         apply_to_all: bool,
     ) -> Result<()> {
-        let live = self.live_mut(st, id)?;
+        let live = Self::live_mut(st, id)?;
         if live.t.state.is_finished() {
             return Err(bad_state("answer", live.t.state));
         }
@@ -1969,22 +2025,22 @@ impl Inner {
                 "that answer does not apply to this conflict",
             ));
         }
-        let mut targets = vec![seq];
-        if apply_to_all {
+        let targets = if apply_to_all {
             live.t.options.resolve_all = Some(choice);
             live.t.options.merge_folders = !about_folders;
-            targets = live
-                .t
+            live.t
                 .items
                 .iter()
                 .filter(|i| i.state == ItemState::NeedsAnswer && allowed(i))
                 .map(|i| i.seq)
-                .collect();
-        }
+                .collect()
+        } else {
+            vec![seq]
+        };
         for s in targets {
             self.apply_answer(st, id, s, choice);
         }
-        let live = self.live_mut(st, id)?;
+        let live = Self::live_mut(st, id)?;
         let waiting = live.t.state == TransferState::Waiting(WaitReason::Question);
         if waiting && live.t.questions().next().is_none() {
             self.set_state(st, id, TransferState::Queued)?;
@@ -2003,18 +2059,20 @@ impl Inner {
             return;
         };
         let op = live.t.kind;
-        live.t.items[seq as usize].plan.resolution = Some(choice);
+        if let Some(item) = live.t.items.get_mut(seq as usize) {
+            item.plan.resolution = Some(choice);
+        }
         if choice == ConflictChoice::Skip {
             live.t.set_item_state(seq, ItemState::Skipped);
             self.write_item(live, seq);
-            if live.t.items[seq as usize].plan.kind == Kind::Dir {
+            if live.t.kind_of(seq) == Kind::Dir {
                 self.settle_subtree(st, ItemRef { transfer: id, seq }, ItemState::Skipped);
             }
             return;
         }
         live.t.set_item_state(seq, ItemState::Pending);
         self.write_item(live, seq);
-        let barrier = is_barrier(op, live.t.items[seq as usize].plan.kind, live.t.options.trash);
+        let barrier = is_barrier(op, live.t.kind_of(seq), live.t.options.trash);
         st.sched.requeue(id, [(seq, barrier)]);
     }
 
@@ -2073,8 +2131,8 @@ impl Inner {
             item.temp_name = Some(temp_name(op, &name, pick));
             self.write_item(live, pick.seq);
         }
-        let item = &live.t.items[pick.seq as usize];
-        let next = live.t.items.get(pick.seq as usize + 1);
+        let item = live.t.items.get(pick.seq as usize)?;
+        let next = live.t.items.get((pick.seq as usize).saturating_add(1));
         let job = ItemJob {
             plan: item.plan.clone(),
             temp_name: item.temp_name.clone().unwrap_or_default(),
@@ -2133,11 +2191,18 @@ impl Inner {
         if *location != archive.location {
             return true;
         }
-        let Some(opening) = self.lock().live.get(&pick.transfer).map(|l| l.opening.clone()) else {
+        let Some(opening) = self
+            .lock()
+            .live
+            .get(&pick.transfer)
+            .map(|l| Arc::clone(&l.opening))
+        else {
             return false;
         };
         let _turn = opening.lock().await;
-        let engine = Engine { inner: self.clone() };
+        let engine = Engine {
+            inner: Arc::clone(self),
+        };
         let mut attempt = 0;
         while self.was_cut_off(pick) || !opener.is_open(archive) {
             let Err(mut e) = opener.reopen(&engine, archive).await else {
@@ -2156,7 +2221,7 @@ impl Inner {
                 }
                 Next::Rerun | Next::Stop => return false,
             }
-            attempt += 1;
+            attempt = attempt.saturating_add(1);
         }
         true
     }
@@ -2178,22 +2243,22 @@ impl Inner {
                 return None;
             }
         };
-        let inner = self.clone();
+        let inner = Arc::clone(self);
         let progress: ProgressSink =
             Arc::new(move |done, _| inner.on_progress(pick.transfer, pick.seq, done));
-        let inner = self.clone();
+        let inner = Arc::clone(self);
         let commit = Arc::new(move |on| inner.commit(pick, on));
-        let inner = self.clone();
+        let inner = Arc::clone(self);
         let waiting = Arc::new(move |on| inner.step_aside(pick, on));
-        let inner = self.clone();
+        let inner = Arc::clone(self);
         let mark_placed = Arc::new(move |mtime_ms| inner.mark_placed(pick, mtime_ms));
-        let inner = self.clone();
+        let inner = Arc::clone(self);
         let checked = Arc::new(move |check| inner.mark_checked(pick, check));
         let env = ItemEnv {
             same_location: plan.src.location == plan.dst.location,
             src,
             dst,
-            resolver: self.deps.resolver.clone(),
+            resolver: Arc::clone(&self.deps.resolver),
             op,
             options,
             scratch_dir: self.cfg.scratch_dir.clone(),
@@ -2234,7 +2299,7 @@ async fn run_item_task(inner: Arc<Inner>, pick: ItemRef) {
             Next::Rerun => {}
             Next::Retry(delay) => {
                 tokio::time::sleep(delay).await;
-                attempt += 1;
+                attempt = attempt.saturating_add(1);
             }
             Next::Fail(e) => {
                 inner.fail(pick, env.op, &job, e).await;
@@ -2292,7 +2357,7 @@ mod tests {
                 items: vec![item.clone()],
                 totals: PlanTotals::default(),
                 needs_summary: false,
-                hold: Default::default(),
+                hold: crate::ops::PlanHold::default(),
             };
             let options = TransferOptions {
                 trash,
@@ -2329,7 +2394,7 @@ mod tests {
             items: vec![file_item("f", "/Out/f")],
             totals: PlanTotals::default(),
             needs_summary: false,
-            hold: Default::default(),
+            hold: crate::ops::PlanHold::default(),
         };
         let id = engine.add(plan, "", TransferOptions::default()).await.unwrap();
         assert_eq!(engine.landed(id), [dest]);
@@ -2337,6 +2402,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::significant_drop_tightening)]
     async fn results_from_a_task_no_longer_running_the_item_are_dropped() {
         let resolver = StaticResolver::default()
             .with("a", Arc::new(MemoryProvider::default()))
@@ -2352,7 +2418,7 @@ mod tests {
             items: vec![file_item("f", "f")],
             totals: PlanTotals::default(),
             needs_summary: false,
-            hold: Default::default(),
+            hold: crate::ops::PlanHold::default(),
         };
         let id = engine.add(plan, "", TransferOptions::default()).await.unwrap();
         let before = engine.get(id).unwrap().state;
@@ -2373,7 +2439,7 @@ mod tests {
                     },
                 );
             }
-            let inner = engine.inner.clone();
+            let inner = Arc::clone(&engine.inner);
             let mut job = ItemJob {
                 plan: file_item("f", "f"),
                 temp_name: Vec::new(),
@@ -2383,7 +2449,7 @@ mod tests {
             };
             tokio::spawn(async move {
                 assert!(!inner.commit(pick, true), "commit");
-                assert!(!inner.rebase(pick, &mut job, Uri::root("b")), "rebase");
+                assert!(!inner.rebase(pick, &mut job, &Uri::root("b")), "rebase");
                 let err = Error::kind(ErrorKind::ConnectionLost);
                 assert!(matches!(inner.on_error(pick, err, u32::MAX), Next::Stop), "waits");
                 inner.settle(pick, ItemState::Done, None);
@@ -2406,6 +2472,7 @@ mod tests {
             let st = engine.inner.lock();
             assert_eq!(st.live[&id].running.len(), usize::from(registered));
             assert!(st.live[&id].running.values().all(|r| r.committed));
+            drop(st);
         }
         other.unwrap().abort();
     }

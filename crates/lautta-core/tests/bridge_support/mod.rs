@@ -36,43 +36,44 @@ pub fn quick_backoff(mut config: BridgeConfig) -> BridgeConfig {
 }
 
 impl Rig {
-    pub async fn ready() -> Rig {
-        let rig = Rig::listening().await;
+    pub async fn ready() -> Self {
+        let rig = Self::listening().await;
         status(&rig.client, BridgeStatus::Ready).await;
         rig
     }
 
-    pub async fn ready_on_paused_clock() -> Rig {
-        let rig = Rig::listening().await;
+    pub async fn ready_on_paused_clock() -> Self {
+        let rig = Self::listening().await;
         rig.client.wait_status(|s| s == BridgeStatus::Ready).await;
         rig
     }
 
-    pub async fn ready_with(tune: impl FnOnce(BridgeConfig) -> BridgeConfig) -> Rig {
+    pub async fn ready_with(tune: impl FnOnce(BridgeConfig) -> BridgeConfig) -> Self {
         let fake = FakeBridge::new();
         fake.add_account(1, "fake", "Fake 1", "fake.example").await;
-        let rig = Rig::with_fake(fake, true, tune).await;
+        let rig = Self::with_fake(fake, true, tune).await;
         status(&rig.client, BridgeStatus::Ready).await;
         rig
     }
 
-    pub async fn listening() -> Rig {
+    pub async fn listening() -> Self {
         let fake = FakeBridge::new();
         fake.add_account(1, "fake", "Fake 1", "fake.example").await;
-        Rig::with_fake(fake, true, |c| c).await
+        Self::with_fake(fake, true, |c| c).await
     }
 
+    #[allow(clippy::unused_async)]
     pub async fn with_fake(
         fake: FakeBridge,
         listen: bool,
         tune: impl FnOnce(BridgeConfig) -> BridgeConfig,
-    ) -> Rig {
+    ) -> Self {
         let home = tempfile::tempdir().unwrap();
         let paths = AppPaths::new(home.path());
         std::fs::create_dir_all(paths.data_dir()).unwrap();
         let listener = listen.then(|| fake.listen(&paths.bridge_socket()).unwrap());
         let client = BridgeClient::start(tune(config(&paths))).unwrap();
-        Rig {
+        Self {
             fake,
             client,
             paths,

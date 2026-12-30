@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::entry::{Entry, Kind};
+use crate::num::At as _;
+use crate::num::Num as _;
 use lofty::config::{apply_global_options, GlobalOptions, ParseOptions, ParsingMode};
 use lofty::file::FileType;
 use lofty::picture::PictureType;
@@ -40,7 +42,7 @@ pub fn read_audio<R: Read + Seek>(reader: R, want_cover: bool) -> Option<AudioRe
 }
 
 fn parse<R: Read + Seek>(mut reader: R, want_cover: bool) -> Option<AudioRead> {
-    apply_global_options(GlobalOptions::new().allocation_limit(READ_BUDGET as usize));
+    apply_global_options(GlobalOptions::new().allocation_limit(READ_BUDGET.to_usize()));
     let options = ParseOptions::new()
         .read_properties(false)
         .read_cover_art(want_cover)
@@ -74,7 +76,11 @@ fn mpeg_guessed_from_junk(guess: Option<FileType>, head: &[u8]) -> bool {
 
 fn two_mpeg_frames_after_junk(head: &[u8]) -> bool {
     (0..head.len().min(ParseOptions::DEFAULT_MAX_JUNK_BYTES + 1)).any(|i| {
-        mpeg_frame_len(&head[i..]).is_some_and(|len| head.get(i + len..).and_then(mpeg_frame_len).is_some())
+        mpeg_frame_len(head.get(i..).unwrap_or_default()).is_some_and(|len| {
+            head.get(i.saturating_add(len)..)
+                .and_then(mpeg_frame_len)
+                .is_some()
+        })
     })
 }
 
@@ -109,22 +115,39 @@ fn mpeg_frame_len(header: &[u8]) -> Option<usize> {
         (false, 3) => 3,
         _ => 4,
     };
-    let bits_per_second = MPEG_KBPS[table][kbps] as usize * 1000;
-    let hz = [44_100, 48_000, 32_000][rate] >> [2, 0, 1, 0][version as usize];
+    let bits_per_second = (MPEG_KBPS.at(table).at(kbps) as usize).saturating_mul(1000);
+    let hz = [44_100, 48_000, 32_000].at(rate) >> [2, 0, 1, 0].at(version as usize);
     Some(match layer {
-        3 => (12 * bits_per_second / hz + padding) * 4,
-        2 => 144 * bits_per_second / hz + padding,
-        _ if mpeg1 => 144 * bits_per_second / hz + padding,
-        _ => 72 * bits_per_second / hz + padding,
+        3 => bits_per_second
+            .saturating_mul(12)
+            .checked_div(hz)
+            .unwrap_or(0)
+            .saturating_add(padding)
+            .saturating_mul(4),
+        2 => bits_per_second
+            .saturating_mul(144)
+            .checked_div(hz)
+            .unwrap_or(0)
+            .saturating_add(padding),
+        _ if mpeg1 => bits_per_second
+            .saturating_mul(144)
+            .checked_div(hz)
+            .unwrap_or(0)
+            .saturating_add(padding),
+        _ => bits_per_second
+            .saturating_mul(72)
+            .checked_div(hz)
+            .unwrap_or(0)
+            .saturating_add(padding),
     })
 }
 
 fn merged(tags: &[&Tag]) -> AudioTags {
     let text = |get: fn(&Tag) -> Option<std::borrow::Cow<'_, str>>| tags.iter().find_map(|t| clean(&get(t)?));
     AudioTags {
-        title: text(|t| t.title()),
-        artist: text(|t| t.artist()),
-        album: text(|t| t.album()),
+        title: text(Accessor::title),
+        artist: text(Accessor::artist),
+        album: text(Accessor::album),
         year: tags
             .iter()
             .find_map(|t| t.date().map(|d| d.year).filter(|y| (1..=9999).contains(y))),
@@ -149,6 +172,7 @@ fn shown(c: char) -> bool {
     !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
+#[must_use]
 pub fn clean(raw: &str) -> Option<String> {
     let kept: String = raw
         .trim()
@@ -160,6 +184,7 @@ pub fn clean(raw: &str) -> Option<String> {
     (!kept.is_empty()).then(|| kept.to_owned())
 }
 
+#[must_use]
 pub fn folder_cover(entries: &[Entry]) -> Option<&Entry> {
     let rank = |e: &Entry| -> Option<usize> {
         if e.kind != Kind::File {
@@ -177,6 +202,7 @@ pub fn folder_cover(entries: &[Entry]) -> Option<&Entry> {
         .map(|(_, e)| e)
 }
 
+#[derive(Debug)]
 pub struct RangeReader<F> {
     fetch: F,
     size: u64,
@@ -188,7 +214,7 @@ pub struct RangeReader<F> {
 
 impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> RangeReader<F> {
     pub fn new(size: u64, budget: u64, fetch: F) -> Self {
-        RangeReader {
+        Self {
             fetch,
             size,
             pos: 0,
@@ -204,23 +230,26 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> RangeReader<F> {
 
     fn block(&mut self, index: u64) -> io::Result<&[u8]> {
         if !self.blocks.contains_key(&index) {
-            let start = index * BLOCK;
-            let want = BLOCK.min(self.size - start);
-            if self.fetched + want > self.budget {
+            let start = index.saturating_mul(BLOCK);
+            let want = BLOCK.min(self.size.saturating_sub(start));
+            if self.fetched.saturating_add(want) > self.budget {
                 return Err(io::Error::other("audio read budget spent"));
             }
-            let mut data = Vec::with_capacity(want as usize);
+            let mut data = Vec::with_capacity(want.to_usize());
             while (data.len() as u64) < want {
-                let chunk = (self.fetch)(start + data.len() as u64, (want - data.len() as u64) as usize)?;
+                let chunk = (self.fetch)(
+                    start.saturating_add(data.len() as u64),
+                    want.saturating_sub(data.len() as u64).to_usize(),
+                )?;
                 if chunk.is_empty() {
                     break;
                 }
-                let room = (want - data.len() as u64) as usize;
-                data.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                let room = want.saturating_sub(data.len() as u64).to_usize();
+                data.extend_from_slice(chunk.get(..chunk.len().min(room)).unwrap_or_default());
             }
-            self.fetched += data.len() as u64;
+            self.fetched = self.fetched.saturating_add(data.len() as u64);
             if (data.len() as u64) < want {
-                self.size = start + data.len() as u64;
+                self.size = start.saturating_add(data.len() as u64);
             }
             self.blocks.insert(index, data);
         }
@@ -233,7 +262,7 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> RangeReader<F> {
                 break;
             };
             self.block(last)?;
-            if self.size > last * BLOCK {
+            if self.size > last.saturating_mul(BLOCK) {
                 break;
             }
         }
@@ -249,12 +278,8 @@ impl<F: FnMut(u64, usize) -> io::Result<Vec<u8>>> Read for RangeReader<F> {
         let pos = self.pos;
         let data = self.block(pos / BLOCK)?;
         let from = (pos % BLOCK) as usize;
-        if from >= data.len() {
-            return Ok(0);
-        }
-        let n = (data.len() - from).min(buf.len());
-        buf[..n].copy_from_slice(&data[from..from + n]);
-        self.pos += n as u64;
+        let n = data.get(from..).unwrap_or_default().read(buf)?;
+        self.pos = self.pos.saturating_add(n as u64);
         Ok(n)
     }
 }

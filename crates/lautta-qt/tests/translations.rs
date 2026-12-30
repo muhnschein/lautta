@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -168,7 +175,7 @@ fn lupdate_output(messages: &[(&str, &str, &[&str])]) -> String {
     );
     for (id, source, forms) in messages {
         if !source.contains("%n") {
-            ts += &format!("    <message id=\"{id}\">\n        <source>{source}</source>\n        <translation type=\"unfinished\"></translation>\n    </message>\n");
+            write!(ts, "    <message id=\"{id}\">\n        <source>{source}</source>\n        <translation type=\"unfinished\"></translation>\n    </message>\n").ok();
             continue;
         }
         let forms: Vec<&str> = if forms.is_empty() {
@@ -179,8 +186,9 @@ fn lupdate_output(messages: &[(&str, &str, &[&str])]) -> String {
         let forms: String = forms
             .iter()
             .map(|f| format!("            <numerusform>{f}</numerusform>\n"))
-            .collect();
-        ts += &format!("    <message id=\"{id}\" numerus=\"yes\">\n        <source>{source}</source>\n        <translation type=\"unfinished\">\n{forms}        </translation>\n    </message>\n");
+            .collect::<Vec<_>>()
+            .concat();
+        write!(ts, "    <message id=\"{id}\" numerus=\"yes\">\n        <source>{source}</source>\n        <translation type=\"unfinished\">\n{forms}        </translation>\n    </message>\n").ok();
     }
     ts + "</context>\n</TS>\n"
 }
@@ -428,8 +436,8 @@ fn unescape(text: &str) -> String {
     let mut decoded = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("&#") {
-        decoded.push_str(&rest[..at]);
-        let (code, after) = rest[at + 2..].split_once(';').unwrap();
+        decoded.push_str(rest.get(..at).unwrap());
+        let (code, after) = rest.get(at + 2..).unwrap().split_once(';').unwrap();
         let value = match code.strip_prefix('x') {
             Some(hex) => u32::from_str_radix(hex, 16).unwrap(),
             None => code.parse().unwrap(),
@@ -578,7 +586,7 @@ fn every_catalogue_has_every_message_translated() {
 fn placeholders(text: &str) -> Vec<String> {
     let mut found: Vec<String> = text
         .match_indices('%')
-        .filter_map(|(at, _)| text[at + 1..].chars().next())
+        .filter_map(|(at, _)| text.get(at + 1..).unwrap().chars().next())
         .filter(|c| c.is_ascii_digit() || *c == 'n')
         .map(|c| format!("%{c}"))
         .collect();
@@ -733,7 +741,9 @@ fn js(text: &str) -> String {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             c if c.is_ascii() => out.push(c),
-            c => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => {
+                write!(out, "\\u{:04x}", u32::from(c)).ok();
+            }
         }
     }
     out + "\""
@@ -768,7 +778,8 @@ fn reads_in(want: &[(String, i32, String)]) -> i32 {
     let checks: String = want
         .iter()
         .map(|(id, n, text)| format!("        same({}, {n}, {}),\n", js(id), js(text)))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let qml = format!(
         "import QtQuick 2.6\nQtObject {{\n    function same(id, n, want) {{\n        var got = n < 0 ? qsTrId(id) : qsTrId(id, n)\n        if (got !== want)\n            console.error(\"FAILED: \" + id + \" \" + n + \": \" + got + \", not \" + want)\n    }}\n    Component.onCompleted: [\n{checks}    ]\n}}\n"
     );
@@ -805,42 +816,42 @@ fn readers_get(locale: &str, language: &str) {
 #[test]
 fn a_finnish_reader_gets_finnish() {
     in_own_process("a_finnish_reader_gets_finnish", "fi_FI", || {
-        readers_get("fi_FI", "fi")
+        readers_get("fi_FI", "fi");
     });
 }
 
 #[test]
 fn an_austrian_reader_gets_german() {
     in_own_process("an_austrian_reader_gets_german", "de_AT", || {
-        readers_get("de_AT", "de")
+        readers_get("de_AT", "de");
     });
 }
 
 #[test]
 fn a_brazilian_reader_gets_brazilian_portuguese() {
     in_own_process("a_brazilian_reader_gets_brazilian_portuguese", "pt_BR", || {
-        readers_get("pt_BR", "pt_BR")
+        readers_get("pt_BR", "pt_BR");
     });
 }
 
 #[test]
 fn a_reader_in_portugal_gets_portuguese() {
     in_own_process("a_reader_in_portugal_gets_portuguese", "pt_PT", || {
-        readers_get("pt_PT", "pt")
+        readers_get("pt_PT", "pt");
     });
 }
 
 #[test]
 fn a_reader_in_taiwan_gets_taiwans_chinese() {
     in_own_process("a_reader_in_taiwan_gets_taiwans_chinese", "zh_TW", || {
-        readers_get("zh_TW", "zh_TW")
+        readers_get("zh_TW", "zh_TW");
     });
 }
 
 #[test]
 fn a_reader_in_hong_kong_gets_hong_kongs_chinese() {
     in_own_process("a_reader_in_hong_kong_gets_hong_kongs_chinese", "zh_HK", || {
-        readers_get("zh_HK", "zh_HK")
+        readers_get("zh_HK", "zh_HK");
     });
 }
 
@@ -971,7 +982,6 @@ fn closing_paren(text: &[u8], open: usize) -> Option<usize> {
         match quote {
             Some(_) if c == b'\\' => i += 1,
             Some(q) if c == q => quote = None,
-            Some(_) => {}
             None if c == b'"' || c == b'\'' => quote = Some(c),
             None if c == b'(' => depth += 1,
             None if c == b')' => {
@@ -980,7 +990,7 @@ fn closing_paren(text: &[u8], open: usize) -> Option<usize> {
                     return Some(i);
                 }
             }
-            None => {}
+            Some(_) | None => {}
         }
         i += 1;
     }
@@ -993,9 +1003,9 @@ fn chained_args(source: &str) -> Vec<usize> {
         .match_indices(".arg(")
         .filter_map(|(at, call)| {
             let close = closing_paren(text, at + call.len() - 1)?;
-            let rest = source[close + 1..].trim_start();
+            let rest = source.get(close + 1..).unwrap().trim_start();
             rest.starts_with(".arg(")
-                .then(|| source[..at].matches('\n').count() + 1)
+                .then(|| source.get(..at).unwrap().matches('\n').count() + 1)
         })
         .collect()
 }

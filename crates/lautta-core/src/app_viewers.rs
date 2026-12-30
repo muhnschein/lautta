@@ -4,6 +4,8 @@ use crate::app::Core;
 use crate::entry::{Entry, Kind};
 use crate::error::{Error, ErrorKind, Result};
 use crate::mime::{category_of, mime_of, shows_in_app, FileCategory};
+use crate::num::At as _;
+use crate::num::Num as _;
 use crate::org::recents::RecentKind;
 use crate::preview::audio::{self, AudioRead, AudioTags, RangeReader};
 use crate::preview::exif::{self, ExifInfo};
@@ -38,7 +40,7 @@ fn too_large_to_show(bytes: u64) -> bool {
 }
 
 async fn read_image(handle: &dyn ReadHandle) -> Result<Vec<u8>> {
-    let bytes = crate::provider::read_all(handle, MAX_FULL_IMAGE_BYTES + 1).await?;
+    let bytes = read_all(handle, MAX_FULL_IMAGE_BYTES + 1).await?;
     if too_large_to_show(bytes.len() as u64) {
         return Err(Error::new(ErrorKind::TooMuchMemory, "image too large to show"));
     }
@@ -105,6 +107,7 @@ pub struct FullImage {
     pub orientation: u8,
 }
 
+#[must_use]
 pub fn viewer_decode_size(bytes: &[u8], screen: (u32, u32)) -> Option<(u32, u32)> {
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -119,10 +122,10 @@ fn decode_size((w, h): (u32, u32), (sw, sh): (u32, u32), jpeg: bool) -> Option<(
     }
     let (w64, h64) = (u64::from(w), u64::from(h));
     let fit = |bw: u64, bh: u64| {
-        if bw * h64 <= bh * w64 {
-            (bw, (h64 * bw).div_ceil(w64))
+        if bw.saturating_mul(h64) <= bh.saturating_mul(w64) {
+            (bw, h64.saturating_mul(bw).div_ceil(w64))
         } else {
-            ((w64 * bh).div_ceil(h64), bh)
+            (w64.saturating_mul(bh).div_ceil(h64), bh)
         }
     };
     let (a, b) = (fit(sw.into(), sh.into()), fit(sh.into(), sw.into()));
@@ -130,10 +133,14 @@ fn decode_size((w, h): (u32, u32), (sw, sh): (u32, u32), jpeg: bool) -> Option<(
     if need.0 >= w64 || need.1 >= h64 {
         return None;
     }
-    let need = (need.0 as u32, need.1 as u32);
+    let need = (need.0.to_u32(), need.1.to_u32());
     if jpeg {
-        if let Some(d) = [8, 4, 2].into_iter().find(|d| w / d >= need.0 && h / d >= need.1) {
-            return Some((w / d, h / d));
+        if let Some(d) = [8_u32, 4, 2]
+            .into_iter()
+            .map(|d| (w.checked_div(d).unwrap_or(0), h.checked_div(d).unwrap_or(0)))
+            .find(|(w, h)| *w >= need.0 && *h >= need.1)
+        {
+            return Some(d);
         }
     }
     Some(need)
@@ -145,7 +152,15 @@ const MAX_JPEG_SEGMENTS: usize = 256;
 fn clear_shape((w, h): (u32, u32), side: u32) -> image::DynamicImage {
     let long = u64::from(w.max(h).max(1));
     let side = u64::from(side).min(long);
-    let scaled = |v: u32| ((u64::from(v) * side + long / 2) / long).max(1) as u32;
+    let scaled = |v: u32| {
+        u64::from(v)
+            .saturating_mul(side)
+            .saturating_add(long / 2)
+            .checked_div(long)
+            .unwrap_or(0)
+            .max(1)
+            .to_u32()
+    };
     image::DynamicImage::ImageRgba8(image::RgbaImage::new(scaled(w), scaled(h)))
 }
 
@@ -160,15 +175,15 @@ async fn image_dimensions(handle: &dyn ReadHandle, head: &[u8]) -> Option<(u32, 
     for _ in 0..MAX_JPEG_SEGMENTS {
         let seg = handle.read_at(at, 9).await.ok()?;
         match seg.as_slice() {
-            [0xff, 0xff, ..] => at += 1,
-            [0xff, 0xc0..=0xcf, _, _, _, h0, h1, w0, w1] if !matches!(seg[1], 0xc4 | 0xc8 | 0xcc) => {
+            [0xff, 0xff, ..] => at = at.saturating_add(1),
+            [0xff, 0xc0..=0xcf, _, _, _, h0, h1, w0, w1] if !matches!(seg.at(1), 0xc4 | 0xc8 | 0xcc) => {
                 return Some((
                     u16::from_be_bytes([*w0, *w1]).into(),
                     u16::from_be_bytes([*h0, *h1]).into(),
                 ));
             }
             [0xff, 0xda, ..] => return None,
-            [0xff, _, l0, l1, ..] => at += 2 + u64::from(u16::from_be_bytes([*l0, *l1])),
+            [0xff, _, l0, l1, ..] => at = at.saturating_add(2 + u64::from(u16::from_be_bytes([*l0, *l1]))),
             _ => return None,
         }
     }
@@ -181,6 +196,8 @@ pub const SHOWN_IMAGES_BYTES: usize = 64 * 1000 * 1000;
 #[derive(Default)]
 pub struct ShownImages(Mutex<VecDeque<(Uri, Option<u64>, FullImage)>>);
 
+crate::opaque_debug!(ShownImages);
+
 impl ShownImages {
     fn get(&self, uri: &Uri, size: Option<u64>) -> Option<FullImage> {
         let list = lock(&self.0);
@@ -189,6 +206,7 @@ impl ShownImages {
             .map(|(_, _, img)| img.clone())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn put(&self, uri: &Uri, size: Option<u64>, image: FullImage) {
         if image.bytes.len() > SHOWN_IMAGES_BYTES {
             return;
@@ -220,6 +238,7 @@ pub struct ThumbId {
     pub stamp: Option<Stamp>,
 }
 
+#[must_use]
 pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
     let (uri_part, query) = id.rsplit_once('?')?;
     let (size, cached, embedded) = match query.split_once('&') {
@@ -239,6 +258,7 @@ pub fn parse_thumb_id(id: &str) -> Option<ThumbId> {
     })
 }
 
+#[must_use]
 pub fn parse_image_uri(id: &str) -> Option<Uri> {
     if let Ok(u) = Uri::parse(id) {
         return Some(u);
@@ -270,6 +290,8 @@ pub struct ReadAhead {
     failure: Mutex<Option<Error>>,
 }
 
+crate::opaque_debug!(ReadAhead);
+
 struct Shared {
     state: Mutex<Cache>,
     changed: tokio::sync::watch::Sender<()>,
@@ -295,35 +317,35 @@ impl Cache {
         self.pieces.iter().find_map(|(start, data)| {
             let at = usize::try_from(offset.checked_sub(*start)?).ok()?;
             let rest = data.get(at..).filter(|r| !r.is_empty())?;
-            Some(rest[..rest.len().min(max)].to_vec())
+            Some(rest.get(..rest.len().min(max)).unwrap_or_default().to_vec())
         })
     }
 
     fn take(&mut self, offset: u64, max: usize) -> Option<Vec<u8>> {
         let hit = self.find(offset, max)?;
-        self.pos = offset + hit.len() as u64;
+        self.pos = offset.saturating_add(hit.len() as u64);
         Some(hit)
     }
 
     fn insert(&mut self, offset: u64, data: Vec<u8>) {
-        self.bytes += data.len();
+        self.bytes = self.bytes.saturating_add(data.len());
         self.pieces.push_back((offset, Arc::new(data)));
         while self.bytes > KEEP_BYTES {
             match self.pieces.pop_front() {
-                Some((_, old)) => self.bytes -= old.len(),
+                Some((_, old)) => self.bytes = self.bytes.saturating_sub(old.len()),
                 None => break,
             }
         }
     }
 
     fn fetching(&self, offset: u64) -> bool {
-        self.fetch
-            .as_ref()
-            .is_some_and(|f| !f.failed && offset >= f.next && offset < f.next + PIECE_BYTES as u64)
+        self.fetch.as_ref().is_some_and(|f| {
+            !f.failed && offset >= f.next && offset < f.next.saturating_add(PIECE_BYTES as u64)
+        })
     }
 
     fn stop_fetch(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         if let Some(f) = self.fetch.take() {
             f.task.abort();
         }
@@ -331,11 +353,11 @@ impl Cache {
 }
 
 impl ReadAhead {
-    pub fn new(handle: Arc<dyn ReadHandle>) -> Result<ReadAhead> {
+    pub fn new(handle: Arc<dyn ReadHandle>) -> Result<Self> {
         let size = handle
             .size()
             .ok_or_else(|| Error::new(ErrorKind::Unsupported, "size unknown"))?;
-        Ok(ReadAhead {
+        Ok(Self {
             handle,
             size,
             shared: Arc::new(Shared {
@@ -361,9 +383,12 @@ impl ReadAhead {
         let mut cache = lock(&self.shared.state);
         let mut out = Vec::with_capacity(want);
         while out.len() < want {
-            out.extend(cache.find(offset + out.len() as u64, want - out.len())?);
+            out.extend(cache.find(
+                offset.saturating_add(out.len() as u64),
+                want.saturating_sub(out.len()),
+            )?);
         }
-        cache.pos = offset + want as u64;
+        cache.pos = offset.saturating_add(want as u64);
         drop(cache);
         self.shared.changed.send_replace(());
         Some(out)
@@ -376,7 +401,10 @@ impl ReadAhead {
         let mut out = Vec::new();
         while out.len() < want {
             let part = self
-                .read_piece(offset + out.len() as u64, want - out.len())
+                .read_piece(
+                    offset.saturating_add(out.len() as u64),
+                    want.saturating_sub(out.len()),
+                )
                 .await
                 .inspect_err(|e| *lock(&self.failure) = Some(e.clone()))?;
             if part.is_empty() {
@@ -399,6 +427,7 @@ impl ReadAhead {
                 }
                 if !cache.fetching(offset) {
                     cache.stop_fetch();
+                    drop(cache);
                     break;
                 }
             }
@@ -406,24 +435,24 @@ impl ReadAhead {
                 break;
             }
         }
-        let want = usize::try_from(self.size - offset)
+        let want = usize::try_from(self.size.saturating_sub(offset))
             .unwrap_or(usize::MAX)
             .min(FIRST_BYTES.max(max));
         let data = self.handle.read_at(offset, want).await?;
         if data.is_empty() {
             return Ok(data);
         }
-        let end = offset + data.len() as u64;
-        let first = data[..data.len().min(max)].to_vec();
+        let end = offset.saturating_add(data.len() as u64);
+        let first = data.get(..data.len().min(max)).unwrap_or_default().to_vec();
         let mut cache = lock(&self.shared.state);
         cache.insert(offset, data);
-        cache.pos = offset + first.len() as u64;
+        cache.pos = offset.saturating_add(first.len() as u64);
         if end < self.size {
             cache.stop_fetch();
             let generation = cache.generation;
             let task = tokio::spawn(fetch(
-                self.handle.clone(),
-                self.shared.clone(),
+                Arc::clone(&self.handle),
+                Arc::clone(&self.shared),
                 generation,
                 end,
                 self.size,
@@ -433,6 +462,7 @@ impl ReadAhead {
                 failed: false,
                 task,
             });
+            drop(cache);
         }
         Ok(first)
     }
@@ -454,7 +484,7 @@ async fn fetch(handle: Arc<dyn ReadHandle>, shared: Arc<Shared>, generation: u64
             if cache.generation != generation {
                 return;
             }
-            next >= cache.pos + READ_AHEAD_BYTES as u64
+            next >= cache.pos.saturating_add(READ_AHEAD_BYTES as u64)
         };
         if ahead {
             if changed.changed().await.is_err() {
@@ -463,10 +493,10 @@ async fn fetch(handle: Arc<dyn ReadHandle>, shared: Arc<Shared>, generation: u64
             continue;
         }
         if next >= hinted {
-            hinted = next + READ_AHEAD_BYTES as u64;
-            let _ = handle.read_ahead(next, READ_AHEAD_BYTES as u64).await;
+            hinted = next.saturating_add(READ_AHEAD_BYTES as u64);
+            handle.read_ahead(next, READ_AHEAD_BYTES as u64).await.ok();
         }
-        let want = usize::try_from(size - next)
+        let want = usize::try_from(size.saturating_sub(next))
             .unwrap_or(usize::MAX)
             .min(PIECE_BYTES);
         let got = handle.read_at(next, want).await;
@@ -477,7 +507,7 @@ async fn fetch(handle: Arc<dyn ReadHandle>, shared: Arc<Shared>, generation: u64
         let failed = match got {
             Ok(data) if !data.is_empty() => {
                 let at = next;
-                next += data.len() as u64;
+                next = next.saturating_add(data.len() as u64);
                 cache.insert(at, data);
                 false
             }
@@ -503,6 +533,8 @@ pub struct Previews {
     next_waiter: AtomicU64,
     last_cover: Mutex<Option<(String, Arc<Vec<u8>>)>>,
 }
+
+crate::opaque_debug!(Previews);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewKind {
@@ -530,6 +562,8 @@ pub struct ThumbTicket {
     pub cancel: ThumbCancel,
 }
 
+crate::opaque_debug!(ThumbTicket);
+
 impl ThumbTicket {
     pub fn cancel(&self) {
         self.cancel.cancel();
@@ -542,6 +576,8 @@ pub struct ThumbCancel {
     job_key: String,
     waiter: u64,
 }
+
+crate::opaque_debug!(ThumbCancel);
 
 impl ThumbCancel {
     pub fn cancel(&self) {
@@ -697,7 +733,7 @@ impl Previews {
             let key = job_key.clone();
             self.jobs.request(&job, &uri.location.clone(), async move {
                 let result = me.make(&core, &uri, size, cached, kind).await;
-                me.finish(&key, result);
+                me.finish(&key, &result);
             });
         }
         drop(waiting);
@@ -725,7 +761,7 @@ impl Previews {
         let (tx, rx) = oneshot::channel();
         let (me, core, asked) = (Arc::clone(self), Arc::clone(core), uri.clone());
         self.jobs.request(&job.key, &uri.location, async move {
-            let _ = tx.send(me.make_text(&core, &asked).await);
+            tx.send(me.make_text(&core, &asked).await).ok();
         });
         rx.await.unwrap_or_else(|_| Err(Error::kind(ErrorKind::Canceled)))
     }
@@ -749,13 +785,13 @@ impl Previews {
         Ok(thumb_text(&head))
     }
 
-    fn finish(&self, key: &str, result: ThumbResult) {
+    fn finish(&self, key: &str, result: &ThumbResult) {
         let senders = lock(&self.waiters)
             .remove(key)
             .map(|w| w.waiters)
             .unwrap_or_default();
         for (_, tx) in senders {
-            let _ = tx.send(result.clone());
+            tx.send(result.clone()).ok();
         }
     }
 
@@ -1035,13 +1071,13 @@ struct ThumbFile {
 }
 
 impl ThumbFile {
-    async fn open(core: &Core, uri: &Uri, listed: bool) -> Result<ThumbFile> {
+    async fn open(core: &Core, uri: &Uri, listed: bool) -> Result<Self> {
         let provider = core.provider(&uri.location)?;
         let entry = match listed.then(|| listed_file(core, uri)).flatten() {
             Some(entry) => entry,
             None => provider.stat(&uri.path, true, Lane::Interactive).await?,
         };
-        Ok(ThumbFile {
+        Ok(Self {
             provider,
             path: uri.path.clone(),
             entry,
@@ -1142,7 +1178,7 @@ impl Core {
         let provider = self.provider(&uri.location)?;
         let entry = provider.stat(&uri.path, true, Lane::Interactive).await?;
         let handle = provider.open_read(&uri.path, Lane::Interactive).await?;
-        let head = crate::provider::read_all(handle.as_ref(), EXIF_HEAD_BYTES).await?;
+        let head = read_all(handle.as_ref(), EXIF_HEAD_BYTES).await?;
         let info = tokio::task::spawn_blocking(move || exif::read_exif(&head))
             .await
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?;
@@ -1209,8 +1245,8 @@ impl Core {
         let order = sort_permutation(&shown, &prefs.sort_options());
         order
             .into_iter()
-            .map(|i| {
-                let e = &shown[i as usize];
+            .filter_map(|i| shown.get(i as usize))
+            .map(|e| {
                 Ok(GalleryItem {
                     uri: folder.join(&e.name)?,
                     name: e.display_name(),
@@ -1297,34 +1333,36 @@ impl Core {
             last_cover: Mutex::default(),
         });
         list.push((dir, Arc::clone(&previews)));
+        drop(list);
         Ok(previews)
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
     struct Gated {
         data: Vec<u8>,
-        calls: std::sync::Mutex<Vec<(u64, usize)>>,
+        calls: Mutex<Vec<(u64, usize)>>,
         called: tokio::sync::watch::Sender<usize>,
         gate: tokio::sync::Semaphore,
-        hints: std::sync::Mutex<Vec<(u64, u64)>>,
-        fail_at: std::sync::Mutex<Option<u64>>,
-        missing: std::sync::atomic::AtomicU64,
+        hints: Mutex<Vec<(u64, u64)>>,
+        fail_at: Mutex<Option<u64>>,
+        missing: AtomicU64,
     }
 
     impl Gated {
-        fn new(total: usize, permits: usize) -> Arc<Gated> {
-            Arc::new(Gated {
-                data: (0..total).map(|i| (i % 251) as u8).collect(),
-                calls: Default::default(),
+        fn new(total: usize, permits: usize) -> Arc<Self> {
+            Arc::new(Self {
+                data: (0..total).map(|i| (i % 251).to_u8()).collect(),
+                calls: Mutex::default(),
                 called: tokio::sync::watch::channel(0).0,
                 gate: tokio::sync::Semaphore::new(permits),
-                hints: Default::default(),
-                fail_at: Default::default(),
-                missing: Default::default(),
+                hints: Mutex::default(),
+                fail_at: Mutex::default(),
+                missing: AtomicU64::default(),
             })
         }
 
@@ -1375,13 +1413,13 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn playing_on_reads_only_what_the_background_fetch_already_has() {
         let h = Gated::new(12 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         assert_eq!(r.read(0, 4096).await.unwrap(), h.data[..4096]);
         let mut pos = 4096u64;
         while pos < 3 << 20 {
             h.until(|c| reach(c) >= (pos + (4 << 20)).min(12 << 20)).await;
             let got = r.read(pos, 23_000).await.unwrap();
-            assert_eq!(got, h.data[pos as usize..pos as usize + 23_000]);
+            assert_eq!(got, h.data[pos.to_usize()..pos.to_usize() + 23_000]);
             pos += 23_000;
         }
         let calls = h.calls();
@@ -1415,7 +1453,7 @@ mod tests {
     #[tokio::test]
     async fn a_cached_read_takes_only_what_is_there_and_moves_the_fetch_on() {
         let h = Gated::new(12 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         assert_eq!(r.cached(0, 10), None, "nothing read yet");
         assert!(h.calls().is_empty(), "and the file is not asked");
         r.read(0, 4096).await.unwrap();
@@ -1426,7 +1464,7 @@ mod tests {
             h.data[seam..seam + 100],
             "whole across two pieces"
         );
-        let edge = reach(&h.calls()) as usize - 10;
+        let edge = reach(&h.calls()).to_usize() - 10;
         assert_eq!(r.cached(edge as u64, 100), None, "never a part of what was asked");
         let at = 3usize << 20;
         assert_eq!(r.cached(at as u64, 100).unwrap(), h.data[at..at + 100]);
@@ -1437,12 +1475,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_read_the_fetch_is_about_to_answer_waits_for_it() {
         let h = Gated::new(4 << 20, 1);
-        let r = Arc::new(ReadAhead::new(h.clone()).unwrap());
+        let r = Arc::new(ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap());
         r.read(0, 4096).await.unwrap();
         h.until(|c| c.len() == 2).await;
         let at = FIRST_BYTES as u64 + 10;
         let reader = tokio::spawn({
-            let r = r.clone();
+            let r = Arc::clone(&r);
             async move { r.read(at, 100).await.unwrap() }
         });
         crate::wait::eventually("the read to wait for the fetch or read by itself", || {
@@ -1454,20 +1492,20 @@ mod tests {
             .await
             .expect("read waits for the fetch's piece")
             .unwrap();
-        assert_eq!(got, h.data[at as usize..at as usize + 100]);
+        assert_eq!(got, h.data[at.to_usize()..at.to_usize() + 100]);
         assert!(!h.calls().contains(&(at, FIRST_BYTES)), "no second read of it");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_seek_reads_there_first_then_fetches_on_but_no_further_than_ahead() {
         let h = Gated::new(20 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 4096).await.unwrap();
         h.until(|c| c.len() >= 2).await;
         let at = 6u64 << 20;
         assert_eq!(
             r.read(at, 4096).await.unwrap(),
-            h.data[at as usize..at as usize + 4096]
+            h.data[at.to_usize()..at.to_usize() + 4096]
         );
         assert!(h.calls().contains(&(at, FIRST_BYTES)));
         let ahead = at + 4096 + READ_AHEAD_BYTES as u64;
@@ -1479,7 +1517,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_piece_a_stopped_fetch_gets_late_is_not_kept() {
         let h = Gated::new(4 << 20, 1);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 4096).await.unwrap();
         h.until(|c| c.len() == 2).await;
         let f = lock(&r.shared.state).fetch.take().unwrap();
@@ -1493,7 +1531,7 @@ mod tests {
     async fn a_fetch_stops_at_an_early_end_of_file_and_never_asks_again() {
         let h = Gated::new(1 << 20, OPEN);
         h.missing.store(2 << 20, Ordering::Relaxed);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 10).await.unwrap();
         h.until(|c| c.iter().any(|c| c.0 == 1 << 20)).await;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -1504,26 +1542,26 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_skip_past_the_piece_on_its_way_reads_at_once() {
         let h = Gated::new(4 << 20, 1);
-        let r = Arc::new(ReadAhead::new(h.clone()).unwrap());
+        let r = Arc::new(ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap());
         r.read(0, 4096).await.unwrap();
         h.until(|c| c.len() == 2).await;
         let at = (FIRST_BYTES + PIECE_BYTES) as u64 + 10;
         let reader = tokio::spawn({
-            let r = r.clone();
+            let r = Arc::clone(&r);
             async move { r.read(at, 100).await.unwrap() }
         });
         h.until(|c| c.contains(&(at, FIRST_BYTES))).await;
         h.gate.add_permits(OPEN - 1);
-        assert_eq!(reader.await.unwrap(), h.data[at as usize..at as usize + 100]);
+        assert_eq!(reader.await.unwrap(), h.data[at.to_usize()..at.to_usize() + 100]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn played_bytes_are_dropped_once_6_mib_are_cached() {
         let h = Gated::new(12 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 10).await.unwrap();
         let fill = |upto: u64| {
-            let (h, r) = (h.clone(), &r);
+            let (h, r) = (Arc::clone(&h), &r);
             async move {
                 h.until(|c| reach(c) >= 4 << 20).await;
                 r.read(upto - (4 << 20), 10).await.unwrap();
@@ -1550,14 +1588,14 @@ mod tests {
     async fn a_failed_fetch_leaves_the_read_to_the_player() {
         let h = Gated::new(4 << 20, OPEN);
         *h.fail_at.lock().unwrap() = Some(FIRST_BYTES as u64);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 4096).await.unwrap();
         let at = FIRST_BYTES as u64;
         let got = tokio::time::timeout(std::time::Duration::from_secs(10), r.read(at, 10))
             .await
             .expect("no wait on a fetch that failed")
             .unwrap();
-        assert_eq!(got, h.data[at as usize..at as usize + 10]);
+        assert_eq!(got, h.data[at.to_usize()..at.to_usize() + 10]);
         assert_eq!(
             h.calls().iter().filter(|c| c.0 == at).count(),
             2,
@@ -1569,7 +1607,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_failed_read_of_the_player_is_kept_for_it() {
         let h = Gated::new(4 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         *h.fail_at.lock().unwrap() = Some(0);
         assert_eq!(r.failure(), None);
         let err = r.read(0, 4096).await.unwrap_err();
@@ -1586,7 +1624,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn dropping_the_reader_stops_its_fetch() {
         let h = Gated::new(12 << 20, 1);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 4096).await.unwrap();
         h.until(|c| c.len() == 2).await;
         drop(r);
@@ -1599,7 +1637,7 @@ mod tests {
     async fn a_media_read_comes_back_whole_and_short_only_at_the_end() {
         let total = 3 << 20;
         let h = Gated::new(total, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         assert_eq!(r.size(), total as u64);
         let big = r.read(5, (2 << 20) + 3).await.unwrap();
         assert_eq!(big, h.data[5..(2 << 20) + 8], "longer than any piece");
@@ -1679,7 +1717,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn what_was_just_played_stays_cached_while_the_fetch_moves_on() {
         let h = Gated::new(12 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         r.read(0, 4096).await.unwrap();
         h.until(|c| reach(c) >= 4096 + (4 << 20)).await;
         let played = 3usize << 19;
@@ -1691,9 +1729,9 @@ mod tests {
     #[tokio::test]
     async fn a_read_near_the_end_asks_only_for_what_is_left() {
         let h = Gated::new(1 << 20, OPEN);
-        let r = ReadAhead::new(h.clone()).unwrap();
+        let r = ReadAhead::new(Arc::<Gated>::clone(&h)).unwrap();
         let at = (1u64 << 20) - 100;
-        assert_eq!(r.read(at, 1000).await.unwrap(), h.data[at as usize..]);
+        assert_eq!(r.read(at, 1000).await.unwrap(), h.data[at.to_usize()..]);
         assert_eq!(h.calls(), [(at, 100)]);
     }
 

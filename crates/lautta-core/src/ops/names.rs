@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::entry::{cap, Capabilities};
+use crate::num::At as _;
 use crate::vpath::validate_name;
 
 pub const DEFAULT_MAX_NAME_BYTES: usize = 255;
@@ -15,21 +16,23 @@ pub struct NameRules {
 }
 
 impl NameRules {
-    pub fn permissive() -> NameRules {
-        NameRules {
+    #[must_use]
+    pub fn permissive() -> Self {
+        Self {
             restricted: false,
             max_bytes: DEFAULT_MAX_NAME_BYTES,
             case_insensitive: false,
         }
     }
 
-    pub fn from_capabilities(caps: &Capabilities) -> NameRules {
+    #[must_use]
+    pub fn from_capabilities(caps: &Capabilities) -> Self {
         let max_bytes = caps
             .max_name_bytes
             .and_then(|m| usize::try_from(m).ok())
             .filter(|m| *m > 0)
             .unwrap_or(DEFAULT_MAX_NAME_BYTES);
-        NameRules {
+        Self {
             restricted: caps.has(cap::RESTRICTED_NAMES),
             max_bytes,
             case_insensitive: caps.has(cap::CASE_INSENSITIVE),
@@ -37,6 +40,7 @@ impl NameRules {
     }
 }
 
+#[must_use]
 pub fn split_extension(name: &[u8], is_dir: bool) -> (&[u8], &[u8]) {
     if is_dir {
         return (name, &[]);
@@ -44,18 +48,25 @@ pub fn split_extension(name: &[u8], is_dir: bool) -> (&[u8], &[u8]) {
     let Some(last) = last_extension_start(name) else {
         return (name, &[]);
     };
-    let stem = &name[..last];
+    let stem = name.get(..last).unwrap_or_default();
     if let Some(inner) = last_extension_start(stem) {
-        if stem[inner..].eq_ignore_ascii_case(b".tar") {
-            return (&name[..inner], &name[inner..]);
+        if stem
+            .get(inner..)
+            .unwrap_or_default()
+            .eq_ignore_ascii_case(b".tar")
+        {
+            return (
+                name.get(..inner).unwrap_or_default(),
+                name.get(inner..).unwrap_or_default(),
+            );
         }
     }
-    (stem, &name[last..])
+    (stem, name.get(last..).unwrap_or_default())
 }
 
 fn last_extension_start(name: &[u8]) -> Option<usize> {
     let dot = name.iter().rposition(|b| *b == b'.')?;
-    let ext = &name[dot + 1..];
+    let ext = name.get(dot.saturating_add(1)..).unwrap_or_default();
     if dot == 0 || ext.is_empty() || ext.len() > 16 || ext.contains(&b' ') {
         return None;
     }
@@ -85,10 +96,15 @@ pub fn keep_both_for(name: &[u8], is_dir: bool, taken: &dyn Fn(&[u8]) -> bool) -
 
 const KEEP_BOTH_TRIES: u32 = 100_000;
 
+#[must_use]
 pub fn numbered(name: &[u8], n: u32, is_dir: bool) -> Vec<u8> {
     let (stem, ext) = split_extension(name, is_dir);
     let number = format!(" {n}");
-    let longest = name.len().max(DEFAULT_MAX_NAME_BYTES) - number.len() - ext.len();
+    let longest = name
+        .len()
+        .max(DEFAULT_MAX_NAME_BYTES)
+        .saturating_sub(number.len())
+        .saturating_sub(ext.len());
     let mut c = truncate_utf8(stem, longest).to_vec();
     c.extend_from_slice(number.as_bytes());
     c.extend_from_slice(ext);
@@ -109,12 +125,12 @@ fn is_device_name(stem: &str) -> bool {
         return true;
     }
     let digit = upper.strip_prefix("COM").or_else(|| upper.strip_prefix("LPT"));
-    matches!(digit, Some(d) if d.len() == 1 && matches!(d.as_bytes()[0], b'1'..=b'9'))
+    matches!(digit.map(str::as_bytes), Some([b'1'..=b'9']))
 }
 
 fn device_prefix_len(name: &str) -> Option<usize> {
     let end = name.find('.').unwrap_or(name.len());
-    is_device_name(&name[..end]).then_some(end)
+    is_device_name(name.get(..end).unwrap_or_default()).then_some(end)
 }
 
 fn restricted_ok(name: &[u8]) -> bool {
@@ -132,6 +148,7 @@ fn restricted_ok(name: &[u8]) -> bool {
     device_prefix_len(s).is_none()
 }
 
+#[must_use]
 pub fn is_valid_name(name: &[u8], rules: NameRules) -> bool {
     if validate_name(name).is_err() || name.len() > rules.max_bytes {
         return false;
@@ -139,6 +156,7 @@ pub fn is_valid_name(name: &[u8], rules: NameRules) -> bool {
     !rules.restricted || restricted_ok(name)
 }
 
+#[must_use]
 pub fn safe_name(name: &[u8], rules: NameRules) -> Vec<u8> {
     if is_valid_name(name, rules) {
         return name.to_vec();
@@ -200,10 +218,10 @@ fn truncate_utf8(bytes: &[u8], max: usize) -> &[u8] {
         return bytes;
     }
     let mut end = max;
-    while end > 0 && (bytes[end] & 0xC0) == 0x80 {
-        end -= 1;
+    while end > 0 && (bytes.at(end) & 0xC0) == 0x80 {
+        end = end.saturating_sub(1);
     }
-    &bytes[..end]
+    bytes.get(..end).unwrap_or_default()
 }
 
 fn truncate_keeping_extension(name: &[u8], max: usize) -> Vec<u8> {
@@ -214,7 +232,7 @@ fn truncate_keeping_extension(name: &[u8], max: usize) -> Vec<u8> {
     if ext.len() >= max / 2 {
         return truncate_utf8(name, max).to_vec();
     }
-    let mut out = truncate_utf8(stem, max - ext.len()).to_vec();
+    let mut out = truncate_utf8(stem, max.saturating_sub(ext.len())).to_vec();
     out.extend_from_slice(ext);
     out
 }
@@ -422,7 +440,7 @@ mod tests {
         );
         let out = safe_name("ééééééé.md".as_bytes(), p);
         assert_eq!(out, "ééé.md".as_bytes());
-        assert!(std::str::from_utf8(&out).is_ok());
+        std::str::from_utf8(&out).unwrap();
         assert_eq!(safe_name(b"a.abcdefghijklmn", p), b"a.abcdefgh");
         let tiny = NameRules { max_bytes: 4, ..p };
         let out = safe_name("日本語日本語日本語.txt".as_bytes(), tiny);

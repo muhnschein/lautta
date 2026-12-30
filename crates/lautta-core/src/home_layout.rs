@@ -2,6 +2,7 @@
 
 use crate::db::Db;
 use crate::error::Result;
+use crate::num::Num as _;
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +11,7 @@ pub const NEARBY_ITEM: &str = "nearby";
 pub const SECTION_ITEM: &str = "section";
 pub const SWITCHED_SECTIONS: [&str; 3] = ["recents", "volumes", "servers"];
 
+#[must_use]
 pub fn layout_item(kind: &str, item_id: &str) -> Option<String> {
     match kind {
         "deleted" => Some(DELETED_ITEM.to_owned()),
@@ -26,14 +28,17 @@ pub struct Layout {
 }
 
 impl Layout {
+    #[must_use]
     pub fn is_hidden(&self, section: &str, item: &str) -> bool {
         self.hidden.contains(&(section.to_owned(), item.to_owned()))
     }
 
+    #[must_use]
     pub fn section_shown(&self, section: &str) -> bool {
         !SWITCHED_SECTIONS.contains(&section) || !self.is_hidden(section, SECTION_ITEM)
     }
 
+    #[must_use]
     pub fn position(&self, section: &str, item: &str) -> Option<i64> {
         self.positions
             .get(&(section.to_owned(), item.to_owned()))
@@ -79,11 +84,15 @@ pub struct HomeLayout {
     db: Db,
 }
 
+crate::opaque_debug!(HomeLayout);
+
 impl HomeLayout {
-    pub fn new(db: Db) -> HomeLayout {
-        HomeLayout { db }
+    #[must_use]
+    pub fn new(db: Db) -> Self {
+        Self { db }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn load(&self) -> Result<Layout> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare("SELECT section, item, hidden, position FROM home_layout")?;
@@ -110,6 +119,7 @@ impl HomeLayout {
         Ok(layout)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn set_hidden(&self, section: &str, item: &str, hidden: bool) -> Result<()> {
         let conn = self.db.lock();
         conn.execute(
@@ -120,6 +130,7 @@ impl HomeLayout {
         tidy(&conn)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn set_order(&self, section: &str, items: &[String]) -> Result<()> {
         let mut conn = self.db.lock();
         let tx = conn.transaction()?;
@@ -131,7 +142,7 @@ impl HomeLayout {
             tx.execute(
                 "INSERT INTO home_layout(section, item, position) VALUES (?1, ?2, ?3) \
                  ON CONFLICT(section, item) DO UPDATE SET position = excluded.position",
-                params![section, item, position as i64],
+                params![section, item, position.to_i64()],
             )?;
         }
         tidy(&tx)?;
@@ -218,7 +229,7 @@ mod tests {
     #[test]
     fn order_is_stored_per_section() {
         let s = store();
-        let order: Vec<String> = ["c", "a", "b"].iter().map(|x| x.to_string()).collect();
+        let order: Vec<String> = ["c", "a", "b"].iter().map(ToString::to_string).collect();
         s.set_order("device", &order).unwrap();
         s.set_hidden("device", "a", true).unwrap();
         let l = s.load().unwrap();

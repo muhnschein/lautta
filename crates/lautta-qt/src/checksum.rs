@@ -6,6 +6,7 @@ use crate::runtime::queued_callback;
 use crate::runtime::{core, handle};
 use lautta_core::app_checksum::{verdict, ItemState, Verdict, VerifyEvent};
 use lautta_core::checksum::{list, to_hex, Algorithm, Cancel};
+use lautta_core::num::Num as _;
 use lautta_core::provider::ProgressSink;
 use lautta_core::{Error, Result};
 use qmetaobject::prelude::*;
@@ -18,6 +19,7 @@ pub fn register() {
     qml_register_type::<VerifyModel>(&crate::qml_uri(), 1, 0, &crate::cstr("VerifyModel"));
 }
 
+#[must_use]
 pub fn algorithms_json(group: &str) -> String {
     let list: &[Algorithm] = if group == "more" {
         &Algorithm::MORE
@@ -42,7 +44,7 @@ pub fn is_checksum_list(name_or_uri: &str) -> bool {
 fn fraction(done: u64, total: Option<u64>) -> f64 {
     match total {
         Some(0) => 1.0,
-        Some(t) => (done as f64 / t as f64).min(1.0),
+        Some(t) => (done.to_f64() / t.to_f64()).min(1.0),
         None => -1.0,
     }
 }
@@ -86,6 +88,8 @@ pub struct ChecksumModel {
     generation: u64,
 }
 
+lautta_core::opaque_debug!(ChecksumModel);
+
 impl ChecksumModel {
     fn start(&mut self) -> bool {
         let (Some(core), Some(uri), Some(algorithm)) = (
@@ -97,7 +101,7 @@ impl ChecksumModel {
         };
         let cancel = Cancel::default();
         self.run = Some(Running(cancel.clone()));
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let generation = self.generation;
         self.reset(algorithm);
         let me = QPointer::from(&*self);
@@ -178,18 +182,18 @@ pub enum RowState {
 impl RowState {
     fn name(self) -> &'static str {
         match self {
-            RowState::Waiting => "waiting",
-            RowState::Checking => "checking",
-            RowState::Done(ItemState::Matches) => "matches",
-            RowState::Done(ItemState::Differs) => "differs",
-            RowState::Done(ItemState::Missing) => "missing",
-            RowState::Done(ItemState::NotChecked) => "notChecked",
-            RowState::Done(ItemState::Failed(_)) => "failed",
+            Self::Waiting => "waiting",
+            Self::Checking => "checking",
+            Self::Done(ItemState::Matches) => "matches",
+            Self::Done(ItemState::Differs) => "differs",
+            Self::Done(ItemState::Missing) => "missing",
+            Self::Done(ItemState::NotChecked) => "notChecked",
+            Self::Done(ItemState::Failed(_)) => "failed",
         }
     }
 
     fn is_problem(self) -> bool {
-        matches!(self, RowState::Done(s) if s != ItemState::Matches)
+        matches!(self, Self::Done(s) if s != ItemState::Matches)
     }
 }
 
@@ -214,6 +218,8 @@ pub struct VerifyRows {
     pub rows: Vec<Row>,
     problems: usize,
 }
+
+lautta_core::opaque_debug!(VerifyRows);
 
 impl VerifyRows {
     fn position(&self, index: usize) -> Option<usize> {
@@ -240,7 +246,9 @@ impl VerifyRows {
                 let Some(at) = self.position(index) else {
                     return Change::None;
                 };
-                let row = &mut self.rows[at];
+                let Some(row) = self.rows.get_mut(at) else {
+                    return Change::None;
+                };
                 row.state = RowState::Checking;
                 row.progress = fraction(done, total);
                 Change::Updated(at)
@@ -249,12 +257,15 @@ impl VerifyRows {
                 let Some(at) = self.position(index) else {
                     return Change::None;
                 };
-                self.rows[at].state = RowState::Done(state);
-                if !self.rows[at].state.is_problem() {
+                let Some(row) = self.rows.get_mut(at) else {
+                    return Change::None;
+                };
+                row.state = RowState::Done(state);
+                if !row.state.is_problem() {
                     return Change::Updated(at);
                 }
                 let to = self.problems;
-                self.problems += 1;
+                self.problems = self.problems.saturating_add(1);
                 if at == to {
                     return Change::Updated(at);
                 }
@@ -289,6 +300,8 @@ pub struct VerifyModel {
     generation: u64,
 }
 
+lautta_core::opaque_debug!(VerifyModel);
+
 enum VerifyStep {
     Event(VerifyEvent),
     Done(Result<()>),
@@ -296,7 +309,7 @@ enum VerifyStep {
 
 impl QAbstractListModel for VerifyModel {
     fn row_count(&self) -> i32 {
-        self.rows.rows.len() as i32
+        self.rows.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
@@ -306,7 +319,7 @@ impl QAbstractListModel for VerifyModel {
         else {
             return QVariant::default();
         };
-        match role - USER_ROLE {
+        match role.saturating_sub(USER_ROLE) {
             0 => QVariant::from(QString::from(r.name.as_str())),
             1 => QVariant::from(QString::from(r.state.name())),
             2 => QVariant::from(r.progress),
@@ -322,7 +335,7 @@ impl QAbstractListModel for VerifyModel {
         VERIFY_ROLES
             .iter()
             .enumerate()
-            .map(|(i, n)| (USER_ROLE + i as i32, QByteArray::from(*n)))
+            .map(|(i, n)| (USER_ROLE.saturating_add(i.to_i32()), QByteArray::from(*n)))
             .collect()
     }
 }
@@ -334,7 +347,7 @@ impl VerifyModel {
         };
         let cancel = Cancel::default();
         self.run = Some(Running(cancel.clone()));
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let generation = self.generation;
         self.running = true;
         self.begin_reset_model();
@@ -373,11 +386,11 @@ impl VerifyModel {
                         self.end_reset_model();
                     }
                     Change::Updated(at) => {
-                        let i = self.row_index(at as i32);
+                        let i = self.row_index(at.to_i32());
                         self.data_changed(i, i);
                     }
                     Change::Moved(from, to) => {
-                        let (f, t) = (from as i32, to as i32);
+                        let (f, t) = (from.to_i32(), to.to_i32());
                         self.begin_move_rows(QModelIndex::default(), f, f, QModelIndex::default(), t);
                         self.rows.move_row(from, to);
                         self.end_move_rows();
@@ -386,9 +399,9 @@ impl VerifyModel {
                     }
                     Change::None => {}
                 }
-                self.count = self.rows.rows.len() as i32;
+                self.count = self.rows.rows.len().to_i32();
                 if checked {
-                    self.checked += 1;
+                    self.checked = self.checked.saturating_add(1);
                 }
                 self.changed();
             }

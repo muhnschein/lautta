@@ -14,7 +14,7 @@ pub use trash::TrashModel;
 pub fn register() {
     let uri = crate::qml_uri();
     qmetaobject::qml_register_singleton_type::<Operations>(&uri, 1, 0, &crate::cstr("Operations"));
-    qmetaobject::qml_register_type::<TrashModel>(&uri, 1, 0, &crate::cstr("TrashModel"));
+    qml_register_type::<TrashModel>(&uri, 1, 0, &crate::cstr("TrashModel"));
 }
 
 pub(crate) fn parse_uri(s: &QString) -> Option<Uri> {

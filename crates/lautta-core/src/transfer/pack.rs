@@ -109,7 +109,7 @@ async fn pack_then_upload(
     file: Guarded<File>,
 ) -> Result<u64> {
     let total = opts.total_hint.unwrap_or(0);
-    let report = env.progress.clone();
+    let report = Arc::clone(&env.progress);
     let opts = CompressOptions {
         progress: Arc::new(move |done, _| report(done / 2, Some(total))),
         ..opts.clone()
@@ -117,7 +117,7 @@ async fn pack_then_upload(
     let packed = file.get_ref().try_clone()?;
     compress(&*env.resolver, &packing.sources, file, &opts).await?;
     let size = packed.metadata()?.len();
-    let report = env.progress.clone();
+    let report = Arc::clone(&env.progress);
     let progress: ProgressSink = Arc::new(move |done, _| report(second_half(done, size, total), Some(total)));
     let wire = WriteOptions {
         size: Some(size),
@@ -129,8 +129,15 @@ async fn pack_then_upload(
 
 fn second_half(done: u64, size: u64, total: u64) -> u64 {
     let half = total / 2;
-    let share = u128::from(done) * u128::from(total - half) / u128::from(size.max(1));
-    half + u64::try_from(share).unwrap_or(u64::MAX).min(total - half)
+    let share = u128::from(done)
+        .saturating_mul(u128::from(total.saturating_sub(half)))
+        .checked_div(u128::from(size.max(1)))
+        .unwrap_or(0);
+    half.saturating_add(
+        u64::try_from(share)
+            .unwrap_or(u64::MAX)
+            .min(total.saturating_sub(half)),
+    )
 }
 
 async fn upload_while_packing(
@@ -144,7 +151,7 @@ async fn upload_while_packing(
     let count = Arc::new(AtomicU64::new(0));
     let sink = Counted {
         inner: File::from(write_end),
-        count: count.clone(),
+        count: Arc::clone(&count),
     };
     let (packed, uploaded) = tokio::join!(
         compress(&*env.resolver, &packing.sources, sink, opts),
@@ -190,7 +197,7 @@ fn options(env: &ItemEnv, packing: &Packing, job: &ItemJob) -> CompressOptions {
         total_hint: job.plan.size,
         spool_dir: Some(env.scratch_dir.clone()),
         room: env.room.clone(),
-        progress: env.progress.clone(),
+        progress: Arc::clone(&env.progress),
         password: packing.password.clone(),
         writing: being_written(&job.plan, &job.temp_name),
         ..CompressOptions::new(packing.kind)
@@ -252,7 +259,7 @@ mod tests {
                 seed ^= seed << 13;
                 seed ^= seed >> 7;
                 seed ^= seed << 17;
-                (seed >> 24) as u8
+                ((seed >> 24) & 0xFF) as u8
             })
             .collect()
     }
@@ -264,12 +271,12 @@ mod tests {
         let phone: Arc<dyn Provider> = Arc::new(phone);
         let nas: Arc<dyn Provider> = Arc::new(server.clone());
         let resolver = StaticResolver::default()
-            .with("phone", phone.clone())
-            .with("nas", nas.clone());
+            .with("phone", Arc::clone(&phone))
+            .with("nas", Arc::clone(&nas));
         let source = Uri::parse("lautta://phone/f.bin").unwrap();
         let name = format!("out{}", kind.extension());
         let reports = Reports::default();
-        let seen = reports.clone();
+        let seen = Arc::clone(&reports);
         let env = ItemEnv {
             src: phone,
             dst: nas,
@@ -288,7 +295,7 @@ mod tests {
             waiting: Arc::new(|_| ()),
             placed: Arc::new(|_| {}),
             checked: Arc::new(|_| {}),
-            server_copies: Default::default(),
+            server_copies: crate::transfer::exec::ServerCopies::default(),
         };
         let plan = PlanItem {
             src: source,
@@ -448,8 +455,8 @@ mod tests {
                 let written = file.metadata().unwrap();
                 let park = park.lock().unwrap().take_if(|_| written.len() >= 4 << 20);
                 if let Some((reached, released)) = park {
-                    let _ = reached.send(());
-                    let _ = released.recv();
+                    reached.send(()).ok();
+                    released.recv().ok();
                 }
                 Ok(VfsInfo {
                     free: 1 << 40,
@@ -460,9 +467,10 @@ mod tests {
                 })
             };
             let room = Room::new(1, Arc::new(probe));
-            let mut d = match to_the_phone {
-                true => on_the_phone(ArchiveKind::TarGz, room.clone()),
-                false => desk(ArchiveKind::TarGz, server(ONLY_WHOLE), room.clone()),
+            let mut d = if to_the_phone {
+                on_the_phone(ArchiveKind::TarGz, room.clone())
+            } else {
+                desk(ArchiveKind::TarGz, server(ONLY_WHOLE), room.clone())
             };
             let phone = MemoryProvider::default();
             phone.add_file("f.bin", &noise(6 << 20), 0);
@@ -475,7 +483,7 @@ mod tests {
             packing.abort();
             assert!(packing.await.unwrap_err().is_cancelled());
             assert!(borrow(&room, 299_999, 0).await.unwrap().is_none());
-            assert!(borrow(&room, 300_000, 0).await.is_err());
+            borrow(&room, 300_000, 0).await.unwrap_err();
             let need = Need::until_the_original_goes(1);
             let mut film = Box::pin(room.claim(PHONE, need, || async { Ok((0, 1 << 40)) }));
             assert!(waiting(film.as_mut()).await);

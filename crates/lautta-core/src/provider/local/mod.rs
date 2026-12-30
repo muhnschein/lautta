@@ -16,6 +16,7 @@ use super::{
 };
 use crate::entry::{cap, Capabilities, Entry};
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::Num as _;
 use crate::sys;
 use crate::vpath::VPath;
 use async_trait::async_trait;
@@ -35,6 +36,7 @@ use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 pub const LIST_BATCH: usize = 256;
 pub const IO_PERMITS: usize = 4;
 
+#[must_use]
 pub fn new_io_semaphore() -> Arc<Semaphore> {
     Arc::new(Semaphore::new(IO_PERMITS))
 }
@@ -48,14 +50,17 @@ pub struct LocalProvider {
     batch: usize,
 }
 
+crate::opaque_debug!(LocalProvider);
+
 impl LocalProvider {
-    pub fn new(root: PathBuf) -> LocalProvider {
+    #[must_use]
+    pub fn new(root: PathBuf) -> Self {
         let mut caps = fs_kind(&root).capabilities();
-        if sys::statvfs(&root).map(|v| v.read_only).unwrap_or(false) {
+        if sys::statvfs(&root).is_ok_and(|v| v.read_only) {
             caps.raw.remove(cap::WRITE);
         }
         let builder = Arc::new(EntryBuilder::new(root.clone(), Arc::new(Names::default())));
-        LocalProvider {
+        Self {
             root,
             sem: new_io_semaphore(),
             caps,
@@ -64,35 +69,42 @@ impl LocalProvider {
         }
     }
 
-    pub fn with_semaphore(mut self, sem: Arc<Semaphore>) -> LocalProvider {
+    #[must_use]
+    pub fn with_semaphore(mut self, sem: Arc<Semaphore>) -> Self {
         self.sem = sem;
         self
     }
 
-    pub fn with_capability(mut self, flag: &str) -> LocalProvider {
+    #[must_use]
+    pub fn with_capability(mut self, flag: &str) -> Self {
         self.caps.raw.insert(flag.to_owned());
         self
     }
 
-    pub fn with_capabilities(mut self, caps: Capabilities) -> LocalProvider {
+    #[must_use]
+    pub fn with_capabilities(mut self, caps: Capabilities) -> Self {
         self.caps = caps;
         self
     }
 
-    pub fn with_names(mut self, names: Arc<Names>) -> LocalProvider {
+    #[must_use]
+    pub fn with_names(mut self, names: Arc<Names>) -> Self {
         self.builder = Arc::new(EntryBuilder::new(self.root.clone(), names));
         self
     }
 
-    pub fn with_batch(mut self, batch: usize) -> LocalProvider {
+    #[must_use]
+    pub fn with_batch(mut self, batch: usize) -> Self {
         self.batch = batch.max(1);
         self
     }
 
+    #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    #[must_use]
     pub fn real_path(&self, path: &VPath) -> PathBuf {
         if path.is_root() {
             self.root.clone()
@@ -121,11 +133,10 @@ impl LocalProvider {
     }
 
     async fn permit(&self) -> Result<OwnedSemaphorePermit> {
-        self.sem
-            .clone()
+        Arc::clone(&self.sem)
             .acquire_owned()
             .await
-            .map_err(|_| Error::new(ErrorKind::Internal, "io semaphore closed"))
+            .map_err(|_cause| Error::new(ErrorKind::Internal, "io semaphore closed"))
     }
 }
 
@@ -145,7 +156,7 @@ where
     F: FnOnce(&Stop) -> Result<T> + Send + 'static,
 {
     let stop = Arc::new(Stop::default());
-    let _on_drop = StopOnDrop(stop.clone());
+    let _on_drop = StopOnDrop(Arc::clone(&stop));
     blocking(move || f(&stop)).await
 }
 
@@ -183,7 +194,7 @@ pub(crate) fn restoring_sibling(path: &Path) -> PathBuf {
 
 fn send_batch(out: &mpsc::Sender<Vec<Entry>>, batch: Vec<Entry>) -> Result<()> {
     out.blocking_send(batch)
-        .map_err(|_| Error::kind(ErrorKind::Canceled))
+        .map_err(|_cause| Error::kind(ErrorKind::Canceled))
 }
 
 fn fold_case(name: &OsStr) -> Vec<u8> {
@@ -242,7 +253,7 @@ fn rename_noreplace_fallback(from: &Path, to: &Path, ops: &Renames) -> Result<()
 
 fn unlink_source(from: &Path, to: &Path) -> Result<()> {
     if let Err(e) = std::fs::remove_file(from) {
-        let _ = std::fs::remove_file(to);
+        std::fs::remove_file(to).ok();
         return Err(e.into());
     }
     Ok(())
@@ -265,14 +276,14 @@ fn rename_case_only(from: &Path, to: &Path, mode: RenameMode) -> Result<()> {
     std::fs::create_dir(&held)?;
     let tmp = held.join(name);
     if let Err(e) = rename_noreplace_compat(from, &tmp) {
-        let _ = std::fs::remove_dir(&held); // NOSONAR
+        std::fs::remove_dir(&held).ok(); // NOSONAR
         return Err(e);
     }
     let moved = rename_noreplace_compat(&tmp, to);
     if moved.is_err() {
-        let _ = std::fs::rename(&tmp, from); // NOSONAR
+        std::fs::rename(&tmp, from).ok(); // NOSONAR
     }
-    let _ = std::fs::remove_dir(&held); // NOSONAR
+    std::fs::remove_dir(&held).ok(); // NOSONAR
     moved
 }
 
@@ -333,7 +344,7 @@ fn upload_blocking(
     let total = opts.size.or_else(|| {
         let meta = srcf.metadata().ok()?;
         meta.is_file()
-            .then(|| meta.len().saturating_sub(opts.offset) + base)
+            .then(|| meta.len().saturating_sub(opts.offset).saturating_add(base))
     });
     let whole = copy::from_the_start(base, opts.offset);
     copy::copy_fd(&srcf, &dstf, base, total, whole, progress, stop)?;
@@ -343,6 +354,7 @@ fn upload_blocking(
     Ok(())
 }
 
+#[must_use]
 pub fn is_special_file(path: &Path) -> bool {
     sys::stat(path, true).is_ok_and(|st| !st.is_dir() && !st.is_file())
 }
@@ -363,17 +375,17 @@ fn open_file(path: &Path) -> Result<(File, std::fs::Metadata)> {
     let nonblock = rustix::fs::OFlags::NONBLOCK;
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(nonblock.bits() as i32)
+        .custom_flags(nonblock.bits().to_i32())
         .open(path)?; // NOSONAR
     let meta = file.metadata()?;
     refuse_unless_file(meta.is_dir(), meta.is_file())?;
     let flags = rustix::fs::fcntl_getfl(&file).map_err(std::io::Error::from)?;
-    rustix::fs::fcntl_setfl(&file, flags - nonblock).map_err(std::io::Error::from)?;
+    rustix::fs::fcntl_setfl(&file, flags.difference(nonblock)).map_err(std::io::Error::from)?;
     Ok((file, meta))
 }
 
 fn is_regular(f: &File) -> bool {
-    f.metadata().map(|m| m.is_file()).unwrap_or(false)
+    f.metadata().is_ok_and(|m| m.is_file())
 }
 
 fn download_blocking(
@@ -435,7 +447,7 @@ fn copy_blocking(
         })
     });
     if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        std::fs::remove_file(&tmp).ok();
     }
     result
 }
@@ -482,7 +494,7 @@ fn hash_reader<D: sha2::Digest>(mut file: impl Read, stop: &Stop) -> std::io::Re
         stop.check()?;
         match file.read(&mut buf) {
             Ok(0) => return Ok(hasher.finalize().to_vec()),
-            Ok(n) => hasher.update(&buf[..n]),
+            Ok(n) => hasher.update(buf.get(..n).unwrap_or_default()),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
@@ -525,7 +537,7 @@ impl ReadHandle for LocalReader {
     }
 
     async fn read_at(&self, offset: u64, max: usize) -> Result<Vec<u8>> {
-        let file = self.file.clone();
+        let file = Arc::clone(&self.file);
         blocking(move || read_retrying(max, |buf| file.read_at(buf, offset)).map_err(Into::into)).await
     }
 
@@ -538,12 +550,13 @@ impl ReadHandle for LocalReader {
 async fn read_file(path: PathBuf) -> Result<Box<dyn ReadHandle>> {
     blocking(move || {
         let (file, meta) = open_file(&path)?; // NOSONAR
-        Ok(Box::new(LocalReader {
+        Ok(LocalReader {
             file: Arc::new(file),
             size: meta.len(),
-        }) as Box<dyn ReadHandle>)
+        })
     })
     .await
+    .map(|reader| -> Box<dyn ReadHandle> { Box::new(reader) })
 }
 
 #[async_trait]
@@ -555,7 +568,7 @@ impl Provider for LocalProvider {
     async fn list(&self, dir: &VPath, _lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
         let real = self.real_path(dir);
         let permit = self.permit().await?;
-        let (builder, batch) = (self.builder.clone(), self.batch);
+        let (builder, batch) = (Arc::clone(&self.builder), self.batch);
         let ci = self.caps.has(cap::CASE_INSENSITIVE);
         blocking(move || {
             let _permit = permit;
@@ -567,7 +580,7 @@ impl Provider for LocalProvider {
     async fn stat(&self, path: &VPath, follow: bool, _lane: Lane) -> Result<Entry> {
         let real = self.real_path(path);
         let name = path.name().unwrap_or(b"").to_vec();
-        let builder = self.builder.clone();
+        let builder = Arc::clone(&self.builder);
         blocking(move || Ok(builder.stat_entry(&real, &name, follow)?)).await
     }
 

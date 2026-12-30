@@ -11,7 +11,7 @@ pub(super) struct Settle {
 
 impl Settle {
     pub fn begin(&mut self) -> u64 {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         self.settling = true;
         self.latest = None;
         self.generation
@@ -96,9 +96,9 @@ mod tests {
         let shown = s.receive(&shown, vec![]);
         assert_eq!(shown, vec![a.clone(), b.clone()]);
         let shown = s.receive(&shown, vec![c.clone(), b.clone()]);
-        assert_eq!(shown, vec![a.clone(), b.clone(), c.clone()]);
+        assert_eq!(shown, vec![a, b.clone(), c.clone()]);
         assert_eq!(s.finish(window), Some(vec![c.clone(), b.clone()]));
-        assert_eq!(s.receive(&[b.clone(), c.clone()], vec![c.clone()]), vec![c]);
+        assert_eq!(s.receive(&[b, c.clone()], vec![c.clone()]), vec![c]);
     }
 
     #[test]

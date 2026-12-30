@@ -4,6 +4,7 @@
 use lautta_core::app::Core;
 use lautta_core::app_search::SearchRequest;
 use lautta_core::locations::LocationRegistry;
+use lautta_core::num::Num as _;
 use lautta_core::ops::OperationKind;
 use lautta_core::paths::AppPaths;
 use lautta_core::search::MatchMode;
@@ -47,7 +48,7 @@ fn write(path: &Path, data: &[u8]) {
 
 async fn search_all(h: &Home, root: &Uri, req: &SearchRequest) -> Vec<String> {
     let (tx, mut rx) = mpsc::channel(8);
-    let core = h.core.clone();
+    let core = Arc::clone(&h.core);
     let (root2, req2) = (root.clone(), req.clone());
     let task = tokio::spawn(async move {
         core.search_tree(root2, &req2, Arc::new(AtomicBool::new(false)), tx)
@@ -103,7 +104,7 @@ async fn search_streams_hits_and_remembers_the_query() {
     assert_eq!(h.core.recent_searches_of(&docs), ["*.pdf", "thesis"]);
 
     let docs_only = SearchRequest {
-        types: ["document".to_owned()].into_iter().collect(),
+        types: std::iter::once("document".to_owned()).collect(),
         ..SearchRequest::default()
     };
     assert_eq!(
@@ -162,7 +163,7 @@ async fn clear_cache_reports_a_cache_folder_it_cannot_read() {
     let h = home().await;
     let paths = AppPaths::new(&h.root);
     write(&paths.thumbs_dir(), b"not a folder");
-    assert!(h.core.clear_cache().is_err());
+    h.core.clear_cache().unwrap_err();
 }
 
 #[tokio::test]
@@ -378,11 +379,11 @@ mod scope {
             ..Default::default()
         };
         let (tx, mut rx) = mpsc::channel(4);
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         let g2 = groups.clone();
         let task = tokio::spawn(async move {
             core.search_scope(&g2, &req, Arc::new(AtomicBool::new(false)), tx)
-                .await
+                .await;
         });
         let mut seen = Seen::default();
         while let Some(event) = rx.recv().await {
@@ -635,15 +636,15 @@ mod scope {
             .search_groups(&SearchScope::Location("nv-cloud".into()), None);
         let req = SearchRequest {
             text: "budget".into(),
-            types: ["image".to_owned()].into_iter().collect(),
+            types: std::iter::once("image".to_owned()).collect(),
             ..Default::default()
         };
         let (tx, mut rx) = mpsc::channel(4);
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         let g2 = groups.clone();
         let task = tokio::spawn(async move {
             core.search_scope(&g2, &req, Arc::new(AtomicBool::new(false)), tx)
-                .await
+                .await;
         });
         let mut found = Vec::new();
         while let Some(event) = rx.recv().await {
@@ -673,14 +674,14 @@ mod scope {
             .core
             .search_groups(&SearchScope::Location("nv-cloud".into()), None);
         let only_type = SearchRequest {
-            types: ["image".to_owned()].into_iter().collect(),
+            types: std::iter::once("image".to_owned()).collect(),
             ..Default::default()
         };
         let (tx, mut rx) = mpsc::channel(4);
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         let task = tokio::spawn(async move {
             core.search_scope(&groups, &only_type, Arc::new(AtomicBool::new(false)), tx)
-                .await
+                .await;
         });
         while rx.recv().await.is_some() {}
         task.await.unwrap();
@@ -770,7 +771,7 @@ mod scope {
     async fn server_search_stops_sixteen_folders_down() {
         let h = home().await;
         let m = nas(&h, "nv-nas", "NAS");
-        let deep: String = (1..=16).map(|i| format!("d{i}/")).collect();
+        let deep: String = (1..=16).map(|i| format!("d{i}/")).collect::<Vec<_>>().concat();
         m.add_file(&format!("{deep}budget-16.txt"), b"x", 0);
         m.add_file(&format!("{deep}d17/budget-17.txt"), b"x", 0);
         let (_, seen) = run(&h, SearchScope::Everywhere, None, "budget").await;
@@ -803,7 +804,7 @@ mod scope {
     #[tokio::test]
     async fn progress_counts_folders_in_steps_across_roots() {
         let h = home().await;
-        let per_root = PROGRESS_EVERY_FOLDERS as usize + 5;
+        let per_root = PROGRESS_EVERY_FOLDERS.to_usize() + 5;
         for top in ["Documents", "Downloads"] {
             for i in 0..per_root {
                 std::fs::create_dir_all(h.root.join(top).join(format!("d{i}"))).unwrap();
@@ -896,7 +897,7 @@ mod scope {
         let m = nas(&h, "nv-nas", "NAS");
         m.add_file("shared/budget.txt", b"x", 0);
         let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
+        let stop = Arc::clone(&cancel);
         m.call_on_next("list", "shared", move || {
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
         });
@@ -908,7 +909,7 @@ mod scope {
             ..Default::default()
         };
         let (tx, mut rx) = mpsc::channel(4);
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         let task = tokio::spawn(async move { core.search_scope(&groups, &req, cancel, tx).await });
         let mut done = None;
         while let Some(event) = rx.recv().await {

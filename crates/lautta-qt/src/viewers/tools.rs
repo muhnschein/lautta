@@ -3,6 +3,7 @@
 use super::parse_uri;
 use crate::runtime::core;
 use cpp::cpp;
+use lautta_core::num::Num as _;
 use lautta_core::org::recents::RecentKind;
 use qmetaobject::prelude::*;
 use qmetaobject::qml_register_type;
@@ -34,6 +35,8 @@ pub struct ViewerNotes {
     keepWhileLoading: qt_method!(fn(&self, source: QVariant, obj: QVariant) -> bool),
 }
 
+lautta_core::opaque_debug!(ViewerNotes);
+
 #[derive(QObject, Default)]
 pub struct ViewerTools {
     base: qt_base_class!(trait QObject),
@@ -45,6 +48,9 @@ pub struct ViewerTools {
     mouse: qt_method!(fn(&self, item: QVariant, kind: QString, x: f64, y: f64) -> bool),
 }
 
+lautta_core::opaque_debug!(ViewerTools);
+
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl ViewerNotes {
     fn note(&self, uri: QString, kind: RecentKind) {
         if let (Some(core), Some(u)) = (core(), parse_uri(&uri)) {
@@ -65,6 +71,7 @@ impl ViewerNotes {
     }
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl ViewerTools {
     fn pump(&self, ms: i32) {
         cpp!(unsafe [ms as "int"] {
@@ -121,7 +128,7 @@ impl ViewerTools {
         let Some(path) = core.locations.to_local_path(&item) else {
             return false;
         };
-        let when = std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms as u64);
+        let when = lautta_core::entry::ms_to_system_time(ms.max(0.0).to_i64());
         std::fs::File::open(path)
             .and_then(|file| file.set_modified(when))
             .is_ok()

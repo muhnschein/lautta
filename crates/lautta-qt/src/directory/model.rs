@@ -16,6 +16,7 @@ use lautta_core::foldercount::FolderCount;
 use lautta_core::listing::{ListChange, ListingState};
 use lautta_core::locations::{ConnectionState, LocationKind, LocationStatus};
 use lautta_core::mime;
+use lautta_core::num::Num;
 use lautta_core::sort::SortKey;
 use lautta_core::thumbs::{app_thumbnail_url, thumbnail_source, ThumbSettings, ThumbSource};
 use lautta_core::thumbs_stamp::Stamp;
@@ -122,6 +123,7 @@ struct PreviewSlot {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct DirectoryModel {
     base: qt_base_class!(trait QAbstractListModel),
 
@@ -226,16 +228,18 @@ pub struct DirectoryModel {
     previews: HashMap<Vec<u8>, PreviewSlot>,
 }
 
+lautta_core::opaque_debug!(DirectoryModel);
+
 struct Running {
     task: AbortHandle,
     until: std::time::Instant,
 }
 
 impl Running {
-    fn new(task: AbortHandle) -> Running {
-        Running {
+    fn new(task: AbortHandle) -> Self {
+        Self {
             task,
-            until: std::time::Instant::now() + LEFT_LISTING_ENDS_AT,
+            until: lautta_core::sys::later(std::time::Instant::now(), LEFT_LISTING_ENDS_AT),
         }
     }
 
@@ -260,6 +264,7 @@ impl Drop for Running {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl DirectoryModel {
     fn set_uri(&mut self, value: QString) {
         if self.uri == value {
@@ -271,7 +276,7 @@ impl DirectoryModel {
     }
 
     fn load(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         self.stop_tasks();
         let parsed = Uri::parse(&self.uri.to_string());
         let (Some(core), Ok(dir)) = (core(), parsed) else {
@@ -304,11 +309,11 @@ impl DirectoryModel {
             .is_some_and(|l| l.status == LocationStatus::Offline);
         self.connection = connection_of(&core, &dir.location);
         let location_name = location.map(|l| l.name).unwrap_or_default();
+        self.locationName = qs(&location_name);
         self.title = qs(&match dir.name() {
             Some(n) => String::from_utf8_lossy(n).into_owned(),
-            None => location_name.clone(),
+            None => location_name,
         });
-        self.locationName = qs(&location_name);
         self.dir = Some(dir);
         self.loading = true;
         self.start_watch();
@@ -368,7 +373,7 @@ impl DirectoryModel {
     }
 
     fn next_listing(&mut self) -> u64 {
-        self.listing += 1;
+        self.listing = self.listing.saturating_add(1);
         self.listing_ready = self.bridge_ready;
         self.relist_when_ready = false;
         self.listing
@@ -451,7 +456,7 @@ impl DirectoryModel {
     }
 
     fn on_bridge_ready(&mut self) {
-        self.bridge_ready += 1;
+        self.bridge_ready = self.bridge_ready.saturating_add(1);
         if std::mem::take(&mut self.relist_when_ready) {
             self.refresh();
         }
@@ -619,7 +624,7 @@ impl DirectoryModel {
             ListEvent::Cached { entries, fetched_ms } => {
                 let changes = self.state.show_cached(entries);
                 self.apply(changes);
-                self.cachedAt = fetched_ms as f64;
+                self.cachedAt = fetched_ms.to_f64();
                 self.offline = self.location_offline;
                 self.pending = Some(Vec::new());
                 self.maybe_suggest_grid();
@@ -663,7 +668,7 @@ impl DirectoryModel {
         }
         self.loading = false;
         self.offline = false;
-        self.cachedAt = system_time_to_ms(std::time::SystemTime::now()) as f64;
+        self.cachedAt = system_time_to_ms(std::time::SystemTime::now()).to_f64();
         self.errorKind = QString::default();
         self.errorMessage = QString::default();
         self.unreachable = false;
@@ -672,7 +677,9 @@ impl DirectoryModel {
             .listing_started
             .map(|started| started.elapsed())
             .filter(|took| *took >= QUIET_AFTER_LISTINGS_OF)
-            .map(|took| std::time::Instant::now() + took * REST_PER_LISTING);
+            .map(|took| {
+                lautta_core::sys::later(std::time::Instant::now(), took.saturating_mul(REST_PER_LISTING))
+            });
         if std::mem::take(&mut self.dirty) {
             self.refresh_when_quiet();
         }
@@ -712,7 +719,7 @@ impl DirectoryModel {
         for change in changes {
             if let ListChange::Update { index } = change {
                 match updated {
-                    Some((first, last)) if last + 1 == index => updated = Some((first, index)),
+                    Some((first, last)) if last.saturating_add(1) == index => updated = Some((first, index)),
                     _ => {
                         self.rows_changed(updated.take(), roles);
                         updated = Some((index, index));
@@ -723,12 +730,18 @@ impl DirectoryModel {
             self.rows_changed(updated.take(), roles);
             match change {
                 ListChange::Insert { index, count } => {
-                    self.begin_insert_rows(index as i32, (index + count - 1) as i32);
-                    self.shown += count;
+                    self.begin_insert_rows(
+                        index.to_i32(),
+                        index.saturating_add(count).saturating_sub(1).to_i32(),
+                    );
+                    self.shown = self.shown.saturating_add(count);
                     self.end_insert_rows();
                 }
                 ListChange::Remove { index, count } => {
-                    self.begin_remove_rows(index as i32, (index + count - 1) as i32);
+                    self.begin_remove_rows(
+                        index.to_i32(),
+                        index.saturating_add(count).saturating_sub(1).to_i32(),
+                    );
                     self.shown = self.shown.saturating_sub(count);
                     self.end_remove_rows();
                 }
@@ -744,11 +757,11 @@ impl DirectoryModel {
 
     fn rows_changed(&mut self, range: Option<(usize, usize)>, roles: &[&str]) {
         let Some((first, last)) = range else { return };
-        let (a, b) = (self.row_index(first as i32), self.row_index(last as i32));
+        let (a, b) = (self.row_index(first.to_i32()), self.row_index(last.to_i32()));
         let ids: Vec<i32> = roles
             .iter()
             .filter_map(|name| ROLES.iter().position(|r| r == name))
-            .map(|i| ROLE_BASE + i as i32)
+            .map(|i| ROLE_BASE.saturating_add(i.to_i32()))
             .collect();
         let (ids, len, obj) = (ids.as_ptr(), ids.len(), self.get_cpp_object());
         cpp!(unsafe [obj as "QAbstractItemModel*", a as "QModelIndex", b as "QModelIndex",
@@ -768,7 +781,7 @@ impl DirectoryModel {
     }
 
     fn publish(&mut self) {
-        self.count = self.state.len() as i32;
+        self.count = self.state.len().to_i32();
         self.stale = self.state.is_stale();
         self.large = self.state.is_large();
         let flags: Vec<&str> = self.flags.iter().map(String::as_str).collect();
@@ -786,8 +799,8 @@ impl DirectoryModel {
         }
         self.capabilities = list;
         self.stateChanged();
-        let selected = self.state.selection_len() as i32;
-        let folders = self.state.selected_folders() as i32;
+        let selected = self.state.selection_len().to_i32();
+        let folders = self.state.selected_folders().to_i32();
         if selected != self.selectedCount || folders != self.selectedFolders {
             self.selectedCount = selected;
             self.selectedFolders = folders;
@@ -860,7 +873,7 @@ impl DirectoryModel {
     }
 
     fn role_value(&self, e: &Entry, role: usize) -> QVariant {
-        let time = |t: Option<i64>| QVariant::from(t.unwrap_or(-1) as f64);
+        let time = |t: Option<i64>| QVariant::from(t.unwrap_or(-1).to_f64());
         match role {
             0 => qs(&e.display_name()).into(),
             1 => e.name_is_lossy().into(),
@@ -870,10 +883,10 @@ impl DirectoryModel {
             5 => QVariant::from(if e.is_dir() {
                 -1.0
             } else {
-                e.size.map_or(-1.0, |s| s as f64)
+                e.size.map_or(-1.0, Num::to_f64)
             }),
             6 => time(e.modified_ms()),
-            7 => time(e.created.map(lautta_core::entry::system_time_to_ms)),
+            7 => time(e.created.map(system_time_to_ms)),
             8 => QVariant::from(e.mode.map_or(-1.0, f64::from)),
             9 => qs(e.owner.as_deref().unwrap_or("")).into(),
             10 => qs(e.group.as_deref().unwrap_or("")).into(),
@@ -984,7 +997,10 @@ impl DirectoryModel {
         if self.shown == 0 {
             return;
         }
-        let (first, last) = (self.row_index(0), self.row_index(self.shown as i32 - 1));
+        let (first, last) = (
+            self.row_index(0),
+            self.row_index(self.shown.to_i32().saturating_sub(1)),
+        );
         self.data_changed(first, last);
     }
 
@@ -1043,7 +1059,7 @@ impl DirectoryModel {
     fn indexOf(&self, uri: QString) -> i32 {
         self.name_of(&uri)
             .and_then(|n| self.state.index_of(&n))
-            .map_or(-1, |i| i as i32)
+            .map_or(-1, Num::to_i32)
     }
 
     fn uriAt(&self, index: i32) -> QString {
@@ -1250,11 +1266,14 @@ fn kind_of(entry: Option<&Entry>) -> &'static str {
 
 impl QAbstractListModel for DirectoryModel {
     fn row_count(&self) -> i32 {
-        self.shown as i32
+        self.shown.to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
-        let (Ok(row), Ok(r)) = (usize::try_from(index.row()), usize::try_from(role - ROLE_BASE)) else {
+        let (Ok(row), Ok(r)) = (
+            usize::try_from(index.row()),
+            usize::try_from(role.saturating_sub(ROLE_BASE)),
+        ) else {
             return QVariant::default();
         };
         match self.state.entry_at(row) {
@@ -1267,12 +1286,13 @@ impl QAbstractListModel for DirectoryModel {
         ROLES
             .iter()
             .enumerate()
-            .map(|(i, n)| (ROLE_BASE + i as i32, QByteArray::from(*n)))
+            .map(|(i, n)| (ROLE_BASE.saturating_add(i.to_i32()), QByteArray::from(*n)))
             .collect()
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
 mod tests {
     use super::*;
     use lautta_core::entry::Kind;
@@ -1335,7 +1355,7 @@ mod tests {
     }
 
     fn now() -> f64 {
-        system_time_to_ms(std::time::SystemTime::now()) as f64
+        system_time_to_ms(std::time::SystemTime::now()).to_f64()
     }
 
     fn opened() -> DirectoryModel {
@@ -1519,7 +1539,7 @@ mod tests {
     fn a_change_soon_after_a_slow_listing_waits_three_times_as_long_as_that_listing_took() {
         own_process!();
         let mut m = on_server();
-        listed_in(&mut m, std::time::Duration::from_secs(60));
+        listed_in(&mut m, std::time::Duration::from_mins(1));
         let wait = m.quiet_until.map(|t| t - std::time::Instant::now());
         assert!(
             wait.is_some_and(
@@ -1551,7 +1571,7 @@ mod tests {
         own_process!();
         let mut m = on_server();
         let listing = relist(&mut m);
-        m.listing_started = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
+        m.listing_started = std::time::Instant::now().checked_sub(std::time::Duration::from_mins(1));
         m.on_watch(m.generation);
         m.on_event(m.generation, listing, ListEvent::Done(Ok(())));
         assert!(!m.loading && !m.dirty);
@@ -1562,7 +1582,7 @@ mod tests {
     fn opening_another_folder_forgets_the_rest() {
         own_process!();
         let mut m = on_server();
-        listed_in(&mut m, std::time::Duration::from_secs(60));
+        listed_in(&mut m, std::time::Duration::from_mins(1));
         m.stop_tasks();
         assert!(m.quiet_until.is_none());
     }
@@ -1615,6 +1635,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::float_cmp)]
     fn a_folder_of_an_offline_server_is_offline_once_its_stored_copy_shows() {
         own_process!();
         let mut m = opened();
@@ -1711,7 +1732,7 @@ mod tests {
         });
     }
 
-    const FAR_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
+    const FAR_OFF: std::time::Duration = std::time::Duration::from_hours(1);
 
     #[test]
     fn a_listing_nobody_sees_rests_until_its_end() {
@@ -1936,9 +1957,9 @@ mod tests {
         let runs = lautta_core::listing::MAX_INSERT_RUNS + 1;
         let mut m = opened();
         live_batch(&mut m, named((0..runs).map(|i| format!("n{:03}.txt", 2 * i))));
-        assert_eq!(m.row_count(), runs as i32);
+        assert_eq!(m.row_count(), runs.to_i32());
         live_batch(&mut m, named((0..runs).map(|i| format!("n{:03}.txt", 2 * i + 1))));
-        assert_eq!(m.row_count(), 2 * runs as i32);
+        assert_eq!(m.row_count(), 2 * runs.to_i32());
     }
 
     #[test]
@@ -1993,7 +2014,7 @@ mod tests {
         for d in ["Documents", "Downloads", "Pictures"] {
             std::fs::create_dir_all(home.path().join(d)).unwrap();
         }
-        let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
+        let core = runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
         (home, core)
     }
 
@@ -2060,7 +2081,7 @@ mod tests {
                 "NAS",
                 None,
             ),
-            provider.clone(),
+            std::sync::Arc::<lautta_core::provider::memory::MemoryProvider>::clone(&provider),
         );
         provider
     }

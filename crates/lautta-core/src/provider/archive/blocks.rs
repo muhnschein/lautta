@@ -26,6 +26,7 @@ pub fn is_bad_data(err: &io::Error) -> bool {
     kinds.contains(&err.kind()) && err.raw_os_error().is_none()
 }
 
+#[allow(clippy::needless_pass_by_value)]
 pub fn from_io(err: io::Error) -> Error {
     let inner = err
         .get_ref()
@@ -72,14 +73,14 @@ impl BlockSource {
         rt: tokio::runtime::Handle,
         size: u64,
         first_block: Option<Vec<u8>>,
-    ) -> Arc<BlockSource> {
+    ) -> Arc<Self> {
         let mut cache = Vec::new();
         if let Some(head) = first_block {
             if head.len() as u64 == BLOCK.min(size) {
                 cache.push((0, Arc::new(head)));
             }
         }
-        Arc::new(BlockSource {
+        Arc::new(Self {
             handle,
             rt,
             size,
@@ -119,6 +120,7 @@ impl BlockSource {
         let hit = cache.remove(at);
         let data = Arc::clone(&hit.1);
         cache.push(hit);
+        drop(cache);
         Some(data)
     }
 
@@ -131,15 +133,18 @@ impl BlockSource {
     }
 
     fn fetch(&self, idx: u64, blocks: u64) -> io::Result<Vec<u8>> {
-        let start = idx * BLOCK;
-        let want = (blocks * BLOCK).min(self.size.saturating_sub(start));
+        let start = idx.saturating_mul(BLOCK);
+        let want = blocks.saturating_mul(BLOCK).min(self.size.saturating_sub(start));
         let mut data: Vec<u8> = Vec::with_capacity(usize::try_from(want).unwrap_or(0));
         while (data.len() as u64) < want {
             self.reads.fetch_add(1, Ordering::Relaxed);
-            let missing = usize::try_from(want - data.len() as u64).unwrap_or(usize::MAX);
+            let missing = usize::try_from(want.saturating_sub(data.len() as u64)).unwrap_or(usize::MAX);
             let chunk = self
                 .rt
-                .block_on(self.handle.read_at(start + data.len() as u64, missing))
+                .block_on(
+                    self.handle
+                        .read_at(start.saturating_add(data.len() as u64), missing),
+                )
                 .map_err(to_io)?;
             if chunk.is_empty() {
                 break;
@@ -156,29 +161,31 @@ impl BlockSource {
         if blocks < 2 || self.cached(first).is_some() {
             return Ok(None);
         }
-        let (at, last) = (first * BLOCK, first + blocks - 1);
-        if last + 1 < end && self.takers.load(Ordering::Relaxed) == 1 {
-            let ahead = READ_AHEAD.min(until - at);
+        let (at, last) = (
+            first.saturating_mul(BLOCK),
+            first.saturating_add(blocks).saturating_sub(1),
+        );
+        if last.saturating_add(1) < end && self.takers.load(Ordering::Relaxed) == 1 {
+            let ahead = READ_AHEAD.min(until.saturating_sub(at));
             if let Err(e) = self.rt.block_on(self.handle.read_ahead(at, ahead)) {
                 log::debug!("no read ahead: {e}");
             }
         }
         let data = self.fetch(first, blocks)?;
-        let tail = usize::try_from((last - first) * BLOCK).unwrap_or(usize::MAX);
-        if let Some(tail) = data.get(tail..).filter(|_| last + 1 == end) {
+        let tail = usize::try_from(last.saturating_sub(first).saturating_mul(BLOCK)).unwrap_or(usize::MAX);
+        if let Some(tail) = data.get(tail..).filter(|_| last.saturating_add(1) == end) {
             self.remember(last, Arc::new(tail.to_vec()));
         }
         Ok(Some(Run { at, data }))
     }
 
     fn block(&self, idx: u64) -> io::Result<Arc<Vec<u8>>> {
-        match self.cached(idx) {
-            Some(b) => Ok(b),
-            None => {
-                let data = Arc::new(self.fetch(idx, 1)?);
-                self.remember(idx, Arc::clone(&data));
-                Ok(data)
-            }
+        if let Some(b) = self.cached(idx) {
+            Ok(b)
+        } else {
+            let data = Arc::new(self.fetch(idx, 1)?);
+            self.remember(idx, Arc::clone(&data));
+            Ok(data)
         }
     }
 }
@@ -228,20 +235,18 @@ impl Read for BlockReader {
             }
         }
         let block;
-        let avail = match self.run.from(self.pos) {
-            Some(rest) => rest,
-            None => {
-                block = self.src.block(self.pos / BLOCK)?;
-                let within = usize::try_from(self.pos % BLOCK).unwrap_or(0);
-                block.get(within..).unwrap_or(&[])
-            }
+        let mut avail = if let Some(rest) = self.run.from(self.pos) {
+            rest
+        } else {
+            block = self.src.block(self.pos / BLOCK)?;
+            let within = usize::try_from(self.pos % BLOCK).unwrap_or(0);
+            block.get(within..).unwrap_or(&[])
         };
         if avail.is_empty() {
             return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
         }
-        let n = avail.len().min(out.len());
-        out[..n].copy_from_slice(&avail[..n]);
-        self.pos += n as u64;
+        let n = avail.read(out)?;
+        self.pos = self.pos.saturating_add(n as u64);
         Ok(n)
     }
 }
@@ -264,14 +269,16 @@ impl Seek for BlockReader {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
     use crate::provider::memory::MemoryProvider;
     use crate::provider::{Lane, Provider};
     use crate::vpath::VPath;
 
     async fn source(len: usize) -> (Arc<BlockSource>, Vec<u8>) {
-        let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        let data: Vec<u8> = (0..len).map(|i| (i % 251).to_u8()).collect();
         let mem = MemoryProvider::default();
         mem.add_file("f", &data, 0);
         let h = mem
@@ -378,12 +385,19 @@ mod tests {
 
     async fn taken_out(server: &Arc<Noted>, from: u64, to: u64, readers: usize) -> Arc<BlockSource> {
         let size = server.data.len() as u64;
-        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), size, None);
-        let expected = server.data[from as usize..to as usize].to_vec();
+        let src = BlockSource::new(
+            Arc::<Noted>::clone(server),
+            tokio::runtime::Handle::current(),
+            size,
+            None,
+        );
+        let expected = server.data[from.to_usize()..to.to_usize()].to_vec();
         let shared = Arc::clone(&src);
         tokio::task::spawn_blocking(move || {
             let mut open: Vec<BlockReader> = (0..readers).map(|_| shared.reader()).collect();
-            open.iter_mut().for_each(|r| r.take_out(1));
+            for r in &mut open {
+                r.take_out(1);
+            }
             let mut r = open.remove(0);
             r.seek(SeekFrom::Start(from)).unwrap();
             r.take_out(to - from);
@@ -419,7 +433,7 @@ mod tests {
         ];
         assert_eq!(calls, expected);
         let kept = tokio::task::spawn_blocking(move || src.reader().read_exact_at(to, 100).unwrap());
-        assert_eq!(kept.await.unwrap(), server.data[to as usize..][..100]);
+        assert_eq!(kept.await.unwrap(), server.data[to.to_usize()..][..100]);
         assert_eq!(
             server.calls.lock().unwrap().len(),
             calls.len(),
@@ -452,7 +466,12 @@ mod tests {
     async fn the_next_file_alone_is_announced_again() {
         let server = noted(80);
         let size = server.data.len() as u64;
-        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), size, None);
+        let src = BlockSource::new(
+            Arc::<Noted>::clone(&server),
+            tokio::runtime::Handle::current(),
+            size,
+            None,
+        );
         tokio::task::spawn_blocking(move || {
             for start in [0, 40 * BLOCK] {
                 let mut r = src.reader();
@@ -474,7 +493,12 @@ mod tests {
     #[tokio::test]
     async fn the_block_that_came_with_the_header_is_not_read_again() {
         let server = noted(4);
-        let src = BlockSource::new(server.clone(), tokio::runtime::Handle::current(), 4 * BLOCK, None);
+        let src = BlockSource::new(
+            Arc::<Noted>::clone(&server),
+            tokio::runtime::Handle::current(),
+            4 * BLOCK,
+            None,
+        );
         tokio::task::spawn_blocking(move || {
             let mut r = src.reader();
             r.read_exact_at(0, 30).unwrap();
@@ -533,8 +557,8 @@ mod tests {
         })
         .await
         .unwrap();
-        assert_eq!(out.0, data[..BLOCK as usize]);
-        assert_eq!(out.1, data[BLOCK as usize + 10..BLOCK as usize + 50_010]);
+        assert_eq!(out.0, data[..BLOCK.to_usize()]);
+        assert_eq!(out.1, data[BLOCK.to_usize() + 10..BLOCK.to_usize() + 50_010]);
     }
 
     #[test]

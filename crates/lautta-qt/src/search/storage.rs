@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::runtime::{blocking_then, core};
+use lautta_core::num::Num as _;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 
@@ -36,10 +37,10 @@ impl CacheInfo {
             move |sizes| {
                 if let Some(model) = me.as_pinned() {
                     let mut m = model.borrow_mut();
-                    m.thumbnailBytes = sizes.thumbnails as i64;
-                    m.listingBytes = sizes.listings as i64;
-                    m.archiveBytes = sizes.archives as i64;
-                    m.cacheBytes = sizes.total() as i64;
+                    m.thumbnailBytes = sizes.thumbnails.to_i64();
+                    m.listingBytes = sizes.listings.to_i64();
+                    m.archiveBytes = sizes.archives.to_i64();
+                    m.cacheBytes = sizes.total().to_i64();
                     m.changed();
                 }
             },
@@ -58,7 +59,7 @@ impl CacheInfo {
                 m.set_busy(false);
                 match res {
                     Ok(freed) => {
-                        m.cacheCleared(freed as i64);
+                        m.cacheCleared(freed.to_i64());
                         m.refresh();
                     }
                     Err((k, msg)) => m.failed(QString::from(k.as_str()), QString::from(msg.as_str())),

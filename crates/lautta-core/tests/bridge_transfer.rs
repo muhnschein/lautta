@@ -41,13 +41,14 @@ type Seen = Arc<Mutex<Vec<(u64, Option<u64>)>>>;
 
 fn recorder() -> (ProgressSink, Seen) {
     let seen: Seen = Arc::default();
-    let sink = seen.clone();
+    let sink = Arc::clone(&seen);
     (
         Arc::new(move |done, total| sink.lock().unwrap().push((done, total))),
         seen,
     )
 }
 
+#[allow(clippy::unused_async)]
 async fn local_source(rig: &Rig, name: &str, data: &[u8]) -> std::path::PathBuf {
     let path = rig.home.path().join(name);
     std::fs::write(&path, data).unwrap();
@@ -100,7 +101,7 @@ async fn dispositions_decide_what_happens_to_an_existing_file() {
 
     let truncate = WriteOptions {
         disposition: Disposition::Truncate,
-        modified: Some(UNIX_EPOCH + Duration::from_millis(7_000)),
+        modified: Some(UNIX_EPOCH + Duration::from_secs(7)),
         ..WriteOptions::default()
     };
     provider
@@ -112,7 +113,7 @@ async fn dispositions_decide_what_happens_to_an_existing_file() {
         .stat(&p("dst.bin"), true, Lane::Interactive)
         .await
         .unwrap();
-    assert_eq!(e.modified, Some(UNIX_EPOCH + Duration::from_millis(7_000)));
+    assert_eq!(e.modified, Some(UNIX_EPOCH + Duration::from_secs(7)));
 }
 
 #[tokio::test]
@@ -216,6 +217,7 @@ async fn a_download_writes_into_the_descriptor() {
 }
 
 #[tokio::test]
+#[allow(clippy::significant_drop_tightening)]
 async fn an_interrupted_download_resumes_at_the_offset() {
     let rig = Rig::ready().await;
     rig.fake.set_chunk_size(2);
@@ -394,9 +396,9 @@ async fn dropping_a_transfer_cancels_the_job() {
     let provider = rig.provider();
     let target = p("slow.bin");
     let upload = provider.upload_from(read_only(&src), &target, WriteOptions::default(), no_progress());
-    assert!(tokio::time::timeout(Duration::from_millis(250), upload)
+    tokio::time::timeout(Duration::from_millis(250), upload)
         .await
-        .is_err());
+        .unwrap_err();
     eventually("the running job canceled", || rig.fake.jobs_canceled() == 1).await;
 }
 

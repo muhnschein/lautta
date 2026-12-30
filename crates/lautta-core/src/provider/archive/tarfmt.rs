@@ -18,8 +18,10 @@ use std::time::{Duration, SystemTime};
 
 pub const SPILL_CAP: u64 = 256 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 300_000;
+#[allow(clippy::cast_possible_truncation)]
 const XZ_MEMORY_KIB: u32 = (super::sevenz::DECODER_MEMORY / 1024) as u32;
 
+#[allow(clippy::unnecessary_wraps)]
 pub fn decoder<'a, R: Read + Send + 'a>(
     comp: Compression,
     input: R,
@@ -52,8 +54,8 @@ struct Members<R, D> {
 }
 
 impl<R: Read, D> Members<R, D> {
-    fn new(input: R, start: fn(BufReader<R>) -> D, finish: fn(D) -> BufReader<R>) -> Members<R, D> {
-        Members {
+    fn new(input: R, start: fn(BufReader<R>) -> D, finish: fn(D) -> BufReader<R>) -> Self {
+        Self {
             member: Some(start(BufReader::new(input))),
             rest: None,
             unproven: false,
@@ -144,7 +146,7 @@ fn raw_entry<R: Read>(entry: &mut tar::Entry<'_, R>, loc: Loc) -> Option<RawEntr
         size: if kind == Kind::File { entry.size() } else { 0 },
         mtime,
         mode: header.mode().ok().map(|m| m & 0o7777),
-        link: entry.link_name_bytes().map(|l| l.into_owned()),
+        link: entry.link_name_bytes().map(std::borrow::Cow::into_owned),
         loc,
     })
 }
@@ -180,8 +182,8 @@ pub struct Stoppable<R> {
 }
 
 impl<R> Stoppable<R> {
-    pub fn new(inner: R, stop: Arc<AtomicBool>) -> Stoppable<R> {
-        Stoppable { inner, stop }
+    pub fn new(inner: R, stop: Arc<AtomicBool>) -> Self {
+        Self { inner, stop }
     }
 }
 
@@ -211,8 +213,8 @@ impl<R: Read> Read for HeaderBudget<R> {
             ));
         }
         let want = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-        let n = self.inner.read(&mut buf[..want])?;
-        self.left.set(left - n as u64);
+        let n = self.inner.read(buf.get_mut(..want).unwrap_or_default())?;
+        self.left.set(left.saturating_sub(n as u64));
         Ok(n)
     }
 }
@@ -297,8 +299,8 @@ pub struct Spill {
 }
 
 impl Spill {
-    pub fn new(input: Input, dir: &Path, room: &Room, cap: u64) -> Result<Spill> {
-        Ok(Spill {
+    pub fn new(input: Input, dir: &Path, room: &Room, cap: u64) -> Result<Self> {
+        Ok(Self {
             dir: dir.to_path_buf(),
             input,
             pos: 0,
@@ -339,21 +341,23 @@ impl Spill {
             Err(e) if e.kind == ErrorKind::NoSpace => self.skip_to(offset, stop)?,
             filled => filled?,
         }
-        let mut done = 0;
-        if offset < self.filled {
-            let kept = self.filled.min(end) - offset;
-            let mut range = super::FileRange::new(Arc::clone(&self.file), offset - self.base, kept);
-            done = io::copy(&mut range, out).map_err(from_io)?;
-        }
+        let mut done = if offset < self.filled {
+            let kept = self.filled.min(end).saturating_sub(offset);
+            let mut range =
+                super::FileRange::new(Arc::clone(&self.file), offset.saturating_sub(self.base), kept);
+            io::copy(&mut range, out).map_err(from_io)?
+        } else {
+            0
+        };
         let mut buf = vec![0u8; PIECE];
         while self.pos < end {
             let n = self.read(&mut buf, end, stop)?;
             if n == 0 {
                 break;
             }
-            self.pos += n as u64;
-            out.write_all(&buf[..n]).map_err(from_io)?;
-            done += n as u64;
+            self.pos = self.pos.saturating_add(n as u64);
+            out.write_all(buf.get(..n).unwrap_or_default()).map_err(from_io)?;
+            done = done.saturating_add(n as u64);
         }
         Ok(done)
     }
@@ -370,7 +374,7 @@ impl Spill {
             self.reach(offset, end, reopen, stop)?;
             self.fill(end, stop)?;
         }
-        Ok((Arc::clone(&self.file), offset - self.base))
+        Ok((Arc::clone(&self.file), offset.saturating_sub(self.base)))
     }
 
     fn end_of(&self, offset: u64, len: u64) -> Result<u64> {
@@ -398,8 +402,8 @@ impl Spill {
             self.start_window()?;
         }
         let ahead = offset >= self.pos;
-        if ahead && (self.filled != self.pos || end - self.base > self.cap) {
-            let skipped = if end - self.pos > self.cap {
+        if ahead && (self.filled != self.pos || end.saturating_sub(self.base) > self.cap) {
+            let skipped = if end.saturating_sub(self.pos) > self.cap {
                 self.skip_to(offset, stop)
             } else {
                 Ok(())
@@ -425,9 +429,12 @@ impl Spill {
             if n == 0 {
                 break;
             }
-            self.pos += n as u64;
+            self.pos = self.pos.saturating_add(n as u64);
             self.file
-                .write_all_at(&buf[..n], self.filled - self.base)
+                .write_all_at(
+                    buf.get(..n).unwrap_or_default(),
+                    self.filled.saturating_sub(self.base),
+                )
                 .map_err(tar_err)?;
             self.filled = self.pos;
         }
@@ -441,20 +448,20 @@ impl Spill {
             if n == 0 {
                 break;
             }
-            self.pos += n as u64;
+            self.pos = self.pos.saturating_add(n as u64);
         }
         Ok(())
     }
 
     fn read(&mut self, buf: &mut [u8], end: u64, stop: &AtomicBool) -> Result<usize> {
-        let want = usize::try_from(end - self.pos)
+        let want = usize::try_from(end.saturating_sub(self.pos))
             .unwrap_or(usize::MAX)
             .min(buf.len());
         loop {
             if stop.load(Ordering::Relaxed) {
                 return Err(Error::kind(ErrorKind::Canceled));
             }
-            match self.input.read(&mut buf[..want]) {
+            match self.input.read(buf.get_mut(..want).unwrap_or_default()) {
                 Ok(n) => return Ok(n),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
@@ -487,12 +494,13 @@ pub fn decompressed_head(comp: Compression, head: &[u8], limit: usize) -> Vec<u8
     let mut out = Vec::new();
     if let Ok(dec) = decoder(comp, head) {
         let mut taken = dec.take(limit as u64);
-        let _ = taken.read_to_end(&mut out);
+        taken.read_to_end(&mut out).ok();
     }
     out
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -914,7 +922,7 @@ mod tests {
         let mut out = Vec::new();
         let stop = AtomicBool::new(false);
         let copied = spill.copy(locs[3].0, locs[3].1, &mut out, || open_gz(&path), &stop);
-        assert!(copied.is_err());
+        copied.unwrap_err();
         assert!(out.is_empty());
     }
 

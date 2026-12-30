@@ -31,8 +31,9 @@ pub struct ManualClock {
 }
 
 impl ManualClock {
-    pub fn new(start_ms: i64) -> Arc<ManualClock> {
-        Arc::new(ManualClock {
+    #[must_use]
+    pub fn new(start_ms: i64) -> Arc<Self> {
+        Arc::new(Self {
             now: AtomicI64::new(start_ms),
             monotonic: AtomicI64::new(0),
         })

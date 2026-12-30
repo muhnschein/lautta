@@ -6,6 +6,7 @@ use crate::preview::text::text_kind;
 pub const TEXT_THUMB_BYTES: u64 = 512;
 const TAB: &str = "    ";
 
+#[must_use]
 pub fn thumb_text(head: &[u8]) -> Option<String> {
     let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
     if !looks_like_text(head) {
@@ -13,7 +14,7 @@ pub fn thumb_text(head: &[u8]) -> Option<String> {
     }
     let valid = match std::str::from_utf8(head) {
         Ok(s) => s,
-        Err(e) => std::str::from_utf8(&head[..e.valid_up_to()]).ok()?,
+        Err(e) => std::str::from_utf8(head.get(..e.valid_up_to()).unwrap_or_default()).ok()?,
     };
     let mut out = String::with_capacity(valid.len());
     let mut chars = valid.chars().peekable();
@@ -34,10 +35,12 @@ pub fn thumb_text(head: &[u8]) -> Option<String> {
     (!trimmed.trim_start().is_empty()).then(|| trimmed.to_owned())
 }
 
+#[must_use]
 pub fn thumb_monospace(name: &[u8]) -> bool {
     text_kind(name).monospace()
 }
 
+#[must_use]
 pub fn type_icon(name: &[u8]) -> &'static str {
     let lower = String::from_utf8_lossy(name).to_lowercase();
     if let Some(icon) = named_type_icon(&lower) {

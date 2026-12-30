@@ -25,8 +25,10 @@ fn fail_statx_on_this_thread(errno: i32) {
         len: u16::try_from(program.len()).unwrap(),
         filter: program.as_mut_ptr(),
     };
+    // SAFETY: `prctl` gets plain integers.
     assert_eq!(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, 0);
     assert_eq!(
+        // SAFETY: `filter` points to a filter that outlives the call.
         unsafe { libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &raw const filter) },
         0,
         "{}",
@@ -34,6 +36,7 @@ fn fail_statx_on_this_thread(errno: i32) {
     );
 }
 
+#[allow(clippy::unwrap_in_result)]
 fn stat_without_statx(errno: i32, path: &Path) -> std::io::Result<lautta_core::sys::FileStat> {
     let path = path.to_owned();
     std::thread::spawn(move || {

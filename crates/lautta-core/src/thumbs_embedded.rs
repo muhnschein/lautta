@@ -37,6 +37,7 @@ pub enum EmbeddedPreview {
     IWork,
 }
 
+#[must_use]
 pub fn embedded_preview(entry: &Entry) -> Option<EmbeddedPreview> {
     let mime = mime_of(entry)?;
     let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
@@ -81,20 +82,25 @@ fn psd_lengths_at(head: &[u8]) -> Option<u64> {
     if !head.starts_with(b"8BPS") || !matches!(be_u16(head, 4)?, 1 | 2) {
         return None;
     }
-    Some(PSD_HEADER as u64 + 4 + u64::from(be_u32(head, PSD_HEADER)?))
+    Some(
+        (PSD_HEADER as u64)
+            .saturating_add(4)
+            .saturating_add(u64::from(be_u32(head, PSD_HEADER)?)),
+    )
 }
 
 fn psd_resources(file: &[u8]) -> Option<(u64, u64)> {
     let lengths_at = psd_lengths_at(file)?;
     let resources_len = u64::from(be_u32(file, usize::try_from(lengths_at).ok()?)?);
-    let start = lengths_at + 4;
-    Some((start, start + resources_len))
+    let start = lengths_at.saturating_add(4);
+    Some((start, start.saturating_add(resources_len)))
 }
 
+#[must_use]
 pub fn psd_bytes_needed(head: &[u8]) -> Option<u64> {
     let needed = match psd_resources(head) {
         Some((_, end)) => end,
-        None => psd_lengths_at(head)? + 4,
+        None => (psd_lengths_at(head)?).saturating_add(4),
     };
     (needed <= MAX_PSD_RESOURCE_BYTES).then_some(needed)
 }
@@ -103,19 +109,20 @@ fn even(n: usize) -> Option<usize> {
     n.checked_add(n % 2)
 }
 
+#[must_use]
 pub fn psd_thumbnail(file: &[u8]) -> Option<Vec<u8>> {
     let (start, end) = psd_resources(file)?;
     let end = usize::try_from(end).ok()?.min(file.len());
     let mut at = usize::try_from(start).ok()?;
     while at < end {
-        if file.get(at..at + 4)? != b"8BIM" {
+        if file.get(at..at.saturating_add(4))? != b"8BIM" {
             return None;
         }
-        let id = be_u16(file, at + 4)?;
-        let name_len = usize::from(*file.get(at + 6)?);
-        let size_at = at + 6 + even(1 + name_len)?;
+        let id = be_u16(file, at.saturating_add(4))?;
+        let name_len = usize::from(*file.get(at.saturating_add(6))?);
+        let size_at = at.saturating_add(6).saturating_add(even(1 + name_len)?);
         let size = usize::try_from(be_u32(file, size_at)?).ok()?;
-        let data_at = size_at + 4;
+        let data_at = size_at.saturating_add(4);
         let data = file.get(data_at..data_at.checked_add(size)?.min(end))?;
         if id == PSD_THUMBNAIL_ID {
             return psd_jpeg(data);
@@ -139,18 +146,18 @@ struct Tag<'a> {
     attrs: &'a str,
 }
 
-impl<'a> Tag<'a> {
+impl Tag<'_> {
     fn attr(&self, wanted: &str) -> Option<String> {
         let mut rest = self.attrs;
         while let Some(eq) = rest.find('=') {
-            let name = rest[..eq].trim();
-            let value = rest[eq + 1..].trim_start();
+            let name = rest.get(..eq).unwrap_or_default().trim();
+            let value = rest.get(eq.saturating_add(1)..).unwrap_or_default().trim_start();
             let quote = value.chars().next().filter(|q| *q == '"' || *q == '\'')?;
-            let close = value[1..].find(quote)? + 1;
+            let close = (value.get(1..).unwrap_or_default().find(quote)?).saturating_add(1);
             if local_name(name) == wanted {
-                return Some(unescape(&value[1..close]));
+                return Some(unescape(value.get(1..close).unwrap_or_default()));
             }
-            rest = &value[close + 1..];
+            rest = value.get(close.saturating_add(1)..).unwrap_or_default();
         }
         None
     }
@@ -172,22 +179,24 @@ fn start_tags(xml: &str) -> impl Iterator<Item = Tag<'_>> {
     let mut rest = xml;
     std::iter::from_fn(move || loop {
         let open = rest.find('<')?;
-        rest = &rest[open + 1..];
+        rest = rest.get(open.saturating_add(1)..).unwrap_or_default();
         if let Some(after) = rest.strip_prefix("!--") {
-            rest = &after[after.find("-->")? + 3..];
+            rest = after
+                .get((after.find("-->")?).saturating_add(3)..)
+                .unwrap_or_default();
             continue;
         }
         let close = rest.find('>')?;
-        let body = &rest[..close];
-        rest = &rest[close + 1..];
+        let body = rest.get(..close).unwrap_or_default();
+        rest = rest.get(close.saturating_add(1)..).unwrap_or_default();
         if body.starts_with(['/', '?', '!']) {
             continue;
         }
         let body = body.strip_suffix('/').unwrap_or(body);
         let split = body.find(char::is_whitespace).unwrap_or(body.len());
         return Some(Tag {
-            name: local_name(&body[..split]),
-            attrs: &body[split..],
+            name: local_name(body.get(..split).unwrap_or_default()),
+            attrs: body.get(split..).unwrap_or_default(),
         });
     })
 }
@@ -197,6 +206,7 @@ fn text_of(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(bytes).ok()
 }
 
+#[must_use]
 pub fn epub_package_path(container: &[u8]) -> Option<String> {
     start_tags(text_of(container)?)
         .find(|t| t.name == "rootfile")
@@ -204,6 +214,7 @@ pub fn epub_package_path(container: &[u8]) -> Option<String> {
         .and_then(|p| resolve("", &p))
 }
 
+#[must_use]
 pub fn epub_cover_path(package: &[u8], package_path: &str) -> Option<String> {
     let xml = text_of(package)?;
     let items: Vec<Tag<'_>> = start_tags(xml).filter(|t| t.name == "item").collect();
@@ -254,6 +265,7 @@ fn resolve(dir: &str, href: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+#[must_use]
 pub fn office_thumbnail_path(rels: &[u8]) -> Option<String> {
     start_tags(text_of(rels)?)
         .filter(|t| t.name == "Relationship")
@@ -352,7 +364,7 @@ async fn member(book: &ArchiveProvider, name: &str, max: u64) -> Result<Vec<u8>>
     if handle.size().is_some_and(|s| s > max) {
         return Err(no_preview());
     }
-    let bytes = read_all(handle.as_ref(), max + 1).await?;
+    let bytes = read_all(handle.as_ref(), max.saturating_add(1)).await?;
     if bytes.len() as u64 > max {
         return Err(no_preview());
     }
@@ -360,6 +372,7 @@ async fn member(book: &ArchiveProvider, name: &str, max: u64) -> Result<Vec<u8>>
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::entry::Kind;

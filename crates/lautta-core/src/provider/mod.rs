@@ -23,11 +23,12 @@ pub enum Lane {
 }
 
 impl Lane {
+    #[must_use]
     pub fn wire(self) -> &'static str {
         match self {
-            Lane::Interactive => "interactive",
-            Lane::Bulk => "bulk",
-            Lane::Stream => "stream",
+            Self::Interactive => "interactive",
+            Self::Bulk => "bulk",
+            Self::Stream => "stream",
         }
     }
 }
@@ -88,6 +89,7 @@ pub struct SpaceInfo {
 
 pub type ProgressSink = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
 
+#[must_use]
 pub fn no_progress() -> ProgressSink {
     Arc::new(|_, _| {})
 }
@@ -138,12 +140,15 @@ pub enum FolderCheck {
     Listed(Entry, Vec<Entry>),
 }
 
+#[must_use]
 pub fn folder_changed(known: &KnownFolder, now: &Entry, now_ms: i64) -> bool {
     if let Some(etag) = now.etag.as_ref().filter(|e| !e.is_empty()) {
         return known.etag.as_ref() != Some(etag);
     }
     match now.modified_ms() {
-        Some(mtime) if mtime >= 0 && mtime <= now_ms - RACY_MS => known.modified_ms != Some(mtime),
+        Some(mtime) if mtime >= 0 && mtime <= now_ms.saturating_sub(RACY_MS) => {
+            known.modified_ms != Some(mtime)
+        }
         _ => true,
     }
 }
@@ -301,8 +306,11 @@ pub struct StaticResolver {
     pub providers: std::collections::HashMap<String, Arc<dyn Provider>>,
 }
 
+crate::opaque_debug!(StaticResolver);
+
 impl StaticResolver {
-    pub fn with(mut self, location: &str, provider: Arc<dyn Provider>) -> StaticResolver {
+    #[must_use]
+    pub fn with(mut self, location: &str, provider: Arc<dyn Provider>) -> Self {
         self.providers.insert(location.to_owned(), provider);
         self
     }
@@ -310,12 +318,10 @@ impl StaticResolver {
 
 impl ProviderResolver for StaticResolver {
     fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
-        self.providers.get(location).cloned().ok_or_else(|| {
-            crate::error::Error::new(
-                crate::error::ErrorKind::NotFound,
-                format!("unknown location {location}"),
-            )
-        })
+        self.providers
+            .get(location)
+            .cloned()
+            .ok_or_else(|| Error::new(ErrorKind::NotFound, format!("unknown location {location}")))
     }
 }
 

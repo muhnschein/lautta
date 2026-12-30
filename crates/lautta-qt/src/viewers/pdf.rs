@@ -10,6 +10,7 @@ use lautta_core::app_pdf::{
     parse_page_id, pdf_error_name, Link, LinkTarget, OpenedPdf, OutlineItem, PageHits, PageSize, PdfError,
     PdfFailure, PdfHold, PdfSearchResults,
 };
+use lautta_core::num::Num;
 use lautta_core::pdf_pages::{sheet_ratio, MAX_PAGE_THUMB_WIDTH};
 use qmetaobject::prelude::*;
 use qmetaobject::{qml_register_type, QPointer};
@@ -24,6 +25,7 @@ pub fn register() {
 pub const DEFAULT_PAGE_WIDTH: u32 = 1080;
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PdfDocument {
     base: qt_base_class!(trait QObject),
     uri: qt_property!(QString; WRITE setUri NOTIFY uriChanged),
@@ -71,6 +73,8 @@ pub struct PdfDocument {
     search_cancel: Option<Arc<AtomicBool>>,
 }
 
+lautta_core::opaque_debug!(PdfDocument);
+
 impl Drop for PdfDocument {
     fn drop(&mut self) {
         if let Some(flag) = &self.search_cancel {
@@ -80,6 +84,7 @@ impl Drop for PdfDocument {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl PdfDocument {
     fn stop_opening(&mut self) {
         if let Some(opening) = self.opening.take() {
@@ -112,7 +117,7 @@ impl PdfDocument {
     }
 
     fn open(&mut self, password: String) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let gen = self.generation;
         self.stop_opening();
         self.clear();
@@ -187,7 +192,7 @@ impl PdfDocument {
             Ok(pdf) => {
                 self.loaded = true;
                 self.pageCount = i32::try_from(pdf.pages.len()).unwrap_or(i32::MAX);
-                self.size = pdf.size.map_or(-1.0, |s| s as f64);
+                self.size = pdf.size.map_or(-1.0, Num::to_f64);
                 self.lastPage = pdf.last_page.and_then(|p| i32::try_from(p).ok()).unwrap_or(-1);
                 self.outline = qstr(&outline_json(&pdf.outline));
                 self.sheetRatio = f64::from(sheet_ratio(&pdf.pages));
@@ -221,6 +226,7 @@ impl PdfDocument {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl PdfDocument {
     fn search(&mut self, query: QString, fromPage: i32) {
         self.stop();
@@ -262,12 +268,11 @@ impl PdfDocument {
         if gen != self.search_generation {
             return;
         }
-        match page {
-            Some(p) => self.results.add(p),
-            None => {
-                self.searching = false;
-                self.search_cancel = None;
-            }
+        if let Some(p) = page {
+            self.results.add(p);
+        } else {
+            self.searching = false;
+            self.search_cancel = None;
         }
         self.publish();
     }
@@ -298,7 +303,7 @@ impl PdfDocument {
         if let Some(flag) = self.search_cancel.take() {
             flag.store(true, Ordering::Relaxed);
         }
-        self.search_generation += 1;
+        self.search_generation = self.search_generation.saturating_add(1);
         self.searching = false;
         self.results = PdfSearchResults::default();
     }
@@ -308,7 +313,7 @@ impl PdfDocument {
         let current = self.results.current();
         self.searchedPages = count(self.results.searched_pages());
         self.hitCount = count(self.results.hit_count());
-        self.currentHit = current.map_or(0, |(n, _)| count(n + 1));
+        self.currentHit = current.map_or(0, |(n, _)| count(n.saturating_add(1)));
         self.currentHitPage = current.map_or(-1, |(_, p)| count(p));
         self.hitsRevision = self.hitsRevision.checked_add(1).unwrap_or(0);
         self.searchChanged();
@@ -367,8 +372,9 @@ pub(crate) fn page_request(core: Arc<Core>, id: &str, width: i32, req: u64, repl
         finished(req);
         match res {
             Ok(p) => {
-                let _ =
-                    tokio::task::spawn_blocking(move || reply.done_rgba(&p.rgba, p.width, p.height)).await;
+                tokio::task::spawn_blocking(move || reply.done_rgba(&p.rgba, p.width, p.height))
+                    .await
+                    .ok();
             }
             Err(f) => reply.fail(&failure_text(&f)),
         }
@@ -389,8 +395,9 @@ pub(crate) fn thumb_request(core: Arc<Core>, id: &str, width: i32, req: u64, rep
         finished(req);
         match res {
             Ok(p) => {
-                let _ =
-                    tokio::task::spawn_blocking(move || reply.done_rgba(&p.rgba, p.width, p.height)).await;
+                tokio::task::spawn_blocking(move || reply.done_rgba(&p.rgba, p.width, p.height))
+                    .await
+                    .ok();
             }
             Err(f) => reply.fail(&failure_text(&f)),
         }
@@ -398,6 +405,7 @@ pub(crate) fn thumb_request(core: Arc<Core>, id: &str, width: i32, req: u64, rep
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     use lautta_core::locations::{Location, LocationKind};
@@ -409,7 +417,7 @@ mod tests {
         own_process!();
         let flag = Arc::new(AtomicBool::new(false));
         let mut doc = PdfDocument::default();
-        doc.search_cancel = Some(flag.clone());
+        doc.search_cancel = Some(Arc::clone(&flag));
         drop(doc);
         assert!(flag.load(Ordering::Relaxed));
     }
@@ -445,8 +453,10 @@ mod tests {
         let kind = LocationKind::Server {
             provider: "sftp".into(),
         };
-        core.locations
-            .register(Location::remote("nv-qt-pdf", kind, "NAS", None), nas.clone());
+        core.locations.register(
+            Location::remote("nv-qt-pdf", kind, "NAS", None),
+            Arc::<MemoryProvider>::clone(&nas),
+        );
         nas
     }
 

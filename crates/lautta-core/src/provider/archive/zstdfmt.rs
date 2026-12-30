@@ -28,8 +28,8 @@ pub struct ZstdReader<R> {
 }
 
 impl<R: Read> ZstdReader<R> {
-    pub fn new(input: R) -> ZstdReader<R> {
-        ZstdReader {
+    pub fn new(input: R) -> Self {
+        Self {
             source: Source {
                 inner: BufReader::new(input),
                 failed: None,

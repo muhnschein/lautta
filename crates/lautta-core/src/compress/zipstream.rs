@@ -2,11 +2,12 @@
 
 use super::{EntryMeta, MemberWriter};
 use crate::entry::Kind;
+use crate::num::Num as _;
 use crate::password::Password;
 use crate::zipaes::{self, AesField, Encryptor};
 use jiff::tz::TimeZone;
 use std::io::{self, Read, Write};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 const LOCAL_SIG: u32 = 0x0403_4b50;
 const DESCRIPTOR_SIG: u32 = 0x0807_4b50;
@@ -30,7 +31,7 @@ struct Counting<W: Write> {
 impl<W: Write> Write for Counting<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let n = self.inner.write(buf)?;
-        self.count += n as u64;
+        self.count = self.count.saturating_add(n as u64);
         Ok(n)
     }
 
@@ -63,8 +64,8 @@ pub(crate) struct ZipStream<W: Write> {
 }
 
 impl<W: Write> ZipStream<W> {
-    pub fn new(sink: W, level: u32, password: Option<Password>) -> ZipStream<W> {
-        ZipStream {
+    pub fn new(sink: W, level: u32, password: Option<Password>) -> Self {
+        Self {
             out: Counting {
                 inner: sink,
                 count: 0,
@@ -77,7 +78,7 @@ impl<W: Write> ZipStream<W> {
     }
 
     #[cfg(test)]
-    pub fn with_forced_zip64(mut self) -> ZipStream<W> {
+    pub fn with_forced_zip64(mut self) -> Self {
         self.force_zip64 = true;
         self
     }
@@ -104,29 +105,58 @@ fn dos_datetime_in(tz: &TimeZone, t: SystemTime) -> (u16, u16) {
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
     let offset = jiff::Timestamp::from_second(utc).map_or(0, |t| tz.to_offset(t).seconds());
-    let secs = utc + i64::from(offset);
+    let secs = utc.saturating_add(i64::from(offset));
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
     if y < 1980 {
         return ((1 << 5) | 1, 0);
     }
-    let year = u16::try_from((y - 1980).min(127)).unwrap_or(0);
-    let date = (year << 9) | ((m as u16) << 5) | d as u16;
-    let time = (((rem / 3600) as u16) << 11) | ((((rem % 3600) / 60) as u16) << 5) | ((rem % 60) / 2) as u16;
+    let year = u16::try_from(y.saturating_sub(1980).min(127)).unwrap_or(0);
+    let date = (year << 9) | (m.to_u16() << 5) | d.to_u16();
+    let time =
+        ((rem / 3600).to_u16() << 11) | (((rem % 3600) / 60).to_u16() << 5) | ((rem % 60) / 2).to_u16();
     (date, time)
 }
 
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
+    let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = yoe + era * 400 + i64::from(m <= 2);
+    let yoe = doe
+        .saturating_sub(doe / 1460)
+        .saturating_add(doe / 36_524)
+        .saturating_sub(doe / 146_096)
+        .checked_div(365)
+        .unwrap_or(0);
+    let doy = doe.saturating_sub(
+        yoe.saturating_mul(365)
+            .saturating_add(yoe / 4)
+            .saturating_sub(yoe / 100),
+    );
+    let mp = doy
+        .saturating_mul(5)
+        .saturating_add(2)
+        .checked_div(153)
+        .unwrap_or(0);
+    let d = doy
+        .saturating_sub(
+            mp.saturating_mul(153)
+                .saturating_add(2)
+                .checked_div(5)
+                .unwrap_or(0),
+        )
+        .saturating_add(1)
+        .to_u32();
+    let m = (if mp < 10 {
+        mp.saturating_add(3)
+    } else {
+        mp.saturating_sub(9)
+    })
+    .to_u32();
+    let y = yoe
+        .saturating_add(era.saturating_mul(400))
+        .saturating_add(i64::from(m <= 2));
     (y, m, d)
 }
 
@@ -189,9 +219,9 @@ fn deflate_into<O: Write>(
         if n == 0 {
             break;
         }
-        crc.update(&buf[..n]);
-        len += n as u64;
-        enc.write_all(&buf[..n])?;
+        crc.update(buf.get(..n).unwrap_or_default());
+        len = len.saturating_add(n as u64);
+        enc.write_all(buf.get(..n).unwrap_or_default())?;
     }
     Ok((enc.finish()?, len))
 }
@@ -204,9 +234,9 @@ impl<W: Write> ZipStream<W> {
             extra.extend_from_slice(&[0u8; 16]);
         }
         let (crc, csize, usize_) = match (descriptor, m.local_zip64) {
-            (false, _) => (m.crc, m.compressed as u32, m.size as u32),
+            (false, _) => (m.crc, m.compressed.to_u32(), m.size.to_u32()),
             (true, false) => (0, 0, 0),
-            (true, true) => (0, U32_MAX as u32, U32_MAX as u32),
+            (true, true) => (0, U32_MAX.to_u32(), U32_MAX.to_u32()),
         };
         self.put32(LOCAL_SIG)?;
         self.put16(version_needed(m, m.local_zip64))?;
@@ -217,8 +247,8 @@ impl<W: Write> ZipStream<W> {
         self.put32(crc)?;
         self.put32(csize)?;
         self.put32(usize_)?;
-        self.put16(u16::try_from(m.name.len()).map_err(|_| io_invalid("name too long"))?)?;
-        self.put16(extra.len() as u16)?;
+        self.put16(u16::try_from(m.name.len()).map_err(|_cause| io_invalid("name too long"))?)?;
+        self.put16(extra.len().to_u16())?;
         self.out.write_all(&m.name)?;
         self.out.write_all(&extra)
     }
@@ -237,9 +267,7 @@ impl<W: Write> ZipStream<W> {
             flags |= FLAG_ENCRYPTED;
         }
         let large = meta.size.is_none_or(|s| s >= U32_MAX);
-        let mtime = meta
-            .mtime
-            .unwrap_or(SystemTime::UNIX_EPOCH + Duration::from_secs(0));
+        let mtime = meta.mtime.unwrap_or(SystemTime::UNIX_EPOCH);
         Member {
             name,
             flags,
@@ -262,12 +290,11 @@ impl<W: Write> ZipStream<W> {
         crc.update(body);
         m.size = body.len() as u64;
         let password = self.password.clone().filter(|_| m.aes.is_some());
-        match &password {
-            Some(_) => m.compressed = m.size + zipaes::Strength::Aes256.overhead(),
-            None => {
-                m.crc = crc.sum();
-                m.compressed = m.size;
-            }
+        if password.is_some() {
+            m.compressed = m.size.saturating_add(zipaes::Strength::Aes256.overhead());
+        } else {
+            m.crc = crc.sum();
+            m.compressed = m.size;
         }
         self.local_header(&m, false)?;
         match password {
@@ -288,20 +315,17 @@ impl<W: Write> ZipStream<W> {
         let start = self.out.count;
         let mut crc = flate2::Crc::new();
         let level = self.level;
-        m.size = match self.password.clone() {
-            Some(pw) => {
-                let enc = Encryptor::new(&mut self.out, &pw)?;
-                let (enc, len) = deflate_into(enc, level, data, &mut crc)?;
-                enc.finish()?;
-                len
-            }
-            None => {
-                let (_, len) = deflate_into(&mut self.out, level, data, &mut crc)?;
-                m.crc = crc.sum();
-                len
-            }
+        m.size = if let Some(pw) = self.password.clone() {
+            let enc = Encryptor::new(&mut self.out, &pw)?;
+            let (enc, len) = deflate_into(enc, level, data, &mut crc)?;
+            enc.finish()?;
+            len
+        } else {
+            let (_, len) = deflate_into(&mut self.out, level, data, &mut crc)?;
+            m.crc = crc.sum();
+            len
         };
-        m.compressed = self.out.count - start;
+        m.compressed = self.out.count.saturating_sub(start);
         if !m.local_zip64 && (m.size >= U32_MAX || m.compressed >= U32_MAX) {
             return Err(io_invalid("file grew past 4 GiB while being compressed"));
         }
@@ -317,8 +341,8 @@ impl<W: Write> ZipStream<W> {
             self.put64(m.compressed)?;
             self.put64(m.size)
         } else {
-            self.put32(m.compressed as u32)?;
-            self.put32(m.size as u32)
+            self.put32(m.compressed.to_u32())?;
+            self.put32(m.size.to_u32())
         }
     }
 
@@ -333,10 +357,10 @@ impl<W: Write> ZipStream<W> {
         let mut extra = extras(m);
         if !zip64.is_empty() {
             extra.extend_from_slice(&[1, 0]);
-            extra.extend_from_slice(&(zip64.len() as u16).to_le_bytes());
+            extra.extend_from_slice(&zip64.len().to_u16().to_le_bytes());
             extra.extend_from_slice(&zip64);
         }
-        let clamp = |v: u64| if big(v) { U32_MAX as u32 } else { v as u32 };
+        let clamp = |v: u64| if big(v) { U32_MAX.to_u32() } else { v.to_u32() };
         self.put32(CENTRAL_SIG)?;
         self.put16(VERSION_MADE_BY)?;
         self.put16(version_needed(m, m.local_zip64 || !zip64.is_empty()))?;
@@ -347,8 +371,8 @@ impl<W: Write> ZipStream<W> {
         self.put32(m.crc)?;
         self.put32(clamp(m.compressed))?;
         self.put32(clamp(m.size))?;
-        self.put16(m.name.len() as u16)?;
-        self.put16(extra.len() as u16)?;
+        self.put16(m.name.len().to_u16())?;
+        self.put16(extra.len().to_u16())?;
         self.put16(0)?;
         self.put16(0)?;
         self.put16(0)?;
@@ -381,11 +405,11 @@ impl<W: Write> ZipStream<W> {
         self.put32(EOCD_SIG)?;
         self.put16(0)?;
         self.put16(0)?;
-        let n16 = if needs64 { 0xFFFF } else { count as u16 };
+        let n16 = if needs64 { 0xFFFF } else { count.to_u16() };
         self.put16(n16)?;
         self.put16(n16)?;
-        self.put32(if needs64 { U32_MAX as u32 } else { size as u32 })?;
-        self.put32(if needs64 { U32_MAX as u32 } else { start as u32 })?;
+        self.put32(if needs64 { U32_MAX.to_u32() } else { size.to_u32() })?;
+        self.put32(if needs64 { U32_MAX.to_u32() } else { start.to_u32() })?;
         self.put16(0)
     }
 }
@@ -412,7 +436,7 @@ impl<W: Write + Send> MemberWriter for ZipStream<W> {
         for m in &members {
             self.central_entry(m)?;
         }
-        let size = self.out.count - start;
+        let size = self.out.count.saturating_sub(start);
         self.members = members;
         self.end_of_directory(start, size)?;
         self.out.flush()
@@ -422,6 +446,7 @@ impl<W: Write + Send> MemberWriter for ZipStream<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn dos_dates_match_known_instants() {
@@ -474,15 +499,15 @@ mod tests {
         }
         let west = TimeZone::fixed(jiff::tz::offset(-5));
         assert_eq!(
-            dos_datetime_in(&west, SystemTime::UNIX_EPOCH + Duration::from_secs(951_793_200)),
-            (((2000 - 1980) << 9) | (2 << 5) | 28, 22 << 11),
+            dos_datetime_in(&west, SystemTime::UNIX_EPOCH + Duration::from_hours(264_387)),
+            (((2000 - 1980) << 9) | (2 << 5) | 0x1C, 22 << 11),
             "the day before, in the west"
         );
     }
 
     #[test]
     fn a_stored_date_reads_back_as_the_same_moment_on_the_same_phone() {
-        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_719_835_200);
+        let t = SystemTime::UNIX_EPOCH + Duration::from_hours(477_732);
         let (date, time) = dos_datetime(t);
         assert_eq!(crate::provider::archive::dos_to_time(date, time), t);
     }

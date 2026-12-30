@@ -5,6 +5,7 @@ use crate::json::to_json;
 use crate::runtime::core;
 use lautta_core::app_transfers::{shown_kind, shown_state, split_error, wait_reason_name, ProgressBook};
 use lautta_core::bridge::Level;
+use lautta_core::num::Num as _;
 use lautta_core::ops::OperationKind;
 use lautta_core::transfer::model::kind_name;
 use lautta_core::transfer::{ItemState, TransferEvent, TransferItem, TransferState};
@@ -54,10 +55,10 @@ fn name_of(uri: Option<&Uri>) -> String {
 }
 
 impl ItemData {
-    fn of(i: &TransferItem, delete: bool) -> ItemData {
+    fn of(i: &TransferItem, delete: bool) -> Self {
         let (error_kind, error_message) = i.error.as_deref().map(split_error).unwrap_or_default();
         let named = if delete { &i.plan.src } else { &i.plan.dst };
-        ItemData {
+        Self {
             seq: i64::from(i.seq),
             name: name_of(Some(named)),
             src: i.plan.src.to_string(),
@@ -77,7 +78,7 @@ impl ItemData {
     fn progress(&self) -> f64 {
         match self.state {
             "done" | "skipped" => 1.0,
-            _ if self.size > 0 => (self.committed as f64 / self.size as f64).clamp(0.0, 1.0),
+            _ if self.size > 0 => (self.committed.to_f64() / self.size.to_f64()).clamp(0.0, 1.0),
             _ => 0.0,
         }
     }
@@ -122,12 +123,14 @@ pub struct TransferItemsModel {
 
 impl QAbstractListModel for TransferItemsModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        self.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
         let row = usize::try_from(index.row()).ok().and_then(|i| self.rows.get(i));
-        let name = usize::try_from(role - FIRST_ROLE).ok().and_then(|i| ROLES.get(i));
+        let name = usize::try_from(role.saturating_sub(FIRST_ROLE))
+            .ok()
+            .and_then(|i| ROLES.get(i));
         match (row, name) {
             (Some(r), Some(n)) => r.value(n),
             _ => QVariant::default(),
@@ -138,7 +141,7 @@ impl QAbstractListModel for TransferItemsModel {
         ROLES
             .iter()
             .enumerate()
-            .map(|(i, n)| (FIRST_ROLE + i as i32, QByteArray::from(*n)))
+            .map(|(i, n)| (FIRST_ROLE.saturating_add(i.to_i32()), QByteArray::from(*n)))
             .collect()
     }
 }
@@ -222,7 +225,10 @@ impl TransferItemsModel {
 
     fn rows_changed(&mut self, runs: &[(usize, usize)]) {
         for (first, last) in runs {
-            let (a, b) = (self.row_index(*first as i32), self.row_index(*last as i32));
+            let (a, b) = (
+                self.row_index((*first).to_i32()),
+                self.row_index((*last).to_i32()),
+            );
             self.data_changed(a, b);
         }
     }
@@ -231,7 +237,7 @@ impl TransferItemsModel {
         self.begin_reset_model();
         self.rows = new;
         self.end_reset_model();
-        self.count = self.rows.len() as i32;
+        self.count = self.rows.len().to_i32();
         self.countChanged();
     }
 
@@ -257,8 +263,8 @@ fn patch(rows: &mut [ItemData], new: &[ItemData], all: bool) -> Option<Vec<(usiz
     }
     let mut touched: Vec<usize> = Vec::new();
     for (i, row) in at.into_iter().zip(new) {
-        if rows[i] != *row {
-            rows[i] = row.clone();
+        if let Some(shown) = rows.get_mut(i).filter(|shown| *shown != row) {
+            shown.clone_from(row);
             touched.push(i);
         }
     }
@@ -267,7 +273,7 @@ fn patch(rows: &mut [ItemData], new: &[ItemData], all: bool) -> Option<Vec<(usiz
     let mut runs: Vec<(usize, usize)> = Vec::new();
     for i in touched {
         match runs.last_mut() {
-            Some((_, last)) if *last + 1 == i => *last = i,
+            Some((_, last)) if (*last).saturating_add(1) == i => *last = i,
             _ => runs.push((i, i)),
         }
     }
@@ -279,7 +285,7 @@ pub(super) fn summary_json(core: &lautta_core::app::Core, id: i64, book: &Progre
     let first = core.engine.first_item(id);
     let (done, rate, eta) = book.of(&s);
     let source_dir = first.as_ref().and_then(|i| i.src.parent());
-    let loc_name = |u: &lautta_core::Uri| core.locations.name(&u.location).unwrap_or_default();
+    let loc_name = |u: &Uri| core.locations.name(&u.location).unwrap_or_default();
     let (refused_level, refused_name) = if s.state == TransferState::Failed {
         refused(core, id)
     } else {
@@ -327,6 +333,7 @@ fn refused(core: &lautta_core::app::Core, id: i64) -> (&'static str, String) {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
 mod tests {
     use super::*;
     use lautta_core::entry::Kind;
@@ -514,7 +521,7 @@ mod tests {
         let model = QObjectBox::new(TransferItemsModel::default());
         let model = model.pinned();
         model.get_or_create_cpp_object();
-        model.borrow_mut().set_transfer_id(t.id as i32);
+        model.borrow_mut().set_transfer_id(t.id.to_i32());
         let m = model.borrow();
         assert_eq!(m.row_count(), 2);
         assert_eq!(
@@ -545,7 +552,7 @@ mod tests {
         let model = QObjectBox::new(TransferItemsModel::default());
         let model = model.pinned();
         model.get_or_create_cpp_object();
-        model.borrow_mut().set_transfer_id(t.id as i32);
+        model.borrow_mut().set_transfer_id(t.id.to_i32());
         assert_eq!(texts(model.borrow(), "name"), ["a.txt", "b.txt"]);
     }
 
@@ -562,7 +569,7 @@ mod tests {
             m.rev = 0;
         };
         let shown = || model.borrow().rows.len();
-        model.borrow_mut().set_transfer_id(t.id as i32);
+        model.borrow_mut().set_transfer_id(t.id.to_i32());
         assert_eq!(shown(), 2);
         let answer = |id| TransferEvent::NeedsAnswer { id, item: 0 };
         for other in [
@@ -676,10 +683,13 @@ mod tests {
 
     #[test]
     fn summary_describes_a_finished_copy() {
-        own_process!();
         use lautta_core::app::{Core, Started};
+
         use lautta_core::locations::LocationRegistry;
+
         use lautta_core::paths::AppPaths;
+
+        own_process!();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for d in ["Documents", "Downloads"] {
@@ -722,11 +732,15 @@ mod tests {
     }
     #[test]
     fn summary_names_the_archive_a_finished_extract_read_from() {
-        own_process!();
         use lautta_core::app::{Core, Started};
+
         use lautta_core::compress::ArchiveKind;
+
         use lautta_core::locations::LocationRegistry;
+
         use lautta_core::paths::AppPaths;
+
+        own_process!();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for d in ["Documents/src", "Downloads"] {

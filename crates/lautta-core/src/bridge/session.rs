@@ -29,6 +29,7 @@ pub(super) async fn supervise(inner: Arc<Inner>, watch: Option<SocketWatch>) {
     }
 }
 
+#[allow(clippy::infinite_loop)]
 async fn forward_socket_changes(inner: &Inner, watch: Option<SocketWatch>, socket_changed: &AtomicBool) {
     let Some(mut watch) = watch else {
         return std::future::pending().await;
@@ -40,8 +41,9 @@ async fn forward_socket_changes(inner: &Inner, watch: Option<SocketWatch>, socke
     }
 }
 
+#[allow(clippy::infinite_loop)]
 async fn connect_loop(inner: &Arc<Inner>, socket_changed: &AtomicBool) {
-    let inner = inner.clone();
+    let inner = Arc::clone(inner);
     let mut lost = false;
     let mut attempt = 0usize;
     loop {
@@ -68,12 +70,12 @@ async fn connect_loop(inner: &Arc<Inner>, socket_changed: &AtomicBool) {
                 lost = retry_after_loss(&inner, attempt).await;
             }
             Attempt::Failed => {
-                attempt += 1;
+                attempt = attempt.saturating_add(1);
                 if lost {
                     lost = retry_after_loss(&inner, attempt).await;
                 } else {
                     inner.set_status(BridgeStatus::Absent);
-                    back_off(&inner, attempt - 1).await;
+                    back_off(&inner, attempt.saturating_sub(1)).await;
                 }
             }
         }
@@ -115,8 +117,7 @@ async fn socket_found(inner: &Inner) -> bool {
 async fn socket_present(path: &Path) -> bool {
     tokio::fs::symlink_metadata(path)
         .await
-        .map(|m| m.file_type().is_socket())
-        .unwrap_or(false)
+        .is_ok_and(|m| m.file_type().is_socket())
 }
 
 async fn idle(inner: &Inner) {
@@ -186,12 +187,12 @@ async fn attempt_session(inner: &Arc<Inner>, lost: bool) -> Attempt {
 
 async fn handshake(inner: &Arc<Inner>, link: &Arc<Link>) -> Result<(), Attempt> {
     let proxy = link.proxy();
-    let version = rpc(proxy.hello(&inner.config.client_name).await).map_err(|_| Attempt::Failed)?;
+    let version = rpc(proxy.hello(&inner.config.client_name).await).map_err(|_cause| Attempt::Failed)?;
     let features = features(proxy.get_features().await.map_err(BridgeError::from))?;
-    let consent = rpc(proxy.get_consent().await).map_err(|_| Attempt::Failed)?;
+    let consent = rpc(proxy.get_consent().await).map_err(|_cause| Attempt::Failed)?;
     {
         let mut info = inner.info();
-        info.link = Some(link.clone());
+        info.link = Some(Arc::clone(link));
         info.bridge_version = Some(version);
         info.features = features;
     }
@@ -270,7 +271,7 @@ fn apply_consent(inner: &Arc<Inner>, link: &Arc<Link>, consent: Consent) {
     inner.info().consent = Some(consent);
     match consent {
         Consent::Decided => {
-            let (inner2, link2) = (inner.clone(), link.clone());
+            let (inner2, link2) = (Arc::clone(inner), Arc::clone(link));
             tokio::spawn(async move {
                 refresh_locations(&inner2, &link2).await;
                 let current = inner2
@@ -284,9 +285,9 @@ fn apply_consent(inner: &Arc<Inner>, link: &Arc<Link>, consent: Consent) {
             });
             if inner.discover.load(Ordering::SeqCst) {
                 begin_settle(inner);
-                let link = link.clone();
+                let link = Arc::clone(link);
                 tokio::spawn(async move {
-                    let _ = link.proxy().discover(true).await;
+                    link.proxy().discover(true).await.ok();
                 });
             }
         }
@@ -309,7 +310,7 @@ fn show_nearby(inner: &Inner, list: Vec<NearbyServer>) {
 
 pub(super) fn begin_settle(inner: &Arc<Inner>) {
     let generation = inner.info().nearby.begin();
-    let inner = inner.clone();
+    let inner = Arc::clone(inner);
     tokio::spawn(async move {
         sleep(inner.config.nearby_settle).await;
         let settled = inner.info().nearby.finish(generation);
@@ -320,13 +321,13 @@ pub(super) fn begin_settle(inner: &Arc<Inner>) {
 }
 
 fn spawn_refresh(inner: &Arc<Inner>, link: &Arc<Link>) {
-    let inner = inner.clone();
-    let link = link.clone();
+    let inner = Arc::clone(inner);
+    let link = Arc::clone(link);
     tokio::spawn(async move { refresh_locations(&inner, &link).await });
 }
 
 async fn refresh_locations(inner: &Arc<Inner>, link: &Arc<Link>) {
-    let generation = inner.refreshes.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = inner.refreshes.fetch_add(1, Ordering::SeqCst).saturating_add(1);
     let wire = match rpc(link.proxy().list_locations().await) {
         Ok(wire) => wire,
         Err(e) => {
@@ -363,8 +364,8 @@ fn spawn_network(inner: &Arc<Inner>, link: &Arc<Link>) {
     if !inner.info().features.iter().any(|f| f == FEATURE_NETWORK) {
         return;
     }
-    let inner = inner.clone();
-    let link = link.clone();
+    let inner = Arc::clone(inner);
+    let link = Arc::clone(link);
     tokio::spawn(async move {
         match rpc(link.proxy().get_network().await) {
             Ok(kind) => {
@@ -382,13 +383,16 @@ fn spawn_drives(inner: &Arc<Inner>, link: &Arc<Link>) {
     if !inner.info().features.iter().any(|f| f == FEATURE_DRIVES) {
         return;
     }
-    let inner = inner.clone();
-    let link = link.clone();
+    let inner = Arc::clone(inner);
+    let link = Arc::clone(link);
     tokio::spawn(async move { refresh_drives(&inner, &link).await });
 }
 
 async fn refresh_drives(inner: &Arc<Inner>, link: &Arc<Link>) {
-    let generation = inner.drive_refreshes.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = inner
+        .drive_refreshes
+        .fetch_add(1, Ordering::SeqCst)
+        .saturating_add(1);
     let wire = match rpc(link.proxy().list_drives().await) {
         Ok(wire) => wire,
         Err(e) => {

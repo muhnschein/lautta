@@ -6,7 +6,7 @@ use lautta_pdf::PdfDocument;
 use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-const LONG: Duration = Duration::from_secs(60);
+const LONG: Duration = Duration::from_mins(1);
 
 struct Bench {
     home: tempfile::TempDir,
@@ -33,7 +33,7 @@ async fn bench() -> Bench {
     let (jobs, queue) = unbounded_channel();
     let (out, msgs) = unbounded_channel();
     let deliver = move |msg: Msg| {
-        let _ = out.send(msg);
+        out.send(msg).ok();
     };
     let task = tokio::spawn(run(core, session, queue, deliver));
     Bench {
@@ -117,6 +117,7 @@ async fn jobs_run_in_queue_order_and_each_reports_the_pages() {
 }
 
 #[tokio::test]
+#[allow(clippy::float_cmp)]
 async fn corners_apply_to_the_named_page() {
     let mut b = bench().await;
     b.send(Job::Add(fixture("large-photo.jpg")));

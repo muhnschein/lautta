@@ -19,7 +19,7 @@ pub use lautta_pdf::{Link, LinkTarget, OutlineItem, PageRect, PageSize, PdfError
 const PAGE_RENDERS: usize = 2;
 pub const MAX_SEARCH_HITS: usize = 10_000;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PdfFailure {
     File(Error),
     Pdf(PdfError),
@@ -27,16 +27,17 @@ pub enum PdfFailure {
 
 impl From<Error> for PdfFailure {
     fn from(e: Error) -> Self {
-        PdfFailure::File(e)
+        Self::File(e)
     }
 }
 
 impl From<PdfError> for PdfFailure {
     fn from(e: PdfError) -> Self {
-        PdfFailure::Pdf(e)
+        Self::Pdf(e)
     }
 }
 
+#[must_use]
 pub fn pdf_error_name(e: PdfError) -> &'static str {
     match e {
         PdfError::Invalid => "invalid",
@@ -138,29 +139,33 @@ pub struct PdfSearchResults {
 
 impl PdfSearchResults {
     pub fn add(&mut self, page: PageHits) {
-        self.searched += 1;
+        self.searched = self.searched.saturating_add(1);
         if page.hits.is_empty() {
             return;
         }
-        self.total += page.hits.len();
+        self.total = self.total.saturating_add(page.hits.len());
         self.current.get_or_insert((page.page, 0));
         self.pages.insert(page.page, page.hits);
     }
 
+    #[must_use]
     pub fn searched_pages(&self) -> usize {
         self.searched
     }
 
+    #[must_use]
     pub fn hit_count(&self) -> usize {
         self.total
     }
 
+    #[must_use]
     pub fn current(&self) -> Option<(usize, usize)> {
         let (page, index) = self.current?;
         let before: usize = self.pages.range(..page).map(|(_, h)| h.len()).sum();
-        Some((before + index, page))
+        Some((before.saturating_add(index), page))
     }
 
+    #[must_use]
     pub fn areas_on(&self, page: usize) -> Vec<HitArea> {
         let Some(hits) = self.pages.get(&page) else {
             return Vec::new();
@@ -191,21 +196,25 @@ impl PdfSearchResults {
     }
 
     fn after(&self, page: usize, index: usize) -> Option<(usize, usize)> {
-        if self.pages.get(&page).is_some_and(|h| index + 1 < h.len()) {
-            return Some((page, index + 1));
+        if self
+            .pages
+            .get(&page)
+            .is_some_and(|h| index.saturating_add(1) < h.len())
+        {
+            return Some((page, index.saturating_add(1)));
         }
-        let mut later = self.pages.range(page + 1..);
+        let mut later = self.pages.range(page.saturating_add(1)..);
         let (next, _) = later.next().or_else(|| self.pages.iter().next())?;
         Some((*next, 0))
     }
 
     fn before(&self, page: usize, index: usize) -> Option<(usize, usize)> {
         if index > 0 {
-            return Some((page, index - 1));
+            return Some((page, index.saturating_sub(1)));
         }
         let mut earlier = self.pages.range(..page);
         let (prev, hits) = earlier.next_back().or_else(|| self.pages.iter().next_back())?;
-        Some((*prev, hits.len() - 1))
+        Some((*prev, hits.len().saturating_sub(1)))
     }
 }
 
@@ -219,19 +228,26 @@ fn search_pages(
 ) {
     let count = doc.page_count();
     let mut left = limit;
-    for page in (0..count).map(|k| (from % count + k) % count) {
+    for page in (0..count).map(|k| {
+        from.checked_rem(count)
+            .unwrap_or(0)
+            .saturating_add(k)
+            .checked_rem(count)
+            .unwrap_or(0)
+    }) {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
         let mut hits = doc.search_page(page, query).unwrap_or_default();
         hits.truncate(left);
-        left -= hits.len();
+        left = left.saturating_sub(hits.len());
         if !send(PageHits { page, hits }) || left == 0 {
             return;
         }
     }
 }
 
+#[must_use]
 pub fn parse_page_id(id: &str) -> Option<(Uri, usize)> {
     let (uri_part, query) = id.rsplit_once('?')?;
     let page = query.strip_prefix("page=")?.parse().ok()?;
@@ -363,7 +379,7 @@ impl Core {
         width: u32,
     ) -> std::result::Result<RenderedPage, PdfFailure> {
         let turn = turn(page_gate()).await?;
-        run_holding(turn, self.pdf_document(uri)?, move |d| d.render(page, width)).await
+        run_holding(turn, pdf_document_version(uri)?.0, move |d| d.render(page, width)).await
     }
 
     pub async fn pdf_page_thumb(
@@ -416,19 +432,16 @@ impl Core {
         uri: &Uri,
         work: impl FnOnce(&PdfDocument) -> std::result::Result<T, PdfError> + Send + 'static,
     ) -> std::result::Result<T, PdfFailure> {
-        run_on(self.pdf_document(uri)?, work).await
-    }
-
-    fn pdf_document(&self, uri: &Uri) -> std::result::Result<Arc<PdfDocument>, PdfFailure> {
-        Ok(pdf_document_version(uri)?.0)
+        run_on(pdf_document_version(uri)?.0, work).await
     }
 }
 
 fn pdf_document_version(uri: &Uri) -> std::result::Result<(Arc<PdfDocument>, Arc<str>), PdfFailure> {
-    kept_version(uri).ok_or(PdfFailure::File(Error::kind(ErrorKind::Canceled)))
+    kept_version(uri).ok_or_else(|| PdfFailure::File(Error::kind(ErrorKind::Canceled)))
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
 mod tests {
     use super::{
         caught, keep, kept_version, page_gate, parse_page_id, pdf_error_name, read_pdf, run_holding, run_on,
@@ -722,14 +735,15 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::significant_drop_tightening)]
     async fn a_dropped_render_keeps_its_turn_until_it_ends() {
         let gate = Arc::new(tokio::sync::Semaphore::new(1));
         let turn = Arc::clone(&gate).acquire_owned().await.unwrap();
         let (started, has_started) = tokio::sync::oneshot::channel();
         let (release, released) = std::sync::mpsc::channel::<()>();
         let render = tokio::spawn(run_holding(turn, parse(1), move |_| {
-            let _ = started.send(());
-            let _ = released.recv();
+            started.send(()).ok();
+            released.recv().ok();
             Ok(())
         }));
         has_started.await.unwrap();
@@ -742,6 +756,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::significant_drop_tightening)]
     fn a_render_dropped_before_it_starts_never_runs() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .max_blocking_threads(1)
@@ -752,7 +767,7 @@ mod tests {
             let gate = Arc::new(tokio::sync::Semaphore::new(1));
             let (release, released) = std::sync::mpsc::channel::<()>();
             let busy = tokio::task::spawn_blocking(move || {
-                let _ = released.recv();
+                released.recv().ok();
             });
             let ran = Arc::new(AtomicBool::new(false));
             let turn = Arc::clone(&gate).acquire_owned().await.unwrap();
@@ -770,6 +785,7 @@ mod tests {
             busy.await.unwrap();
             let back = tokio::time::timeout(std::time::Duration::from_secs(10), gate.acquire()).await;
             assert!(back.is_ok(), "the turn comes back");
+            drop(back);
             assert!(
                 !ran.load(Ordering::SeqCst),
                 "dropped while waiting, so never drawn"
@@ -778,6 +794,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::significant_drop_tightening)]
     async fn a_panic_while_drawing_is_an_unreadable_page_and_gives_the_turn_back() {
         let gate = Arc::new(tokio::sync::Semaphore::new(1));
         let turn = Arc::clone(&gate).acquire_owned().await.unwrap();

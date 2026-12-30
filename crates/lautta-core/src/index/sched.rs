@@ -5,6 +5,7 @@ use crate::bridge::Network;
 pub const CHARGE_THRESHOLD: u8 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Conditions {
     pub app_active: bool,
     pub search_open: bool,
@@ -23,14 +24,17 @@ pub enum Mode {
 }
 
 impl Conditions {
+    #[must_use]
     pub fn on_charger(&self) -> bool {
         self.index_on_charger && self.charging && self.battery.is_some_and(|b| b > CHARGE_THRESHOLD)
     }
 
+    #[must_use]
     pub fn charging_in_background(&self) -> bool {
         !self.app_active && self.on_charger()
     }
 
+    #[must_use]
     pub fn mode(&self) -> Mode {
         if self.search_open && self.app_active {
             Mode::Normal
@@ -41,10 +45,12 @@ impl Conditions {
         }
     }
 
+    #[must_use]
     pub fn waits_for_wifi(&self) -> bool {
         self.network == Network::Mobile && !self.index_on_mobile
     }
 
+    #[must_use]
     pub fn servers_allowed(&self) -> bool {
         match self.network {
             Network::Wifi | Network::Ethernet => self.app_active || self.on_charger(),
@@ -64,6 +70,7 @@ pub fn lower_this_thread() {
     }
 }
 
+#[must_use]
 pub fn nice_of_this_thread() -> Option<i32> {
     rustix::process::getpriority_process(Some(rustix::thread::gettid())).ok()
 }
@@ -72,6 +79,7 @@ pub fn nice_of_this_thread() -> Option<i32> {
 mod tests {
     use super::*;
 
+    #[allow(clippy::fn_params_excessive_bools)]
     fn c(
         app_active: bool,
         search_open: bool,

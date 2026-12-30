@@ -28,8 +28,8 @@ fn with_length(uri: Cow<'_, str>, length: Option<u64>) -> Cow<'_, str> {
 }
 
 impl KeptTiles {
-    pub(crate) fn of(uri: &str, entry: &Entry, local: bool) -> KeptTiles {
-        KeptTiles {
+    pub(crate) fn of(uri: &str, entry: &Entry, local: bool) -> Self {
+        Self {
             uri: uri.to_owned(),
             photo: !local && category_of(entry) == FileCategory::Image,
             modified: entry.modified_ms(),
@@ -44,11 +44,11 @@ impl KeptTiles {
         } else {
             Cow::Borrowed(self.uri.as_str())
         };
-        self.key_for(with_length(uri, self.length), size)
+        self.key_for(&with_length(uri, self.length), size)
     }
 
-    fn key_for(&self, uri: Cow<'_, str>, size: u32) -> String {
-        thumb_key(&uri, size, self.modified, self.etag.as_deref())
+    fn key_for(&self, uri: &str, size: u32) -> String {
+        thumb_key(uri, size, self.modified, self.etag.as_deref())
     }
 
     pub(crate) fn get(&self, cache: &ThumbnailCache, size: u32) -> Option<Vec<u8>> {
@@ -61,7 +61,7 @@ impl KeptTiles {
 
     fn take_over_without_length(&self, cache: &ThumbnailCache) {
         for size in THUMB_SIZES {
-            let (key, without_length) = (self.key(size), self.key_for(Cow::Borrowed(&self.uri), size));
+            let (key, without_length) = (self.key(size), self.key_for(&self.uri, size));
             if key == without_length {
                 continue;
             }
@@ -84,10 +84,7 @@ impl KeptTiles {
 
     pub(crate) fn stand_in(&self, cache: &ThumbnailCache) -> Option<Vec<u8>> {
         let ours = THUMB_SIZES.into_iter().rev().map(|s| self.key(s));
-        let without_length = THUMB_SIZES
-            .into_iter()
-            .rev()
-            .map(|s| self.key_for(Cow::Borrowed(&self.uri), s));
+        let without_length = THUMB_SIZES.into_iter().rev().map(|s| self.key_for(&self.uri, s));
         ours.chain(without_length).find_map(|key| cache.get(&key))
     }
 }

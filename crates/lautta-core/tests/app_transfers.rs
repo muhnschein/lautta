@@ -243,7 +243,7 @@ async fn questions_carry_what_the_conflict_screen_shows() {
     else {
         panic!("small moves start at once")
     };
-    let core = h.core.clone();
+    let core = Arc::clone(&h.core);
     h.core
         .engine
         .wait_for(id, move |_| core.engine.questions(id).is_ok_and(|q| q.len() == 2))
@@ -294,7 +294,7 @@ async fn every_question_but_the_last_offers_to_answer_the_further_ones() {
     };
     let mut offered = Vec::new();
     for _ in 0..3 {
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         let asks = move |_: &_| core.engine.questions(id).is_ok_and(|q| !q.is_empty());
         h.core.engine.wait_for(id, asks).await.unwrap();
         let first = &h.core.question_list(id).unwrap()[0];
@@ -355,10 +355,10 @@ async fn a_long_preparation_shows_in_activity_runs_once_and_can_be_cancelled() {
             .await
     };
     let mut events = h.core.engine.subscribe();
-    let first = tokio::spawn(paste(h.core.clone()));
+    let first = tokio::spawn(paste(Arc::clone(&h.core)));
     held.reached.await.unwrap();
     assert_eq!(
-        paste(h.core.clone()).await.unwrap(),
+        paste(Arc::clone(&h.core)).await.unwrap(),
         Started::Nothing,
         "tapped twice"
     );
@@ -382,7 +382,7 @@ async fn a_long_preparation_shows_in_activity_runs_once_and_can_be_cancelled() {
     h.core.preparations.cancel(id);
     assert_eq!(first.await.unwrap().unwrap_err().kind, ErrorKind::Canceled);
     assert!(rows().is_empty());
-    let Started::Transfer(id) = paste(h.core.clone()).await.unwrap() else {
+    let Started::Transfer(id) = paste(Arc::clone(&h.core)).await.unwrap() else {
         panic!("it can be asked again");
     };
     assert_eq!(
@@ -397,7 +397,7 @@ async fn a_delete_on_a_server_is_prepared_once_and_stops_before_anything_is_gone
     let nas = nas(&h);
     let held = nas.hold_next("list", "/album");
     let delete = |core: Arc<Core>| async move { core.delete(&[uri("lautta://nv-nas/album")]).await };
-    let first = tokio::spawn(delete(h.core.clone()));
+    let first = tokio::spawn(delete(Arc::clone(&h.core)));
     held.reached.await.unwrap();
     write(&h.root.join("Documents/a.txt"), b"a");
     let doc = uri("lautta://user-documents/a.txt");
@@ -426,9 +426,9 @@ async fn a_compress_cancelled_while_its_size_is_read_leaves_nothing() {
         core.compress(&[album], &dest, "album", ArchiveKind::Zip, None)
             .await
     };
-    let first = tokio::spawn(compress(h.core.clone()));
+    let first = tokio::spawn(compress(Arc::clone(&h.core)));
     held.reached.await.unwrap();
-    let again = compress(h.core.clone()).await.unwrap_err();
+    let again = compress(Arc::clone(&h.core)).await.unwrap_err();
     assert_eq!(again.kind, ErrorKind::Canceled, "tapped twice");
     wait::eventually("the preparation shows", || !h.core.tasks().is_empty()).await;
     h.core.preparations.cancel(h.core.tasks()[0].id);
@@ -805,7 +805,7 @@ async fn a_link_stays_when_what_it_shows_could_not_all_move() {
     nas.fail_next(
         "make_dir",
         "proj/shared/Empty",
-        lautta_core::Error::kind(ErrorKind::PermissionDenied),
+        Error::kind(ErrorKind::PermissionDenied),
     );
     let state = finished_move(
         &h,

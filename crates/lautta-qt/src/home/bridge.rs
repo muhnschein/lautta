@@ -99,13 +99,14 @@ impl QSingletonInit for Bridge {
         let Some(core) = core() else { return };
         self.publish_status(&core);
         PURGE.call_once(|| {
-            let core = core.clone();
+            let core = Arc::clone(&core);
             handle().spawn(async move { core.spawn_account_purge(super::store_changed) });
         });
         self.follow_status(core);
     }
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl Bridge {
     fn publish_status(&mut self, core: &Core) {
         let (status, version, storage) = match &core.bridge {
@@ -142,7 +143,7 @@ impl Bridge {
                     r = status.changed() => if r.is_err() { return },
                     _ = stop.changed() => return,
                 }
-                notify(core.clone());
+                notify(Arc::clone(&core));
             }
         });
     }
@@ -290,9 +291,7 @@ fn name_of(id: &str) -> String {
 }
 
 fn location_id(uri_or_id: &str) -> String {
-    Uri::parse(uri_or_id)
-        .map(|u| u.location)
-        .unwrap_or_else(|_| uri_or_id.to_owned())
+    Uri::parse(uri_or_id).map_or_else(|_| uri_or_id.to_owned(), |u| u.location)
 }
 
 #[cfg(test)]
@@ -370,11 +369,7 @@ mod tests {
         assert_eq!(location_id("nv-account:3"), "nv-account:3");
     }
 
-    fn absent_bridge() -> (
-        tempfile::TempDir,
-        std::sync::Arc<lautta_core::app::Core>,
-        std::path::PathBuf,
-    ) {
+    fn absent_bridge() -> (tempfile::TempDir, Arc<Core>, std::path::PathBuf) {
         let home = tempfile::tempdir().unwrap();
         let paths = lautta_core::paths::AppPaths::new(home.path());
         let socket = paths.bridge_socket();
@@ -386,11 +381,11 @@ mod tests {
         (home, core, socket)
     }
 
-    fn looks(core: &lautta_core::app::Core) -> u64 {
+    fn looks(core: &Core) -> u64 {
         core.bridge.as_ref().unwrap().socket_looks()
     }
 
-    fn status_of(core: &lautta_core::app::Core) -> BridgeStatus {
+    fn status_of(core: &Core) -> BridgeStatus {
         core.bridge.as_ref().unwrap().status()
     }
 
@@ -414,7 +409,8 @@ mod tests {
         crate::wait::eventually_blocking("one more try after the last wait", || attempts() >= 7);
     }
 
-    fn stays_absent_for(core: &lautta_core::app::Core, ms: u64) -> bool {
+    #[allow(clippy::disallowed_methods)]
+    fn stays_absent_for(core: &Core, ms: u64) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(ms));
         status_of(core) == BridgeStatus::Absent
     }

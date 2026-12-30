@@ -2,6 +2,7 @@
 
 use cpp::cpp;
 use qmetaobject::QByteArray;
+use std::fmt::Write as _;
 
 cpp! {{
     #include <QtQuick/QQuickImageProvider>
@@ -53,6 +54,7 @@ cpp! {{
 }}
 
 fn restroked(data: *const u8, len: usize, side_px: f64, stroke_px: f64) -> QByteArray {
+    // SAFETY: the C++ caller passes the data and size of a `QByteArray` that outlives this call.
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     std::str::from_utf8(bytes)
         .ok()
@@ -60,12 +62,17 @@ fn restroked(data: *const u8, len: usize, side_px: f64, stroke_px: f64) -> QByte
         .map_or_else(QByteArray::default, |s| QByteArray::from(s.as_str()))
 }
 
+#[must_use]
 pub fn restroke(svg: &str, side_px: f64, stroke_px: f64) -> Option<String> {
+    const KEY: &str = " stroke-width=\"";
+
     if !(side_px > 0.0 && stroke_px > 0.0) {
         return None;
     }
     let root_start = svg.find("<svg")?;
-    let root = &svg[root_start..root_start + svg[root_start..].find('>')?];
+    let root = svg
+        .get(root_start..root_start.saturating_add(svg.get(root_start..).unwrap_or_default().find('>')?))
+        .unwrap_or_default();
     let width: f64 = attr(root, "viewBox")?.split_whitespace().nth(2)?.parse().ok()?;
     let outline: f64 = attr(root, "stroke-width")?.parse().ok()?;
     if !(width > 0.0 && outline > 0.0) {
@@ -74,14 +81,13 @@ pub fn restroke(svg: &str, side_px: f64, stroke_px: f64) -> Option<String> {
     let factor = stroke_px * width / side_px / outline;
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
-    const KEY: &str = " stroke-width=\"";
     while let Some(at) = rest.find(KEY) {
-        let (head, tail) = rest.split_at(at + KEY.len());
+        let (head, tail) = rest.split_at(at.saturating_add(KEY.len()));
         let end = tail.find('"')?;
-        let value: f64 = tail[..end].parse().ok()?;
+        let value: f64 = tail.get(..end).unwrap_or_default().parse().ok()?;
         out.push_str(head);
-        out.push_str(&format!("{}", (value * factor * 10_000.0).round() / 10_000.0));
-        rest = &tail[end..];
+        write!(out, "{}", (value * factor * 10_000.0).round() / 10_000.0).ok();
+        rest = tail.get(end..).unwrap_or_default();
     }
     out.push_str(rest);
     Some(out)
@@ -89,21 +95,23 @@ pub fn restroke(svg: &str, side_px: f64, stroke_px: f64) -> Option<String> {
 
 fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let key = format!(" {name}=\"");
-    let start = tag.find(&key)? + key.len();
-    let len = tag[start..].find('"')?;
-    Some(&tag[start..start + len])
+    let start = (tag.find(&key)?).saturating_add(key.len());
+    let len = tag.get(start..).unwrap_or_default().find('"')?;
+    Some(tag.get(start..start.saturating_add(len)).unwrap_or_default())
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::restroke;
     use cpp::cpp;
+    use lautta_core::num::Num as _;
 
     fn drawn(file: &str, side: i32, stroke: f64) -> Vec<u8> {
         let dir = std::fs::canonicalize(format!("{}/../../qml/icons", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let id = format!("{}/{file}?stroke={stroke}", dir.display());
         let id = qmetaobject::QString::from(id.trim_start_matches('/'));
-        let mut out = vec![0u8; (side * side) as usize];
+        let mut out = vec![0u8; (side * side).to_usize()];
         let buf = out.as_mut_ptr();
         let ok = cpp!(unsafe [id as "QString", side as "int", buf as "uchar*"] -> bool as "bool" {
             QSize size;
@@ -138,8 +146,8 @@ mod tests {
                         peak = peak.max(f64::from(a));
                     } else if sum > 0.0 {
                         let w = sum / peak;
-                        if w < side as f64 / 10.0 {
-                            *widths.entry((w * 4.0).round() as i64).or_default() += 1;
+                        if w < side.to_f64() / 10.0 {
+                            *widths.entry((w * 4.0).round().to_i64()).or_default() += 1;
                         }
                         (sum, peak) = (0.0, 0.0);
                     }
@@ -149,7 +157,7 @@ mod tests {
         widths
             .into_iter()
             .max_by_key(|&(_, n)| n)
-            .map_or(0.0, |(w, _)| w as f64 / 4.0)
+            .map_or(0.0, |(w, _)| w.to_f64() / 4.0)
     }
 
     const ICON: &str = r##"<!-- c --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="#ffffff" stroke-width="1"><path d="M1 1h2"/><path d="M4 4h2" stroke-width="2"/></svg>"##;
@@ -231,7 +239,7 @@ mod tests {
         ] {
             let alpha = drawn(name, side, stroke);
             assert!(!alpha.is_empty(), "{name} at {side} px not drawn");
-            let w = line_width(&alpha, side as usize);
+            let w = line_width(&alpha, side.to_usize());
             assert!(
                 (w - stroke).abs() <= 0.5,
                 "{name} at {side} px: lines {w} px, want {stroke}"
@@ -274,9 +282,9 @@ mod tests {
             .map(|kind| {
                 let glyph = drawn(&format!("file-folder-{kind}-{set}.svg"), side, stroke);
                 assert_eq!(glyph.len(), folder.len(), "{kind} {set} not drawn");
-                let (top, bottom) = rows(&glyph, side as usize, &folder);
+                let (top, bottom) = rows(&glyph, side.to_usize(), &folder);
                 assert!(top < bottom, "{kind} {set}: no glyph inside the folder");
-                ((top + bottom + 1) as f64 / 2.0) / unit - (front_top + front_bottom) / 2.0
+                ((top + bottom + 1).to_f64() / 2.0) / unit - f64::midpoint(front_top, front_bottom)
             })
             .collect();
             offsets.sort_by(f64::total_cmp);

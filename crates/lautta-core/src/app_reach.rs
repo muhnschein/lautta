@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use tokio::time::{sleep, Instant};
 
 pub const TRIES_IN_A_ROW: u32 = 5;
-pub const ROW_ENDS_AFTER: Duration = Duration::from_secs(60);
+pub const ROW_ENDS_AFTER: Duration = Duration::from_mins(1);
 
 type Returns = HashMap<LocationId, u64>;
 type OutOfReach = Vec<(Uri, ErrorKind)>;
@@ -22,6 +22,8 @@ pub struct Reach {
     returns: watch::Sender<Returns>,
     out_of_reach: watch::Sender<OutOfReach>,
 }
+
+crate::opaque_debug!(Reach);
 
 struct Shown<'a> {
     reach: &'a Reach,
@@ -69,9 +71,10 @@ impl ServerStates {
 
 impl Core {
     pub fn server_returned(&self, location: &str) {
-        self.reach
-            .returns
-            .send_modify(|returns| *returns.entry(location.to_owned()).or_default() += 1);
+        self.reach.returns.send_modify(|returns| {
+            let count = returns.entry(location.to_owned()).or_default();
+            *count = count.saturating_add(1);
+        });
     }
 
     pub(crate) fn network_returned(&self) {
@@ -122,11 +125,12 @@ impl Core {
             if tries == TRIES_IN_A_ROW {
                 sleep(ROW_ENDS_AFTER).await;
             }
-            let _ = returns
+            returns
                 .wait_for(|now| now.get(&server.location).copied() != seen)
-                .await;
+                .await
+                .ok();
             tries = if failed.elapsed() < ROW_ENDS_AFTER {
-                tries + 1
+                tries.saturating_add(1)
             } else {
                 1
             };
@@ -135,6 +139,7 @@ impl Core {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::locations::LocationRegistry;
@@ -173,7 +178,7 @@ mod tests {
     }
 
     impl Asked {
-        fn of(core: &Arc<Core>, uri: Uri, works_from: u32, kind: ErrorKind) -> Asked {
+        fn of(core: &Arc<Core>, uri: Uri, works_from: u32, kind: ErrorKind) -> Self {
             let tries = Arc::new(AtomicU32::new(0));
             let (core, count) = (Arc::clone(core), Arc::clone(&tries));
             let task = tokio::spawn(async move {
@@ -187,7 +192,7 @@ mod tests {
                 })
                 .await
             });
-            Asked { tries, task }
+            Self { tries, task }
         }
 
         fn tries(&self) -> u32 {
@@ -219,7 +224,7 @@ mod tests {
         let asked = Asked::of(&core, photo(), 2, ErrorKind::TimedOut);
         asked.waits_after(&core, 1).await;
         core.server_returned("nv-b");
-        tokio::time::sleep(ROW_ENDS_AFTER).await;
+        sleep(ROW_ENDS_AFTER).await;
         assert_eq!(asked.tries(), 1);
         assert!(!asked.task.is_finished());
     }
@@ -237,7 +242,7 @@ mod tests {
                 Err(Error::kind(ErrorKind::NetworkUnreachable))
             })
             .await;
-        assert!(made.is_ok());
+        made.unwrap();
     }
 
     #[tokio::test]
@@ -271,7 +276,7 @@ mod tests {
         }
         asked.waits_after(&core, TRIES_IN_A_ROW).await;
         core.server_returned("nv-a");
-        tokio::time::sleep(ROW_ENDS_AFTER / 2).await;
+        sleep(ROW_ENDS_AFTER / 2).await;
         assert_eq!(asked.tries(), TRIES_IN_A_ROW);
         assert_eq!(
             core.out_of_reach(&photo()),
@@ -293,7 +298,7 @@ mod tests {
                 core.server_returned("nv-a");
             }
             asked.waits_after(&core, TRIES_IN_A_ROW).await;
-            tokio::time::sleep(back_after).await;
+            sleep(back_after).await;
             assert_eq!(asked.tries(), TRIES_IN_A_ROW, "not asked while it is away");
             core.server_returned("nv-a");
             assert_eq!(asked.task.await.unwrap().unwrap(), works);
@@ -307,7 +312,7 @@ mod tests {
         let asked = Asked::of(&core, photo(), works, ErrorKind::ConnectionLost);
         for n in 1..works {
             asked.waits_after(&core, n).await;
-            tokio::time::sleep(ROW_ENDS_AFTER).await;
+            sleep(ROW_ENDS_AFTER).await;
             core.server_returned("nv-a");
         }
         assert_eq!(asked.task.await.unwrap().unwrap(), works);

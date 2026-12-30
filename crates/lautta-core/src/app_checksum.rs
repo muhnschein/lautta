@@ -26,6 +26,7 @@ pub enum Verdict {
     Differs(Vec<u8>),
 }
 
+#[must_use]
 pub fn verdict(listed: &[Listed], algorithm: Algorithm, digest: &[u8]) -> Option<Verdict> {
     let same = || listed.iter().filter(|l| l.algorithm == algorithm);
     if let Some(l) = same().find(|l| l.digest == digest) {
@@ -57,6 +58,7 @@ pub enum VerifyEvent {
     },
 }
 
+#[must_use]
 pub fn resolve(dir: &Uri, name: &[u8]) -> Option<Uri> {
     if name.first() == Some(&b'/') {
         return None;
@@ -136,11 +138,11 @@ impl Core {
                 entries.iter().map(|e| e.name.clone()).collect(),
             ));
             for (index, entry) in entries.iter().enumerate() {
-                let item_events = events.clone();
+                let item_events = Arc::clone(&events);
                 let progress: ProgressSink = Arc::new(move |done, total| {
                     item_events(VerifyEvent::Progress { index, done, total });
                 });
-                let state = check_entry(provider.clone(), &dir, entry, progress, cancel).await?;
+                let state = check_entry(Arc::clone(&provider), &dir, entry, progress, cancel).await?;
                 events(VerifyEvent::Checked { index, state });
             }
             Ok(())

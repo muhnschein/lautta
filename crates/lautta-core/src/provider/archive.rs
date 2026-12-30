@@ -10,6 +10,8 @@ mod zstdfmt;
 
 use crate::entry::{cap, Capabilities, Entry, EntryFlags, Kind};
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
+use crate::num::Num as _;
 use crate::password::Password;
 use crate::provider::{
     AttributeChanges, CopyOptions, Lane, ProgressSink, Provider, ReadHandle, ReadOptions, RenameMode,
@@ -89,8 +91,8 @@ struct Node {
 }
 
 impl Node {
-    fn implicit_dir() -> Node {
-        Node {
+    fn implicit_dir() -> Self {
+        Self {
             kind: Kind::Dir,
             size: 0,
             mtime: None,
@@ -110,15 +112,21 @@ pub struct ArchiveEntry {
 
 pub const ARCHIVE_PREFIX: &str = "arc-";
 
+#[must_use]
 pub fn archive_location_id_str(source_uri: &str) -> String {
     let digest = Sha256::digest(source_uri.as_bytes());
-    format!("{ARCHIVE_PREFIX}{}", hex::encode(&digest[..8]))
+    format!(
+        "{ARCHIVE_PREFIX}{}",
+        hex::encode(digest.get(..8).unwrap_or_default())
+    )
 }
 
+#[must_use]
 pub fn is_archive_location(id: &str) -> bool {
     id.starts_with(ARCHIVE_PREFIX)
 }
 
+#[must_use]
 pub fn archive_location_id(source_uri: &Uri) -> String {
     archive_location_id_str(&source_uri.to_string())
 }
@@ -160,6 +168,7 @@ fn has_ustar(block: &[u8]) -> bool {
     block.get(257..262) == Some(b"ustar")
 }
 
+#[must_use]
 pub fn detect_format(head: &[u8], name: &[u8]) -> Option<ArchiveFormat> {
     if let Some(comp) = compression_magic(head) {
         let is_tar = has_tar_extension(name) || has_ustar(&tarfmt::decompressed_head(comp, head, 512));
@@ -188,10 +197,16 @@ fn single_name(archive: &[u8]) -> Vec<u8> {
         .find(|ext| lower.len() > ext.len() && lower.ends_with(ext.as_bytes()))
         .map_or_else(
             || archive.to_vec(),
-            |ext| archive[..archive.len() - ext.len()].to_vec(),
+            |ext| {
+                archive
+                    .get(..archive.len().saturating_sub(ext.len()))
+                    .unwrap_or_default()
+                    .to_vec()
+            },
         )
 }
 
+#[must_use]
 pub fn is_archive(head: &[u8], name: &[u8]) -> bool {
     detect_format(head, name).is_some()
 }
@@ -206,7 +221,7 @@ fn sanitize(raw: &[u8]) -> Option<VPath> {
     }
     let drive = comps
         .next()
-        .is_some_and(|c| c.len() == 2 && c[0].is_ascii_alphabetic() && c[1] == b':');
+        .is_some_and(|c| c.len() == 2 && c.at(0).is_ascii_alphabetic() && c.at(1) == b':');
     if drive {
         return None;
     }
@@ -240,10 +255,10 @@ struct Index {
 }
 
 impl Index {
-    fn build(entries: Vec<RawEntry>) -> Index {
+    fn build(entries: Vec<RawEntry>) -> Self {
         let mut nodes = BTreeMap::new();
         nodes.insert(VPath::root(), Node::implicit_dir());
-        let mut index = Index {
+        let mut index = Self {
             nodes,
             children: HashMap::new(),
             skipped: 0,
@@ -297,7 +312,7 @@ impl Index {
     }
 
     fn skip(&mut self, name: Vec<u8>) {
-        self.skipped += 1;
+        self.skipped = self.skipped.saturating_add(1);
         if self.skipped_names.len() < MAX_SKIPPED_NAMES {
             self.skipped_names.push(name);
         }
@@ -312,14 +327,14 @@ impl Index {
 
     fn insert(&mut self, path: VPath, node: Node) -> bool {
         let mut missing = Vec::new();
-        let mut cost = 0;
+        let mut cost = 0_usize;
         let mut up = path.parent().filter(|p| !p.is_root());
         while let Some(dir) = up {
             match self.nodes.get(&dir) {
                 Some(n) if n.kind != Kind::Dir => return false,
                 Some(_) => break,
                 None => {
-                    cost += dir.as_bytes().len();
+                    cost = cost.saturating_add(dir.as_bytes().len());
                     if cost > self.implicit_left {
                         return false;
                     }
@@ -328,7 +343,7 @@ impl Index {
                 }
             }
         }
-        self.implicit_left -= cost;
+        self.implicit_left = self.implicit_left.saturating_sub(cost);
         for dir in missing.into_iter().rev() {
             self.link_child(&dir, Node::implicit_dir());
         }
@@ -366,7 +381,7 @@ struct CacheFile {
 
 impl Drop for CacheFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        std::fs::remove_file(&self.path).ok();
     }
 }
 
@@ -392,7 +407,7 @@ struct FileReader {
 impl Read for FileReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.file.read_at(buf, self.at)?;
-        self.at += n as u64;
+        self.at = self.at.saturating_add(n as u64);
         Ok(n)
     }
 }
@@ -433,7 +448,7 @@ fn sweep_stale(dir: &Path) {
         }
         let path = entry.path();
         if !is_held(&path) {
-            let _ = std::fs::remove_file(&path);
+            std::fs::remove_file(&path).ok();
         }
     }
 }
@@ -452,7 +467,7 @@ fn claim_cache_file(dir: &Path) -> Result<CacheFile> {
         .map_err(io::Error::from)
         .and_then(|()| std::fs::rename(&staging, dir.join(&name)));
     if let Err(e) = claimed {
-        let _ = std::fs::remove_file(&staging);
+        std::fs::remove_file(&staging).ok();
         return Err(e.into());
     }
     Ok(CacheFile {
@@ -473,6 +488,7 @@ struct Inner {
     solid: Mutex<Option<sevenz::Solid>>,
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn join_err(err: tokio::task::JoinError) -> Error {
     Error::new(ErrorKind::Internal, format!("archive worker failed: {err}"))
 }
@@ -508,6 +524,7 @@ impl Inner {
             .ok_or_else(|| Error::new(ErrorKind::Internal, "archive has no block source"))
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn copy_node(&self, node: &Node, out: &mut dyn Write, stop: &AtomicBool) -> Result<()> {
         let out = &mut StopWriter::new(out, stop);
         match &node.loc {
@@ -556,6 +573,7 @@ impl Inner {
         }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn copy_streamed(&self, offset: u64, size: u64, out: &mut dyn Write, stop: &AtomicBool) -> Result<u64> {
         let open = || -> Result<Box<dyn Read + Send>> {
             let comp = match self.format {
@@ -596,7 +614,7 @@ impl Inner {
     fn resolve(&self, path: &VPath, follow: bool, stop: &AtomicBool) -> Result<(VPath, &Node)> {
         let mut rest: VecDeque<Vec<u8>> = path.components().map(<[u8]>::to_vec).collect();
         let mut cur = VPath::root();
-        let mut hops = 0;
+        let mut hops = 0_usize;
         while let Some(name) = rest.pop_front() {
             let next = cur.join(&name)?;
             let node = self.node(&next)?;
@@ -604,7 +622,7 @@ impl Inner {
                 cur = next;
                 continue;
             }
-            hops += 1;
+            hops = hops.saturating_add(1);
             if hops > MAX_HOPS {
                 return Err(Error::new(
                     ErrorKind::InvalidArgument,
@@ -652,12 +670,11 @@ impl Inner {
                 .link_target(node, stop)
                 .and_then(|l| resolve_link(&path.parent().unwrap_or_default(), &l))
                 .and_then(|t| self.index.nodes.get(&t));
-            match target {
-                Some(t) => e.target_kind = t.kind,
-                None => {
-                    e.target_kind = Kind::Unknown;
-                    e.flags |= EntryFlags::TARGET_UNKNOWN;
-                }
+            if let Some(t) = target {
+                e.target_kind = t.kind;
+            } else {
+                e.target_kind = Kind::Unknown;
+                e.flags |= EntryFlags::TARGET_UNKNOWN;
             }
         }
         e
@@ -669,6 +686,8 @@ pub struct ArchiveProvider {
     inside_locked: bool,
 }
 
+crate::opaque_debug!(ArchiveProvider);
+
 impl ArchiveProvider {
     pub async fn open(
         source: Arc<dyn Provider>,
@@ -676,9 +695,9 @@ impl ArchiveProvider {
         cache_dir: PathBuf,
         room: Room,
         password: Option<Password>,
-    ) -> Result<ArchiveProvider> {
+    ) -> Result<Self> {
         let handle: Arc<dyn ReadHandle> = Arc::from(source.open_read(&path, Lane::Interactive).await?);
-        let head = read_block(handle.as_ref(), 0, BLOCK as usize).await?;
+        let head = read_block(handle.as_ref(), 0, BLOCK.to_usize()).await?;
         let format = detect_format(&head, path.name().unwrap_or_default())
             .ok_or_else(|| Error::new(ErrorKind::Unsupported, "not a supported archive"))?;
         let inner = match format {
@@ -695,52 +714,57 @@ impl ArchiveProvider {
                 index_ranged(format, src, cache_dir, room, password).await?
             }
             _ => {
-                let whole = match source.open_local(&path).await? {
-                    Some(fd) => Whole {
+                let whole = if let Some(fd) = source.open_local(&path).await? {
+                    Whole {
                         file: Arc::new(File::from(fd)),
                         _copy: None,
-                    },
-                    None => {
-                        if format == ArchiveFormat::SevenZ {
-                            unlock_remote(handle, head, password.clone()).await?;
-                        }
-                        let copy = download_to_cache(source.as_ref(), &path, &cache_dir, &room).await?;
-                        Whole {
-                            file: Arc::clone(&copy.file),
-                            _copy: Some(copy),
-                        }
+                    }
+                } else {
+                    if format == ArchiveFormat::SevenZ {
+                        unlock_remote(handle, head, password.clone()).await?;
+                    }
+                    let copy = download_to_cache(source.as_ref(), &path, &cache_dir, &room).await?;
+                    Whole {
+                        file: Arc::clone(&copy.file),
+                        _copy: Some(copy),
                     }
                 };
                 let name = path.name().unwrap_or_default().to_vec();
                 index_whole(format, whole, cache_dir, room, password, name).await?
             }
         };
-        Ok(ArchiveProvider {
+        Ok(Self {
             inner: Arc::new(inner),
             inside_locked: source.opened_with_password(),
         })
     }
 
+    #[must_use]
     pub fn format(&self) -> ArchiveFormat {
         self.inner.format
     }
 
+    #[must_use]
     pub fn locked(&self) -> bool {
         self.inner.password.is_some()
     }
 
+    #[must_use]
     pub fn skipped_entries(&self) -> usize {
         self.inner.index.skipped
     }
 
+    #[must_use]
     pub fn skipped_names(&self) -> &[Vec<u8>] {
         &self.inner.index.skipped_names
     }
 
+    #[must_use]
     pub fn source_reads(&self) -> u64 {
         self.inner.blocks.as_ref().map_or(0, |b| b.read_count())
     }
 
+    #[must_use]
     pub fn entries(&self) -> Vec<ArchiveEntry> {
         self.inner
             .index
@@ -782,7 +806,10 @@ async fn read_block(handle: &dyn ReadHandle, offset: u64, want: usize) -> Result
     let mut data = Vec::new();
     while data.len() < want {
         let chunk = handle
-            .read_at(offset + data.len() as u64, want - data.len())
+            .read_at(
+                offset.saturating_add(data.len() as u64),
+                want.saturating_sub(data.len()),
+            )
             .await?;
         if chunk.is_empty() {
             break;
@@ -845,11 +872,11 @@ fn index_file(
     file: impl Read + Seek + Send,
     name: &[u8],
     password: Option<Password>,
-    stop: Arc<AtomicBool>,
+    stop: &Arc<AtomicBool>,
 ) -> Result<(Vec<RawEntry>, Option<Password>)> {
     let decoded = |comp, file| -> Result<_> {
         let inner = tarfmt::decoder(comp, io::BufReader::new(file))?;
-        Ok(tarfmt::Stoppable::new(inner, Arc::clone(&stop)))
+        Ok(tarfmt::Stoppable::new(inner, Arc::clone(stop)))
     };
     match format {
         ArchiveFormat::Tar(comp) => Ok((
@@ -861,7 +888,7 @@ fn index_file(
             None,
         )),
         _ => {
-            let (raw, locked) = sevenz::index(file, password.as_ref(), tarfmt::MAX_ENTRIES, &stop)?;
+            let (raw, locked) = sevenz::index(file, password.as_ref(), tarfmt::MAX_ENTRIES, stop)?;
             Ok((raw, password.filter(|_| locked)))
         }
     }
@@ -886,10 +913,11 @@ async fn index_whole(
     let file = whole.reader();
     let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
     let flag = Arc::clone(&stop.0);
-    let (raw, password) =
-        tokio::task::spawn_blocking(move || -> Result<_> { index_file(format, file, &name, password, flag) })
-            .await
-            .map_err(join_err)??;
+    let (raw, password) = tokio::task::spawn_blocking(move || -> Result<_> {
+        index_file(format, file, &name, password, &flag)
+    })
+    .await
+    .map_err(join_err)??;
     Ok(Inner {
         format,
         password,
@@ -930,9 +958,9 @@ async fn download_to_cache(
         if chunk.is_empty() {
             return Ok(guard);
         }
-        offset += chunk.len() as u64;
+        offset = offset.saturating_add(chunk.len() as u64);
         let f = Arc::clone(&file);
-        let at = offset - chunk.len() as u64;
+        let at = offset.saturating_sub(chunk.len() as u64);
         meter = tokio::task::spawn_blocking(move || -> Result<Meter> {
             meter.before_write(f.as_fd(), chunk.len() as u64)?;
             f.write_all_at(&chunk, at)?;
@@ -953,8 +981,8 @@ struct SinkWriter<W: Write> {
 }
 
 impl<W: Write> SinkWriter<W> {
-    fn new(inner: W, skip: u64, total: u64, progress: ProgressSink) -> SinkWriter<W> {
-        SinkWriter {
+    fn new(inner: W, skip: u64, total: u64, progress: ProgressSink) -> Self {
+        Self {
             inner,
             skip,
             written: skip,
@@ -974,12 +1002,12 @@ impl<W: Write> SinkWriter<W> {
 impl<W: Write> Write for SinkWriter<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let drop_now = usize::try_from(self.skip).unwrap_or(usize::MAX).min(buf.len());
-        self.skip -= drop_now as u64;
-        let keep = &buf[drop_now..];
+        self.skip = self.skip.saturating_sub(drop_now as u64);
+        let keep = buf.get(drop_now..).unwrap_or_default();
         if !keep.is_empty() {
             self.inner.write_all(keep)?;
-            self.written += keep.len() as u64;
-            if self.written - self.reported >= 64 * 1024 {
+            self.written = self.written.saturating_add(keep.len() as u64);
+            if self.written.saturating_sub(self.reported) >= 64 * 1024 {
                 self.reported = self.written;
                 (self.progress)(self.written, Some(self.total));
             }
@@ -1002,7 +1030,7 @@ pub(crate) struct StopWriter<'a, W: Write + ?Sized> {
 }
 
 impl<'a, W: Write + ?Sized> StopWriter<'a, W> {
-    pub(crate) fn new(out: &'a mut W, stop: &'a AtomicBool) -> StopWriter<'a, W> {
+    pub(crate) fn new(out: &'a mut W, stop: &'a AtomicBool) -> Self {
         StopWriter { out, stop }
     }
 }
@@ -1027,7 +1055,7 @@ struct CapWriter {
 
 impl Write for CapWriter {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if self.buf.len() as u64 + data.len() as u64 > self.cap {
+        if (self.buf.len() as u64).saturating_add(data.len() as u64) > self.cap {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "entry larger than its declared size",
@@ -1102,8 +1130,8 @@ struct FileRange {
 }
 
 impl FileRange {
-    fn new(file: Arc<File>, at: u64, len: u64) -> FileRange {
-        FileRange { file, at, left: len }
+    fn new(file: Arc<File>, at: u64, len: u64) -> Self {
+        Self { file, at, left: len }
     }
 }
 
@@ -1113,9 +1141,11 @@ impl Read for FileRange {
         if want == 0 {
             return Ok(0);
         }
-        let n = self.file.read_at(&mut buf[..want], self.at)?;
-        self.at += n as u64;
-        self.left -= n as u64;
+        let n = self
+            .file
+            .read_at(buf.get_mut(..want).unwrap_or_default(), self.at)?;
+        self.at = self.at.saturating_add(n as u64);
+        self.left = self.left.saturating_sub(n as u64);
         Ok(n)
     }
 }
@@ -1173,7 +1203,7 @@ impl Provider for ArchiveProvider {
                     batch.push(inner.make_entry(&path, inner.node(&path)?, stop));
                 }
                 out.blocking_send(batch)
-                    .map_err(|_| Error::kind(ErrorKind::Canceled))?;
+                    .map_err(|_cause| Error::kind(ErrorKind::Canceled))?;
             }
             Ok(())
         })

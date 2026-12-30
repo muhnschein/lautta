@@ -18,10 +18,11 @@ pub struct FilterOptions {
 }
 
 impl FilterOptions {
-    pub fn with_hidden(show_hidden: bool) -> FilterOptions {
-        FilterOptions {
+    #[must_use]
+    pub fn with_hidden(show_hidden: bool) -> Self {
+        Self {
             show_hidden,
-            ..FilterOptions::default()
+            ..Self::default()
         }
     }
 
@@ -29,14 +30,17 @@ impl FilterOptions {
         self.needle = fold_text(text.trim());
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.needle
     }
 
+    #[must_use]
     pub fn is_inactive(&self) -> bool {
         self.needle.is_empty()
     }
 
+    #[must_use]
     pub fn matches(&self, entry: &Entry) -> bool {
         (self.show_hidden || !entry.is_hidden()) && self.matches_text(entry)
     }

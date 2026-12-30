@@ -33,32 +33,33 @@ pub enum FileCategory {
 }
 
 impl FileCategory {
+    #[must_use]
     pub fn icon_name(self) -> &'static str {
         match self {
-            FileCategory::Folder => "folder",
-            FileCategory::Image => "image",
-            FileCategory::Video => "video",
-            FileCategory::Audio => "audio",
-            FileCategory::Text => "text",
-            FileCategory::Code => "code",
-            FileCategory::Markdown => "markdown",
-            FileCategory::Pdf => "pdf",
-            FileCategory::Archive => "archive",
-            FileCategory::Document => "document",
-            FileCategory::Spreadsheet => "spreadsheet",
-            FileCategory::Presentation => "presentation",
-            FileCategory::Database => "database",
-            FileCategory::Package => "package",
-            FileCategory::Mail => "mail",
-            FileCategory::Calendar => "calendar",
-            FileCategory::Contact => "contact",
-            FileCategory::Notebook => "notebook",
-            FileCategory::Key => "key",
-            FileCategory::Executable => "executable",
-            FileCategory::Font => "font",
-            FileCategory::DiskImage => "disk",
-            FileCategory::Cad => "cad",
-            FileCategory::Other => "file",
+            Self::Folder => "folder",
+            Self::Image => "image",
+            Self::Video => "video",
+            Self::Audio => "audio",
+            Self::Text => "text",
+            Self::Code => "code",
+            Self::Markdown => "markdown",
+            Self::Pdf => "pdf",
+            Self::Archive => "archive",
+            Self::Document => "document",
+            Self::Spreadsheet => "spreadsheet",
+            Self::Presentation => "presentation",
+            Self::Database => "database",
+            Self::Package => "package",
+            Self::Mail => "mail",
+            Self::Calendar => "calendar",
+            Self::Contact => "contact",
+            Self::Notebook => "notebook",
+            Self::Key => "key",
+            Self::Executable => "executable",
+            Self::Font => "font",
+            Self::DiskImage => "disk",
+            Self::Cad => "cad",
+            Self::Other => "file",
         }
     }
 }
@@ -76,9 +77,10 @@ pub enum Viewer {
     External,
 }
 
+#[must_use]
 pub fn extension_of(name: &[u8]) -> Option<String> {
     let dot = name.iter().rposition(|b| *b == b'.')?;
-    let ext = &name[dot + 1..];
+    let ext = name.get(dot.saturating_add(1)..).unwrap_or_default();
     if dot == 0 || ext.is_empty() || ext.len() > 16 || !ext.is_ascii() {
         return None;
     }
@@ -87,6 +89,7 @@ pub fn extension_of(name: &[u8]) -> Option<String> {
 
 const MARKDOWN_EXTENSIONS: [&str; 6] = ["md", "markdown", "mkd", "mdown", "mdwn", "markdn"];
 
+#[must_use]
 pub fn is_markdown_extension(ext: &str) -> bool {
     MARKDOWN_EXTENSIONS.contains(&ext)
 }
@@ -113,12 +116,18 @@ const SYSTEMD_UNIT_EXTENSIONS: [&str; 19] = [
     "nspawn",
 ];
 
+#[must_use]
 pub fn is_systemd_unit_extension(ext: &str) -> bool {
     SYSTEMD_UNIT_EXTENSIONS.contains(&ext)
 }
 
+#[must_use]
+#[allow(clippy::match_same_arms, clippy::too_many_lines)]
 pub fn from_extension(ext: &str) -> Option<(&'static str, FileCategory)> {
-    use FileCategory::*;
+    use FileCategory::{
+        Archive, Audio, Cad, Calendar, Code, Contact, Database, DiskImage, Document, Executable, Font, Image,
+        Key, Mail, Markdown, Notebook, Package, Pdf, Presentation, Spreadsheet, Text, Video,
+    };
     Some(match ext {
         "png" => ("image/png", Image),
         "jpg" | "jpeg" | "jpe" => ("image/jpeg", Image),
@@ -843,6 +852,7 @@ const NAMED_FILES: &[(&str, &str, FileCategory)] = &[
     ),
 ];
 
+#[must_use]
 pub fn named_file(name: &[u8]) -> Option<(&'static str, FileCategory)> {
     let lower = std::str::from_utf8(name).ok()?.to_ascii_lowercase();
     let key = if lower.starts_with(".env.") {
@@ -940,6 +950,7 @@ const MIME_PREFIXES: &[(&str, FileCategory)] = &[
     ("inode/directory", FileCategory::Folder),
 ];
 
+#[must_use]
 pub fn category_from_mime(mime: &str) -> FileCategory {
     let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     MIME_PREFIXES
@@ -966,14 +977,17 @@ pub fn category_of_typed(name: &[u8], content_type: Option<&str>) -> FileCategor
     }
 }
 
+#[must_use]
 pub fn type_of_name(name: &[u8]) -> Option<(&'static str, FileCategory)> {
     by_name(name, None)
 }
 
+#[must_use]
 pub fn category_of_name(name: &[u8]) -> FileCategory {
     type_of_name(name).map_or(FileCategory::Other, |(_, c)| c)
 }
 
+#[must_use]
 pub fn category_of(entry: &Entry) -> FileCategory {
     if entry.is_dir() {
         return FileCategory::Folder;
@@ -984,6 +998,7 @@ pub fn category_of(entry: &Entry) -> FileCategory {
     category_of_typed(&entry.name, entry.content_type.as_deref())
 }
 
+#[must_use]
 pub fn mime_of(entry: &Entry) -> Option<String> {
     if entry.is_dir() {
         return Some("inode/directory".to_owned());
@@ -1014,6 +1029,7 @@ const MPEG_TS: &str = "video/mp2t";
 
 const MPEG_TS_SNIFF_BYTES: u64 = 1024;
 
+#[must_use]
 pub fn is_mpeg_ts(head: &[u8]) -> bool {
     [(188, 0), (192, 4)].into_iter().any(|(packet, sync_at)| {
         let syncs: Vec<u8> = head.iter().skip(sync_at).step_by(packet).copied().collect();
@@ -1021,6 +1037,7 @@ pub fn is_mpeg_ts(head: &[u8]) -> bool {
     })
 }
 
+#[must_use]
 pub fn sniff_local(name: &[u8], path: &Path) -> Option<&'static str> {
     if extension_of(name).as_deref() != Some("ts") || !std::fs::metadata(path).ok()?.is_file() {
         return None;
@@ -1034,6 +1051,7 @@ pub fn sniff_local(name: &[u8], path: &Path) -> Option<&'static str> {
     is_mpeg_ts(&head).then_some(MPEG_TS)
 }
 
+#[must_use]
 pub fn viewer_of(name: &[u8], mime: &str, local: Option<&Path>) -> Viewer {
     let mime = match local.and_then(|path| sniff_local(name, path)) {
         Some(sniffed) => sniffed,
@@ -1052,7 +1070,7 @@ pub(crate) fn looks_like_text(head: &[u8]) -> bool {
     let valid = match std::str::from_utf8(head) {
         Ok(s) => s,
         Err(e) if e.error_len().is_none() => {
-            std::str::from_utf8(&head[..e.valid_up_to()]).unwrap_or_default()
+            std::str::from_utf8(head.get(..e.valid_up_to()).unwrap_or_default()).unwrap_or_default()
         }
         Err(_) => return false,
     };
@@ -1063,9 +1081,14 @@ pub(crate) fn looks_like_text(head: &[u8]) -> bool {
         .chars()
         .filter(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t' | '\x0c' | '\x1b'))
         .count();
-    control * 100 <= valid.chars().count() * TEXT_SNIFF_MAX_CONTROL_PERCENT
+    control.saturating_mul(100)
+        <= valid
+            .chars()
+            .count()
+            .saturating_mul(TEXT_SNIFF_MAX_CONTROL_PERCENT)
 }
 
+#[must_use]
 pub fn viewer_for_name(name: &[u8], category: FileCategory, mime: &str) -> Viewer {
     match viewer_for(category, mime) {
         Viewer::Text if crate::preview::text::reads_as_prose(name) => Viewer::Prose,
@@ -1073,6 +1096,7 @@ pub fn viewer_for_name(name: &[u8], category: FileCategory, mime: &str) -> Viewe
     }
 }
 
+#[must_use]
 pub fn viewer_for(category: FileCategory, mime: &str) -> Viewer {
     match category {
         FileCategory::Image | FileCategory::Video | FileCategory::Audio if !shows_in_app(mime) => {
@@ -1195,16 +1219,17 @@ const NOT_IN_APP: [&str; 74] = [
     "application/warc",
 ];
 
+#[must_use]
 pub fn shows_in_app(mime: &str) -> bool {
     let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     !NOT_IN_APP.contains(&base.as_str()) && !made_by_other_apps(&base)
 }
 
 fn archive_viewer(mime: &str) -> Viewer {
-    if !shows_in_app(mime) {
-        Viewer::External
-    } else {
+    if shows_in_app(mime) {
         Viewer::Archive
+    } else {
+        Viewer::External
     }
 }
 
@@ -1216,6 +1241,7 @@ fn other_viewer(mime: &str) -> Viewer {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
@@ -1408,14 +1434,14 @@ mod tests {
             ),
         ];
         for (exts, category, viewer) in cases {
-            for ext in exts.iter() {
+            for ext in *exts {
                 let name = format!("x.{}", ext.to_ascii_uppercase());
                 assert_eq!(category_of_name(name.as_bytes()), *category, "{ext}");
                 assert_eq!(viewer_of(name.as_bytes(), "", None), *viewer, "{ext}");
             }
         }
-        assert_eq!(category_of_name(b"song.mod"), FileCategory::Other);
-        assert_eq!(category_of_name(b"go.mod"), FileCategory::Code);
+        assert_eq!(category_of_name(b"song.mod"), Other);
+        assert_eq!(category_of_name(b"go.mod"), Code);
         assert_eq!(viewer_of(b"a.jpg", "", None), Viewer::Image);
         assert_eq!(viewer_of(b"a.mp3", "", None), Viewer::Audio);
         assert_eq!(viewer_of(b"a.zip", "", None), Viewer::Archive);
@@ -1460,14 +1486,14 @@ mod tests {
     fn mpeg_ts_needs_three_sync_bytes_a_packet_apart() {
         let ts = transport_stream(188, 0, 5);
         assert!(is_mpeg_ts(&ts));
-        assert!(is_mpeg_ts(&ts[..2 * 188 + 1]), "three syncs");
+        assert!(is_mpeg_ts(&ts[..=(2 * 188)]), "three syncs");
         assert!(!is_mpeg_ts(&ts[..2 * 188]), "two syncs");
         assert!(is_mpeg_ts(&transport_stream(192, 4, 5)), "M2TS");
         assert!(
             !is_mpeg_ts(&transport_stream(192, 0, 5)),
             "192-byte packets sync after time code"
         );
-        let mut broken = ts.clone();
+        let mut broken = ts;
         broken[3 * 188] = 0x46;
         assert!(!is_mpeg_ts(&broken));
         assert!(!is_mpeg_ts(b""));
@@ -1831,7 +1857,7 @@ mod tests {
             b"build",
             b"workspace",
         ] {
-            assert_eq!(category_of_name(name), FileCategory::Other, "{name:?}");
+            assert_eq!(category_of_name(name), Other, "{name:?}");
         }
         assert_eq!(category_of_name(b"README.md"), Markdown);
         assert_eq!(category_of_name(b".tmux.conf"), Text);
@@ -1848,6 +1874,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn design_media_projects_3d_office_and_packages_get_their_kind_and_open_elsewhere() {
         use FileCategory::*;
         let want: [(&[&str], FileCategory); 10] = [

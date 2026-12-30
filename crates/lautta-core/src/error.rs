@@ -47,139 +47,145 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 39] = [
-        ErrorKind::NotFound,
-        ErrorKind::AlreadyExists,
-        ErrorKind::PermissionDenied,
-        ErrorKind::NoSpace,
-        ErrorKind::FileTooLarge,
-        ErrorKind::Unsupported,
-        ErrorKind::InvalidArgument,
-        ErrorKind::Canceled,
-        ErrorKind::TimedOut,
-        ErrorKind::NetworkUnreachable,
-        ErrorKind::ConnectionLost,
-        ErrorKind::AuthFailed,
-        ErrorKind::ServerIdentityUnknown,
-        ErrorKind::ServerIdentityChanged,
-        ErrorKind::SecurityPolicy,
-        ErrorKind::ProtocolError,
-        ErrorKind::NotADirectory,
-        ErrorKind::IsADirectory,
-        ErrorKind::NotAFile,
-        ErrorKind::DirectoryNotEmpty,
-        ErrorKind::InvalidName,
-        ErrorKind::ReadOnlyFilesystem,
-        ErrorKind::Locked,
-        ErrorKind::TooManyConnections,
-        ErrorKind::RateLimited,
-        ErrorKind::BridgeUnavailable,
-        ErrorKind::Sandbox,
-        ErrorKind::LocationGone,
-        ErrorKind::CrossesDevice,
-        ErrorKind::PasswordRequired,
-        ErrorKind::WrongPassword,
-        ErrorKind::TooMuchMemory,
-        ErrorKind::UnknownPacking,
-        ErrorKind::LinkLoop,
-        ErrorKind::LinkOutside,
-        ErrorKind::SourceChanged,
-        ErrorKind::NotCopied,
-        ErrorKind::Io,
-        ErrorKind::Internal,
+    pub const ALL: [Self; 39] = [
+        Self::NotFound,
+        Self::AlreadyExists,
+        Self::PermissionDenied,
+        Self::NoSpace,
+        Self::FileTooLarge,
+        Self::Unsupported,
+        Self::InvalidArgument,
+        Self::Canceled,
+        Self::TimedOut,
+        Self::NetworkUnreachable,
+        Self::ConnectionLost,
+        Self::AuthFailed,
+        Self::ServerIdentityUnknown,
+        Self::ServerIdentityChanged,
+        Self::SecurityPolicy,
+        Self::ProtocolError,
+        Self::NotADirectory,
+        Self::IsADirectory,
+        Self::NotAFile,
+        Self::DirectoryNotEmpty,
+        Self::InvalidName,
+        Self::ReadOnlyFilesystem,
+        Self::Locked,
+        Self::TooManyConnections,
+        Self::RateLimited,
+        Self::BridgeUnavailable,
+        Self::Sandbox,
+        Self::LocationGone,
+        Self::CrossesDevice,
+        Self::PasswordRequired,
+        Self::WrongPassword,
+        Self::TooMuchMemory,
+        Self::UnknownPacking,
+        Self::LinkLoop,
+        Self::LinkOutside,
+        Self::SourceChanged,
+        Self::NotCopied,
+        Self::Io,
+        Self::Internal,
     ];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            ErrorKind::NotFound => "NotFound",
-            ErrorKind::AlreadyExists => "AlreadyExists",
-            ErrorKind::PermissionDenied => "PermissionDenied",
-            ErrorKind::NoSpace => "NoSpace",
-            ErrorKind::FileTooLarge => "FileTooLarge",
-            ErrorKind::Unsupported => "Unsupported",
-            ErrorKind::InvalidArgument => "InvalidArgument",
-            ErrorKind::Canceled => "Canceled",
-            ErrorKind::TimedOut => "TimedOut",
-            ErrorKind::NetworkUnreachable => "NetworkUnreachable",
-            ErrorKind::ConnectionLost => "ConnectionLost",
-            ErrorKind::AuthFailed => "AuthFailed",
-            ErrorKind::ServerIdentityUnknown => "ServerIdentityUnknown",
-            ErrorKind::ServerIdentityChanged => "ServerIdentityChanged",
-            ErrorKind::SecurityPolicy => "SecurityPolicy",
-            ErrorKind::ProtocolError => "ProtocolError",
-            ErrorKind::NotADirectory => "NotADirectory",
-            ErrorKind::IsADirectory => "IsADirectory",
-            ErrorKind::NotAFile => "NotAFile",
-            ErrorKind::DirectoryNotEmpty => "DirectoryNotEmpty",
-            ErrorKind::InvalidName => "InvalidName",
-            ErrorKind::ReadOnlyFilesystem => "ReadOnlyFilesystem",
-            ErrorKind::Locked => "Locked",
-            ErrorKind::TooManyConnections => "TooManyConnections",
-            ErrorKind::RateLimited => "RateLimited",
-            ErrorKind::BridgeUnavailable => "BridgeUnavailable",
-            ErrorKind::Sandbox => "Sandbox",
-            ErrorKind::LocationGone => "LocationGone",
-            ErrorKind::CrossesDevice => "CrossesDevice",
-            ErrorKind::PasswordRequired => "PasswordRequired",
-            ErrorKind::WrongPassword => "WrongPassword",
-            ErrorKind::TooMuchMemory => "TooMuchMemory",
-            ErrorKind::UnknownPacking => "UnknownPacking",
-            ErrorKind::LinkLoop => "LinkLoop",
-            ErrorKind::LinkOutside => "LinkOutside",
-            ErrorKind::SourceChanged => "SourceChanged",
-            ErrorKind::NotCopied => "NotCopied",
-            ErrorKind::Io => "Io",
-            ErrorKind::Internal => "Internal",
+            Self::NotFound => "NotFound",
+            Self::AlreadyExists => "AlreadyExists",
+            Self::PermissionDenied => "PermissionDenied",
+            Self::NoSpace => "NoSpace",
+            Self::FileTooLarge => "FileTooLarge",
+            Self::Unsupported => "Unsupported",
+            Self::InvalidArgument => "InvalidArgument",
+            Self::Canceled => "Canceled",
+            Self::TimedOut => "TimedOut",
+            Self::NetworkUnreachable => "NetworkUnreachable",
+            Self::ConnectionLost => "ConnectionLost",
+            Self::AuthFailed => "AuthFailed",
+            Self::ServerIdentityUnknown => "ServerIdentityUnknown",
+            Self::ServerIdentityChanged => "ServerIdentityChanged",
+            Self::SecurityPolicy => "SecurityPolicy",
+            Self::ProtocolError => "ProtocolError",
+            Self::NotADirectory => "NotADirectory",
+            Self::IsADirectory => "IsADirectory",
+            Self::NotAFile => "NotAFile",
+            Self::DirectoryNotEmpty => "DirectoryNotEmpty",
+            Self::InvalidName => "InvalidName",
+            Self::ReadOnlyFilesystem => "ReadOnlyFilesystem",
+            Self::Locked => "Locked",
+            Self::TooManyConnections => "TooManyConnections",
+            Self::RateLimited => "RateLimited",
+            Self::BridgeUnavailable => "BridgeUnavailable",
+            Self::Sandbox => "Sandbox",
+            Self::LocationGone => "LocationGone",
+            Self::CrossesDevice => "CrossesDevice",
+            Self::PasswordRequired => "PasswordRequired",
+            Self::WrongPassword => "WrongPassword",
+            Self::TooMuchMemory => "TooMuchMemory",
+            Self::UnknownPacking => "UnknownPacking",
+            Self::LinkLoop => "LinkLoop",
+            Self::LinkOutside => "LinkOutside",
+            Self::SourceChanged => "SourceChanged",
+            Self::NotCopied => "NotCopied",
+            Self::Io => "Io",
+            Self::Internal => "Internal",
         }
     }
 
-    pub fn from_name(name: &str) -> ErrorKind {
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
         let bare = name.strip_prefix("org.netvfs.Error.").unwrap_or(name);
         if bare == "Timeout" {
-            return ErrorKind::TimedOut;
+            return Self::TimedOut;
         }
-        ErrorKind::ALL
+        Self::ALL
             .iter()
             .copied()
             .find(|k| k.name() == bare)
-            .unwrap_or(ErrorKind::ProtocolError)
+            .unwrap_or(Self::ProtocolError)
     }
 
+    #[must_use]
     pub fn is_connectivity(self) -> bool {
-        self.is_unreachable() || self == ErrorKind::BridgeUnavailable
+        self.is_unreachable() || self == Self::BridgeUnavailable
     }
 
+    #[must_use]
     pub fn is_about_a_server(self) -> bool {
         self.is_unreachable()
             || matches!(
                 self,
-                ErrorKind::AuthFailed
-                    | ErrorKind::ServerIdentityChanged
-                    | ErrorKind::ServerIdentityUnknown
-                    | ErrorKind::SecurityPolicy
-                    | ErrorKind::TooManyConnections
-                    | ErrorKind::RateLimited
-                    | ErrorKind::LocationGone
+                Self::AuthFailed
+                    | Self::ServerIdentityChanged
+                    | Self::ServerIdentityUnknown
+                    | Self::SecurityPolicy
+                    | Self::TooManyConnections
+                    | Self::RateLimited
+                    | Self::LocationGone
             )
     }
 
+    #[must_use]
     pub fn is_unreachable(self) -> bool {
         matches!(
             self,
-            ErrorKind::TimedOut | ErrorKind::NetworkUnreachable | ErrorKind::ConnectionLost
+            Self::TimedOut | Self::NetworkUnreachable | Self::ConnectionLost
         )
     }
 
+    #[must_use]
     pub fn is_transient(self) -> bool {
         matches!(
             self,
-            ErrorKind::TimedOut
-                | ErrorKind::NetworkUnreachable
-                | ErrorKind::ConnectionLost
-                | ErrorKind::TooManyConnections
-                | ErrorKind::RateLimited
-                | ErrorKind::Locked
-                | ErrorKind::BridgeUnavailable
+            Self::TimedOut
+                | Self::NetworkUnreachable
+                | Self::ConnectionLost
+                | Self::TooManyConnections
+                | Self::RateLimited
+                | Self::Locked
+                | Self::BridgeUnavailable
         )
     }
 }
@@ -200,8 +206,8 @@ pub struct Error {
 }
 
 impl Error {
-    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Error {
-        Error {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
             kind,
             message: message.into(),
             detail: None,
@@ -210,23 +216,27 @@ impl Error {
         }
     }
 
-    pub fn about(mut self, uri: &Uri) -> Error {
+    #[must_use]
+    pub fn about(mut self, uri: &Uri) -> Self {
         if self.subject.is_none() {
             self.subject = Some(uri.clone());
         }
         self
     }
 
-    pub fn kind(kind: ErrorKind) -> Error {
-        Error::new(kind, String::new())
+    #[must_use]
+    pub fn kind(kind: ErrorKind) -> Self {
+        Self::new(kind, String::new())
     }
 
+    #[must_use]
     pub fn is(&self, kind: ErrorKind) -> bool {
         self.kind == kind
     }
 
-    pub fn from_io(err: &std::io::Error) -> Error {
-        Error::new(io_kind(err), err.to_string())
+    #[must_use]
+    pub fn from_io(err: &std::io::Error) -> Self {
+        Self::new(io_kind(err), err.to_string())
     }
 }
 
@@ -243,19 +253,19 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
-    fn from(err: std::io::Error) -> Error {
-        Error::from_io(&err)
+    fn from(err: std::io::Error) -> Self {
+        Self::from_io(&err)
     }
 }
 
 impl From<rustix::io::Errno> for Error {
-    fn from(err: rustix::io::Errno) -> Error {
-        Error::from(std::io::Error::from(err))
+    fn from(err: rustix::io::Errno) -> Self {
+        Self::from(std::io::Error::from(err))
     }
 }
 
 impl From<rusqlite::Error> for Error {
-    fn from(err: rusqlite::Error) -> Error {
+    fn from(err: rusqlite::Error) -> Self {
         use rusqlite::ErrorCode as C;
         let kind = match err.sqlite_error_code() {
             Some(C::DiskFull) => ErrorKind::NoSpace,
@@ -263,7 +273,7 @@ impl From<rusqlite::Error> for Error {
             Some(C::SystemIoFailure) => ErrorKind::Io,
             _ => ErrorKind::Internal,
         };
-        Error::new(kind, err.to_string())
+        Self::new(kind, err.to_string())
     }
 }
 

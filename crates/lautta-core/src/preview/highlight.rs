@@ -45,11 +45,13 @@ pub const CLASSES: [(Class, &str); 15] = [
 ];
 
 impl Class {
+    #[must_use]
     pub fn name(self) -> &'static str {
-        CLASSES[self as usize].1
+        CLASSES.get(self as usize).map_or("", |(_, name)| name)
     }
 
-    pub fn from_name(name: &str) -> Option<Class> {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
         CLASSES.iter().find(|(_, n)| *n == name).map(|(c, _)| *c)
     }
 }
@@ -123,7 +125,7 @@ const TAB_WIDTH: usize = 4;
 
 pub(crate) fn columns(column: usize, c: char) -> usize {
     if c == '\t' {
-        TAB_WIDTH - column % TAB_WIDTH
+        TAB_WIDTH.saturating_sub(column % TAB_WIDTH)
     } else {
         c.len_utf16()
     }
@@ -145,52 +147,60 @@ pub struct ColouredText {
 }
 
 impl ColouredText {
-    pub fn plain(text: String) -> ColouredText {
+    #[must_use]
+    pub fn plain(text: String) -> Self {
         let line_starts = std::iter::once(0)
-            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .chain(text.match_indices('\n').map(|(i, _)| i.saturating_add(1)))
             .collect();
-        ColouredText {
+        Self {
             text,
             line_starts,
-            ..ColouredText::default()
+            ..Self::default()
         }
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    #[must_use]
     pub fn line_count(&self) -> usize {
         self.line_starts.len()
     }
 
+    #[must_use]
     pub fn coloured_lines(&self) -> usize {
         self.span_starts.len()
     }
 
+    #[must_use]
     pub fn syntax(&self) -> Option<&'static str> {
         self.syntax
     }
 
+    #[must_use]
     pub fn line(&self, index: usize) -> Option<&str> {
         let start = *self.line_starts.get(index)?;
         let end = self
             .line_starts
-            .get(index + 1)
-            .map_or(self.text.len(), |next| next - 1);
+            .get(index.saturating_add(1))
+            .map_or(self.text.len(), |next| next.saturating_sub(1));
         self.text.get(start..end)
     }
 
+    #[must_use]
     pub fn spans(&self, index: usize) -> Option<&[Span]> {
         let start = *self.span_starts.get(index)?;
         let end = self
             .span_starts
-            .get(index + 1)
+            .get(index.saturating_add(1))
             .copied()
             .unwrap_or(self.spans.len());
         self.spans.get(start..end)
     }
 
+    #[must_use]
     pub fn styled_row(&self, index: usize, start: usize, row: &str, palette: &Palette) -> String {
         let ends = self.column_spans(index);
         let mut spans = ends.iter().peekable();
@@ -203,7 +213,7 @@ impl ColouredText {
             }
             out.set_colour(spans.peek().and_then(|(_, class)| palette.colour(*class)));
             out.push_char(c, chars.peek().copied());
-            column += c.len_utf16();
+            column = column.saturating_add(c.len_utf16());
         }
         out.finish()
     }
@@ -212,14 +222,16 @@ impl ColouredText {
         let (Some(line), Some(spans)) = (self.line(index), self.spans(index)) else {
             return Vec::new();
         };
-        let mut column = 0;
+        let mut column = 0_usize;
         let mut from = 0;
         spans
             .iter()
             .map(|span| {
                 let to = (span.end as usize).clamp(from, line.len());
                 let piece = line.get(from..to).unwrap_or_default();
-                column = piece.chars().fold(column, |at, c| at + columns(at, c));
+                column = piece
+                    .chars()
+                    .fold(column, |at, c| at.saturating_add(columns(at, c)));
                 from = to;
                 (column, span.class)
             })
@@ -233,13 +245,16 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn parse(spec: &str) -> Palette {
-        let mut palette = Palette::default();
+    #[must_use]
+    pub fn parse(spec: &str) -> Self {
+        let mut palette = Self::default();
         for (name, colour) in spec.split(',').filter_map(|item| item.split_once('=')) {
             let colour = colour.trim();
             match Class::from_name(name.trim()) {
                 Some(class) if class != Class::Plain && is_hex_colour(colour) => {
-                    palette.colours[class as usize] = Some(colour.to_owned());
+                    if let Some(slot) = palette.colours.get_mut(class as usize) {
+                        *slot = Some(colour.to_owned());
+                    }
                 }
                 _ => {}
             }
@@ -247,8 +262,9 @@ impl Palette {
         palette
     }
 
+    #[must_use]
     pub fn colour(&self, class: Class) -> Option<&str> {
-        self.colours[class as usize].as_deref()
+        self.colours.get(class as usize)?.as_deref()
     }
 }
 
@@ -265,9 +281,9 @@ struct StyledWriter<'a> {
 }
 
 impl<'a> StyledWriter<'a> {
-    fn with_capacity(len: usize) -> StyledWriter<'a> {
+    fn with_capacity(len: usize) -> Self {
         StyledWriter {
-            out: String::with_capacity(len + len / 2),
+            out: String::with_capacity(len.saturating_add(len / 2)),
             colour: None,
             open: false,
             after_space: true,
@@ -341,6 +357,7 @@ const BY_EXTENSION: &[(&str, &str)] = &[
 
 const NOT_BY_EXTENSION: &[&str] = &["build", "inc", "s"];
 
+#[must_use]
 pub fn syntax_for(name: &[u8], first_line: &str) -> Option<&'static SyntaxReference> {
     let set = syntaxes();
     let name = String::from_utf8_lossy(name);
@@ -363,6 +380,7 @@ pub fn syntax_for(name: &[u8], first_line: &str) -> Option<&'static SyntaxRefere
         .filter(|s| s.scope != set.find_syntax_plain_text().scope)
 }
 
+#[must_use]
 pub fn colour_fenced(language: &str, code: String, deadline: Instant) -> ColouredText {
     let set = syntaxes();
     let syntax = (!language.is_empty())
@@ -375,8 +393,14 @@ pub fn colour_fenced(language: &str, code: String, deadline: Instant) -> Coloure
     }
 }
 
+#[must_use]
 pub fn colour(name: &[u8], text: String, limits: &Limits) -> ColouredText {
-    colour_until(name, text, limits.max_line_bytes, Instant::now() + limits.budget)
+    colour_until(
+        name,
+        text,
+        limits.max_line_bytes,
+        crate::sys::later(Instant::now(), limits.budget),
+    )
 }
 
 fn colour_until(name: &[u8], text: String, max_line_bytes: usize, deadline: Instant) -> ColouredText {
@@ -422,8 +446,8 @@ struct LineParser {
 }
 
 impl LineParser {
-    fn new(syntax: &SyntaxReference) -> LineParser {
-        LineParser {
+    fn new(syntax: &SyntaxReference) -> Self {
+        Self {
             state: ParseState::new(syntax),
             stack: ScopeStack::new(),
             classes: Classes::new(),
@@ -465,8 +489,8 @@ struct Classes {
 }
 
 impl Classes {
-    fn new() -> Classes {
-        Classes {
+    fn new() -> Self {
+        Self {
             rules: RULES
                 .iter()
                 .filter_map(|(prefix, class)| Some((Scope::new(prefix).ok()?, *class)))
@@ -476,7 +500,7 @@ impl Classes {
     }
 
     fn of(&mut self, stack: &ScopeStack) -> Class {
-        let Classes { rules, seen } = self;
+        let Self { rules, seen } = self;
         stack
             .as_slice()
             .iter()
@@ -499,14 +523,15 @@ pub struct ColourJob {
     deadline: Instant,
 }
 
+#[must_use]
 pub fn start(name: Vec<u8>, text: String) -> ColourJob {
     start_with(name, text, LIMITS, GRACE)
 }
 
 fn start_with(name: Vec<u8>, text: String, limits: Limits, grace: Duration) -> ColourJob {
-    let out_of_time = Instant::now() + limits.budget;
+    let out_of_time = crate::sys::later(Instant::now(), limits.budget);
     ColourJob {
-        deadline: out_of_time + grace,
+        deadline: crate::sys::later(out_of_time, grace),
         handle: tokio::task::spawn_blocking(move || {
             colour_until(&name, text, limits.max_line_bytes, out_of_time)
         }),
@@ -514,7 +539,7 @@ fn start_with(name: Vec<u8>, text: String, limits: Limits, grace: Duration) -> C
 }
 
 impl ColourJob {
-    pub async fn wait(mut self, at_most: Duration) -> Result<Option<ColouredText>, ColourJob> {
+    pub async fn wait(mut self, at_most: Duration) -> Result<Option<ColouredText>, Self> {
         match tokio::time::timeout(at_most, &mut self.handle).await {
             Ok(done) => Ok(done.ok()),
             Err(_) => Err(self),

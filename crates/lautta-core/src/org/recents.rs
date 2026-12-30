@@ -19,19 +19,21 @@ pub enum RecentKind {
 }
 
 impl RecentKind {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            RecentKind::Opened => "opened",
-            RecentKind::Previewed => "previewed",
-            RecentKind::Transferred => "transferred",
+            Self::Opened => "opened",
+            Self::Previewed => "previewed",
+            Self::Transferred => "transferred",
         }
     }
 
-    pub fn parse(s: &str) -> Option<RecentKind> {
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "opened" => RecentKind::Opened,
-            "previewed" => RecentKind::Previewed,
-            "transferred" => RecentKind::Transferred,
+            "opened" => Self::Opened,
+            "previewed" => Self::Previewed,
+            "transferred" => Self::Transferred,
             _ => return None,
         })
     }
@@ -61,13 +63,17 @@ pub struct Recents {
     cap: usize,
 }
 
+crate::opaque_debug!(Recents);
+
 impl Recents {
-    pub fn new(db: Db) -> Recents {
-        Recents::with_cap(db, MAX_RECENTS)
+    #[must_use]
+    pub fn new(db: Db) -> Self {
+        Self::with_cap(db, MAX_RECENTS)
     }
 
-    pub fn with_cap(db: Db, cap: usize) -> Recents {
-        Recents {
+    #[must_use]
+    pub fn with_cap(db: Db, cap: usize) -> Self {
+        Self {
             db,
             enabled: Arc::new(AtomicBool::new(true)),
             cap: cap.max(1),
@@ -78,6 +84,7 @@ impl Recents {
         self.enabled.store(on, Ordering::Relaxed);
     }
 
+    #[must_use]
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
     }
@@ -101,6 +108,7 @@ impl Recents {
              (SELECT id FROM recents ORDER BY at_ms DESC, id DESC LIMIT ?1)",
             [i64::try_from(self.cap).unwrap_or(i64::MAX)],
         )?;
+        drop(conn);
         Ok(())
     }
 
@@ -118,6 +126,7 @@ impl Recents {
         Ok(out)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn load_all(&self) -> Result<Vec<Recent>> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare(
@@ -171,6 +180,7 @@ impl Recents {
         )?)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn on_moved(&self, old: &Uri, new: &Uri) -> Result<usize> {
         let conn = self.db.lock();
         let n = rewrite_uris_and_location(&conn, "recents", old, new)?;
@@ -208,6 +218,7 @@ impl Recents {
             "DELETE FROM recents WHERE location_id = ?1 OR substr(uri, 1, length(?2)) = ?2",
             (location, &prefix),
         )?;
+        drop(conn);
         Ok(n)
     }
 
@@ -226,9 +237,11 @@ impl Recents {
              (SELECT uri FROM reading_positions ORDER BY at_ms DESC, rowid DESC LIMIT ?1)",
             [i64::try_from(self.cap).unwrap_or(i64::MAX)],
         )?;
+        drop(conn);
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn page(&self, uri: &Uri) -> Result<Option<u32>> {
         if !self.is_enabled() {
             return Ok(None);
@@ -243,6 +256,7 @@ impl Recents {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
 
     fn u(s: &str) -> Uri {
         Uri::parse(s).unwrap()
@@ -411,7 +425,7 @@ mod tests {
                 &u(&format!("lautta://x/{path}")),
                 path,
                 RecentKind::Opened,
-                i as i64,
+                i.to_i64(),
             )
             .unwrap();
         }

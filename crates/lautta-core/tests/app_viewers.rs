@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 #[path = "fixtures/photos.rs"]
 mod photos;
@@ -8,6 +14,7 @@ mod wait;
 use lautta_core::app::Core;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
+use lautta_core::num::Num as _;
 use lautta_core::org::recents::{RecentKind, RecentsFilter};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
@@ -428,9 +435,9 @@ fn open_reads(nas: &MemoryProvider) -> usize {
 fn block_queue(jobs: &lautta_core::thumbs::ThumbJobs) -> Arc<tokio::sync::Semaphore> {
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     for i in 0..2 {
-        let g = gate.clone();
+        let g = Arc::clone(&gate);
         jobs.request(&format!("block{i}"), "nv-nas", async move {
-            let _ = g.acquire().await;
+            g.acquire().await.ok();
         });
     }
     gate
@@ -451,8 +458,8 @@ async fn remote_thumbnails_are_cached_and_shared() {
     let previews = h.core.previews(&rt).unwrap();
     let u = uri("lautta://nv-nas/p/a.jpg");
 
-    let t1 = previews.request(h.core.clone(), u.clone(), 64);
-    let t2 = previews.request(h.core.clone(), u.clone(), 100);
+    let t1 = previews.request(Arc::clone(&h.core), u.clone(), 64);
+    let t2 = previews.request(Arc::clone(&h.core), u.clone(), 100);
     let bytes = t1.rx.await.unwrap().unwrap();
     let again = t2.rx.await.unwrap().unwrap();
     assert_eq!(
@@ -468,7 +475,7 @@ async fn remote_thumbnails_are_cached_and_shared() {
     assert_eq!(previews.cache().len(), 1);
 
     let before = open_reads(&h.nas);
-    let t3 = previews.request(h.core.clone(), u.clone(), 64);
+    let t3 = previews.request(Arc::clone(&h.core), u.clone(), 64);
     t3.rx.await.unwrap().unwrap();
     assert_eq!(
         before,
@@ -477,7 +484,7 @@ async fn remote_thumbnails_are_cached_and_shared() {
     );
 
     h.nas.add_file("p/a.jpg", &jpeg(100, 50), 10_000);
-    let t4 = previews.request(h.core.clone(), u, 64);
+    let t4 = previews.request(Arc::clone(&h.core), u, 64);
     t4.rx.await.unwrap().unwrap();
     assert_eq!(previews.cache().len(), 2);
 }
@@ -488,8 +495,8 @@ async fn a_thumbnail_asked_again_right_after_a_cancel_is_still_made() {
     h.nas.add_file("p/a.jpg", &jpeg(1000, 500), 9_000);
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let u = uri("lautta://nv-nas/p/a.jpg");
-    previews.request(h.core.clone(), u.clone(), 300).cancel();
-    let again = previews.request(h.core.clone(), u, 400);
+    previews.request(Arc::clone(&h.core), u.clone(), 300).cancel();
+    let again = previews.request(Arc::clone(&h.core), u, 400);
     let bytes = again.rx.await.unwrap().expect("made, not canceled");
     let img = image::load_from_memory(&bytes).unwrap();
     assert_eq!((img.width(), img.height()), (768, 384));
@@ -500,7 +507,7 @@ async fn local_files_and_switched_off_thumbnails_are_refused() {
     let h = home().await;
     std::fs::write(h.root.join("Pictures/l.jpg"), jpeg(8, 8)).unwrap();
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
-    let t = previews.request(h.core.clone(), uri("lautta://user-pictures/l.jpg"), 32);
+    let t = previews.request(Arc::clone(&h.core), uri("lautta://user-pictures/l.jpg"), 32);
     let err = t.rx.await.unwrap().unwrap_err();
     assert_eq!(
         err.kind,
@@ -512,7 +519,7 @@ async fn local_files_and_switched_off_thumbnails_are_refused() {
     let mut s = h.core.settings();
     s.thumbnails_remote = false;
     h.core.apply_settings(s);
-    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/x.jpg"), 32);
+    let t = previews.request(Arc::clone(&h.core), uri("lautta://nv-nas/x.jpg"), 32);
     assert_eq!(t.rx.await.unwrap().unwrap_err().kind, ErrorKind::Unsupported);
 }
 
@@ -525,13 +532,13 @@ async fn server_pictures_up_to_20_mb_get_a_thumbnail() {
         h.nas.add_file(name, &file, 0);
     }
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
-    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/big.jpg"), 32);
+    let t = previews.request(Arc::clone(&h.core), uri("lautta://nv-nas/big.jpg"), 32);
     assert_eq!(
         t.rx.await.unwrap().unwrap_err().kind,
         ErrorKind::Unsupported,
         "one byte over 20 MB"
     );
-    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/fits.jpg"), 32);
+    let t = previews.request(Arc::clone(&h.core), uri("lautta://nv-nas/fits.jpg"), 32);
     assert!(t.rx.await.unwrap().is_ok(), "20 MB exactly is made");
 }
 
@@ -553,7 +560,7 @@ async fn thumbnail(
     u: &str,
     size: u32,
 ) -> Result<Vec<u8>, lautta_core::Error> {
-    let t = previews.request(h.core.clone(), uri(u), size);
+    let t = previews.request(Arc::clone(&h.core), uri(u), size);
     t.rx.await.unwrap().map(|b| b.to_vec())
 }
 
@@ -648,9 +655,9 @@ async fn pdfs_over_20_mb_are_refused_before_they_are_read() {
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::Unsupported);
     assert_eq!(open_reads(&h.nas), 0, "the server limit holds PDFs too");
-    assert!(thumbnail(&h, &previews, "lautta://nv-nas/fits.pdf", 32)
+    thumbnail(&h, &previews, "lautta://nv-nas/fits.pdf", 32)
         .await
-        .is_ok());
+        .unwrap();
 }
 
 #[tokio::test]
@@ -686,7 +693,7 @@ async fn a_pdf_request_that_is_cancelled_while_queued_never_runs() {
     h.nas.add_file("a.pdf", &pdf(), 0);
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let gate = block_queue(previews.jobs());
-    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/a.pdf"), 32);
+    let t = previews.request(Arc::clone(&h.core), uri("lautta://nv-nas/a.pdf"), 32);
     assert_eq!(previews.jobs().queued("nv-nas"), 1, "PDFs wait in the same queue");
     t.cancel();
     assert_eq!(
@@ -721,7 +728,7 @@ async fn cancelling_the_last_waiter_cancels_the_job() {
     h.nas.add_file("x.jpg", &jpeg(8, 8), 0);
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let gate = block_queue(previews.jobs());
-    let t = previews.request(h.core.clone(), uri("lautta://nv-nas/x.jpg"), 32);
+    let t = previews.request(Arc::clone(&h.core), uri("lautta://nv-nas/x.jpg"), 32);
     assert_eq!(previews.jobs().queued("nv-nas"), 1);
     t.cancel();
     assert_eq!(previews.jobs().queued("nv-nas"), 0, "canceled on scroll");
@@ -836,7 +843,7 @@ async fn a_closed_pdf_is_let_go_and_its_late_pages_never_read_the_file() {
     );
     assert_eq!(opened_reads(&h, "closed.pdf"), 0);
     let opened = h.core.open_pdf(&u, None).await.unwrap();
-    assert!(h.core.pdf_page(&u, 0, 50).await.is_ok());
+    h.core.pdf_page(&u, 0, 50).await.unwrap();
     drop(opened);
     assert!(late(h.core.pdf_page(&u, 0, 50).await.unwrap_err()));
     assert!(late(h.core.pdf_page_thumb(&u, 1, 50).await.unwrap_err()));
@@ -921,7 +928,7 @@ async fn unreadable_pdfs_say_why() {
 async fn oversized_pdfs_are_refused_without_reading_them() {
     use lautta_core::app_pdf::PdfFailure;
     let h = home().await;
-    let big = vec![0u8; lautta_pdf::MAX_PDF_BYTES as usize + 1];
+    let big = vec![0u8; lautta_pdf::MAX_PDF_BYTES.to_usize() + 1];
     h.nas.add_file("docs/huge.pdf", &big, 1);
     drop(big);
     let err = h
@@ -1027,7 +1034,7 @@ async fn search_pdf(
 ) {
     let (tx, mut rx) = tokio::sync::mpsc::channel(2);
     let flag = Arc::new(std::sync::atomic::AtomicBool::new(cancel));
-    let core = h.core.clone();
+    let core = Arc::clone(&h.core);
     let (u, query) = (uri(u), query.to_owned());
     let search = tokio::spawn(async move { core.search_pdf(&u, &query, from, flag, tx).await });
     let mut pages = Vec::new();
@@ -1258,15 +1265,15 @@ async fn a_text_thumbnail_cancelled_while_queued_never_runs() {
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     for i in 0..2 {
-        let g = gate.clone();
+        let g = Arc::clone(&gate);
         previews
             .jobs()
             .request(&format!("block{i}"), "nv-nas", async move {
-                let _ = g.acquire().await;
+                g.acquire().await.ok();
             });
     }
     let [first, second] = [(); 2].map(|()| {
-        let (previews, core) = (previews.clone(), h.core.clone());
+        let (previews, core) = (Arc::clone(&previews), Arc::clone(&h.core));
         tokio::spawn(async move { previews.text(&core, &uri("lautta://nv-nas/a.txt")).await })
     });
     eventually("text waits in the same queue", || {
@@ -1316,7 +1323,7 @@ async fn a_cache_only_request_never_reads_the_file() {
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let u = uri("lautta://nv-nas/p/a.jpg");
     let cached = |size| {
-        let t = previews.request_cached(h.core.clone(), u.clone(), size);
+        let t = previews.request_cached(Arc::clone(&h.core), u.clone(), size);
         async move { t.rx.await.unwrap().map(|b| sized(&b)) }
     };
     assert_eq!(cached(1024).await.unwrap_err().kind, ErrorKind::NotFound);
@@ -1476,7 +1483,7 @@ async fn a_long_screenshot_s_tile_kept_by_1_1_2_stands_in_until_a_new_one_is_mad
     let size = h.nas.read_file("a.jpg").unwrap().len();
     let shown = |query: &str| {
         let id = tile_id(&format!("{a}#9000.{size}.?size={query}"));
-        let (previews, core) = (previews.clone(), h.core.clone());
+        let (previews, core) = (Arc::clone(&previews), Arc::clone(&h.core));
         async move {
             previews
                 .show(&core, &id, PreviewKind::Thumb)
@@ -1490,7 +1497,7 @@ async fn a_long_screenshot_s_tile_kept_by_1_1_2_stands_in_until_a_new_one_is_mad
     }
     assert_eq!(h.nas.calls().len(), 0, "without asking the server");
     gate.add_permits(2);
-    let asked = previews.request_cached(h.core.clone(), uri(a), 1024);
+    let asked = previews.request_cached(Arc::clone(&h.core), uri(a), 1024);
     assert_eq!(width_of(&asked.rx.await.unwrap().unwrap()), 115);
     assert_eq!(shown("203").await.unwrap(), 192, "made from the photo");
     assert_eq!(
@@ -1554,7 +1561,7 @@ async fn a_song_that_got_a_cover_but_kept_its_date_shows_it() {
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let song = "lautta://nv-nas/m/a.mp3";
     h.nas.add_file("m/a.mp3", &tagged(None), 9_000);
-    assert!(thumbnail(&h, &previews, song, 256).await.is_err());
+    thumbnail(&h, &previews, song, 256).await.unwrap_err();
     h.nas.add_file("m/a.mp3", &tagged(Some([200, 0, 0])), 9_000);
     assert_eq!(width_of(&thumbnail(&h, &previews, song, 256).await.unwrap()), 256);
 }
@@ -1665,9 +1672,9 @@ async fn sizes_and_cache_only_requests_are_jobs_of_their_own() {
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let u = uri("lautta://nv-nas/p/a.jpg");
     let gate = block_queue(previews.jobs());
-    let small = previews.request(h.core.clone(), u.clone(), 128);
-    let large = previews.request(h.core.clone(), u.clone(), 512);
-    let cached = previews.request_cached(h.core.clone(), u, 128);
+    let small = previews.request(Arc::clone(&h.core), u.clone(), 128);
+    let large = previews.request(Arc::clone(&h.core), u.clone(), 512);
+    let cached = previews.request_cached(Arc::clone(&h.core), u, 128);
     gate.add_permits(2);
     assert_eq!(
         cached.rx.await.unwrap().unwrap_err().kind,
@@ -1691,7 +1698,7 @@ async fn a_listed_file_s_cached_thumbnail_needs_no_server_call() {
     let entry = h.nas.stat(&path, true, Lane::Interactive).await.unwrap();
     h.core.dircache.put(&uri("lautta://nv-nas/p"), &[entry]).unwrap();
     let calls = h.nas.calls().len();
-    let t = previews.request_cached(h.core.clone(), uri("lautta://nv-nas/p/a.jpg"), 1024);
+    let t = previews.request_cached(Arc::clone(&h.core), uri("lautta://nv-nas/p/a.jpg"), 1024);
     assert_eq!(sized(&t.rx.await.unwrap().unwrap()), (384, 192));
     assert_eq!(h.nas.calls().len(), calls, "listing says which version is cached");
 
@@ -1705,7 +1712,7 @@ async fn a_listed_file_s_cached_thumbnail_needs_no_server_call() {
         .await
         .unwrap();
     h.core.dircache.put(&uri("lautta://nv-nas/p"), &[link]).unwrap();
-    let t = previews.request_cached(h.core.clone(), uri("lautta://nv-nas/p/l.jpg"), 1024);
+    let t = previews.request_cached(Arc::clone(&h.core), uri("lautta://nv-nas/p/l.jpg"), 1024);
     assert_eq!(
         sized(&t.rx.await.unwrap().unwrap()),
         (384, 192),
@@ -1749,7 +1756,7 @@ fn tint(bytes: &[u8]) -> [u8; 3] {
             *s += u64::from(c);
         }
     }
-    sum.map(|s| (s / n) as u8)
+    sum.map(|s| (s / n).to_u8())
 }
 
 fn near(a: [u8; 3], b: [u8; 3]) -> bool {
@@ -1769,7 +1776,7 @@ async fn cover(
     u: &str,
     kind: PreviewKind,
 ) -> Result<Vec<u8>, lautta_core::Error> {
-    let t = previews.request_cover(h.core.clone(), uri(u), 512, kind);
+    let t = previews.request_cover(Arc::clone(&h.core), uri(u), 512, kind);
     t.rx.await.unwrap().map(|b| b.to_vec())
 }
 
@@ -1806,14 +1813,18 @@ async fn audio_info_has_the_tags_and_where_the_cover_comes_from() {
         .await
         .unwrap();
     assert_eq!(bare.cover, CoverFrom::Folder);
-    assert_eq!(bare.tags, Default::default());
+    assert_eq!(bare.tags, lautta_core::preview::audio::AudioTags::default());
 
     let noise = h
         .core
         .audio_info(&uri("lautta://nv-nas/m/noise.mp3"))
         .await
         .unwrap();
-    assert_eq!(noise.tags, Default::default(), "unreadable: empty tags, no error");
+    assert_eq!(
+        noise.tags,
+        lautta_core::preview::audio::AudioTags::default(),
+        "unreadable: empty tags, no error"
+    );
     let lone = h
         .core
         .audio_info(&uri("lautta://nv-nas/lone/bare.mp3"))
@@ -1996,7 +2007,7 @@ async fn folder_pictures_up_to_the_limit_are_covers_larger_ones_are_not() {
     let h = home().await;
     let padded = |extra: u64| {
         let mut jpg = audio_fixture::jpeg(32, blue());
-        jpg.resize((LIMIT + extra) as usize, 0);
+        jpg.resize((LIMIT + extra).to_usize(), 0);
         jpg
     };
     h.nas.add_file("fit/a.mp3", &tagged(None), 1);
@@ -2095,7 +2106,7 @@ async fn only_an_archive_without_a_password_leaves_previews_and_names_behind() {
         h.core.list_stream(&root, false, tx).await;
         assert_eq!(kept_listings(&h, &id), kept, "{name}");
 
-        let photo = previews.request(h.core.clone(), root.join(b"photo.jpg").unwrap(), 64);
+        let photo = previews.request(Arc::clone(&h.core), root.join(b"photo.jpg").unwrap(), 64);
         assert!(!photo.rx.await.unwrap().unwrap().is_empty(), "{name}");
         let note = text_thumb(&h, &previews, &format!("{root}note.txt")).await;
         assert_eq!(note.as_deref(), Some("my secret"), "{name}");
@@ -2129,7 +2140,7 @@ async fn an_open_archive_inside_a_locked_one_leaves_no_previews_and_names_behind
     let (scans, _inner) = h.core.open_archive(&scans, None).await.unwrap();
     let root = Uri::root(scans.clone());
     assert_eq!(h.core.list(&root, |_| {}).await.unwrap().len(), 1);
-    let photo = previews.request(h.core.clone(), root.join(b"photo.jpg").unwrap(), 64);
+    let photo = previews.request(Arc::clone(&h.core), root.join(b"photo.jpg").unwrap(), 64);
     assert!(!photo.rx.await.unwrap().unwrap().is_empty());
     assert_eq!((kept_listings(&h, &scans), previews.cache().len()), (0, 0));
 }
@@ -2231,7 +2242,7 @@ async fn a_text_tile_that_failed_loads_once_its_server_is_back_and_blocks_no_oth
             let name = format!("{step}{n}.txt");
             h.nas.add_file(&name, b"hei", 9_000);
             h.nas.fail_next(step, &name, away());
-            let (previews, core) = (previews.clone(), h.core.clone());
+            let (previews, core) = (Arc::clone(&previews), Arc::clone(&h.core));
             waiting.push(tokio::spawn(async move {
                 previews
                     .text(&core, &uri(&format!("lautta://nv-nas/{name}")))
@@ -2272,7 +2283,7 @@ async fn a_tile_no_longer_wanted_leaves_the_queue() {
     let previews = h.core.previews(&tokio::runtime::Handle::current()).unwrap();
     let _gate = block_queue(previews.jobs());
     let task = tokio::spawn({
-        let (previews, core) = (previews.clone(), h.core.clone());
+        let (previews, core) = (Arc::clone(&previews), Arc::clone(&h.core));
         async move {
             let id = tile_id("lautta://nv-nas/p/a.jpg?size=256");
             previews.show(&core, &id, PreviewKind::Thumb).await

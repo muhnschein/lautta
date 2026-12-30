@@ -43,6 +43,13 @@ class Rust(unittest.TestCase):
         self.assertEqual(found("a.rs", exported), [])
         self.assertEqual(found("a.rs", "/// Says what.\n/// # Safety\n/// x\npub unsafe fn f() {}\n"), ["/// Says what."])
 
+    def test_safety_note_kept_with_its_lines(self):
+        text = "// SAFETY: fd is ours,\n// open until here.\nunsafe { close(fd) };\n// why\nlet x = 1;\n"
+        self.assertEqual(found("a.rs", text), ["// why"])
+        self.assertEqual(found("a.rs", "// SAFETY: x\n/// Doc.\nfn f() {}\n"), ["/// Doc."])
+        self.assertEqual(found("a.rs", "// Note: SAFETY: x\nunsafe { f() };\n"), ["// Note: SAFETY: x"])
+        self.assertEqual(found("a.js", "// SAFETY: x\nf();\n"), ["// SAFETY: x"])
+
 
 class Qml(unittest.TestCase):
     def test_lupdate_source_text_kept(self):

@@ -10,9 +10,9 @@ LUPDATE ?= lupdate
 LRELEASE ?= lrelease
 LUPDATE_ARGS = -silent -locations none -no-obsolete
 
-.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check check fmt-check clippy test coverage mutants mutants-qt mutants-diff mutants-list mutants-paths rpm check-rpm clean
+.PHONY: translations translations-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check shell-check qml-lint check fmt-check clippy doc test coverage mutants mutants-qt mutants-diff mutants-list mutants-paths rpm check-rpm clean
 
-check: fmt-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check translations-check clippy test
+check: fmt-check comments-check waits-check cover-lanes-check changelog-check fuzz-pin-check shell-check qml-lint translations-check clippy doc test
 
 comments-check:
 	python3 tools/no_comments_test.py
@@ -35,11 +35,32 @@ fuzz-pin-check:
 	test -n "$$(pin Cargo.toml)" && test "$$(pin Cargo.toml)" = "$$(pin fuzz/Cargo.toml)" || \
 		{ echo "fuzz-pin-check: fuzz/Cargo.toml pins another netvfs-bridge-proto than Cargo.toml"; exit 1; }
 
+shell-check:
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		git grep -lE '^#!/(usr/)?bin/(env )?(ba)?sh' -- ':!third_party' ':!tests/qml/host/fixtures' | xargs shellcheck; \
+	elif [ -n "$$GITHUB_ACTIONS" ]; then \
+		echo "shell-check: FAIL (shellcheck not installed)"; exit 1; \
+	else \
+		echo "shell-check: SKIP (shellcheck not installed)"; \
+	fi
+
+qml-lint:
+	@if command -v qmllint >/dev/null 2>&1; then \
+		git ls-files -z '*.qml' '*.js' ':!third_party' | xargs -0 qmllint; \
+	elif [ -n "$$GITHUB_ACTIONS" ]; then \
+		echo "qml-lint: FAIL (qmllint not installed)"; exit 1; \
+	else \
+		echo "qml-lint: SKIP (qmllint not installed)"; \
+	fi
+
 fmt-check:
 	$(CARGO) fmt --all -- --check
 
 clippy:
-	$(CARGO) clippy --workspace --all-targets $(HOST_FEATURES) -- -D warnings
+	$(CARGO) clippy --locked --workspace --all-targets $(HOST_FEATURES) -- -D warnings
+
+doc:
+	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --locked --workspace --no-deps $(HOST_FEATURES)
 
 test:
 	@if command -v cargo-nextest >/dev/null 2>&1; then \

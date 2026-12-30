@@ -3,6 +3,7 @@
 use crate::compress::ArchiveKind;
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::Num as _;
 use crate::ops::conflict::ConflictType;
 use crate::ops::{Conflict, ConflictChoice, OperationKind, Plan, PlanItem};
 use crate::password::Password;
@@ -22,26 +23,28 @@ pub enum WaitReason {
 }
 
 impl WaitReason {
-    pub const ALL: [WaitReason; 5] = [
-        WaitReason::Bridge,
-        WaitReason::Network,
-        WaitReason::Question,
-        WaitReason::Volume,
-        WaitReason::Copying,
+    pub const ALL: [Self; 5] = [
+        Self::Bridge,
+        Self::Network,
+        Self::Question,
+        Self::Volume,
+        Self::Copying,
     ];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            WaitReason::Bridge => "bridge",
-            WaitReason::Network => "network",
-            WaitReason::Question => "question",
-            WaitReason::Volume => "volume",
-            WaitReason::Copying => "copying",
+            Self::Bridge => "bridge",
+            Self::Network => "network",
+            Self::Question => "question",
+            Self::Volume => "volume",
+            Self::Copying => "copying",
         }
     }
 
-    pub fn from_name(s: &str) -> Option<WaitReason> {
-        WaitReason::ALL.into_iter().find(|r| r.name() == s)
+    #[must_use]
+    pub fn from_name(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.name() == s)
     }
 }
 
@@ -57,73 +60,75 @@ pub enum TransferState {
 }
 
 impl TransferState {
-    pub const ALL: [TransferState; 11] = [
-        TransferState::Queued,
-        TransferState::Running,
-        TransferState::Paused,
-        TransferState::Waiting(WaitReason::Bridge),
-        TransferState::Waiting(WaitReason::Network),
-        TransferState::Waiting(WaitReason::Question),
-        TransferState::Waiting(WaitReason::Volume),
-        TransferState::Waiting(WaitReason::Copying),
-        TransferState::Failed,
-        TransferState::Completed,
-        TransferState::Canceled,
+    pub const ALL: [Self; 11] = [
+        Self::Queued,
+        Self::Running,
+        Self::Paused,
+        Self::Waiting(WaitReason::Bridge),
+        Self::Waiting(WaitReason::Network),
+        Self::Waiting(WaitReason::Question),
+        Self::Waiting(WaitReason::Volume),
+        Self::Waiting(WaitReason::Copying),
+        Self::Failed,
+        Self::Completed,
+        Self::Canceled,
     ];
 
+    #[must_use]
     pub fn is_finished(self) -> bool {
-        matches!(
-            self,
-            TransferState::Failed | TransferState::Completed | TransferState::Canceled
-        )
+        matches!(self, Self::Failed | Self::Completed | Self::Canceled)
     }
 
+    #[must_use]
     pub fn is_waiting(self) -> bool {
-        matches!(self, TransferState::Waiting(_))
+        matches!(self, Self::Waiting(_))
     }
 
+    #[must_use]
     pub fn is_runnable(self) -> bool {
-        matches!(self, TransferState::Queued | TransferState::Running)
+        matches!(self, Self::Queued | Self::Running)
     }
 
-    pub fn can_transition(self, to: TransferState) -> bool {
-        use TransferState::*;
+    #[must_use]
+    pub fn can_transition(self, to: Self) -> bool {
+        use TransferState::{Canceled, Completed, Failed, Paused, Queued, Running, Waiting};
         match (self, to) {
-            (Queued, Running | Paused | Waiting(_) | Canceled) => true,
-            (Running, Paused | Waiting(_) | Failed | Completed | Canceled) => true,
-            (Paused, Queued | Running | Canceled) => true,
             (Waiting(from), Waiting(next)) => from != next,
-            (Waiting(_), Queued | Running | Paused | Failed | Canceled) => true,
-            (Failed, Queued) => true,
+            (Queued, Running | Paused | Waiting(_) | Canceled)
+            | (Running, Paused | Waiting(_) | Failed | Completed | Canceled)
+            | (Paused, Queued | Running | Canceled)
+            | (Waiting(_), Queued | Running | Paused | Failed | Canceled)
+            | (Failed, Queued) => true,
             _ => false,
         }
     }
 
+    #[must_use]
     pub fn to_db(self) -> (&'static str, Option<&'static str>) {
         match self {
-            TransferState::Queued => ("queued", None),
-            TransferState::Running => ("running", None),
-            TransferState::Paused => ("paused", None),
-            TransferState::Waiting(r) => ("waiting", Some(r.name())),
-            TransferState::Failed => ("failed", None),
-            TransferState::Completed => ("completed", None),
-            TransferState::Canceled => ("canceled", None),
+            Self::Queued => ("queued", None),
+            Self::Running => ("running", None),
+            Self::Paused => ("paused", None),
+            Self::Waiting(r) => ("waiting", Some(r.name())),
+            Self::Failed => ("failed", None),
+            Self::Completed => ("completed", None),
+            Self::Canceled => ("canceled", None),
         }
     }
 
-    pub fn from_db(state: &str, reason: Option<&str>) -> Result<TransferState> {
+    pub fn from_db(state: &str, reason: Option<&str>) -> Result<Self> {
         Ok(match state {
-            "queued" | "scanning" => TransferState::Queued,
-            "running" => TransferState::Running,
-            "paused" => TransferState::Paused,
-            "waiting" => TransferState::Waiting(
+            "queued" | "scanning" => Self::Queued,
+            "running" => Self::Running,
+            "paused" => Self::Paused,
+            "waiting" => Self::Waiting(
                 reason
                     .and_then(WaitReason::from_name)
                     .unwrap_or(WaitReason::Question),
             ),
-            "failed" => TransferState::Failed,
-            "completed" => TransferState::Completed,
-            "canceled" => TransferState::Canceled,
+            "failed" => Self::Failed,
+            "completed" => Self::Completed,
+            "canceled" => Self::Canceled,
             other => {
                 return Err(Error::new(
                     ErrorKind::Internal,
@@ -145,33 +150,36 @@ pub enum ItemState {
 }
 
 impl ItemState {
+    #[must_use]
     pub fn is_settled(self) -> bool {
-        matches!(self, ItemState::Done | ItemState::Skipped | ItemState::Failed)
+        matches!(self, Self::Done | Self::Skipped | Self::Failed)
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            ItemState::Pending => "pending",
-            ItemState::Running => "running",
-            ItemState::Done => "done",
-            ItemState::Skipped => "skipped",
-            ItemState::Failed => "failed",
-            ItemState::NeedsAnswer => "needs-answer",
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::Done => "done",
+            Self::Skipped => "skipped",
+            Self::Failed => "failed",
+            Self::NeedsAnswer => "needs-answer",
         }
     }
 
-    pub fn from_name(s: &str) -> ItemState {
+    #[must_use]
+    pub fn from_name(s: &str) -> Self {
         [
-            ItemState::Pending,
-            ItemState::Running,
-            ItemState::Done,
-            ItemState::Skipped,
-            ItemState::Failed,
-            ItemState::NeedsAnswer,
+            Self::Pending,
+            Self::Running,
+            Self::Done,
+            Self::Skipped,
+            Self::Failed,
+            Self::NeedsAnswer,
         ]
         .into_iter()
         .find(|i| i.name() == s)
-        .unwrap_or(ItemState::Pending)
+        .unwrap_or(Self::Pending)
     }
 }
 
@@ -186,8 +194,9 @@ pub struct Packing {
 }
 
 impl Packing {
-    pub fn new(sources: Vec<Uri>, kind: ArchiveKind, password: Option<Password>) -> Packing {
-        Packing {
+    #[must_use]
+    pub fn new(sources: Vec<Uri>, kind: ArchiveKind, password: Option<Password>) -> Self {
+        Self {
             sources,
             kind,
             locked: password.is_some(),
@@ -195,6 +204,7 @@ impl Packing {
         }
     }
 
+    #[must_use]
     pub fn lost_its_password(&self) -> bool {
         self.locked && self.password.is_none()
     }
@@ -202,6 +212,7 @@ impl Packing {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct TransferOptions {
     pub verify_checksums: bool,
     pub preserve_mtime: bool,
@@ -227,7 +238,7 @@ pub struct ArchiveSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<Stamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inside: Option<Box<ArchiveSource>>,
+    pub inside: Option<Box<Self>>,
 }
 
 impl ArchiveSource {
@@ -238,7 +249,7 @@ impl ArchiveSource {
 
 impl Default for TransferOptions {
     fn default() -> Self {
-        TransferOptions {
+        Self {
             verify_checksums: false,
             preserve_mtime: true,
             preserve_mode: false,
@@ -254,6 +265,7 @@ impl Default for TransferOptions {
 }
 
 impl TransferOptions {
+    #[must_use]
     pub fn answer_for(&self, conflict: &Conflict) -> Option<ConflictChoice> {
         if self.merge_folders && ConflictType::of(conflict) == ConflictType::FolderOnFolder {
             Some(ConflictChoice::Merge)
@@ -271,10 +283,11 @@ pub enum Check {
 }
 
 impl Check {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Check::Size => "size",
-            Check::Checksum => "checksum",
+            Self::Size => "size",
+            Self::Checksum => "checksum",
         }
     }
 }
@@ -314,8 +327,8 @@ pub struct TransferItem {
 }
 
 impl TransferItem {
-    fn planned(at: usize, plan: PlanItem) -> TransferItem {
-        TransferItem {
+    fn planned(at: usize, plan: PlanItem) -> Self {
+        Self {
             seq: u32::try_from(at).unwrap_or(u32::MAX),
             state: if plan.failure.is_some() {
                 ItemState::Failed
@@ -333,6 +346,7 @@ impl TransferItem {
         }
     }
 
+    #[must_use]
     pub fn size(&self) -> u64 {
         self.plan.size.unwrap_or(0)
     }
@@ -354,6 +368,7 @@ impl TransferItem {
     }
 }
 
+#[must_use]
 pub fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::Unknown => "unknown",
@@ -364,6 +379,7 @@ pub fn kind_name(k: Kind) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn kind_from_name(s: &str) -> Kind {
     [Kind::File, Kind::Dir, Kind::Symlink, Kind::Special]
         .into_iter()
@@ -371,6 +387,7 @@ pub fn kind_from_name(s: &str) -> Kind {
         .unwrap_or(Kind::Unknown)
 }
 
+#[must_use]
 pub fn operation_name(k: OperationKind) -> &'static str {
     match k {
         OperationKind::Copy => "copy",
@@ -381,6 +398,7 @@ pub fn operation_name(k: OperationKind) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn operation_from_name(s: &str) -> OperationKind {
     [
         OperationKind::Move,
@@ -435,21 +453,16 @@ pub struct Transfer {
 }
 
 impl Transfer {
-    pub fn from_plan(
-        id: TransferId,
-        plan: Plan,
-        title: &str,
-        options: TransferOptions,
-        now_ms: i64,
-    ) -> Transfer {
+    #[must_use]
+    pub fn from_plan(id: TransferId, plan: Plan, title: &str, options: TransferOptions, now_ms: i64) -> Self {
         let mut plan_items = plan.items;
         if plan.kind == OperationKind::Delete {
             plan_items.sort_by_key(|i| {
                 let depth = i.src.path.depth();
                 if options.trash {
-                    depth as i64
+                    depth.to_i64()
                 } else {
-                    -(depth as i64)
+                    depth.to_i64().saturating_neg()
                 }
             });
         }
@@ -458,11 +471,11 @@ impl Transfer {
             .enumerate()
             .map(|(n, p)| TransferItem::planned(n, p))
             .collect();
-        let mut t = Transfer {
+        let mut t = Self {
             id,
             kind: plan.kind,
             title: if title.is_empty() {
-                default_title(plan.kind, plan.totals.files + plan.totals.dirs)
+                default_title(plan.kind, plan.totals.files.saturating_add(plan.totals.dirs))
             } else {
                 title.to_owned()
             },
@@ -490,7 +503,7 @@ impl Transfer {
         let more = plan.into_iter().zip(first..);
         self.items.extend(more.map(|(p, n)| TransferItem::planned(n, p)));
         self.recount();
-        &self.items[first..]
+        self.items.get(first..).unwrap_or_default()
     }
 
     pub fn transition(&mut self, to: TransferState) -> Result<()> {
@@ -538,23 +551,31 @@ impl Transfer {
         let (from, size) = (item.state, item.size());
         item.state = to;
         let done = |s: ItemState| matches!(s, ItemState::Done | ItemState::Skipped);
-        self.items_done = (self.items_done + u64::from(done(to))).saturating_sub(u64::from(done(from)));
-        self.items_failed = (self.items_failed + u64::from(to == ItemState::Failed))
+        self.items_done = self
+            .items_done
+            .saturating_add(u64::from(done(to)))
+            .saturating_sub(u64::from(done(from)));
+        self.items_failed = self
+            .items_failed
+            .saturating_add(u64::from(to == ItemState::Failed))
             .saturating_sub(u64::from(from == ItemState::Failed));
-        self.items_skipped = (self.items_skipped + u64::from(to == ItemState::Skipped))
+        self.items_skipped = self
+            .items_skipped
+            .saturating_add(u64::from(to == ItemState::Skipped))
             .saturating_sub(u64::from(from == ItemState::Skipped));
         if to == ItemState::Skipped {
             self.bytes_total = self.bytes_total.saturating_sub(size);
         } else if from == ItemState::Skipped {
-            self.bytes_total += size;
+            self.bytes_total = self.bytes_total.saturating_add(size);
         }
         if to == ItemState::Done {
-            self.bytes_done += size;
+            self.bytes_done = self.bytes_done.saturating_add(size);
         } else if from == ItemState::Done {
             self.bytes_done = self.bytes_done.saturating_sub(size);
         }
     }
 
+    #[must_use]
     pub fn summary(&self) -> TransferSummary {
         TransferSummary {
             id: self.id,
@@ -576,6 +597,7 @@ impl Transfer {
         }
     }
 
+    #[must_use]
     pub fn dest_location(&self) -> &str {
         &self.dest.location
     }
@@ -584,23 +606,38 @@ impl Transfer {
         self.items.iter().filter(|i| i.state == ItemState::NeedsAnswer)
     }
 
-    pub fn subtree_end(&self, at: usize) -> usize {
-        let below = self.items[at + 1..]
-            .iter()
-            .take_while(|it| self.is_below(it, &self.items[at]))
-            .count();
-        at + 1 + below
+    #[must_use]
+    pub fn kind_of(&self, seq: u32) -> Kind {
+        self.items
+            .get(seq as usize)
+            .map_or(Kind::File, |item| item.plan.kind)
     }
 
+    #[must_use]
+    pub fn subtree_end(&self, at: usize) -> usize {
+        let root = self.items.get(at);
+        let below = self
+            .items
+            .get(at.saturating_add(1)..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|it| root.is_some_and(|root| Self::is_below(it, root)))
+            .count();
+        at.saturating_add(1).saturating_add(below)
+    }
+
+    #[must_use]
     pub fn folders_with_every_file_skipped(&self) -> Vec<u32> {
         let mut open: Vec<(usize, bool)> = Vec::new();
         let mut found = Vec::new();
         let close = |open: &mut Vec<(usize, bool)>, found: &mut Vec<u32>, at: usize, all_skipped: bool| {
-            let dir = &self.items[at];
+            let Some(dir) = self.items.get(at) else {
+                return;
+            };
             let has_content = self
                 .items
-                .get(at + 1)
-                .is_some_and(|next| self.is_below(next, dir));
+                .get(at.saturating_add(1))
+                .is_some_and(|next| Self::is_below(next, dir));
             let emptied = has_content && all_skipped && dir.state == ItemState::Done;
             if emptied {
                 found.push(dir.seq);
@@ -611,7 +648,7 @@ impl Transfer {
         };
         for (index, item) in self.items.iter().enumerate() {
             while let Some(&(at, all_skipped)) = open.last() {
-                if self.is_below(item, &self.items[at]) {
+                if self.items.get(at).is_some_and(|dir| Self::is_below(item, dir)) {
                     break;
                 }
                 open.pop();
@@ -629,10 +666,11 @@ impl Transfer {
         found
     }
 
-    fn is_below(&self, item: &TransferItem, dir: &TransferItem) -> bool {
+    fn is_below(item: &TransferItem, dir: &TransferItem) -> bool {
         item.plan.dst.path != dir.plan.dst.path && item.plan.dst.is_inside(&dir.plan.dst)
     }
 
+    #[must_use]
     pub fn landed(&self) -> Vec<Uri> {
         let mut out: Vec<Uri> = self
             .items
@@ -763,7 +801,7 @@ mod tests {
             let (name, reason) = s.to_db();
             assert_eq!(TransferState::from_db(name, reason).unwrap(), s);
         }
-        assert!(TransferState::from_db("bogus", None).is_err());
+        TransferState::from_db("bogus", None).unwrap_err();
         assert_eq!(
             TransferState::from_db("scanning", None).unwrap(),
             TransferState::Queued,

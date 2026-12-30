@@ -4,6 +4,7 @@ use crate::home::{watch_sources, Guard};
 use crate::runtime::core;
 use lautta_core::app::Core;
 use lautta_core::locations::{Location, LocationKind, LocationStatus};
+use lautta_core::num::Num as _;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
 use qmetaobject::{QByteArray, QPointer};
@@ -40,6 +41,8 @@ pub struct PickerRootsModel {
     guard: Guard,
 }
 
+lautta_core::opaque_debug!(PickerRootsModel);
+
 fn kind_name(kind: &LocationKind) -> &'static str {
     match kind {
         LocationKind::UserFolder => "folder",
@@ -62,7 +65,7 @@ fn status_name(s: LocationStatus) -> &'static str {
 fn to_root(core: &Core, l: Location) -> Root {
     let level = core.bridge.as_ref().and_then(|b| b.access(&l.id));
     Root {
-        writable: level.is_none_or(|level| level.adds()),
+        writable: level.is_none_or(lautta_core::bridge::Level::adds),
         uri: Uri::root(l.id.clone()).to_string(),
         kind: kind_name(&l.kind),
         icon: core.location_icon(&l),
@@ -111,7 +114,7 @@ impl PickerRootsModel {
 
 impl QAbstractListModel for PickerRootsModel {
     fn row_count(&self) -> i32 {
-        self.with_rows(|r| r.len() as i32)
+        self.with_rows(|r| r.len().to_i32())
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {

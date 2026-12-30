@@ -3,6 +3,7 @@
 use super::list::{list_kind, parse, ListEntry, MAX_BYTES, MAX_ENTRIES};
 use super::*;
 use crate::entry::Capabilities;
+use crate::num::Num as _;
 use crate::provider::memory::MemoryProvider;
 use crate::provider::{no_progress, Provider};
 use crate::vpath::VPath;
@@ -83,11 +84,12 @@ type Seen = Arc<Mutex<Vec<(u64, Option<u64>)>>>;
 
 fn recorder() -> (ProgressSink, Seen) {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let s = seen.clone();
+    let s = Arc::clone(&seen);
     (Arc::new(move |d, t| s.lock().unwrap().push((d, t))), seen)
 }
 
 #[test]
+#[allow(clippy::significant_drop_tightening)]
 fn reader_digest_reports_the_end() {
     let data = vec![7u8; CHUNK * 2 + 5];
     let (sink, seen) = recorder();
@@ -133,6 +135,14 @@ impl Read for Flaky<'_> {
 
 #[test]
 fn interrupted_reads_are_retried_other_errors_end() {
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        }
+    }
+
     let d = digest_reader(
         Flaky(b"abc", false),
         Algorithm::Sha1,
@@ -142,12 +152,6 @@ fn interrupted_reads_are_retried_other_errors_end() {
     )
     .unwrap();
     assert_eq!(hex::encode(d), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    struct Broken;
-    impl Read for Broken {
-        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-            Err(std::io::ErrorKind::PermissionDenied.into())
-        }
-    }
     let err = digest_reader(Broken, Algorithm::Sha1, None, no_progress(), &Cancel::default()).unwrap_err();
     assert_eq!(err.kind, ErrorKind::PermissionDenied);
 }
@@ -162,7 +166,7 @@ async fn mem_handle(data: &[u8]) -> Box<dyn ReadHandle> {
 
 #[tokio::test]
 async fn handle_digest_reads_every_chunk() {
-    let data: Vec<u8> = (0..CHUNK * 3 + 17).map(|i| (i % 251) as u8).collect();
+    let data: Vec<u8> = (0..CHUNK * 3 + 17).map(|i| (i % 251).to_u8()).collect();
     let (sink, seen) = recorder();
     let d = digest_handle(
         mem_handle(&data).await,
@@ -380,12 +384,12 @@ fn wrapped_sfv_reads_the_crc_after_the_name() {
 
 #[test]
 fn caps() {
-    let big = vec![b' '; MAX_BYTES as usize + 1];
+    let big = vec![b' '; MAX_BYTES.to_usize() + 1];
     assert_eq!(
         parse(b"SHA256SUMS", &big).unwrap_err().kind,
         ErrorKind::Unsupported
     );
-    assert!(parse(b"SHA256SUMS", &big[1..]).is_ok());
+    parse(b"SHA256SUMS", &big[1..]).unwrap();
     let line = format!("{SUM}  a\n");
     let at_cap = line.repeat(MAX_ENTRIES);
     assert_eq!(

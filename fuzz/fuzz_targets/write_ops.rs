@@ -518,10 +518,12 @@ impl World {
     async fn entries(&self) -> (Vec<Uri>, Vec<Uri>) {
         let mut items = Vec::new();
         let mut dirs = Vec::new();
+        let mut going_away = Vec::new();
         for root in ROOTS {
             let root = Uri::root(root);
             for (uri, is_dir) in self.below(&root).await {
                 if uri.name().is_some_and(is_temporary) {
+                    going_away.push(uri);
                     continue;
                 }
                 if is_dir {
@@ -531,6 +533,7 @@ impl World {
             }
             dirs.push(root);
         }
+        items.retain(|item| !going_away.iter().any(|part| part.is_inside(item)));
         (items, dirs)
     }
 
@@ -986,7 +989,7 @@ impl World {
         }
     }
 
-    fn cancel(&mut self, id: TransferId) {
+    fn note_uploads_cut(&mut self, id: TransferId) {
         let removes = self.fake.calls_of("RemoveFile").len();
         let uploading = self
             .core
@@ -1001,7 +1004,6 @@ impl World {
                 .filter_map(|item| item.temp_name)
                 .map(|name| (name, removes)),
         );
-        let _ = self.core.engine.cancel(id);
     }
 
     fn stays(&self, name: &[u8]) -> bool {
@@ -1119,6 +1121,7 @@ impl World {
             }
             Op::Pause(job) => {
                 if let Some((_, id)) = self.transfer_of(job) {
+                    self.note_uploads_cut(id);
                     let _ = self.core.engine.pause(id);
                 }
             }
@@ -1129,7 +1132,8 @@ impl World {
             }
             Op::Cancel(job) => {
                 if let Some((_, id)) = self.transfer_of(job) {
-                    self.cancel(id);
+                    self.note_uploads_cut(id);
+                    let _ = self.core.engine.cancel(id);
                 }
             }
             Op::Retry(job) => self.retry(job).await,

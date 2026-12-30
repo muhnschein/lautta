@@ -33,7 +33,7 @@ async fn fake_mce(start: bool) -> (Connection, Connection) {
             {
                 continue;
             }
-            match h.member().map(|m| m.as_str()) {
+            match h.member().map(zbus::names::MemberName::as_str) {
                 Some("get_psm_state") => calls.reply(&h, &start).await.unwrap(),
                 Some("get_charger_state") => calls.reply(&h, &"off").await.unwrap(),
                 Some("get_battery_level") => calls.reply(&h, &40i32).await.unwrap(),
@@ -166,8 +166,8 @@ struct Bus {
 
 impl Drop for Bus {
     fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
+        self.daemon.kill().ok();
+        self.daemon.wait().ok();
     }
 }
 
@@ -223,7 +223,7 @@ fn answer_as_mce(mce: Connection) {
             {
                 continue;
             }
-            match h.member().map(|m| m.as_str()) {
+            match h.member().map(zbus::names::MemberName::as_str) {
                 Some("get_psm_state") => mce.reply(&h, &false).await.unwrap(),
                 Some("get_charger_state") => mce.reply(&h, &"off").await.unwrap(),
                 Some("get_battery_level") => mce.reply(&h, &40i32).await.unwrap(),
@@ -278,7 +278,7 @@ async fn on_the_bus_lautta_hears_only_the_mce_signals_it_uses_and_only_from_mce(
             if h.sender().is_none_or(|s| s.as_str() != name) {
                 continue;
             }
-            match h.member().map(|m| m.as_str()) {
+            match h.member().map(zbus::names::MemberName::as_str) {
                 Some("AddMatch") => rules.push(msg.body().deserialize::<String>().unwrap()),
                 Some(m @ ("get_psm_state" | "get_battery_level")) => asked.push(m.to_owned()),
                 _ => {}

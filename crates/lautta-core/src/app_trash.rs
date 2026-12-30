@@ -67,8 +67,8 @@ impl TrashWatch<'_> {
         let stop = Arc::new(Stop::default());
         Copying {
             watch: Watch {
-                progress: claim.follow(size, self.progress.clone()),
-                stop: stop.clone(),
+                progress: claim.follow(size, Arc::clone(&self.progress)),
+                stop: Arc::clone(&stop),
             },
             _stop: StopOnDrop(stop),
         }
@@ -141,7 +141,7 @@ fn path_of(locations: &LocationRegistry, uri: &Uri) -> Result<PathBuf> {
 
 async fn stoppable<T: Send + 'static>(work: impl FnOnce(&Stop) -> Result<T> + Send + 'static) -> Result<T> {
     let stop = Arc::new(Stop::default());
-    let _stop = StopOnDrop(stop.clone());
+    let _stop = StopOnDrop(Arc::clone(&stop));
     blocking(move || work(&stop)).await
 }
 
@@ -238,7 +238,7 @@ impl Outcome {
     }
 
     fn trashed(&mut self, uri: &Uri) {
-        self.done += 1;
+        self.done = self.done.saturating_add(1);
         self.trashed.push(uri.clone());
     }
 
@@ -255,7 +255,7 @@ impl Outcome {
     fn started(&mut self, uris: Vec<Uri>, transfer: Result<TransferId>) {
         match transfer {
             Ok(id) => {
-                self.done += uris.len();
+                self.done = self.done.saturating_add(uris.len());
                 self.transfer = Some(id);
             }
             Err(e) => {
@@ -296,7 +296,7 @@ impl Core {
             self.invalidate(parent);
         }
         let nothing_done = out.done == 0 && out.too_big.is_empty();
-        let error = out.error.or(out.vanished.filter(|_| nothing_done));
+        let error = out.error.or_else(|| out.vanished.filter(|_| nothing_done));
         let gone: Vec<Uri> = asked
             .iter()
             .filter(|uri| {
@@ -384,7 +384,7 @@ impl Core {
 
     fn worth_a_task(&self, weights: impl Iterator<Item = Weight>) -> bool {
         let (bytes, items) = weights.fold((0u64, 0u64), |(bytes, items), w| {
-            (bytes.saturating_add(w.bytes), items + w.items)
+            (bytes.saturating_add(w.bytes), items.saturating_add(w.items))
         });
         bytes >= TASK_FROM_BYTES || items >= self.settings().large_op_items
     }
@@ -493,7 +493,7 @@ impl Core {
             },
             items: plan_items,
             needs_summary: false,
-            hold: Default::default(),
+            hold: crate::ops::PlanHold::default(),
         }))
     }
 
@@ -578,7 +578,7 @@ impl Core {
             }],
             destination,
             needs_summary: false,
-            hold: Default::default(),
+            hold: crate::ops::PlanHold::default(),
         };
         let title = self.plan_title(&plan);
         let options = TransferOptions {
@@ -802,7 +802,7 @@ mod tests {
             let (slow_disk, still_reading) = std::sync::mpsc::channel::<()>();
             let reading = tokio::task::spawn_blocking(move || still_reading.recv().is_err());
             let deleting = tokio::spawn({
-                let core = core.clone();
+                let core = Arc::clone(&core);
                 async move { core.delete(&[doc(), card]).await }
             });
             wait::eventually("the look over the items shows", || !core.tasks().is_empty()).await;

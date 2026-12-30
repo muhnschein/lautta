@@ -32,101 +32,100 @@ pub enum Algorithm {
 }
 
 impl Algorithm {
-    pub const COMMON: [Algorithm; 4] = [
-        Algorithm::Sha256,
-        Algorithm::Md5,
-        Algorithm::Sha1,
-        Algorithm::Sha512,
-    ];
-    pub const MORE: [Algorithm; 9] = [
-        Algorithm::Sha224,
-        Algorithm::Sha384,
-        Algorithm::Sha3_256,
-        Algorithm::Sha3_512,
-        Algorithm::Blake2b,
-        Algorithm::Blake3,
-        Algorithm::Crc32,
-        Algorithm::Xxh64,
-        Algorithm::Xxh128,
+    pub const COMMON: [Self; 4] = [Self::Sha256, Self::Md5, Self::Sha1, Self::Sha512];
+    pub const MORE: [Self; 9] = [
+        Self::Sha224,
+        Self::Sha384,
+        Self::Sha3_256,
+        Self::Sha3_512,
+        Self::Blake2b,
+        Self::Blake3,
+        Self::Crc32,
+        Self::Xxh64,
+        Self::Xxh128,
     ];
 
-    pub fn all() -> impl Iterator<Item = Algorithm> {
+    pub fn all() -> impl Iterator<Item = Self> {
         Self::COMMON.into_iter().chain(Self::MORE)
     }
 
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
-            Algorithm::Sha256 => "sha256",
-            Algorithm::Md5 => "md5",
-            Algorithm::Sha1 => "sha1",
-            Algorithm::Sha512 => "sha512",
-            Algorithm::Sha224 => "sha224",
-            Algorithm::Sha384 => "sha384",
-            Algorithm::Sha3_256 => "sha3-256",
-            Algorithm::Sha3_512 => "sha3-512",
-            Algorithm::Blake2b => "blake2b",
-            Algorithm::Blake3 => "blake3",
-            Algorithm::Crc32 => "crc32",
-            Algorithm::Xxh64 => "xxh64",
-            Algorithm::Xxh128 => "xxh128",
+            Self::Sha256 => "sha256",
+            Self::Md5 => "md5",
+            Self::Sha1 => "sha1",
+            Self::Sha512 => "sha512",
+            Self::Sha224 => "sha224",
+            Self::Sha384 => "sha384",
+            Self::Sha3_256 => "sha3-256",
+            Self::Sha3_512 => "sha3-512",
+            Self::Blake2b => "blake2b",
+            Self::Blake3 => "blake3",
+            Self::Crc32 => "crc32",
+            Self::Xxh64 => "xxh64",
+            Self::Xxh128 => "xxh128",
         }
     }
 
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Algorithm::Sha256 => "SHA-256",
-            Algorithm::Md5 => "MD5",
-            Algorithm::Sha1 => "SHA-1",
-            Algorithm::Sha512 => "SHA-512",
-            Algorithm::Sha224 => "SHA-224",
-            Algorithm::Sha384 => "SHA-384",
-            Algorithm::Sha3_256 => "SHA3-256",
-            Algorithm::Sha3_512 => "SHA3-512",
-            Algorithm::Blake2b => "BLAKE2b",
-            Algorithm::Blake3 => "BLAKE3",
-            Algorithm::Crc32 => "CRC32",
-            Algorithm::Xxh64 => "XXH64",
-            Algorithm::Xxh128 => "XXH128",
+            Self::Sha256 => "SHA-256",
+            Self::Md5 => "MD5",
+            Self::Sha1 => "SHA-1",
+            Self::Sha512 => "SHA-512",
+            Self::Sha224 => "SHA-224",
+            Self::Sha384 => "SHA-384",
+            Self::Sha3_256 => "SHA3-256",
+            Self::Sha3_512 => "SHA3-512",
+            Self::Blake2b => "BLAKE2b",
+            Self::Blake3 => "BLAKE3",
+            Self::Crc32 => "CRC32",
+            Self::Xxh64 => "XXH64",
+            Self::Xxh128 => "XXH128",
         }
     }
 
-    pub fn parse(name: &str) -> Option<Algorithm> {
+    pub fn parse(name: &str) -> Option<Self> {
         let key: String = name
             .chars()
             .filter(|c| *c != '-' && *c != '_')
             .flat_map(char::to_lowercase)
             .collect();
-        Algorithm::all().find(|a| a.id().replace('-', "") == key)
+        Self::all().find(|a| a.id().replace('-', "") == key)
     }
 
+    #[must_use]
     pub fn digest_len(self) -> usize {
         match self {
-            Algorithm::Crc32 => 4,
-            Algorithm::Xxh64 => 8,
-            Algorithm::Md5 | Algorithm::Xxh128 => 16,
-            Algorithm::Sha1 => 20,
-            Algorithm::Sha224 => 28,
-            Algorithm::Sha256 | Algorithm::Sha3_256 | Algorithm::Blake3 => 32,
-            Algorithm::Sha384 => 48,
-            Algorithm::Sha512 | Algorithm::Sha3_512 | Algorithm::Blake2b => 64,
+            Self::Crc32 => 4,
+            Self::Xxh64 => 8,
+            Self::Md5 | Self::Xxh128 => 16,
+            Self::Sha1 => 20,
+            Self::Sha224 => 28,
+            Self::Sha256 | Self::Sha3_256 | Self::Blake3 => 32,
+            Self::Sha384 => 48,
+            Self::Sha512 | Self::Sha3_512 | Self::Blake2b => 64,
         }
     }
 
+    #[must_use]
     pub fn hasher(self) -> Hasher {
         Hasher(match self {
-            Algorithm::Sha256 => State::Sha256(sha2::Sha256::new()),
-            Algorithm::Md5 => State::Md5(md5::Md5::new()), // NOSONAR
-            Algorithm::Sha1 => State::Sha1(sha1::Sha1::new()), // NOSONAR
-            Algorithm::Sha512 => State::Sha512(sha2::Sha512::new()),
-            Algorithm::Sha224 => State::Sha224(sha2::Sha224::new()),
-            Algorithm::Sha384 => State::Sha384(sha2::Sha384::new()),
-            Algorithm::Sha3_256 => State::Sha3_256(sha3::Sha3_256::new()),
-            Algorithm::Sha3_512 => State::Sha3_512(sha3::Sha3_512::new()),
-            Algorithm::Blake2b => State::Blake2b(blake2::Blake2b512::new()),
-            Algorithm::Blake3 => State::Blake3(Box::default()),
-            Algorithm::Crc32 => State::Crc32(crc32fast::Hasher::new()),
-            Algorithm::Xxh64 => State::Xxh64(xxhash_rust::xxh64::Xxh64::new(0)),
-            Algorithm::Xxh128 => State::Xxh128(Box::default()),
+            Self::Sha256 => State::Sha256(sha2::Sha256::new()),
+            Self::Md5 => State::Md5(md5::Md5::new()),     // NOSONAR
+            Self::Sha1 => State::Sha1(sha1::Sha1::new()), // NOSONAR
+            Self::Sha512 => State::Sha512(sha2::Sha512::new()),
+            Self::Sha224 => State::Sha224(sha2::Sha224::new()),
+            Self::Sha384 => State::Sha384(sha2::Sha384::new()),
+            Self::Sha3_256 => State::Sha3_256(sha3::Sha3_256::new()),
+            Self::Sha3_512 => State::Sha3_512(sha3::Sha3_512::new()),
+            Self::Blake2b => State::Blake2b(blake2::Blake2b512::new()),
+            Self::Blake3 => State::Blake3(Box::default()),
+            Self::Crc32 => State::Crc32(crc32fast::Hasher::new()),
+            Self::Xxh64 => State::Xxh64(xxhash_rust::xxh64::Xxh64::new(0)),
+            Self::Xxh128 => State::Xxh128(Box::default()),
         })
     }
 }
@@ -149,6 +148,8 @@ enum State {
 
 pub struct Hasher(State);
 
+crate::opaque_debug!(Hasher);
+
 impl Hasher {
     pub fn update(&mut self, data: &[u8]) {
         match &mut self.0 {
@@ -170,6 +171,7 @@ impl Hasher {
         }
     }
 
+    #[must_use]
     pub fn finish(self) -> Vec<u8> {
         match self.0 {
             State::Sha256(h) => h.finalize().to_vec(),
@@ -189,12 +191,15 @@ impl Hasher {
     }
 }
 
+#[must_use]
 pub fn to_hex(digest: &[u8]) -> String {
     hex::encode(digest)
 }
 
 #[derive(Clone, Default)]
 pub struct Cancel(Arc<CancelInner>);
+
+crate::opaque_debug!(Cancel);
 
 #[derive(Default)]
 struct CancelInner {
@@ -208,6 +213,7 @@ impl Cancel {
         self.0.notify.notify_waiters();
     }
 
+    #[must_use]
     pub fn is_canceled(&self) -> bool {
         self.0.set.load(Ordering::Acquire)
     }
@@ -245,8 +251,8 @@ struct Throttle {
 }
 
 impl Throttle {
-    fn new(sink: ProgressSink, total: Option<u64>) -> Throttle {
-        Throttle {
+    fn new(sink: ProgressSink, total: Option<u64>) -> Self {
+        Self {
             sink,
             total,
             last: None,
@@ -297,8 +303,8 @@ pub fn digest_reader(
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e.into()),
         };
-        hasher.update(&buf[..n]);
-        done += n as u64;
+        hasher.update(buf.get(..n).unwrap_or_default());
+        done = done.saturating_add(n as u64);
         throttle.tick(done);
     }
     throttle.end(done)?;
@@ -327,10 +333,10 @@ pub async fn digest_handle(
         if chunk.is_empty() {
             break;
         }
-        done += chunk.len() as u64;
+        done = done.saturating_add(chunk.len() as u64);
         tx.send(chunk)
             .await
-            .map_err(|_| Error::new(ErrorKind::Internal, "checksum thread ended"))?;
+            .map_err(|_cause| Error::new(ErrorKind::Internal, "checksum thread ended"))?;
         throttle.tick(done);
     }
     drop(tx);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::At as _;
+use crate::num::Num as _;
 use std::fmt;
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -21,26 +23,31 @@ impl PartialEq for Password {
 impl Eq for Password {}
 
 impl Password {
-    pub fn new(text: &str) -> Option<Password> {
-        Password::from_text(text.to_owned())
+    #[must_use]
+    pub fn new(text: &str) -> Option<Self> {
+        Self::from_text(text.to_owned())
     }
 
-    pub fn from_text(text: String) -> Option<Password> {
+    #[must_use]
+    pub fn from_text(text: String) -> Option<Self> {
         let text = Zeroizing::new(text);
         (!text.is_empty()).then(|| {
             let sevenz = text.as_str().into();
-            Password(Arc::new(Secret { text, sevenz }))
+            Self(Arc::new(Secret { text, sevenz }))
         })
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0.text
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.0.text.as_bytes()
     }
 
+    #[must_use]
     pub fn sevenz(&self) -> &sevenz_rust2::Password {
         &self.0.sevenz
     }
@@ -57,43 +64,55 @@ const STRONG_BITS: f64 = 70.0;
 
 fn alphabet(chars: &[char]) -> u32 {
     let has = |test: fn(&char) -> bool| chars.iter().any(test);
-    let mut size = 0;
+    let mut size = 0_u32;
     if has(char::is_ascii_lowercase) {
-        size += 26;
+        size = size.saturating_add(26);
     }
     if has(char::is_ascii_uppercase) {
-        size += 26;
+        size = size.saturating_add(26);
     }
     if has(char::is_ascii_digit) {
-        size += 10;
+        size = size.saturating_add(10);
     }
     if has(|c| c.is_ascii_punctuation() || *c == ' ') {
-        size += 33;
+        size = size.saturating_add(33);
     }
     if has(|c| !c.is_ascii()) {
-        size += 100;
+        size = size.saturating_add(100);
     }
     size
 }
 
 fn fresh(chars: &[char]) -> usize {
-    let follows = |before: char, c: char| (i64::from(u32::from(c)) - i64::from(u32::from(before))).abs() <= 1;
-    1 + chars.windows(2).filter(|w| !follows(w[0], w[1])).count()
+    let follows = |before: char, c: char| {
+        i64::from(u32::from(c))
+            .saturating_sub(i64::from(u32::from(before)))
+            .abs()
+            <= 1
+    };
+    chars
+        .windows(2)
+        .filter(|w| !follows(w.at(0), w.at(1)))
+        .count()
+        .saturating_add(1)
 }
 
+#[must_use]
 pub fn strength_bits(text: &str) -> f64 {
     let chars: Vec<char> = text.chars().take(WEIGH_CHARS).collect();
     if chars.is_empty() {
         return 0.0;
     }
-    fresh(&chars) as f64 * f64::from(alphabet(&chars).max(1)).log2()
+    fresh(&chars).to_f64() * f64::from(alphabet(&chars).max(1)).log2()
 }
 
+#[must_use]
 pub fn is_weak(text: &str) -> bool {
     !text.is_empty() && strength_bits(text) < STRONG_BITS
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 
@@ -158,7 +177,7 @@ mod tests {
         let lower_15 = "qwhtzmqwhtzmqwh";
         assert!(strength_bits(lower_15) >= STRONG_BITS);
         assert!(!is_weak(lower_15));
-        let lower_14 = &lower_15[..14];
+        let lower_14 = lower_15.get(..14).unwrap();
         assert!(strength_bits(lower_14) < STRONG_BITS);
         assert!(is_weak(lower_14));
         assert!(!is_weak("Vq7#pL2!xZ9"));

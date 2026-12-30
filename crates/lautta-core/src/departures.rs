@@ -11,6 +11,7 @@ pub struct Departure {
 }
 
 impl Departure {
+    #[must_use]
     pub fn renamed_to(&self) -> Option<&Uri> {
         self.to.as_ref().filter(|to| to.parent() == self.from.parent())
     }
@@ -18,6 +19,8 @@ impl Departure {
 
 #[derive(Clone, Default)]
 pub struct Departures(Arc<Mutex<Vec<UnboundedSender<Departure>>>>);
+
+crate::opaque_debug!(Departures);
 
 impl Departures {
     pub fn follow(&self) -> UnboundedReceiver<Departure> {

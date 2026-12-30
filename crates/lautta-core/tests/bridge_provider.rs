@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 mod bridge_support;
 
@@ -223,7 +228,7 @@ async fn stat_reads_every_field() {
     );
     assert_eq!(
         file.modified,
-        Some(UNIX_EPOCH + Duration::from_millis(1_700_000_000_000))
+        Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
     );
     assert_eq!(file.name, b"a.txt");
 
@@ -349,15 +354,15 @@ async fn links_attributes_copies_checksums_and_space() {
         .set_attributes(
             &p("a"),
             AttributeChanges {
-                mode: Some(0o100600),
-                modified: Some(UNIX_EPOCH + Duration::from_millis(42_000)),
+                mode: Some(0o100_600),
+                modified: Some(UNIX_EPOCH + Duration::from_secs(42)),
             },
         )
         .await
         .unwrap();
     let e = provider.stat(&p("a"), true, Lane::Interactive).await.unwrap();
     assert_eq!(e.mode, Some(0o600), "only the permission bits travel");
-    assert_eq!(e.modified, Some(UNIX_EPOCH + Duration::from_millis(42_000)));
+    assert_eq!(e.modified, Some(UNIX_EPOCH + Duration::from_secs(42)));
     rig.fake.clear_calls();
     provider
         .set_attributes(&p("a"), AttributeChanges::default())
@@ -647,7 +652,7 @@ async fn stall_download(rig: &Rig, number: usize) {
         rig.fake.calls_of("Download").len() == number
     })
     .await;
-    rig.fake.set_latency(Duration::from_secs(3600));
+    rig.fake.set_latency(Duration::from_hours(1));
 }
 
 #[tokio::test]
@@ -861,7 +866,12 @@ async fn refusals(provider: &dyn Provider, path: &str) -> [ErrorKind; 3] {
     let dst = tempfile::tempfile().unwrap();
     let open = provider.open_read(&p(path), Lane::Stream).await.err().unwrap();
     let download = provider
-        .download_into(&p(path), dst.into(), Default::default(), no_progress())
+        .download_into(
+            &p(path),
+            dst.into(),
+            lautta_core::provider::ReadOptions::default(),
+            no_progress(),
+        )
         .await
         .unwrap_err();
     let checksum = provider.checksum(&p(path), "sha256").await.unwrap_err();
@@ -1259,7 +1269,7 @@ async fn a_listing_dropped_before_its_id_arrives_is_cancelled_on_the_bridge() {
     let provider = rig.provider();
     let task = tokio::spawn(async move {
         let (tx, _rx) = mpsc::channel(64);
-        let _ = provider.list(&p("d"), Lane::Interactive, tx).await;
+        provider.list(&p("d"), Lane::Interactive, tx).await.ok();
     });
     dropped_once_the_bridge_has(&rig, "List", task).await;
     rig.fake.set_latency(Duration::ZERO);
@@ -1274,9 +1284,15 @@ async fn a_download_dropped_before_its_id_arrives_is_cancelled_on_the_bridge() {
     let provider = rig.provider();
     let dst = tempfile::tempfile().unwrap();
     let task = tokio::spawn(async move {
-        let _ = provider
-            .download_into(&p("big"), dst.into(), Default::default(), no_progress())
-            .await;
+        provider
+            .download_into(
+                &p("big"),
+                dst.into(),
+                lautta_core::provider::ReadOptions::default(),
+                no_progress(),
+            )
+            .await
+            .ok();
     });
     dropped_once_the_bridge_has(&rig, "Download", task).await;
     rig.fake.set_latency(Duration::ZERO);

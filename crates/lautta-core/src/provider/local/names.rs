@@ -16,15 +16,17 @@ pub struct Names {
     tables: OnceLock<Tables>,
 }
 
+crate::opaque_debug!(Names);
+
 impl Default for Names {
-    fn default() -> Names {
-        Names::from_files("/etc/passwd", "/etc/group")
+    fn default() -> Self {
+        Self::from_files("/etc/passwd", "/etc/group")
     }
 }
 
 impl Names {
-    pub fn from_files(passwd: impl Into<PathBuf>, group: impl Into<PathBuf>) -> Names {
-        Names {
+    pub fn from_files(passwd: impl Into<PathBuf>, group: impl Into<PathBuf>) -> Self {
+        Self {
             passwd: passwd.into(),
             group: group.into(),
             tables: OnceLock::new(),

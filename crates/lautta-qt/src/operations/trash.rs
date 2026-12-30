@@ -60,6 +60,8 @@ pub struct TrashModel {
     entries: Vec<(TrashEntry, DateGroup)>,
 }
 
+lautta_core::opaque_debug!(TrashModel);
+
 impl QAbstractListModel for TrashModel {
     fn row_count(&self) -> i32 {
         i32::try_from(self.entries.len()).unwrap_or(i32::MAX)
@@ -173,7 +175,7 @@ impl TrashModel {
         self.changed();
     }
 
-    fn run<T, F>(&mut self, work: F, done: impl FnOnce(&TrashModel, T) + 'static)
+    fn run<T, F>(&mut self, work: F, done: impl FnOnce(&Self, T) + 'static)
     where
         T: Send + 'static,
         F: FnOnce(std::sync::Arc<lautta_core::app::Core>) -> Result<T> + Send + 'static,

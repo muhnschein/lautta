@@ -14,7 +14,7 @@ pub fn catch<T>(work: impl FnOnce() -> T) -> Result<T, Panicked> {
     let outer = CATCHING.replace(true);
     let done = catch_unwind(AssertUnwindSafe(work));
     CATCHING.set(outer);
-    done.map_err(|_| Panicked)
+    done.map_err(|_cause| Panicked)
 }
 
 pub fn abort_outside_catch() {

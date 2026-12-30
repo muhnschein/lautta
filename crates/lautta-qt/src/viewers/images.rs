@@ -7,6 +7,7 @@ use lautta_core::app_viewers::{
     parse_image_uri, parse_thumb_id, viewer_decode_size, GalleryItem, PreviewKind,
 };
 use lautta_core::error::ErrorKind;
+use lautta_core::num::Num;
 use lautta_core::preview::svg::svg_refusal;
 use qmetaobject::prelude::*;
 use qmetaobject::qml_register_type;
@@ -42,6 +43,8 @@ pub struct GalleryListModel {
     generation: u64,
 }
 
+lautta_core::opaque_debug!(GalleryListModel);
+
 impl Drop for GalleryListModel {
     fn drop(&mut self) {
         if let Some(core) = core() {
@@ -50,6 +53,7 @@ impl Drop for GalleryListModel {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl GalleryListModel {
     fn setFolderUri(&mut self, value: QString) {
         if self.folderUri == value {
@@ -61,7 +65,7 @@ impl GalleryListModel {
     }
 
     fn reload(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let gen = self.generation;
         let (Some(core), Some(folder)) = (core(), parse_uri(&self.folderUri)) else {
             return;
@@ -141,7 +145,7 @@ impl QAbstractListModel for GalleryListModel {
         match role {
             ROLE_URI => qstr(&item.uri.to_string()).into(),
             ROLE_NAME => qstr(&item.name).into(),
-            ROLE_SIZE => item.size.map_or(-1.0, |s| s as f64).into(),
+            ROLE_SIZE => item.size.map_or(-1.0, Num::to_f64).into(),
             ROLE_VIDEO => item.video.into(),
             ROLE_MIME => qstr(&item.mime).into(),
             _ => QVariant::default(),
@@ -366,9 +370,11 @@ const NO_SIZE: (i32, i32) = (i32::MIN, i32::MIN);
 
 pub(crate) struct Reply(*mut c_void);
 
+// SAFETY: the handle is a reply object that the C++ side accepts from any thread, once.
 unsafe impl Send for Reply {}
 
 impl Reply {
+    #[allow(clippy::needless_pass_by_value)]
     fn done(self, bytes: &[u8], (w, h): (i32, i32), orientation: u8, view: View) {
         if let Some(why) = svg_refusal(bytes) {
             return self.fail(&format!("{}: {}", ErrorKind::Unsupported.name(), why.message()));
@@ -380,11 +386,12 @@ impl Reply {
             View::Tile => (false, NO_SIZE),
             View::Viewer(exact) => (true, exact.unwrap_or(NO_SIZE)),
         };
+        // SAFETY: `handle` is unused so far, and `bytes` outlives the call, which copies it.
         unsafe {
             cpp!([handle as "void*", data as "const char*", len as "size_t", w as "int", h as "int",
                   orientation as "int", viewer as "bool", ew as "int", eh as "int"] {
                 lauttaImageDone(handle, data, len, w, h, orientation, viewer, QSize(ew, eh), nullptr, 0);
-            })
+            });
         }
     }
 
@@ -392,28 +399,31 @@ impl Reply {
         let (Ok(w), Ok(h)) = (i32::try_from(w), i32::try_from(h)) else {
             return self.fail("page too large");
         };
-        if rgba.len() != (w as usize) * (h as usize) * 4 {
+        if rgba.len() != w.to_usize().saturating_mul(h.to_usize()).saturating_mul(4) {
             return self.fail("bad page buffer");
         }
         let handle = self.take();
         let data = rgba.as_ptr();
+        // SAFETY: `handle` is unused so far, and `rgba` holds `w * h * 4` bytes and outlives the call, which copies it.
         unsafe {
             cpp!([handle as "void*", data as "const uchar*", w as "int", h as "int"] {
                 lauttaImageDoneRgba(handle, data, w, h);
-            })
+            });
         }
     }
 
     pub(crate) fn fail(self, message: &str) {
         let handle = self.take();
         let (data, len) = (message.as_ptr(), message.len());
+        // SAFETY: `handle` is unused so far, and `message` outlives the call, which copies it.
         unsafe {
             cpp!([handle as "void*", data as "const char*", len as "size_t"] {
                 lauttaImageDone(handle, nullptr, 0, 0, 0, 1, false, QSize(), data, len);
-            })
+            });
         }
     }
 
+    #[allow(clippy::mem_forget)]
     fn take(self) -> *mut c_void {
         let p = self.0;
         std::mem::forget(self);
@@ -423,7 +433,7 @@ impl Reply {
 
 impl Drop for Reply {
     fn drop(&mut self) {
-        Reply(self.0).fail("canceled");
+        Self(self.0).fail("canceled");
     }
 }
 
@@ -445,6 +455,7 @@ fn finish_error(reply: Reply, id: u64, e: &lautta_core::Error) {
 
 fn request(kind: i32, id_data: *const u8, id_len: usize, w: i32, h: i32, req: u64, handle: *mut c_void) {
     let reply = Reply(handle);
+    // SAFETY: the C++ caller passes the data and size of a `QByteArray` that outlives this call.
     let id = unsafe { std::slice::from_raw_parts(id_data, id_len) };
     let id = String::from_utf8_lossy(id).into_owned();
     let Some(core) = core() else {
@@ -527,11 +538,12 @@ fn file_request(
         cancellers().get_or_insert_with(HashMap::new).remove(&req);
         match res {
             Ok(img) => {
-                let _ = tokio::task::spawn_blocking(move || {
+                tokio::task::spawn_blocking(move || {
                     let view = View::Viewer(screen_decode_size(&img.bytes, size));
                     reply.done(&img.bytes, size, img.orientation, view);
                 })
-                .await;
+                .await
+                .ok();
             }
             Err(e) => reply.fail(&format!("{}: {}", e.kind.name(), e.message)),
         }
@@ -555,11 +567,13 @@ fn cancel(id: u64) {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use lautta_core::error::{Error, ErrorKind};
     use lautta_core::locations::{Location, LocationKind};
     use lautta_core::provider::memory::MemoryProvider;
+    use std::fmt::Write as _;
     use std::sync::Arc;
 
     cpp! {{
@@ -638,9 +652,10 @@ mod tests {
         let id = QString::from(id);
         let (mut w, mut h) = (0i32, 0i32);
         let mut corner = 0u32;
-        let (pw, ph, pc) = (&mut w as *mut i32, &mut h as *mut i32, &mut corner as *mut u32);
+        let (pw, ph, pc) = (&raw mut w, &raw mut h, &raw mut corner);
         let p = provider.as_ptr();
         let (rw, rh) = req;
+        // SAFETY: `p` ends with a null byte, and every pointer outlives the call.
         let err = unsafe {
             cpp!([p as "const char*", id as "QString", rw as "int", rh as "int", pw as "int*", ph as "int*",
                   pc as "quint32*"]
@@ -660,13 +675,14 @@ mod tests {
             let core = crate::runtime::init(lautta_core::paths::AppPaths::new(home.path())).unwrap();
             (home, core)
         });
-        core.clone()
+        Arc::clone(core)
     }
 
     fn canceled_finishes(provider: &str, id: &str) -> bool {
         let provider = std::ffi::CString::new(provider).unwrap();
         let p = provider.as_ptr();
         let id = QString::from(id);
+        // SAFETY: `p` ends with a null byte and outlives the call.
         unsafe {
             cpp!([p as "const char*", id as "QString"] -> bool as "bool" {
                 return lauttaCanceledFinishes(p, id);
@@ -766,7 +782,7 @@ mod tests {
             let done = done.clone();
             spawn_cancellable(id, async move {
                 finished(id);
-                let _ = done.send(id);
+                done.send(id).ok();
             });
         }
         for _ in ids.clone() {
@@ -814,7 +830,7 @@ mod tests {
             ("lautta-file", "open_read", uri.to_owned()),
         ] {
             nas.fail_next(call, "p/a.jpg", Error::kind(ErrorKind::ConnectionLost));
-            let back = core.clone();
+            let back = Arc::clone(&core);
             nas.call_on_next(call, "p/a.jpg", move || back.server_returned("nv-qt-back"));
             let (e, w, _) = probe(provider, &id, (0, 0));
             assert_eq!((e.as_str(), w > 0), ("", true), "{provider}");
@@ -848,9 +864,11 @@ mod tests {
 
     #[test]
     fn only_the_clear_parts_of_an_svg_in_the_viewer_turn_light() {
-        own_process!();
         const LIGHT: u32 = 0xffd8_d8d8;
+
         const CLEAR: u32 = 0;
+
+        own_process!();
         let nas = served("nv-qt-clear");
         nas.add_file("clear.svg", &svg(24, 24, r#"<circle cx="12" cy="12" r="6"/>"#), 1);
         nas.add_file(
@@ -873,6 +891,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn providers_serve_remote_images() {
         own_process!();
         let core = test_core();
@@ -1042,10 +1061,12 @@ mod tests {
 
         let mut laughs = String::from("<!DOCTYPE svg [ <!ENTITY l0 \"lol\">");
         for n in 1..=6 {
-            laughs.push_str(&format!(
+            write!(
+                laughs,
                 "<!ENTITY l{n} \"{}\">",
                 format!("&l{};", n - 1).repeat(10)
-            ));
+            )
+            .ok();
         }
         laughs.push_str(
             r#"]><svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><text>&l6;</text></svg>"#,
@@ -1054,10 +1075,12 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="9" height="9"><defs><circle id="l0" r="1"/>"#,
         );
         for n in 1..=9 {
-            bomb.push_str(&format!(
+            write!(
+                bomb,
                 "<g id=\"l{n}\">{}</g>",
                 format!("<use xlink:href=\"#l{}\"/>", n - 1).repeat(10)
-            ));
+            )
+            .ok();
         }
         bomb.push_str(r##"</defs><use xlink:href="#l9"/></svg>"##);
         nas.add_file("p/laughs.svg", laughs.as_bytes(), 1);
@@ -1082,9 +1105,7 @@ mod tests {
         );
         nas.add_file("p/fake.pdf", b"not a pdf", 1);
         let two = lautta_core::Uri::parse("lautta://nv-qt-images/p/two.pdf").unwrap();
-        let open = crate::runtime::handle()
-            .block_on(core.open_pdf(&two, None))
-            .unwrap();
+        let open = handle().block_on(core.open_pdf(&two, None)).unwrap();
         let (e, w, h) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf?page=0", (50, 0));
         assert_eq!((e.as_str(), w, h), ("", 50, 100), "page at the asked width");
         let (e, w, h) = probe("lautta-pdf", "lautta://nv-qt-images/p/two.pdf?page=1", (0, 0));
@@ -1168,10 +1189,10 @@ mod tests {
     fn mp3_with_cover(jpeg: &[u8]) -> Vec<u8> {
         let safe = |n: usize| {
             [
-                (n >> 21) as u8 & 0x7f,
-                (n >> 14) as u8 & 0x7f,
-                (n >> 7) as u8 & 0x7f,
-                n as u8 & 0x7f,
+                ((n >> 21) & 0x7F).to_u8(),
+                ((n >> 14) & 0x7F).to_u8(),
+                ((n >> 7) & 0x7F).to_u8(),
+                (n & 0x7F).to_u8(),
             ]
         };
         let mut body = b"\x03image/jpeg\0\x03\0".to_vec();
@@ -1200,8 +1221,8 @@ mod tests {
     struct State(*mut c_void);
 
     impl State {
-        fn new() -> State {
-            State(cpp!(unsafe [] -> *mut c_void as "void*" { return lauttaTestState(); }))
+        fn new() -> Self {
+            Self(cpp!(unsafe [] -> *mut c_void as "void*" { return lauttaTestState(); }))
         }
 
         fn reply(&self) -> Reply {
@@ -1252,7 +1273,7 @@ mod tests {
             .get_or_insert_with(HashMap::new)
             .insert(id, Box::new(|| {}));
         let state = State::new();
-        let e = lautta_core::Error::new(ErrorKind::PermissionDenied, "no way");
+        let e = Error::new(ErrorKind::PermissionDenied, "no way");
         finish_error(state.reply(), id, &e);
         assert_eq!(
             state.error(),
@@ -1275,7 +1296,7 @@ mod tests {
         let _core = test_core();
         let id = (1u64 << 61) + 9;
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = Flag(stopped.clone());
+        let flag = Flag(Arc::clone(&stopped));
         spawn_cancellable(id, async move {
             let _flag = flag;
             std::future::pending::<()>().await;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(unsafe_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
@@ -19,6 +19,7 @@ fn crash_after_a_passing_check(dir: &str) {
     assert_eq!(lautta_qt::qml_check(&[qml.display().to_string()]), 0);
     std::thread::Builder::new()
         .name("crasher".into())
+        // SAFETY: `raise` takes a plain integer.
         .spawn(|| unsafe { libc::raise(libc::SIGSEGV) })
         .unwrap()
         .join()
@@ -78,8 +79,10 @@ fn report_crashes_takes_over_every_fatal_signal_once() {
         libc::SIGFPE,
         libc::SIGABRT,
     ] {
+        // SAFETY: all zeroes is a valid `sigaction`.
         let mut now: libc::sigaction = unsafe { std::mem::zeroed() };
-        assert_eq!(unsafe { libc::sigaction(sig, std::ptr::null(), &mut now) }, 0);
+        // SAFETY: a null new action only reads the current one into `now`.
+        assert_eq!(unsafe { libc::sigaction(sig, std::ptr::null(), &raw mut now) }, 0);
         assert!(
             now.sa_sigaction != libc::SIG_DFL && now.sa_sigaction != libc::SIG_IGN,
             "signal {sig} has a handler"

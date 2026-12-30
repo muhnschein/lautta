@@ -5,6 +5,7 @@ use super::tarfmt::{spill_file, Spill, PIECE, SPILL_CAP};
 use super::{Loc, RawEntry, StopWriter};
 use crate::entry::Kind;
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
 use crate::password::Password;
 use crate::room::Room;
 use sevenz_rust2::{Archive, ArchiveReader, BlockDecoder, EncoderMethod};
@@ -98,14 +99,14 @@ fn classify(attrs: Option<u32>, is_dir: bool) -> (Kind, Option<u32>) {
 fn coder_memory(coder: &sevenz_rust2::Coder) -> u64 {
     let props = coder.properties();
     let le32 = |at: usize| {
-        props
-            .get(at..at + 4)
-            .map_or(0, |b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+        props.get(at..at.saturating_add(4)).map_or(0, |b| {
+            u64::from(u32::from_le_bytes([b.at(0), b.at(1), b.at(2), b.at(3)]))
+        })
     };
     match coder.encoder_method_id() {
         id if id == EncoderMethod::ID_LZMA || id == EncoderMethod::ID_PPMD => le32(1),
         id if id == EncoderMethod::ID_LZMA2 => match props.first().copied().map(u32::from) {
-            Some(bits @ 0..=39) => u64::from(2 | (bits & 1)) << (bits / 2 + 11),
+            Some(bits @ 0..=39) => u64::from(2 | (bits & 1)) << (bits / 2).saturating_add(11),
             Some(_) => u64::from(u32::MAX),
             None => 0,
         },
@@ -216,10 +217,16 @@ fn read_links<R: Read + Seek>(
     links: &[(usize, usize)],
     stop: &AtomicBool,
 ) {
-    let mut by_block: std::collections::BTreeMap<usize, Vec<(usize, usize)>> = Default::default();
+    let mut by_block: std::collections::BTreeMap<usize, Vec<(usize, usize)>> =
+        std::collections::BTreeMap::default();
     for &(at, slot) in links {
-        let block = archive.stream_map.file_block_index[at];
-        if let Some(block) = block.filter(|b| archive.blocks[*b].get_unpack_size() <= SPILL_CAP) {
+        let block = archive.stream_map.file_block_index.at(at);
+        if let Some(block) = block.filter(|b| {
+            archive
+                .blocks
+                .get(*b)
+                .is_some_and(|b| b.get_unpack_size() <= SPILL_CAP)
+        }) {
             by_block.entry(block).or_default().push((at, slot));
         }
     }
@@ -229,24 +236,30 @@ fn read_links<R: Read + Seek>(
             return;
         }
         let mut left = wanted.len();
-        let _ =
-            BlockDecoder::new(THREADS, block, archive, key, source).for_each_entries(&mut |entry, data| {
+        BlockDecoder::new(THREADS, block, archive, key, source)
+            .for_each_entries(&mut |entry, data| {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(false);
                 }
-                let found = wanted
-                    .iter()
-                    .find(|(at, _)| std::ptr::eq(entry, &archive.files[*at]));
+                let found = wanted.iter().find(|(at, _)| {
+                    archive
+                        .files
+                        .get(*at)
+                        .is_some_and(|file| std::ptr::eq(entry, file))
+                });
                 let Some(&(_, slot)) = found else {
                     return Ok(io::copy(data, &mut StopWriter::new(&mut io::sink(), stop)).is_ok());
                 };
                 let mut target = Vec::new();
                 if Read::take(data, MAX_LINK).read_to_end(&mut target).is_ok() {
-                    out[slot].link = Some(target);
+                    if let Some(member) = out.get_mut(slot) {
+                        member.link = Some(target);
+                    }
                 }
-                left -= 1;
+                left = left.saturating_sub(1);
                 Ok(left > 0)
-            });
+            })
+            .ok();
     }
 }
 
@@ -267,10 +280,13 @@ fn copy_member<R: Read + Seek>(
     stop: &AtomicBool,
 ) -> Result<()> {
     let key = key(password);
-    let Some(block) = archive.stream_map.file_block_index[index] else {
+    let Some(block) = archive.stream_map.file_block_index.at(index) else {
         return Ok(());
     };
-    let wanted = &archive.files[index];
+    let wanted = archive
+        .files
+        .get(index)
+        .ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
     let mut failure: Option<io::Error> = None;
     let res =
         BlockDecoder::new(THREADS, block, archive, key, &mut file).for_each_entries(&mut |entry, data| {
@@ -320,9 +336,9 @@ pub struct Solid {
 }
 
 impl Solid {
-    pub fn open(mut file: impl Read + Seek, password: Option<&Password>) -> Result<Solid> {
+    pub fn open(mut file: impl Read + Seek, password: Option<&Password>) -> Result<Self> {
         let archive = Archive::read(&mut file, key(password)).map_err(map_err)?;
-        Ok(Solid {
+        Ok(Self {
             archive: Arc::new(archive),
             spilled: None,
             streamed: None,
@@ -339,13 +355,18 @@ impl Solid {
     ) -> Result<()> {
         let (password, stop) = (how.password, how.stop);
         let index = position(&self.archive, name)?;
-        let Some(block) = self.archive.stream_map.file_block_index[index] else {
+        let Some(block) = self.archive.stream_map.file_block_index.at(index) else {
             return Ok(());
         };
         if self.members(block) < 2 {
             return copy_member(archive_file()?, &self.archive, index, out, password, stop);
         }
-        if self.archive.blocks[block].get_unpack_size() > self.cap {
+        if self
+            .archive
+            .blocks
+            .get(block)
+            .is_none_or(|b| b.get_unpack_size() > self.cap)
+        {
             return self.copy_streamed(block, index, out, archive_file, how);
         }
         let spilled = match self.spilled.take().filter(|s| s.index == block) {
@@ -380,10 +401,20 @@ impl Solid {
         archive_file: impl Fn() -> Result<R>,
         how: &Unpacking<'_>,
     ) -> Result<()> {
-        let first = self.archive.stream_map.block_first_file_index[block];
-        let before = self.archive.files[first..index].iter().filter(|e| e.has_stream());
-        let at = before.map(|e| e.size()).sum();
-        let size = self.archive.files[index].size();
+        let first = self.archive.stream_map.block_first_file_index.at(block);
+        let before = self
+            .archive
+            .files
+            .get(first..index)
+            .unwrap_or_default()
+            .iter()
+            .filter(|e| e.has_stream());
+        let at = before.map(sevenz_rust2::ArchiveEntry::size).sum();
+        let size = self
+            .archive
+            .files
+            .get(index)
+            .map_or(0, sevenz_rust2::ArchiveEntry::size);
         let archive = Arc::clone(&self.archive);
         let open = || -> Result<Box<dyn Read + Send>> {
             let block = BlockStream::start(
@@ -419,7 +450,7 @@ impl Solid {
         let mut members = HashMap::new();
         let mut at = 0u64;
         let mut buf = vec![0u8; 256 * 1024];
-        let _ = BlockDecoder::new(THREADS, block, &self.archive, key(password), &mut archive_file)
+        BlockDecoder::new(THREADS, block, &self.archive, key(password), &mut archive_file)
             .for_each_entries(&mut |entry, data| {
                 let start = at;
                 loop {
@@ -432,15 +463,16 @@ impl Solid {
                         Err(_) => return Ok(false),
                     };
                     if meter.before_write(file.as_fd(), n as u64).is_err()
-                        || file.write_all_at(&buf[..n], at).is_err()
+                        || file.write_all_at(buf.get(..n).unwrap_or_default(), at).is_err()
                     {
                         return Ok(false);
                     }
-                    at += n as u64;
+                    at = at.saturating_add(n as u64);
                 }
-                members.insert(entry.name().to_owned(), (start, at - start));
+                members.insert(entry.name().to_owned(), (start, at.saturating_sub(start)));
                 Ok(true)
-            });
+            })
+            .ok();
         if stop.load(Ordering::Relaxed) {
             return Err(Error::kind(ErrorKind::Canceled));
         }
@@ -493,12 +525,12 @@ impl BlockStream {
         archive: Arc<Archive>,
         block: usize,
         password: Option<Password>,
-    ) -> Result<BlockStream> {
+    ) -> Result<Self> {
         let (tx, pieces) = sync_channel(WAITING_PIECES);
         std::thread::Builder::new()
             .name("unpack-7z".to_owned())
             .spawn(move || unpack_block(file, &archive, block, password.as_ref(), &tx))?;
-        Ok(BlockStream {
+        Ok(Self {
             pieces,
             piece: Vec::new(),
             at: 0,
@@ -513,13 +545,12 @@ impl Read for BlockStream {
             self.piece = self
                 .pieces
                 .recv()
-                .map_err(|_| io::Error::other("the 7z reader stopped"))??;
+                .map_err(|_cause| io::Error::other("the 7z reader stopped"))??;
             self.at = 0;
             self.ended = self.piece.is_empty();
         }
-        let n = buf.len().min(self.piece.len() - self.at);
-        buf[..n].copy_from_slice(&self.piece[self.at..self.at + n]);
-        self.at += n;
+        let n = self.piece.get(self.at..).unwrap_or_default().read(buf)?;
+        self.at = self.at.saturating_add(n);
         Ok(n)
     }
 }
@@ -557,12 +588,14 @@ fn unpack_block(
         (None, Err(e)) => Err(map_err(e)),
         (None, Ok(_)) => Ok(Vec::new()),
     };
-    let _ = tx.send(end.map_err(to_io));
+    tx.send(end.map_err(to_io)).ok();
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
 
     fn copy_entry(
         mut file: File,
@@ -607,7 +640,7 @@ mod tests {
         assert_eq!(classify(None, false), (Kind::File, None));
     }
 
-    fn archive(dir: &std::path::Path, password: Option<&str>) -> File {
+    fn archive(dir: &Path, password: Option<&str>) -> File {
         let path = dir.join("a.7z");
         let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
         let lzma = sevenz_rust2::encoder_options::Lzma2Options::from_level(1);
@@ -624,7 +657,7 @@ mod tests {
         File::open(path).unwrap()
     }
 
-    fn written(dir: &std::path::Path, methods: Vec<sevenz_rust2::EncoderConfiguration>) -> File {
+    fn written(dir: &Path, methods: Vec<sevenz_rust2::EncoderConfiguration>) -> File {
         let path = dir.join("w.7z");
         let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
         w.set_content_methods(methods);
@@ -703,7 +736,7 @@ mod tests {
                     seed ^= seed << 13;
                     seed ^= seed >> 7;
                     seed ^= seed << 17;
-                    (seed >> 24) as u8
+                    ((seed >> 24) & 0xFF) as u8
                 })
                 .collect()
         };
@@ -735,11 +768,11 @@ mod tests {
     fn cpu(work: impl FnOnce()) -> std::time::Duration {
         let now = || {
             let t = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
-            std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+            std::time::Duration::new(t.tv_sec.to_u64(), t.tv_nsec.to_u32())
         };
         let start = now();
         work();
-        now() - start
+        now().checked_sub(start).unwrap()
     }
 
     #[test]
@@ -772,7 +805,7 @@ mod tests {
         assert!(all < one_key * 5, "{all:?} for 40 files, {one_key:?} for one key");
     }
 
-    fn in_units_of_one_mib(dir: &std::path::Path, password: Option<&str>) -> (File, u64, Vec<u8>) {
+    fn in_units_of_one_mib(dir: &Path, password: Option<&str>) -> (File, u64, Vec<u8>) {
         let path = dir.join("units.7z");
         let mut w = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
         let mut methods = Vec::new();
@@ -787,7 +820,7 @@ mod tests {
                 seed ^= seed << 13;
                 seed ^= seed >> 7;
                 seed ^= seed << 17;
-                (seed >> 24) as u8 & 0x1f
+                ((seed >> 24) & 0x1F) as u8
             })
             .collect();
         let (first, rest) = data.split_at(100_000);
@@ -968,7 +1001,7 @@ mod tests {
                         seed ^= seed << 13;
                         seed ^= seed >> 7;
                         seed ^= seed << 17;
-                        (seed >> 24) as u8
+                        ((seed >> 24) & 0xFF) as u8
                     })
                     .collect();
                 (format!("f{i}"), data)
@@ -987,7 +1020,7 @@ mod tests {
     }
 
     impl Large {
-        fn new(written: Option<&str>, given: Option<&str>, damage: Option<usize>) -> Large {
+        fn new(written: Option<&str>, given: Option<&str>, damage: Option<usize>) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("large.7z");
             let blobs = blobs();
@@ -1014,14 +1047,14 @@ mod tests {
             let password = given.and_then(Password::new);
             let mut solid = Solid::open(File::open(&path).unwrap(), password.as_ref()).unwrap();
             solid.cap = 125_000;
-            Large {
+            Self {
                 dir,
                 path,
                 blobs,
                 solid,
                 password,
                 free: 1 << 40,
-                opened: Default::default(),
+                opened: std::cell::Cell::default(),
             }
         }
 

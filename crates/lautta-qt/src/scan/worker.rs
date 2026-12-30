@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use lautta_core::app::Core;
+use lautta_core::num::Num as _;
 use lautta_core::scan::pdf::created_now;
 use lautta_core::scan::session::{PageInfo, ScanSession};
 use lautta_core::scan::{Colour, Quad};
@@ -12,7 +13,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const BUILD_SHARE: f64 = 0.9;
 
 fn copy_progress(done: u64, total: Option<u64>) -> f64 {
-    let share = total.map_or(0.0, |t| done as f64 / t.max(1) as f64);
+    let share = total.map_or(0.0, |t| done.to_f64() / t.max(1).to_f64());
     BUILD_SHARE + (1.0 - BUILD_SHARE) * share
 }
 
@@ -55,7 +56,11 @@ fn apply(session: &mut ScanSession, job: Job) -> Result<Event> {
     match job {
         Job::Add(photo) => {
             let index = session.add(&photo)?;
-            Ok(Event::Photo(session.pages()[index].id))
+            session
+                .pages()
+                .get(index)
+                .map(|page| Event::Photo(page.id))
+                .ok_or_else(|| Error::new(ErrorKind::NotFound, "no such page"))
         }
         Job::Retake(id, photo) => session
             .retake(place(session, id)?, &photo)
@@ -77,6 +82,7 @@ fn apply(session: &mut ScanSession, job: Job) -> Result<Event> {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn join_error(e: tokio::task::JoinError) -> Error {
     Error::new(ErrorKind::Internal, e.to_string())
 }
@@ -93,11 +99,11 @@ where
     let title = name.trim().to_owned();
     let out = lock(session).dir().join("scan.pdf");
     let built = {
-        let (session, deliver, out) = (session.clone(), deliver.clone(), out.clone());
+        let (session, deliver, out) = (Arc::clone(session), deliver.clone(), out.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
             let file = std::io::BufWriter::new(std::fs::File::create(out)?);
             let progress =
-                |done: usize, of: usize| deliver(Msg::Progress(BUILD_SHARE * done as f64 / of as f64));
+                |done: usize, of: usize| deliver(Msg::Progress(BUILD_SHARE * done.to_f64() / of.to_f64()));
             lock(&session)
                 .write_pdf(file, &title, &created_now(), &progress)
                 .map(|_| ())
@@ -110,13 +116,15 @@ where
         Ok(()) => {
             let deliver = deliver.clone();
             let upload = Arc::new(move |done: u64, total: Option<u64>| {
-                deliver(Msg::Progress(copy_progress(done, total)))
+                deliver(Msg::Progress(copy_progress(done, total)));
             });
             core.save_scan(&out, &dest, &name, upload).await
         }
         Err(e) => Err(e),
     };
-    let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(out)).await;
+    tokio::task::spawn_blocking(move || std::fs::remove_file(out))
+        .await
+        .ok();
     saved
 }
 
@@ -132,7 +140,7 @@ where
                 (saved.map(Event::Saved), true)
             }
             job => {
-                let session = session.clone();
+                let session = Arc::clone(&session);
                 let applied = tokio::task::spawn_blocking(move || apply(&mut lock(&session), job))
                     .await
                     .map_err(join_error)

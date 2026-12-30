@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::At as _;
 use std::collections::HashMap;
 use std::io::Read;
 
@@ -20,21 +21,24 @@ pub enum SvgRefusal {
 }
 
 impl SvgRefusal {
+    #[must_use]
     pub fn message(self) -> &'static str {
         match self {
-            SvgRefusal::TooDeep => "image nested too deeply to show",
-            SvgRefusal::TooLarge => "image too large to show",
-            SvgRefusal::TooComplex => "image too complex to show",
+            Self::TooDeep => "image nested too deeply to show",
+            Self::TooLarge => "image too large to show",
+            Self::TooComplex => "image too complex to show",
         }
     }
 }
 
+#[must_use]
 pub fn svg_refusal(bytes: &[u8]) -> Option<SvgRefusal> {
     if bytes.starts_with(GZIP) {
         let mut text = Vec::new();
-        let _ = flate2::read::MultiGzDecoder::new(bytes)
+        flate2::read::MultiGzDecoder::new(bytes)
             .take(MAX_SVGZ_BYTES + 1)
-            .read_to_end(&mut text);
+            .read_to_end(&mut text)
+            .ok();
         if text.len() as u64 > MAX_SVGZ_BYTES {
             return Some(SvgRefusal::TooLarge);
         }
@@ -53,7 +57,7 @@ fn judge(text: &[u8]) -> Result<(), SvgRefusal> {
 }
 
 fn looks_like_xml(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(XML_HEAD)];
+    let head = bytes.get(..bytes.len().min(XML_HEAD)).unwrap_or_default();
     [&b"<?xml"[..], b"<svg", b"<!--", b"<!DOCTYPE"]
         .iter()
         .any(|tag| find(head, tag).is_some())
@@ -64,7 +68,8 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn skip_past(text: &[u8], from: usize, end: &[u8]) -> usize {
-    find(&text[from..], end).map_or(text.len(), |at| from + at + end.len())
+    find(text.get(from..).unwrap_or_default(), end)
+        .map_or(text.len(), |at| from.saturating_add(at).saturating_add(end.len()))
 }
 
 fn tag_end(text: &[u8], from: usize) -> usize {
@@ -73,13 +78,12 @@ fn tag_end(text: &[u8], from: usize) -> usize {
 
 fn end_of(text: &[u8], from: usize, ends: &[u8]) -> usize {
     let mut quote = None;
-    for (i, &b) in text[from..].iter().enumerate() {
+    for (i, &b) in text.get(from..).unwrap_or_default().iter().enumerate() {
         match quote {
             Some(q) if b == q => quote = None,
-            Some(_) => {}
             None if b == b'"' || b == b'\'' => quote = Some(b),
-            None if ends.contains(&b) => return from + i,
-            None => {}
+            None if ends.contains(&b) => return from.saturating_add(i),
+            _ => {}
         }
     }
     text.len()
@@ -93,21 +97,21 @@ struct Tree {
 }
 
 impl Tree {
-    fn of(text: &[u8]) -> Result<Tree, SvgRefusal> {
-        let mut tree = Tree::default();
+    fn of(text: &[u8]) -> Result<Self, SvgRefusal> {
+        let mut tree = Self::default();
         let mut ids: HashMap<&[u8], usize> = HashMap::new();
         let mut refs: Vec<(usize, &[u8])> = Vec::new();
         let mut open: Vec<usize> = Vec::new();
         let mut at = 0;
-        while let Some(lt) = text[at..].iter().position(|&b| b == b'<') {
-            let start = at + lt + 1;
-            let rest = &text[start..];
+        while let Some(lt) = text.get(at..).unwrap_or_default().iter().position(|&b| b == b'<') {
+            let start = at.saturating_add(lt).saturating_add(1);
+            let rest = text.get(start..).unwrap_or_default();
             if rest.starts_with(b"!--") {
-                at = skip_past(text, start + 3, b"-->");
+                at = skip_past(text, start.saturating_add(3), b"-->");
             } else if rest.starts_with(b"![CDATA[") {
-                at = skip_past(text, start + 8, b"]]>");
+                at = skip_past(text, start.saturating_add(8), b"]]>");
             } else if rest.starts_with(b"?") {
-                at = skip_past(text, start + 1, b"?>");
+                at = skip_past(text, start.saturating_add(1), b"?>");
             } else if rest.starts_with(b"!") {
                 at = end_of(text, start, b">[").saturating_add(1).min(text.len());
             } else if rest.starts_with(b"/") {
@@ -115,12 +119,12 @@ impl Tree {
                 at = tag_end(text, start).saturating_add(1).min(text.len());
             } else {
                 let end = tag_end(text, start);
-                let tag = &text[start..end];
+                let tag = text.get(start..end).unwrap_or_default();
                 let el = tree.children.len();
                 tree.children.push(Vec::new());
                 tree.uses.push(None);
-                match open.last() {
-                    Some(&parent) => tree.children[parent].push(el),
+                match open.last().and_then(|&parent| tree.children.get_mut(parent)) {
+                    Some(siblings) => siblings.push(el),
                     None => tree.roots.push(el),
                 }
                 if let Some(id) = attr(tag, b"id") {
@@ -131,7 +135,7 @@ impl Tree {
                         refs.push((el, target.strip_prefix(b"#").unwrap_or(target)));
                     }
                 }
-                if end >= text.len() || text[end - 1] != b'/' {
+                if end >= text.len() || text.at(end.saturating_sub(1)) != b'/' {
                     open.push(el);
                     if open.len() > MAX_SVG_DEPTH {
                         return Err(SvgRefusal::TooDeep);
@@ -141,13 +145,13 @@ impl Tree {
             }
         }
         for (el, target) in refs {
-            tree.uses[el] = ids.get(target).copied();
+            tree.uses.put(el, ids.get(target).copied());
         }
         Ok(tree)
     }
 
     fn copies_fit(&self) -> Result<(), SvgRefusal> {
-        let budget = self.children.len() as u64 + MAX_USE_COPIES;
+        let budget = (self.children.len() as u64).saturating_add(MAX_USE_COPIES);
         let mut state = vec![Visit::New; self.children.len()];
         let mut drawn = vec![0u64; self.children.len()];
         let mut total = 0u64;
@@ -155,32 +159,38 @@ impl Tree {
             let mut stack = vec![(root, false)];
             while let Some((el, children_done)) = stack.pop() {
                 if children_done {
-                    let inner = self.children[el].iter().map(|&c| drawn[c]);
-                    let used = self.uses[el].map_or(0, |t| drawn[t]);
+                    let inner = self.children.get(el).into_iter().flatten().map(|&c| drawn.at(c));
+                    let used = self.uses.at(el).map_or(0, |t| drawn.at(t));
                     let sum = inner.fold(1u64.saturating_add(used), u64::saturating_add);
                     if sum > budget {
                         return Err(SvgRefusal::TooComplex);
                     }
-                    drawn[el] = sum;
-                    state[el] = Visit::Done;
+                    drawn.put(el, sum);
+                    state.put(el, Visit::Done);
                     continue;
                 }
-                match state[el] {
+                match state.at(el) {
                     Visit::Done => continue,
                     Visit::Open => return Err(SvgRefusal::TooComplex),
                     Visit::New => {}
                 }
-                state[el] = Visit::Open;
+                state.put(el, Visit::Open);
                 stack.push((el, true));
-                for &next in self.children[el].iter().chain(self.uses[el].iter()) {
-                    match state[next] {
+                for &next in self
+                    .children
+                    .get(el)
+                    .into_iter()
+                    .flatten()
+                    .chain(self.uses.at(el).iter())
+                {
+                    match state.at(next) {
                         Visit::Open => return Err(SvgRefusal::TooComplex),
                         Visit::New => stack.push((next, false)),
                         Visit::Done => {}
                     }
                 }
             }
-            total = total.saturating_add(drawn[root]);
+            total = total.saturating_add(drawn.at(root));
             if total > budget {
                 return Err(SvgRefusal::TooComplex);
             }
@@ -189,8 +199,9 @@ impl Tree {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 enum Visit {
+    #[default]
     New,
     Open,
     Done,
@@ -201,30 +212,37 @@ fn tag_name(tag: &[u8]) -> &[u8] {
         .iter()
         .position(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>')
         .unwrap_or(tag.len());
-    &tag[..end]
+    tag.get(..end).unwrap_or_default()
 }
 
 fn attr<'a>(tag: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     let mut at = tag_name(tag).len();
     loop {
-        while at < tag.len() && tag[at].is_ascii_whitespace() {
-            at += 1;
+        while at < tag.len() && tag.at(at).is_ascii_whitespace() {
+            at = at.saturating_add(1);
         }
-        let key_end = at
-            + tag[at..]
+        let key_end = at.saturating_add(
+            tag.get(at..)
+                .unwrap_or_default()
                 .iter()
-                .position(|&b| b == b'=' || b.is_ascii_whitespace())?;
-        let key = &tag[at..key_end];
+                .position(|&b| b == b'=' || b.is_ascii_whitespace())?,
+        );
+        let key = tag.get(at..key_end).unwrap_or_default();
         at = key_end;
-        while at < tag.len() && (tag[at].is_ascii_whitespace() || tag[at] == b'=') {
-            at += 1;
+        while at < tag.len() && (tag.at(at).is_ascii_whitespace() || tag.at(at) == b'=') {
+            at = at.saturating_add(1);
         }
         let quote = *tag.get(at).filter(|q| **q == b'"' || **q == b'\'')?;
-        let value_end = at + 1 + tag[at + 1..].iter().position(|&b| b == quote)?;
+        let value_end = at.saturating_add(1).saturating_add(
+            tag.get(at.saturating_add(1)..)
+                .unwrap_or_default()
+                .iter()
+                .position(|&b| b == quote)?,
+        );
         if key == name {
-            return Some(&tag[at + 1..value_end]);
+            return Some(tag.get(at.saturating_add(1)..value_end).unwrap_or_default());
         }
-        at = value_end + 1;
+        at = value_end.saturating_add(1);
     }
 }
 
@@ -232,31 +250,35 @@ fn entities_fit(text: &[u8]) -> Result<(), SvgRefusal> {
     let mut values: HashMap<&[u8], &[u8]> = HashMap::new();
     let mut body = 0;
     let mut at = 0;
-    while let Some(found) = find(&text[at..], b"<!ENTITY") {
-        let mut i = at + found + b"<!ENTITY".len();
+    while let Some(found) = find(text.get(at..).unwrap_or_default(), b"<!ENTITY") {
+        let mut i = at.saturating_add(found).saturating_add(b"<!ENTITY".len());
         let skip_space = |i: &mut usize| {
-            while *i < text.len() && text[*i].is_ascii_whitespace() {
-                *i += 1;
+            while *i < text.len() && text.at(*i).is_ascii_whitespace() {
+                *i = (*i).saturating_add(1);
             }
         };
         skip_space(&mut i);
         if text.get(i) == Some(&b'%') {
             return Err(SvgRefusal::TooComplex);
         }
-        let name_end = text[i..]
+        let name_end = text
+            .get(i..)
+            .unwrap_or_default()
             .iter()
             .position(u8::is_ascii_whitespace)
-            .map_or(text.len(), |n| i + n);
-        let name = &text[i..name_end];
+            .map_or(text.len(), |n| i.saturating_add(n));
+        let name = text.get(i..name_end).unwrap_or_default();
         i = name_end;
         skip_space(&mut i);
         let value = match text.get(i) {
             Some(&q) if q == b'"' || q == b'\'' => {
-                let end = text[i + 1..]
+                let end = text
+                    .get(i.saturating_add(1)..)
+                    .unwrap_or_default()
                     .iter()
                     .position(|&b| b == q)
-                    .map_or(text.len(), |n| i + 1 + n);
-                let value = &text[i + 1..end];
+                    .map_or(text.len(), |n| i.saturating_add(1).saturating_add(n));
+                let value = text.get(i.saturating_add(1)..end).unwrap_or_default();
                 i = end.saturating_add(1).min(text.len());
                 value
             }
@@ -276,7 +298,7 @@ fn entities_fit(text: &[u8]) -> Result<(), SvgRefusal> {
     for name in values.keys() {
         expanded(name, &values, &mut sizes, 0)?;
     }
-    let used = references(&text[body..])
+    let used = references(text.get(body..).unwrap_or_default())
         .filter_map(|name| sizes.get(name).copied())
         .fold(0u64, u64::saturating_add);
     if used > MAX_ENTITY_TEXT {
@@ -288,7 +310,7 @@ fn entities_fit(text: &[u8]) -> Result<(), SvgRefusal> {
 fn references(text: &[u8]) -> impl Iterator<Item = &[u8]> {
     text.split(|&b| b == b'&').skip(1).filter_map(|rest| {
         let end = rest.iter().position(|&b| b == b';')?;
-        Some(&rest[..end])
+        Some(rest.get(..end).unwrap_or_default())
     })
 }
 
@@ -302,7 +324,7 @@ fn expanded<'a>(
         return Ok(size);
     }
     let Some(&value) = values.get(name) else {
-        return Ok(name.len() as u64 + 2);
+        return Ok((name.len() as u64).saturating_add(2));
     };
     if depth >= MAX_ENTITIES {
         return Err(SvgRefusal::TooComplex);
@@ -310,11 +332,16 @@ fn expanded<'a>(
     let mut size = value.split(|&b| b == b'&').next().map_or(0, <[u8]>::len) as u64;
     for rest in value.split(|&b| b == b'&').skip(1) {
         let Some(end) = rest.iter().position(|&b| b == b';') else {
-            size += rest.len() as u64 + 1;
+            size = size.saturating_add((rest.len() as u64).saturating_add(1));
             continue;
         };
-        size = size.saturating_add(expanded(&rest[..end], values, sizes, depth + 1)?);
-        size = size.saturating_add((rest.len() - end - 1) as u64);
+        size = size.saturating_add(expanded(
+            rest.get(..end).unwrap_or_default(),
+            values,
+            sizes,
+            depth.saturating_add(1),
+        )?);
+        size = size.saturating_add(rest.len().saturating_sub(end).saturating_sub(1) as u64);
         if size > MAX_ENTITY_TEXT {
             return Err(SvgRefusal::TooComplex);
         }
@@ -324,9 +351,11 @@ fn expanded<'a>(
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use flate2::write::GzEncoder;
+    use std::fmt::Write as _;
     use std::io::Write;
 
     fn nested(depth: usize) -> Vec<u8> {
@@ -367,7 +396,7 @@ mod tests {
 
     #[test]
     fn markup_right_before_the_end_of_a_comment_cdata_or_instruction_adds_no_depth() {
-        let flat = r#"<!--<g>--><![CDATA[<g>]]><?pi <g>?>"#.repeat(MAX_SVG_DEPTH * 2);
+        let flat = r"<!--<g>--><![CDATA[<g>]]><?pi <g>?>".repeat(MAX_SVG_DEPTH * 2);
         let svg = format!("<svg>{flat}</svg>");
         assert_eq!(svg_refusal(svg.as_bytes()), None);
     }
@@ -430,14 +459,11 @@ mod tests {
     fn laughs(levels: usize) -> Vec<u8> {
         let mut svg = String::from("<?xml version=\"1.0\"?>\n<!DOCTYPE svg [\n<!ENTITY l0 \"lol\">\n");
         for n in 1..=levels {
-            svg.push_str(&format!(
-                "<!ENTITY l{n} \"{}\">\n",
-                format!("&l{};", n - 1).repeat(10)
-            ));
+            writeln!(svg, "<!ENTITY l{n} \"{}\">", format!("&l{};", n - 1).repeat(10)).ok();
         }
-        svg.push_str(&format!(
+        write!(svg,
             "]>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><text y=\"20\">&l{levels};</text></svg>"
-        ));
+        ).ok();
         svg.into_bytes()
     }
 
@@ -446,13 +472,13 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="9" height="9"><defs><circle id="l0" r="1"/>"#,
         );
         for n in 1..=levels {
-            svg.push_str(&format!("<g id=\"l{n}\">"));
+            write!(svg, "<g id=\"l{n}\">").ok();
             for _ in 0..fan {
-                svg.push_str(&format!("<use xlink:href=\"#l{}\"/>", n - 1));
+                write!(svg, "<use xlink:href=\"#l{}\"/>", n - 1).ok();
             }
             svg.push_str("</g>");
         }
-        svg.push_str(&format!("</defs><use href='#l{levels}'/></svg>"));
+        write!(svg, "</defs><use href='#l{levels}'/></svg>").ok();
         svg.into_bytes()
     }
 
@@ -513,7 +539,10 @@ mod tests {
     #[test]
     fn more_entities_than_the_cap_are_refused() {
         let doc = |n: usize| {
-            let decls: String = (0..n).map(|i| format!("<!ENTITY e{i} 'x'>")).collect();
+            let decls: String = (0..n)
+                .map(|i| format!("<!ENTITY e{i} 'x'>"))
+                .collect::<Vec<_>>()
+                .concat();
             format!("<!DOCTYPE svg [ {decls} ]><svg/>").into_bytes()
         };
         assert_eq!(svg_refusal(&doc(MAX_ENTITIES)), None);
@@ -524,9 +553,9 @@ mod tests {
     fn a_long_chain_of_entities_is_refused_before_it_runs_out_of_stack() {
         let mut svg = String::from("<!DOCTYPE svg [ <!ENTITY e0 'x'>");
         for i in 1..MAX_ENTITIES {
-            svg.push_str(&format!("<!ENTITY e{i} '&e{};'>", i - 1));
+            write!(svg, "<!ENTITY e{i} '&e{};'>", i - 1).ok();
         }
-        svg.push_str(&format!(" ]><svg>&e{};</svg>", MAX_ENTITIES - 1));
+        write!(svg, " ]><svg>&e{};</svg>", MAX_ENTITIES - 1).ok();
         assert_eq!(
             svg_refusal(svg.as_bytes()),
             None,
@@ -624,7 +653,9 @@ mod tests {
             );
         }
         let bomb = String::from_utf8(use_bomb(9, 10)).unwrap();
-        let inner = &bomb[bomb.find('>').unwrap() + 1..bomb.rfind("</svg>").unwrap()];
+        let inner = bomb
+            .get(bomb.find('>').unwrap() + 1..bomb.rfind("</svg>").unwrap())
+            .unwrap();
         assert_eq!(
             svg_refusal(&hidden_behind("<?a '?>", inner)),
             Some(SvgRefusal::TooComplex)

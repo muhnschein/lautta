@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 
 use super::{Deleted, LocalTrasher};
 use crate::app::Core;
@@ -6,6 +7,7 @@ use crate::compress::ArchiveKind;
 use crate::db::Db;
 use crate::error::ErrorKind;
 use crate::locations::{Location, LocationKind, LocationRegistry};
+use crate::num::Num as _;
 use crate::ops::OperationKind;
 use crate::paths::AppPaths;
 use crate::provider::local::copy::Stop;
@@ -49,8 +51,8 @@ impl Disk {
         free
     }
 
-    fn room(self: &Arc<Disk>) -> Room {
-        let disk = self.clone();
+    fn room(self: &Arc<Self>) -> Room {
+        let disk = Arc::clone(self);
         Room::new(
             KEEP,
             Arc::new(move |_| {
@@ -111,12 +113,12 @@ impl Phone {
     }
 
     fn film(&self, name: &str) -> Uri {
-        std::fs::write(self.documents.path().join(name), vec![7; FILM as usize]).unwrap();
+        std::fs::write(self.documents.path().join(name), vec![7; FILM.to_usize()]).unwrap();
         uri(&format!("lautta://user-documents/{name}"))
     }
 
     fn until_the_other_asks(&self) -> crate::provider::ProgressSink {
-        let (disk, held) = (self.disk.clone(), AtomicBool::new(false));
+        let (disk, held) = (Arc::clone(&self.disk), AtomicBool::new(false));
         let all_asked = disk.asked.load(Ordering::SeqCst) + 3;
         Arc::new(move |_, _| {
             disk.free();
@@ -192,7 +194,7 @@ struct Running {
 }
 
 impl Running {
-    async fn with_free(free: u64) -> Running {
+    async fn with_free(free: u64) -> Self {
         let phone = phone(FILM + free);
         let room = phone.disk.room();
         let core = Core::open_in(phone.paths.clone(), phone.locations.clone(), None, room)
@@ -204,7 +206,7 @@ impl Running {
         };
         let place = Location::remote("nv-nas", server, "NAS", None);
         core.locations.register(place, Arc::new(nas.clone()));
-        Running { phone, core, nas }
+        Self { phone, core, nas }
     }
 
     async fn copy(&self, from: &str, to: &str) -> TransferId {
@@ -228,7 +230,7 @@ impl Running {
         place: &MemoryProvider,
         from: &str,
     ) -> (TransferId, tokio::sync::oneshot::Sender<()>) {
-        place.add_file("b", &vec![7; FILM as usize], 1);
+        place.add_file("b", &vec![7; FILM.to_usize()], 1);
         let held = place.hold_next("download_into", "b");
         let id = self.copy(from, "lautta://user-downloads/").await;
         held.reached.await.unwrap();
@@ -238,7 +240,7 @@ impl Running {
     fn half_done(&self) {
         let downloads = std::fs::read_dir(self.phone.paths.home.join("Downloads")).unwrap();
         let part = downloads.last().unwrap().unwrap().path();
-        std::fs::write(part, vec![7; FILM as usize]).unwrap();
+        std::fs::write(part, vec![7; FILM.to_usize()]).unwrap();
     }
 
     fn asked(&self) -> u64 {
@@ -303,7 +305,7 @@ async fn a_download_that_ends_before_the_original_goes_leaves_a_quarter_of_the_r
         let (go, held) = std::sync::mpsc::channel::<()>();
         let (reached, held) = (Mutex::new(Some(reached)), Mutex::new(held));
         let waited = Arc::new(AtomicBool::new(false));
-        let (waits, commits) = (waited.clone(), AtomicU64::new(0));
+        let (waits, commits) = (Arc::clone(&waited), AtomicU64::new(0));
         let trashing = tokio::spawn(async move {
             let how = TrashWatch {
                 progress: no_progress(),
@@ -420,7 +422,7 @@ async fn a_restore_beside_a_download_waits_and_one_without_space_says_so() {
     let film = uri("lautta://user-documents/a");
     assert_eq!(r.delete(&film).await.gone, [film]);
     let id = r.core.trash.list().unwrap()[0].id;
-    std::fs::write(r.phone.paths.home.join("Downloads/c"), vec![7; FILM as usize]).unwrap();
+    std::fs::write(r.phone.paths.home.join("Downloads/c"), vec![7; FILM.to_usize()]).unwrap();
     assert_eq!(r.core.restore(id).await.unwrap_err().kind, ErrorKind::NoSpace);
 }
 
@@ -481,7 +483,7 @@ async fn packing_does_not_start_while_a_film_uses_the_reserve() {
     let (_download, _release) = r.download().await;
     let trashing = r.core.trash.space().unwrap().claim(FILM).await.unwrap();
     let copied = r.phone.paths.home.join("Downloads/copied");
-    std::fs::write(&copied, vec![7; 1000 * KIB as usize]).unwrap();
+    std::fs::write(&copied, vec![7; (1000 * KIB).to_usize()]).unwrap();
     let note = [uri("lautta://user-documents/note")];
     let packing = r
         .core

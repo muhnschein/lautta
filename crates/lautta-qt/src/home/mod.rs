@@ -13,6 +13,7 @@ use crate::runtime::handle;
 use crate::runtime::queued_callback;
 use cpp::cpp;
 use lautta_core::app::Core;
+use lautta_core::num::Num as _;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
 use std::collections::HashMap;
@@ -28,15 +29,15 @@ pub(crate) enum Cell {
 }
 
 impl Cell {
-    pub(crate) fn s(v: &str) -> Cell {
-        Cell::Str(v.to_owned())
+    pub(crate) fn s(v: &str) -> Self {
+        Self::Str(v.to_owned())
     }
 
     fn variant(&self) -> QVariant {
         match self {
-            Cell::Str(s) => QVariant::from(QString::from(s.as_str())),
-            Cell::Int(i) => QVariant::from(*i),
-            Cell::Bool(b) => QVariant::from(*b),
+            Self::Str(s) => QVariant::from(QString::from(s.as_str())),
+            Self::Int(i) => QVariant::from(*i),
+            Self::Bool(b) => QVariant::from(*b),
         }
     }
 }
@@ -47,14 +48,18 @@ cpp! {{
     #include <QtCore/QEventLoop>
 }}
 
+#[allow(clippy::disallowed_methods)]
 pub fn pump_events(ms: i32) {
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(u64::try_from(ms).unwrap_or(0));
+    let until = lautta_core::sys::later(
+        std::time::Instant::now(),
+        Duration::from_millis(u64::try_from(ms).unwrap_or(0)),
+    );
     while std::time::Instant::now() < until {
         cpp!(unsafe [] {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         });
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -64,7 +69,7 @@ pub(crate) fn role_names(names: &[&str]) -> HashMap<i32, QByteArray> {
     names
         .iter()
         .enumerate()
-        .map(|(i, n)| (FIRST_ROLE + i as i32, QByteArray::from(*n)))
+        .map(|(i, n)| (FIRST_ROLE.saturating_add(i.to_i32()), QByteArray::from(*n)))
         .collect()
 }
 
@@ -72,7 +77,7 @@ pub(crate) fn cell_data(rows: &[Vec<Cell>], row: i32, role: i32) -> QVariant {
     let Ok(row) = usize::try_from(row) else {
         return QVariant::default();
     };
-    let Ok(col) = usize::try_from(role - FIRST_ROLE) else {
+    let Ok(col) = usize::try_from(role.saturating_sub(FIRST_ROLE)) else {
         return QVariant::default();
     };
     rows.get(row)
@@ -85,7 +90,7 @@ pub(crate) struct Guard(watch::Sender<()>);
 
 impl Default for Guard {
     fn default() -> Self {
-        Guard(watch::channel(()).0)
+        Self(watch::channel(()).0)
     }
 }
 
@@ -102,7 +107,7 @@ fn store_channel() -> &'static watch::Sender<u64> {
 }
 
 pub(crate) fn store_changed() {
-    store_channel().send_modify(|g| *g += 1);
+    store_channel().send_modify(|g| *g = (*g).saturating_add(1));
 }
 
 pub(crate) fn store_subscribe() -> watch::Receiver<u64> {
@@ -133,9 +138,18 @@ fn source_changes(
     let mut stop = guard.subscribe();
     let mut locations = core.locations.subscribe();
     let mut store = store_subscribe();
-    let mut status = core.bridge.as_ref().map(|b| b.watch_status());
-    let mut nearby = core.bridge.as_ref().map(|b| b.watch_nearby());
-    let mut drives = core.bridge.as_ref().map(|b| b.watch_drives());
+    let mut status = core
+        .bridge
+        .as_ref()
+        .map(lautta_core::bridge::BridgeClient::watch_status);
+    let mut nearby = core
+        .bridge
+        .as_ref()
+        .map(lautta_core::bridge::BridgeClient::watch_nearby);
+    let mut drives = core
+        .bridge
+        .as_ref()
+        .map(lautta_core::bridge::BridgeClient::watch_drives);
     async move {
         loop {
             tokio::select! {
@@ -168,16 +182,11 @@ pub(crate) fn error_parts(e: &lautta_core::Error) -> (QString, QString) {
 pub fn register() {
     let uri = crate::qml_uri();
     qmetaobject::qml_register_singleton_type::<bridge::Bridge>(&uri, 1, 0, &crate::cstr("Bridge"));
-    qmetaobject::qml_register_type::<locations::LocationsModel>(&uri, 1, 0, &crate::cstr("LocationsModel"));
-    qmetaobject::qml_register_type::<favourites::FavouritesModel>(
-        &uri,
-        1,
-        0,
-        &crate::cstr("FavouritesModel"),
-    );
-    qmetaobject::qml_register_type::<recents::RecentsModel>(&uri, 1, 0, &crate::cstr("RecentsModel"));
-    qmetaobject::qml_register_type::<textthumb::TextThumb>(&uri, 1, 0, &crate::cstr("TextThumb"));
-    qmetaobject::qml_register_type::<layout::HomeLayoutModel>(&uri, 1, 0, &crate::cstr("HomeLayoutModel"));
+    qml_register_type::<locations::LocationsModel>(&uri, 1, 0, &crate::cstr("LocationsModel"));
+    qml_register_type::<favourites::FavouritesModel>(&uri, 1, 0, &crate::cstr("FavouritesModel"));
+    qml_register_type::<recents::RecentsModel>(&uri, 1, 0, &crate::cstr("RecentsModel"));
+    qml_register_type::<textthumb::TextThumb>(&uri, 1, 0, &crate::cstr("TextThumb"));
+    qml_register_type::<layout::HomeLayoutModel>(&uri, 1, 0, &crate::cstr("HomeLayoutModel"));
 }
 
 #[cfg(test)]
@@ -207,10 +216,13 @@ mod tests {
 
     #[test]
     fn a_change_made_before_the_watch_first_runs_is_seen() {
-        own_process!();
         use lautta_core::locations::{Location, LocationKind, LocationRegistry};
+
         use lautta_core::paths::AppPaths;
+
         use lautta_core::provider::memory::MemoryProvider;
+
+        own_process!();
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::new(dir.path());
         let registry = LocationRegistry::with_media_root(paths.clone(), dir.path().join("media"));
@@ -223,7 +235,7 @@ mod tests {
             let guard = Guard::default();
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             let watching = source_changes(&core, &guard, move || {
-                let _ = tx.send(());
+                tx.send(()).ok();
             });
             core.locations.register(
                 Location::remote(
@@ -255,9 +267,9 @@ mod tests {
         let guard = Guard::default();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(source_changes(&core, &guard, move || {
-            let _ = tx.send(());
+            tx.send(()).ok();
         }));
-        tokio::time::sleep(Duration::from_secs(60)).await;
+        tokio::time::sleep(Duration::from_mins(1)).await;
         assert!(rx.try_recv().is_err(), "a change was sent with nothing changed");
     }
 

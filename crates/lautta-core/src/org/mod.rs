@@ -5,6 +5,7 @@ pub mod recents;
 
 use crate::db::Db;
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::Num as _;
 use crate::uri::Uri;
 use rusqlite::Connection;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,7 +21,7 @@ pub(crate) fn now_ms() -> i64 {
 }
 
 pub(crate) fn parse_uri(s: &str) -> Result<Uri> {
-    Uri::parse(s).map_err(|_| Error::new(ErrorKind::Internal, "stored URI is malformed"))
+    Uri::parse(s).map_err(|_cause| Error::new(ErrorKind::Internal, "stored URI is malformed"))
 }
 
 pub(crate) fn location_prefix(location: &str) -> String {
@@ -38,7 +39,7 @@ pub(crate) fn descendant_prefix(uri: &Uri) -> String {
 
 pub(crate) fn next_position(conn: &Connection, table: &'static str) -> Result<i64> {
     let max: Option<i64> = conn.query_row(&format!("SELECT max(position) FROM {table}"), [], |r| r.get(0))?;
-    Ok(max.map_or(0, |m| m + 1))
+    Ok(max.map_or(0, |m| m.saturating_add(1)))
 }
 
 pub(crate) fn renumber(conn: &Connection, table: &'static str) -> Result<()> {
@@ -57,7 +58,7 @@ fn ordered_ids(conn: &Connection, table: &'static str) -> Result<Vec<i64>> {
 fn write_order(conn: &Connection, table: &'static str, ids: &[i64]) -> Result<()> {
     let mut stmt = conn.prepare(&format!("UPDATE {table} SET position = ?1 WHERE id = ?2"))?;
     for (pos, id) in ids.iter().enumerate() {
-        stmt.execute((pos as i64, id))?;
+        stmt.execute((pos.to_i64(), id))?;
     }
     Ok(())
 }
@@ -180,6 +181,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::significant_drop_tightening)]
     fn move_to_reorders_and_clamps() {
         let db = Db::open_in_memory().unwrap();
         let conn = db.lock();
@@ -202,6 +204,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::significant_drop_tightening)]
     fn rewrite_uris_handles_descendants_and_collisions() {
         let db = Db::open_in_memory().unwrap();
         let conn = db.lock();
@@ -216,7 +219,7 @@ mod tests {
         {
             conn.execute(
                 "INSERT INTO favourites(uri,label,position) VALUES (?1, 'l', ?2)",
-                (uri, i as i64),
+                (uri, i.to_i64()),
             )
             .unwrap();
         }

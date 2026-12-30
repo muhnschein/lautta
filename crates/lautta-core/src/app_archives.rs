@@ -35,6 +35,7 @@ pub(crate) struct OpenArchives {
 pub struct ArchiveHold(Option<Arc<Held>>);
 
 impl ArchiveHold {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_none()
     }
@@ -51,7 +52,7 @@ impl fmt::Debug for ArchiveHold {
 }
 
 impl PartialEq for ArchiveHold {
-    fn eq(&self, _: &ArchiveHold) -> bool {
+    fn eq(&self, _: &Self) -> bool {
         true
     }
 }
@@ -95,8 +96,8 @@ fn about(e: Error, archive: &Uri) -> Error {
 }
 
 impl OpenArchives {
-    pub(crate) fn new(locations: LocationRegistry, cache: PathBuf) -> OpenArchives {
-        OpenArchives {
+    pub(crate) fn new(locations: LocationRegistry, cache: PathBuf) -> Self {
+        Self {
             opened: Arc::default(),
             locations,
             cache,
@@ -133,7 +134,7 @@ impl OpenArchives {
             let (open, engine) = (self.clone(), engine.clone());
             tokio::spawn(async move {
                 for t in busy {
-                    let _ = engine.wait_for(t, |s| !engine.may_still_run(s.id)).await;
+                    engine.wait_for(t, |s| !engine.may_still_run(s.id)).await.ok();
                 }
                 open.with(|m| m.waiting.remove(&id));
                 open.close_idle(&engine);
@@ -165,8 +166,8 @@ impl OpenArchives {
             version: stamp,
             inside,
         };
-        let held = self.hold_if_open(engine, &id);
-        if let Some(hold) = &held {
+        let current = self.hold_if_open(engine, &id);
+        if let Some(hold) = &current {
             if self.is_open(&opened) {
                 return Ok((id, hold.clone()));
             }
@@ -187,12 +188,14 @@ impl OpenArchives {
             .map(crate::vpath::display_name)
             .unwrap_or_default();
         let location = Location::remote(id.clone(), LocationKind::Archive, name, Some(uri.to_string()));
-        let hold = match held {
-            Some(hold) => hold,
-            None => {
-                self.with(|m| *m.holds.entry(id.clone()).or_insert(0) += 1);
-                self.held(engine, &id)
-            }
+        let hold = if let Some(hold) = current {
+            hold
+        } else {
+            self.with(|m| {
+                let holds = m.holds.entry(id.clone()).or_insert(0);
+                *holds = holds.saturating_add(1);
+            });
+            self.held(engine, &id)
         };
         self.with(|m| {
             m.sources.insert(id.clone(), opened);
@@ -202,8 +205,12 @@ impl OpenArchives {
     }
 
     fn hold_if_open(&self, engine: &Engine, id: &str) -> Option<ArchiveHold> {
-        self.with(|m| m.holds.get_mut(id).map(|holds| *holds += 1))
-            .map(|()| self.held(engine, id))
+        self.with(|m| {
+            m.holds
+                .get_mut(id)
+                .map(|holds| *holds = (*holds).saturating_add(1))
+        })
+        .map(|()| self.held(engine, id))
     }
 
     fn held(&self, engine: &Engine, id: &str) -> ArchiveHold {

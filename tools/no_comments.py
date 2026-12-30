@@ -20,7 +20,7 @@ EXCLUDED_PREFIXES = (
     "translations/",
 )
 EXCLUDED_PARTS = ()
-NAMED = {"Makefile": "make", ".gitignore": "line"}
+NAMED = {"Makefile": "make", ".gitignore": "line", ".shellcheckrc": "line"}
 EXTENSIONS = {
     ".rs": "rust", ".qml": "js", ".js": "js", ".sh": "sh", ".py": "py",
     ".toml": "hash", ".yml": "hash", ".yaml": "hash", ".qls": "hash",
@@ -33,11 +33,15 @@ NOSONAR = "// NOSONAR"
 LUPDATE = re.compile(r"^//% ")
 SAFETY_DOC = re.compile(r'(?m)^[ \t]*/// # Safety\n(?:[ \t]*///[^\n]*\n)+(?:[ \t]*#\[[^\n]*\]\n)*[ \t]*pub unsafe (?:extern "C" )?fn ')
 
+SAFETY_COMMENT = re.compile(r"(?m)^[ \t]*// SAFETY: [^\n]*\n(?:[ \t]*//(?![/!])[^\n]*\n)*")
+
 
 def allowed(path, text, start, end):
     if base_allowed(path, text, start, end):
         return True
-    return language(path) == "rust" and any(m.start() <= start < m.end() for m in SAFETY_DOC.finditer(text))
+    return language(path) == "rust" and any(
+        m.start() <= start < m.end() for kept in (SAFETY_DOC, SAFETY_COMMENT) for m in kept.finditer(text)
+    )
 
 
 QUOTE_RE = re.compile(r"""'(\\(u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'""")

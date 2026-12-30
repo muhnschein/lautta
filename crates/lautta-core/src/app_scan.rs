@@ -17,10 +17,12 @@ use std::path::Path;
 const EXTENSION: &str = ".pdf";
 const NAMES_TRIED: usize = 1000;
 
+#[must_use]
 pub fn scan_part_name(final_name: &[u8]) -> Vec<u8> {
     crate::transfer::exec::own_temp_name(final_name)
 }
 
+#[must_use]
 pub fn pdf_file_name(name: &str) -> String {
     let name = name.trim();
     if name.to_lowercase().ends_with(EXTENSION) {
@@ -112,7 +114,7 @@ impl Core {
             .await;
         if let Err(e) = uploaded {
             if e.kind != ErrorKind::AlreadyExists {
-                let _ = provider.remove_file(&part.path).await;
+                provider.remove_file(&part.path).await.ok();
             }
             return Err(e);
         }
@@ -131,12 +133,12 @@ impl Core {
                     taken.insert(free);
                 }
                 Err(e) => {
-                    let _ = provider.remove_file(&part.path).await;
+                    provider.remove_file(&part.path).await.ok();
                     return Err(e);
                 }
             }
         }
-        let _ = provider.remove_file(&part.path).await;
+        provider.remove_file(&part.path).await.ok();
         Err(Error::kind(ErrorKind::AlreadyExists))
     }
 }

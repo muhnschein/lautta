@@ -5,6 +5,7 @@ use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::{blocking_then, core};
 use lautta_core::app::Core;
 use lautta_core::app_home::RecentRow;
+use lautta_core::num::Num as _;
 use lautta_core::org::RecentsFilter;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
@@ -66,7 +67,7 @@ pub struct RecentsModel {
 impl RecentsModel {
     fn reload(&mut self) {
         let Some(core) = core() else { return };
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let generation = self.generation;
         let me = QPointer::from(&*self);
         blocking_then(
@@ -85,7 +86,7 @@ impl RecentsModel {
                 match res {
                     Ok(rows) => {
                         update_rows(&mut **model, rows.into_iter().map(cells).collect());
-                        model.count = model.rows.len() as i32;
+                        model.count = model.rows.len().to_i32();
                     }
                     Err(e) => {
                         let (kind, message) = error_parts(&e);
@@ -134,13 +135,13 @@ impl KeyedRows for RecentsModel {
     }
 
     fn same_item(a: &Vec<Cell>, b: &Vec<Cell>) -> bool {
-        a[ID_COLUMN] == b[ID_COLUMN]
+        a.get(ID_COLUMN) == b.get(ID_COLUMN)
     }
 }
 
 impl QAbstractListModel for RecentsModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        self.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {

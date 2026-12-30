@@ -91,6 +91,7 @@ async fn ask<T: serde::de::DeserializeOwned + zbus::Type>(
     reply.body().deserialize()
 }
 
+#[must_use]
 pub fn battery_percent(level: i32) -> Option<u8> {
     u8::try_from(level).ok().filter(|l| *l <= 100)
 }
@@ -111,7 +112,7 @@ pub async fn follow_charger(conn: Connection, core: Weak<Core>) -> zbus::Result<
     drop(c);
     while let Some(msg) = signals.next().await {
         let msg = msg?;
-        let member = msg.header().member().map(|m| m.to_string()).unwrap_or_default();
+        let member = msg.header().member().map(ToString::to_string).unwrap_or_default();
         let Some(c) = core.upgrade() else { return Ok(()) };
         match member.as_str() {
             "charger_state_ind" => {

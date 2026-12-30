@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
 use crate::panics::catch;
 use crate::provider::{read_all, ReadHandle};
 use crate::thumbs::encode;
@@ -21,7 +22,7 @@ fn too_large() -> Error {
     unsupported("PDF too large for a thumbnail")
 }
 
-fn internal(e: impl ToString) -> Error {
+fn internal(e: &impl ToString) -> Error {
     Error::new(ErrorKind::Internal, e.to_string())
 }
 
@@ -33,8 +34,15 @@ pub fn first_page(bytes: Vec<u8>, size: u32) -> Result<Vec<u8>> {
     let doc = PdfDocument::open(bytes).map_err(pdf_problem)?;
     let page = doc.render_top_left_square(0, size).map_err(pdf_problem)?;
     let rgb = RgbImage::from_fn(page.width, page.height, |x, y| {
-        let at = (y as usize * page.width as usize + x as usize) * 4;
-        Rgb([page.rgba[at], page.rgba[at + 1], page.rgba[at + 2]])
+        let at = (y as usize)
+            .saturating_mul(page.width as usize)
+            .saturating_add(x as usize)
+            .saturating_mul(4);
+        Rgb([
+            page.rgba.at(at),
+            page.rgba.at(at.saturating_add(1)),
+            page.rgba.at(at.saturating_add(2)),
+        ])
     });
     encode(&DynamicImage::ImageRgb8(rgb))
 }
@@ -51,7 +59,7 @@ fn guarded<T>(marker: &Path, work: impl FnOnce() -> Result<T>) -> Result<T> {
     }
     std::fs::write(marker, [])?;
     let made = work();
-    let _ = std::fs::remove_file(marker);
+    std::fs::remove_file(marker).ok();
     made
 }
 
@@ -60,9 +68,11 @@ pub struct PdfThumbs {
     refused: Mutex<VecDeque<String>>,
 }
 
+crate::opaque_debug!(PdfThumbs);
+
 impl Default for PdfThumbs {
     fn default() -> Self {
-        PdfThumbs {
+        Self {
             gate: Arc::new(Semaphore::new(1)),
             refused: Mutex::default(),
         }
@@ -135,17 +145,21 @@ impl PdfThumbs {
     }
 
     async fn exclusive<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        let turn = Arc::clone(&self.gate).acquire_owned().await.map_err(internal)?;
+        let turn = Arc::clone(&self.gate)
+            .acquire_owned()
+            .await
+            .map_err(|e| internal(&e))?;
         tokio::task::spawn_blocking(move || {
             let _turn = turn;
             work()
         })
         .await
-        .map_err(internal)
+        .map_err(|e| internal(&e))
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::wait::eventually;
@@ -160,11 +174,11 @@ mod tests {
         image::load_from_memory(jpeg).unwrap().to_rgb8()
     }
 
-    fn is_red(p: &Rgb<u8>) -> bool {
+    fn is_red(p: Rgb<u8>) -> bool {
         p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60
     }
 
-    fn is_white(p: &Rgb<u8>) -> bool {
+    fn is_white(p: Rgb<u8>) -> bool {
         p.0.iter().all(|c| *c > 235)
     }
 
@@ -179,21 +193,21 @@ mod tests {
         let img = pixels(&out);
         assert_eq!(img.dimensions(), (64, 64), "as wide as asked, as tall as wide");
         assert!(
-            is_red(img.get_pixel(2, 2)),
+            is_red(*img.get_pixel(2, 2)),
             "the top left corner of the first page"
         );
         assert!(
-            is_white(img.get_pixel(40, 40)),
+            is_white(*img.get_pixel(40, 40)),
             "page 2 is blue: only page 1 is drawn"
         );
-        assert!(is_white(img.get_pixel(60, 60)));
+        assert!(is_white(*img.get_pixel(60, 60)));
     }
 
     #[test]
     fn each_row_of_the_thumbnail_comes_from_its_own_row_of_the_page() {
         let content = "1 0 0 rg 0 50 100 50 re f 0 0 1 rg 0 0 100 50 re f";
         let img = pixels(&first_page(build(&[page(100, 100, content)]), 64).unwrap());
-        assert!(is_red(img.get_pixel(32, 4)), "{:?}", img.get_pixel(32, 4));
+        assert!(is_red(*img.get_pixel(32, 4)), "{:?}", img.get_pixel(32, 4));
         let low = img.get_pixel(32, 60).0;
         assert!(low[2] > 200 && low[0] < 60 && low[1] < 60, "{low:?}");
     }
@@ -211,9 +225,9 @@ mod tests {
         let content = "1 0 0 rg 0 100 50 50 re f 0 0 1 rg 150 0 150 150 re f";
         let img = pixels(&first_page(build(&[page(300, 150, content)]), 64).unwrap());
         assert_eq!(img.dimensions(), (64, 64), "as tall as asked, as wide as tall");
-        assert!(is_red(img.get_pixel(2, 2)), "the top left corner");
+        assert!(is_red(*img.get_pixel(2, 2)), "the top left corner");
         assert!(
-            is_white(img.get_pixel(60, 2)) && is_white(img.get_pixel(60, 60)),
+            is_white(*img.get_pixel(60, 2)) && is_white(*img.get_pixel(60, 60)),
             "the blue right half is cut off"
         );
     }
@@ -264,7 +278,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("v.crash");
         let died = std::panic::catch_unwind(|| guarded(&marker, || -> Result<()> { panic!("render") }));
-        assert!(died.is_err());
+        died.unwrap_err();
         assert!(marker.exists(), "a render that never returned leaves its marker");
         let ran = AtomicUsize::new(0);
         let again = guarded(&marker, || {
@@ -300,9 +314,9 @@ mod tests {
     }
 
     impl Counting {
-        fn new(data: Vec<u8>) -> Counting {
+        fn new(data: Vec<u8>) -> Self {
             let size = Some(data.len() as u64);
-            Counting {
+            Self {
                 data,
                 size,
                 reads: AtomicUsize::new(0),
@@ -362,10 +376,9 @@ mod tests {
             "refused by its size, before reading"
         );
         assert!(!pdfs.is_refused("v1"), "a larger limit can allow it later");
-        assert!(pdfs
-            .make(dir.path(), "v1", &h, 32, data.len() as u64)
+        pdfs.make(dir.path(), "v1", &h, 32, data.len() as u64)
             .await
-            .is_ok());
+            .unwrap();
     }
 
     #[tokio::test]
@@ -378,7 +391,7 @@ mod tests {
         assert_eq!(err.kind, ErrorKind::Unsupported);
         assert_eq!(h.asked.load(Ordering::Relaxed), 1001, "not a byte more");
         h.size = Some(10);
-        assert!(pdfs.make(dir.path(), "v2", &h, 32, 1000).await.is_err());
+        pdfs.make(dir.path(), "v2", &h, 32, 1000).await.unwrap_err();
         assert_eq!(h.asked.load(Ordering::Relaxed), 2002, "a false size is no help");
         assert!(!pdfs.is_refused("v1") && !pdfs.is_refused("v2"));
     }
@@ -467,6 +480,7 @@ mod tests {
         );
     }
 
+    #[allow(clippy::panic_in_result_fn)]
     fn boom(_: Vec<u8>, _: u32) -> Result<Vec<u8>> {
         panic!("hayro tripped")
     }
@@ -553,7 +567,7 @@ mod tests {
                 let now = me.running.fetch_add(1, Ordering::SeqCst) + 1;
                 me.peak.fetch_max(now, Ordering::SeqCst);
                 me.started.fetch_add(1, Ordering::SeqCst);
-                let _ = me.release.lock().unwrap().recv();
+                me.release.lock().unwrap().recv().ok();
                 me.running.fetch_sub(1, Ordering::SeqCst);
             }
         }
@@ -606,8 +620,8 @@ mod tests {
             let pdfs = Arc::clone(&pdfs);
             tokio::spawn(async move {
                 pdfs.exclusive(move || {
-                    let _ = running.send(());
-                    let _ = wait.recv();
+                    running.send(()).ok();
+                    wait.recv().ok();
                 })
                 .await
             })
