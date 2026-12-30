@@ -19,6 +19,9 @@ tempfile = "3"
 
 [workspace]
 
+[patch.crates-io]
+hayro = { path = "../third_party/hayro" }
+
 [lib]
 path = "src/lib.rs"
 

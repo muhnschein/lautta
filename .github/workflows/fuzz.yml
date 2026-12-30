@@ -8,6 +8,7 @@ on:
     paths:
       - crates/lautta-core/**
       - crates/lautta-pdf/**
+      - third_party/hayro/**
       - fuzz/**
       - Cargo.lock
       - tools/ci/fuzz.sh

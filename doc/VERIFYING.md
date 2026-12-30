@@ -45,8 +45,8 @@ clone under `~/.cache/lautta-verify`, never in your tree: ~4 GB, checks for
   cross compiler, sysroot, Qt, rpm); Rust pinned (`rust-toolchain.toml`).
   Packaged in the image at a fixed path.
 - Inputs pinned: `Cargo.lock` (crates by checksum, netvfs's
-  `netvfs-bridge-proto` by git commit), `third_party/qttypes` and
-  `third_party/cpp_common` in the tree.
+  `netvfs-bridge-proto` by git commit), `third_party/qttypes`,
+  `third_party/cpp_common` and `third_party/hayro` in the tree.
 
 CI checks it for releases: job "RPM rebuild from a fresh clone" runs
 `tools/rebuild-rpm.sh` beside the RPM job, on another runner, from a fresh

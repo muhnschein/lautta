@@ -149,7 +149,7 @@ Standalone releases ship to Harbour from M1; bridge features ship only once the 
 
 Lautta is LGPL-2.1-or-later. Bundled third-party parts keep their own licence and headers:
 
-- `third_party/qttypes`: patched crate, changes in its `LAUTTA.md`.
+- `third_party/qttypes`, `third_party/hayro`: patched crates, changes in each one's `LAUTTA.md`.
 - `qml/components/viewers/gallery/`: Jolla Gallery's image viewer, BSD-3-Clause (`BSD-3-Clause.txt`, provenance in `LAUTTA.md`).
 - `fonts/`: JetBrains Mono, unmodified, SIL OFL 1.1 (`OFL.txt`, provenance in `README.md`); all monospace text.
 - `qml/icons/types/`: JetBrains IntelliJ Platform file-type icons, Apache-2.0 (`LICENSE-Apache-2.0.txt`, provenance in `README.md`); `rust.svg` is Lautta's own.
