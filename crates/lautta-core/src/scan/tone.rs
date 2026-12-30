@@ -1,45 +1,65 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::At as _;
+use crate::num::Num as _;
 use image::{GrayImage, Luma, RgbImage};
 
 const CLIP: f64 = 0.01;
 const INK: u64 = 15;
 const WINDOW_DIVISOR: u32 = 8;
 
-fn luma(p: &image::Rgb<u8>) -> u8 {
+fn luma(p: image::Rgb<u8>) -> u8 {
     let [r, g, b] = p.0.map(u32::from);
-    ((r * 299 + g * 587 + b * 114 + 500) / 1000) as u8
+    (r.saturating_mul(299)
+        .saturating_add(g.saturating_mul(587))
+        .saturating_add(b.saturating_mul(114))
+        .saturating_add(500)
+        .checked_div(1000)
+        .unwrap_or(0))
+    .to_u8()
 }
 
 fn levels(hist: &[u64; 256], total: u64) -> (u8, u8) {
-    let cut = (total as f64 * CLIP) as u64;
+    let cut = (total.to_f64() * CLIP).to_u64();
     let edge = |levels: Box<dyn Iterator<Item = usize>>| {
-        let mut seen = 0;
+        let mut seen = 0_u64;
         let mut levels = levels;
         levels
             .find(|&i| {
-                seen += hist[i];
+                seen = seen.saturating_add(hist.at(i));
                 seen > cut
             })
-            .unwrap_or(0) as u8
+            .unwrap_or(0)
+            .to_u8()
     };
     (edge(Box::new(0..256)), edge(Box::new((0..256).rev())))
 }
 
+#[must_use]
 pub fn grayscale(src: &RgbImage) -> GrayImage {
     let mut out = GrayImage::from_fn(src.width(), src.height(), |x, y| {
-        Luma([luma(src.get_pixel(x, y))])
+        Luma([luma(*src.get_pixel(x, y))])
     });
     let mut hist = [0u64; 256];
     for p in out.pixels() {
-        hist[usize::from(p[0])] += 1;
+        if let Some(count) = hist.get_mut(usize::from(p[0])) {
+            *count = count.saturating_add(1);
+        }
     }
-    let (low, high) = levels(&hist, u64::from(src.width()) * u64::from(src.height()));
+    let (low, high) = levels(
+        &hist,
+        u64::from(src.width()).saturating_mul(u64::from(src.height())),
+    );
     if high > low {
-        let span = u32::from(high - low);
+        let span = u32::from(high.saturating_sub(low));
         for p in out.pixels_mut() {
-            let v = u32::from(p[0].clamp(low, high) - low);
-            p[0] = ((v * 255 + span / 2) / span) as u8;
+            let v = u32::from(p[0].clamp(low, high).saturating_sub(low));
+            p[0] = v
+                .saturating_mul(255)
+                .saturating_add(span / 2)
+                .checked_div(span)
+                .unwrap_or(0)
+                .to_u8();
         }
     }
     out
@@ -47,17 +67,21 @@ pub fn grayscale(src: &RgbImage) -> GrayImage {
 
 fn integral(gray: &GrayImage) -> Vec<u64> {
     let (w, h) = (gray.width() as usize, gray.height() as usize);
-    let mut sums = vec![0u64; (w + 1) * (h + 1)];
+    let line = w.saturating_add(1);
+    let mut sums = vec![0u64; line.saturating_mul(h.saturating_add(1))];
     for y in 0..h {
         let mut row = 0u64;
         for x in 0..w {
-            row += u64::from(gray.as_raw()[y * w + x]);
-            sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
+            row = row.saturating_add(u64::from(gray.as_raw().at(y.saturating_mul(w).saturating_add(x))));
+            let above = y.saturating_mul(line).saturating_add(x).saturating_add(1);
+            let sum = sums.at(above).saturating_add(row);
+            sums.put(above.saturating_add(line), sum);
         }
     }
     sums
 }
 
+#[must_use]
 pub fn black_white(gray: &GrayImage) -> GrayImage {
     let (w, h) = (gray.width() as usize, gray.height() as usize);
     let sums = integral(gray);
@@ -65,27 +89,38 @@ pub fn black_white(gray: &GrayImage) -> GrayImage {
     GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
         let (x, y) = (x as usize, y as usize);
         let (x0, y0) = (x.saturating_sub(half), y.saturating_sub(half));
-        let (x1, y1) = ((x + half + 1).min(w), (y + half + 1).min(h));
-        let at = |px: usize, py: usize| sums[py * (w + 1) + px];
-        let sum = at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1);
-        let count = ((x1 - x0) * (y1 - y0)) as u64;
-        let value = u64::from(gray.as_raw()[y * w + x]);
-        Luma([if value * count * 100 < sum * (100 - INK) {
-            0
-        } else {
-            255
-        }])
+        let (x1, y1) = (
+            x.saturating_add(half).saturating_add(1).min(w),
+            y.saturating_add(half).saturating_add(1).min(h),
+        );
+        let at = |px: usize, py: usize| sums.at(py.saturating_mul(w.saturating_add(1)).saturating_add(px));
+        let sum = at(x1, y1)
+            .saturating_add(at(x0, y0))
+            .saturating_sub(at(x1, y0))
+            .saturating_sub(at(x0, y1));
+        let count = x1.saturating_sub(x0).saturating_mul(y1.saturating_sub(y0)) as u64;
+        let value = u64::from(gray.as_raw().at(y.saturating_mul(w).saturating_add(x)));
+        Luma([
+            if value.saturating_mul(count).saturating_mul(100) < sum.saturating_mul(100 - INK) {
+                0
+            } else {
+                255
+            },
+        ])
     })
 }
 
+#[must_use]
 pub fn pack_bits(bw: &GrayImage) -> Vec<u8> {
     let (w, h) = (bw.width() as usize, bw.height() as usize);
     let stride = w.div_ceil(8);
-    let mut out = vec![0u8; stride * h];
+    let mut out = vec![0u8; stride.saturating_mul(h)];
     for (i, v) in bw.as_raw().iter().enumerate() {
         if *v >= 128 {
-            let (x, y) = (i % w, i / w);
-            out[y * stride + x / 8] |= 0x80 >> (x % 8);
+            let (x, y) = (i.checked_rem(w).unwrap_or(0), i.checked_div(w).unwrap_or(0));
+            if let Some(byte) = out.get_mut(y.saturating_mul(stride).saturating_add(x / 8)) {
+                *byte |= 0x80 >> (x % 8);
+            }
         }
     }
     out
@@ -98,17 +133,17 @@ mod tests {
 
     #[test]
     fn luma_weighs_green_most() {
-        assert_eq!(luma(&Rgb([255, 255, 255])), 255);
-        assert_eq!(luma(&Rgb([0, 0, 0])), 0);
-        assert_eq!(luma(&Rgb([255, 0, 0])), 76);
-        assert_eq!(luma(&Rgb([0, 255, 0])), 150);
-        assert_eq!(luma(&Rgb([0, 0, 255])), 29);
+        assert_eq!(luma(Rgb([255, 255, 255])), 255);
+        assert_eq!(luma(Rgb([0, 0, 0])), 0);
+        assert_eq!(luma(Rgb([255, 0, 0])), 76);
+        assert_eq!(luma(Rgb([0, 255, 0])), 150);
+        assert_eq!(luma(Rgb([0, 0, 255])), 29);
     }
 
     #[test]
     fn gray_page_is_stretched_to_full_contrast() {
         let src = RgbImage::from_fn(10, 10, |x, _| {
-            let v = 100 + (x as u8) * 10;
+            let v = 100 + x.to_u8() * 10;
             Rgb([v, v, v])
         });
         let out = grayscale(&src);
@@ -159,7 +194,7 @@ mod tests {
 
     #[test]
     fn integral_sums_rectangles() {
-        let gray = GrayImage::from_fn(3, 2, |x, y| Luma([(1 + x + 3 * y) as u8]));
+        let gray = GrayImage::from_fn(3, 2, |x, y| Luma([(1 + x + 3 * y).to_u8()]));
         let sums = integral(&gray);
         assert_eq!(sums.len(), 12);
         assert_eq!(&sums[..4], &[0, 0, 0, 0]);

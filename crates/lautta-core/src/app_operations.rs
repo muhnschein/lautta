@@ -49,18 +49,21 @@ pub struct PendingPlans {
     returned: tokio::sync::Notify,
 }
 
+crate::opaque_debug!(PendingPlans);
+
 enum Slot {
     Ready(Box<Plan>),
     Lent,
 }
 
 impl PendingPlans {
-    pub fn new() -> PendingPlans {
-        PendingPlans::default()
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn insert(&self, plan: Plan) -> u64 {
-        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = self.next.fetch_add(1, Ordering::Relaxed).saturating_add(1);
         guard(&self.plans).insert(id, Slot::Ready(Box::new(plan)));
         id
     }
@@ -75,6 +78,7 @@ impl PendingPlans {
             Some(Slot::Ready(plan)) => Ok(Some(*plan)),
             Some(Slot::Lent) => {
                 plans.insert(id, Slot::Lent);
+                drop(plans);
                 Err(())
             }
             None => Ok(None),
@@ -146,6 +150,7 @@ pub struct RenamePair {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
 pub struct StartOptions {
     pub verify_checksums: bool,
     pub preserve_mtime: bool,
@@ -154,8 +159,9 @@ pub struct StartOptions {
 }
 
 impl StartOptions {
-    pub fn from_settings(s: &Settings) -> StartOptions {
-        StartOptions {
+    #[must_use]
+    pub fn from_settings(s: &Settings) -> Self {
+        Self {
             verify_checksums: s.verify_checksums,
             preserve_mtime: s.preserve_mtimes,
             preserve_mode: s.preserve_permissions,
@@ -163,12 +169,13 @@ impl StartOptions {
         }
     }
 
-    pub fn merged_with_json(self, text: &str) -> StartOptions {
+    #[must_use]
+    pub fn merged_with_json(self, text: &str) -> Self {
         let Ok(Value::Object(m)) = serde_json::from_str::<Value>(text) else {
             return self;
         };
         let flag = |key: &str, old: bool| m.get(key).and_then(Value::as_bool).unwrap_or(old);
-        StartOptions {
+        Self {
             verify_checksums: flag("verifyChecksums", self.verify_checksums),
             preserve_mtime: flag("preserveMtime", self.preserve_mtime),
             preserve_mode: flag("preserveMode", self.preserve_mode),
@@ -208,6 +215,7 @@ pub struct Origin {
     pub look: RecentLook,
 }
 
+#[must_use]
 pub fn kind_name(kind: OperationKind) -> &'static str {
     match kind {
         OperationKind::Copy => "copy",
@@ -229,17 +237,19 @@ fn rebase(uri: &Uri, old_root: &Uri, new_root: &Uri) -> Uri {
 
 pub fn revert_suggested_names(plan: &mut Plan) {
     for i in 0..plan.items.len() {
-        if plan.items[i].proposed_name.is_none() {
+        let Some(item) = plan.items.get_mut(i) else {
+            break;
+        };
+        if item.proposed_name.take().is_none() {
             continue;
         }
-        plan.items[i].proposed_name = None;
-        let old = plan.items[i].dst.clone();
-        let original = plan.items[i].src.name().map(<[u8]>::to_vec);
+        let old = item.dst.clone();
+        let original = item.src.name().map(<[u8]>::to_vec);
         let (Some(parent), Some(name)) = (old.parent(), original) else {
             continue;
         };
         let Ok(new) = parent.join(&name) else { continue };
-        for item in &mut plan.items[i..] {
+        for item in plan.items.get_mut(i..).unwrap_or_default() {
             item.dst = rebase(&item.dst, &old, &new);
         }
     }
@@ -269,26 +279,29 @@ pub struct Measure {
 }
 
 impl ArchiveKind {
-    pub fn parse(text: &str) -> Option<ArchiveKind> {
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
         match text {
-            "zip" => Some(ArchiveKind::Zip),
-            "7z" => Some(ArchiveKind::SevenZ),
-            "tar.xz" => Some(ArchiveKind::TarXz),
-            "tar.gz" | "targz" | "tgz" => Some(ArchiveKind::TarGz),
+            "zip" => Some(Self::Zip),
+            "7z" => Some(Self::SevenZ),
+            "tar.xz" => Some(Self::TarXz),
+            "tar.gz" | "targz" | "tgz" => Some(Self::TarGz),
             _ => None,
         }
     }
 
+    #[must_use]
     pub fn extension(self) -> &'static str {
         match self {
-            ArchiveKind::Zip => ".zip",
-            ArchiveKind::SevenZ => ".7z",
-            ArchiveKind::TarXz => ".tar.xz",
-            ArchiveKind::TarGz => ".tar.gz",
+            Self::Zip => ".zip",
+            Self::SevenZ => ".7z",
+            Self::TarXz => ".tar.xz",
+            Self::TarGz => ".tar.gz",
         }
     }
 }
 
+#[must_use]
 pub fn archive_file_name(name: &str, kind: ArchiveKind) -> String {
     let ext = kind.extension();
     if name.to_lowercase().ends_with(ext) {
@@ -298,6 +311,7 @@ pub fn archive_file_name(name: &str, kind: ArchiveKind) -> String {
     }
 }
 
+#[must_use]
 pub fn archive_folder_name(name: &str) -> String {
     let (stem, _) = split_extension(name.as_bytes(), false);
     let stem = String::from_utf8_lossy(stem).into_owned();
@@ -337,9 +351,15 @@ fn trash_thumbnail(item: &TrashItem, settings: &Settings) -> String {
     file_url(&stored)
 }
 
+#[must_use]
 pub fn days_left(trashed_at: i64, now: i64, retention_days: u32) -> i64 {
-    let ends = trashed_at.saturating_add(i64::from(retention_days) * SECS_PER_DAY);
-    ((ends - now).max(0) + SECS_PER_DAY - 1) / SECS_PER_DAY
+    let ends = trashed_at.saturating_add(i64::from(retention_days).saturating_mul(SECS_PER_DAY));
+    ends.saturating_sub(now)
+        .max(0)
+        .saturating_add(SECS_PER_DAY)
+        .saturating_sub(1)
+        .checked_div(SECS_PER_DAY)
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -368,11 +388,11 @@ pub struct SharePlaces {
 
 const SHARE_FIRST_PLACE: &str = "user-downloads";
 
-fn left_out_items(root: &Uri, dest: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
+fn left_out_items(root: &Uri, target: &Uri, names: &[Vec<u8>]) -> Vec<PlanItem> {
     let shown = |part: &[u8]| -> Vec<u8> { part.iter().map(|b| if *b == 0 { b'_' } else { *b }).collect() };
     let mut items = Vec::with_capacity(names.len());
     for raw in names {
-        let (mut src, mut dst) = (root.clone(), dest.clone());
+        let (mut src, mut dst) = (root.clone(), target.clone());
         for part in raw.split(|b| *b == b'/').map(shown) {
             if let (Ok(s), Ok(d)) = (src.join(&part), dst.join(&part)) {
                 (src, dst) = (s, d);
@@ -462,7 +482,11 @@ impl Core {
         };
         let (uri, is_dir, more) = match archive {
             Some(file) => (file, false, 0),
-            None => (first.src.clone(), first.kind == Kind::Dir, tops.len() as u64 - 1),
+            None => (
+                first.src.clone(),
+                first.kind == Kind::Dir,
+                (tops.len() as u64).saturating_sub(1),
+            ),
         };
         Some(Origin {
             name: self.display_title(&uri),
@@ -569,7 +593,7 @@ impl Core {
         conflict_ops::unresolved(plan)
             .into_iter()
             .filter_map(|index| {
-                let item = &plan.items[index];
+                let item = plan.items.get(index)?;
                 let conflict = item.conflict.clone()?;
                 let name = item.dst.name().unwrap_or_default();
                 Some(ConflictEntry {
@@ -653,12 +677,12 @@ impl Core {
         let planning = self.plan(OperationKind::Copy, sources, dest.clone());
         let planned = preparing.watch(planning).await;
         if made {
-            let _ = target.remove_dir(&dest.path).await;
+            target.remove_dir(&dest.path).await.ok();
         }
         self.invalidate(&folder);
         let mut plan = planned?;
         let left_out = left_out_items(&root, &dest, &source.left_out());
-        plan.totals.files += left_out.len() as u64;
+        plan.totals.files = plan.totals.files.saturating_add(left_out.len() as u64);
         plan.items.extend(left_out);
         if dest == folder && plan.items.first().is_some_and(|it| it.conflict.is_some()) {
             conflict_ops::resolve(&mut plan, 0, ConflictChoice::KeepBoth, false, &self.locations).await?;
@@ -733,7 +757,7 @@ impl Core {
                 ..PlanTotals::default()
             },
             needs_summary: false,
-            hold: Default::default(),
+            hold: PlanHold::default(),
         };
         let title = match sources {
             [only] => self.display_title(only),
@@ -786,7 +810,7 @@ impl Core {
     pub fn purge_trash(&self, now_secs: i64) -> Result<usize> {
         let retention = self.settings().recently_deleted_retention_days;
         self.trash.purge_before(
-            now_secs.saturating_sub(i64::from(retention) * SECS_PER_DAY),
+            now_secs.saturating_sub(i64::from(retention).saturating_mul(SECS_PER_DAY)),
             &self.awaited(),
         )
     }
@@ -902,6 +926,7 @@ fn folded(name: &[u8], rules: NameRules) -> Vec<u8> {
     }
 }
 
+#[must_use]
 pub fn parse_choice(name: &str) -> Option<ConflictChoice> {
     Some(match name {
         "Replace" => ConflictChoice::Replace,

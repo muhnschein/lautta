@@ -23,6 +23,7 @@ pub fn single_shot(after: Duration, func: impl FnOnce() + 'static) {
 }
 
 fn fire_once(raw: *mut c_void) {
+    // SAFETY: `raw` comes from `Box::into_raw` in `single_shot`, and the timer fires once.
     let fire = unsafe { Box::from_raw(raw.cast::<Fire>()) };
     fire();
 }
@@ -60,14 +61,14 @@ mod tests {
         own_process!();
         app();
         let fired = Rc::new(RefCell::new(Vec::new()));
-        let later = fired.clone();
+        let later = Rc::clone(&fired);
         single_shot(Duration::from_millis(300), move || {
             later.borrow_mut().push("300 ms");
             quit();
         });
-        let sooner = fired.clone();
+        let sooner = Rc::clone(&fired);
         single_shot(Duration::from_millis(100), move || {
-            sooner.borrow_mut().push("100 ms")
+            sooner.borrow_mut().push("100 ms");
         });
         run_until_quit();
         assert_eq!(*fired.borrow(), ["100 ms", "300 ms"]);

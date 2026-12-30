@@ -23,6 +23,7 @@ pub struct JobOutcome {
 }
 
 impl JobOutcome {
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<u64> {
         self.extra.get(key).and_then(|v| u64::try_from(*v).ok())
     }
@@ -57,8 +58,8 @@ pub struct Link {
 }
 
 impl Link {
-    pub(crate) fn new(conn: Connection) -> Arc<Link> {
-        Arc::new(Link {
+    pub(crate) fn new(conn: Connection) -> Arc<Self> {
+        Arc::new(Self {
             conn,
             lists: Registry::default(),
             jobs: Registry::default(),
@@ -77,7 +78,7 @@ impl Link {
                 self.lists.push(req, ListEvent::Done(err));
             }
             Signal::JobProgress { job, done, total } => {
-                self.jobs.push(job, JobEvent::Progress { done, total })
+                self.jobs.push(job, JobEvent::Progress { done, total });
             }
             Signal::JobFinished {
                 job,
@@ -117,9 +118,9 @@ impl Link {
 
     fn cancel_later(self: &Arc<Self>, id: u32) {
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            let link = self.clone();
+            let link = Arc::clone(self);
             rt.spawn(async move {
-                let _ = link.proxy().cancel(id).await;
+                link.proxy().cancel(id).await.ok();
             });
         }
     }
@@ -132,13 +133,13 @@ impl Link {
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
             return self.jobs.forget(id);
         };
-        let link = self.clone();
+        let link = Arc::clone(self);
         rt.spawn(async move {
             let ended = async {
-                let _ = link.proxy().cancel(id).await;
+                link.proxy().cancel(id).await.ok();
                 while !matches!(events.recv().await, None | Some(JobEvent::Finished(_))) {}
             };
-            let _ = tokio::time::timeout(CANCEL_TAKES_AT_MOST, ended).await;
+            tokio::time::timeout(CANCEL_TAKES_AT_MOST, ended).await.ok();
             link.jobs.forget(id);
             drop(progress);
         });
@@ -149,14 +150,14 @@ impl Link {
         F: Future<Output = ProxyResult<u32>> + Send + 'static,
     {
         let (reply, started) = oneshot::channel();
-        let link = self.clone();
+        let link = Arc::clone(self);
         tokio::spawn(async move {
             if let Err(Ok(id)) = reply.send(call.await) {
                 link.forget(kind, id);
-                let _ = link.proxy().cancel(id).await;
+                link.proxy().cancel(id).await.ok();
             }
         });
-        let id = rpc(started.await.map_err(|_| lost())?)?;
+        let id = rpc(started.await.map_err(|_cause| lost())?)?;
         Ok(RequestGuard::new(self, kind, id))
     }
 
@@ -168,18 +169,20 @@ impl Link {
     ) -> Result<OpenedRead> {
         let (proxy, loc, path) = (self.proxy().clone(), loc.to_owned(), path.to_vec());
         let (reply, opened) = oneshot::channel();
-        let link = self.clone();
+        let link = Arc::clone(self);
         tokio::spawn(async move {
             let opened = proxy.open_read(&loc, &path, lane.wire()).await;
-            let _ = reply.send(opened.map(|(handle, size)| OpenedRead {
-                link,
-                rt: tokio::runtime::Handle::current(),
-                handle,
-                size,
-                kept: false,
-            }));
+            reply
+                .send(opened.map(|(handle, size)| OpenedRead {
+                    link,
+                    rt: tokio::runtime::Handle::current(),
+                    handle,
+                    size,
+                    kept: false,
+                }))
+                .ok();
         });
-        rpc(opened.await.map_err(|_| lost())?)
+        rpc(opened.await.map_err(|_cause| lost())?)
     }
 
     pub(crate) async fn list(
@@ -220,7 +223,7 @@ impl Link {
         F: Future<Output = ProxyResult<u32>> + Send + 'static,
     {
         let mut guard = self.start(Kind::Job, start).await?;
-        guard.told = Some((self.jobs.subscribe(guard.id), progress.clone()));
+        guard.told = Some((self.jobs.subscribe(guard.id), Arc::clone(progress)));
         while let Some(event) = guard.next().await {
             match event {
                 JobEvent::Progress { done, total } => {
@@ -317,9 +320,9 @@ impl OpenedRead {
 impl Drop for OpenedRead {
     fn drop(&mut self) {
         if !self.kept {
-            let (link, handle) = (self.link.clone(), self.handle);
+            let (link, handle) = (Arc::clone(&self.link), self.handle);
             self.rt.spawn(async move {
-                let _ = link.proxy().close(handle).await;
+                link.proxy().close(handle).await.ok();
             });
         }
     }
@@ -338,9 +341,9 @@ struct RequestGuard {
 }
 
 impl RequestGuard {
-    fn new(link: &Arc<Link>, kind: Kind, id: u32) -> RequestGuard {
-        RequestGuard {
-            link: link.clone(),
+    fn new(link: &Arc<Link>, kind: Kind, id: u32) -> Self {
+        Self {
+            link: Arc::clone(link),
             kind,
             id,
             done: false,
@@ -372,6 +375,7 @@ impl Drop for RequestGuard {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::provider::no_progress;
@@ -450,7 +454,7 @@ mod tests {
         let start = async { ProxyResult::Ok(9) };
         link.run_job(start, &no_progress()).await.unwrap();
         assert_eq!(link.jobs.len(), 0);
-        let _ = link.proxy().cancel(10).await;
+        link.proxy().cancel(10).await.ok();
         assert_eq!(fake.calls_of("Cancel").len(), 1, "only the one just sent");
     }
 
@@ -485,7 +489,7 @@ mod tests {
         assert!(matches!(rx.recv().await, Some(ListEvent::Batch(b)) if b.len() == 1));
         match rx.recv().await {
             Some(ListEvent::Done(Some(e))) => {
-                assert_eq!((e.kind, e.message.as_str()), (ErrorKind::NotFound, "gone"))
+                assert_eq!((e.kind, e.message.as_str()), (ErrorKind::NotFound, "gone"));
             }
             other => panic!("unexpected event {}", other.is_some()),
         }

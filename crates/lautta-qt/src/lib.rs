@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(unsafe_code)]
 #![recursion_limit = "1024"]
 #![allow(non_snake_case)]
 #![allow(clippy::useless_transmute)]
@@ -270,6 +271,7 @@ cpp! {{
 
 /// # Safety
 /// `argc`/`argv` must be the process arguments as passed to `main`.
+#[allow(clippy::similar_names)]
 pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     lautta_core::panics::abort_outside_catch();
     home::note_running_build(Path::new(BUILD_STAMP));
@@ -331,7 +333,7 @@ fn lock_opening() -> std::sync::MutexGuard<'static, Option<std::thread::JoinHand
 fn wait_core() {
     let opening = lock_opening().take();
     if let Some(t) = opening {
-        let _ = t.join();
+        t.join().ok();
     }
 }
 
@@ -354,16 +356,18 @@ pub fn register_types() {
     search::register();
 }
 
+#[must_use]
 pub fn qml_uri() -> std::ffi::CString {
     cstr(QML_URI)
 }
 
+#[must_use]
 pub fn cstr(s: &str) -> std::ffi::CString {
     std::ffi::CString::new(s).unwrap_or_default()
 }
 
 pub fn report_crashes() {
-    cpp!(unsafe [] { lauttaReportCrashes(); })
+    cpp!(unsafe [] { lauttaReportCrashes(); });
 }
 
 pub fn register_test_types() {
@@ -371,20 +375,24 @@ pub fn register_test_types() {
     search::register_test_types();
 }
 
+#[must_use]
 pub fn qml_check(args: &[String]) -> c_int {
     register_test_types();
     qml_check_as_app(args)
 }
 
+#[must_use]
+#[allow(clippy::similar_names)]
 pub fn qml_check_as_app(args: &[String]) -> c_int {
     open_core();
     register_types();
     let mut owned: Vec<std::ffi::CString> = vec![cstr("harbour-lautta"), cstr("--qml-check")];
     owned.extend(args.iter().map(|a| cstr(a)));
-    let mut ptrs: Vec<*mut c_char> = owned.iter().map(|c| c.as_ptr() as *mut c_char).collect();
+    let mut ptrs: Vec<*mut c_char> = owned.iter().map(|c| c.as_ptr().cast_mut()).collect();
     ptrs.push(std::ptr::null_mut());
     let argc = c_int::try_from(owned.len()).unwrap_or(c_int::MAX);
     let argv = ptrs.as_mut_ptr();
+    // SAFETY: `owned` keeps every argument alive through the call, and `argv` ends with a null pointer.
     unsafe {
         cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return lauttaQmlCheck(argc, argv); })
     }
@@ -397,10 +405,11 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    #[allow(clippy::disallowed_methods)]
     fn the_app_never_shows_before_its_data_is_open() {
         own_process!();
         let opened = Arc::new(AtomicBool::new(false));
-        let done = opened.clone();
+        let done = Arc::clone(&opened);
         *lock_opening() = Some(std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
             done.store(true, Ordering::Relaxed);

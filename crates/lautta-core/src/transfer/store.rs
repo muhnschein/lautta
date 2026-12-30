@@ -16,10 +16,12 @@ pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 
 const DAY_MS: i64 = 86_400_000;
 
+#[must_use]
 pub fn to_i64(v: u64) -> i64 {
     i64::try_from(v).unwrap_or(i64::MAX)
 }
 
+#[must_use]
 pub fn to_u64(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
@@ -32,13 +34,14 @@ pub struct ProgressThrottle {
 
 impl Default for ProgressThrottle {
     fn default() -> Self {
-        ProgressThrottle::new(PROGRESS_WRITE_INTERVAL_MS)
+        Self::new(PROGRESS_WRITE_INTERVAL_MS)
     }
 }
 
 impl ProgressThrottle {
-    pub fn new(interval_ms: i64) -> ProgressThrottle {
-        ProgressThrottle {
+    #[must_use]
+    pub fn new(interval_ms: i64) -> Self {
+        Self {
             interval_ms,
             last: HashMap::new(),
         }
@@ -46,7 +49,7 @@ impl ProgressThrottle {
 
     pub fn due(&mut self, id: TransferId, now_ms: i64) -> bool {
         match self.last.get(&id) {
-            Some(prev) if now_ms - prev < self.interval_ms => false,
+            Some(prev) if now_ms.saturating_sub(*prev) < self.interval_ms => false,
             _ => {
                 self.last.insert(id, now_ms);
                 true
@@ -64,11 +67,15 @@ pub struct Store {
     db: Db,
 }
 
+crate::opaque_debug!(Store);
+
 impl Store {
-    pub fn new(db: Db) -> Store {
-        Store { db }
+    #[must_use]
+    pub fn new(db: Db) -> Self {
+        Self { db }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn insert(&self, t: &mut Transfer) -> Result<()> {
         let conn = self.db.lock();
         let tx = conn.unchecked_transaction()?;
@@ -118,6 +125,7 @@ impl Store {
         write_item(&self.db.lock(), transfer, item)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn apply(&self, writes: &[Write]) -> Result<()> {
         let conn = self.db.lock();
         let tx = conn.unchecked_transaction()?;
@@ -156,6 +164,7 @@ impl Store {
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
         let mut items = load_items(&conn)?;
+        drop(conn);
         for t in &mut transfers {
             let mine = items.remove(&t.id).unwrap_or_default();
             let wanted = !matches!(t.state, TransferState::Completed | TransferState::Canceled);
@@ -177,6 +186,7 @@ impl Store {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn pending_cancels(&self) -> Result<HashSet<TransferId>> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare("SELECT id FROM transfers WHERE cancel_pending=1")?;
@@ -185,7 +195,7 @@ impl Store {
     }
 
     pub fn purge_history(&self, now_ms: i64, retention_days: u32) -> Result<usize> {
-        let cutoff = now_ms - i64::from(retention_days) * DAY_MS;
+        let cutoff = now_ms.saturating_sub(i64::from(retention_days).saturating_mul(DAY_MS));
         let n = self.db.lock().execute(
             "DELETE FROM transfers WHERE state IN ('completed','failed','canceled') \
              AND COALESCE(finished_ms, created_ms) < ?",

@@ -82,15 +82,17 @@ pub struct Need {
 }
 
 impl Need {
-    pub fn lasting(bytes: u64) -> Need {
-        Need {
+    #[must_use]
+    pub fn lasting(bytes: u64) -> Self {
+        Self {
             bytes,
             borrowed: false,
         }
     }
 
-    pub fn until_the_original_goes(bytes: u64) -> Need {
-        Need {
+    #[must_use]
+    pub fn until_the_original_goes(bytes: u64) -> Self {
+        Self {
             bytes,
             borrowed: true,
         }
@@ -105,6 +107,8 @@ pub struct Share {
     careful: bool,
 }
 
+crate::opaque_debug!(Share);
+
 impl Share {
     fn change(&self, change: impl Fn(&mut u64, u64), count: impl Fn(&mut u32, u32)) {
         self.claims.change(&self.disk, |held| {
@@ -115,15 +119,21 @@ impl Share {
         });
     }
 
-    fn taken(self) -> Share {
-        self.change(|sum, mine| *sum += mine, |sum, mine| *sum += mine);
+    fn taken(self) -> Self {
+        self.change(
+            |sum, mine| *sum = (*sum).saturating_add(mine),
+            |sum, mine| *sum = (*sum).saturating_add(mine),
+        );
         self
     }
 }
 
 impl Drop for Share {
     fn drop(&mut self) {
-        self.change(|sum, mine| *sum -= mine, |sum, mine| *sum -= mine);
+        self.change(
+            |sum, mine| *sum = (*sum).saturating_sub(mine),
+            |sum, mine| *sum = (*sum).saturating_sub(mine),
+        );
         self.claims.ended.notify_waiters();
     }
 }
@@ -134,20 +144,22 @@ pub struct Claim {
     left: Mutex<u64>,
 }
 
+crate::opaque_debug!(Claim);
+
 impl Claim {
     fn shrink_to(&self, bytes: u64) {
         let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         if bytes < *left {
-            let written = *left - bytes;
+            let written = (*left).saturating_sub(bytes);
             self.share.claims.change(&self.share.disk, |held| {
-                *held.unwritten(self.borrowed) -= written;
+                *held.unwritten(self.borrowed) = (*held.unwritten(self.borrowed)).saturating_sub(written);
             });
             *left = bytes;
         }
     }
 
     pub fn follow(self: &Arc<Self>, end: u64, progress: ProgressSink) -> ProgressSink {
-        let claim = self.clone();
+        let claim = Arc::clone(self);
         Arc::new(move |done, total| {
             claim.shrink_to(end.saturating_sub(done));
             progress(done, total);
@@ -163,7 +175,7 @@ impl Drop for Claim {
 
 impl Default for Room {
     fn default() -> Self {
-        Room::new(KEEP_FREE, Arc::new(fstatvfs))
+        Self::new(KEEP_FREE, Arc::new(fstatvfs))
     }
 }
 
@@ -171,13 +183,13 @@ impl fmt::Debug for Room {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Room")
             .field("keep_free", &self.keep_free)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
 impl Room {
-    pub fn new(keep_free: u64, probe: SpaceProbe) -> Room {
-        Room {
+    pub fn new(keep_free: u64, probe: SpaceProbe) -> Self {
+        Self {
             keep_free,
             probe,
             claims: Arc::default(),
@@ -204,17 +216,19 @@ impl Room {
         self.claims.ended.notify_waiters();
     }
 
+    #[must_use]
     pub fn running(&self, may_return: u64, careful: bool) -> Share {
         self.share(PHONE, 0, may_return, careful)
     }
 
+    #[must_use]
     pub fn clearing(&self, bytes: u64) -> Share {
         self.share(PHONE, bytes, 0, false)
     }
 
     fn share(&self, disk: &str, returns: u64, may_return: u64, careful: bool) -> Share {
         let share = Share {
-            claims: self.claims.clone(),
+            claims: Arc::clone(&self.claims),
             disk: disk.to_owned(),
             returns,
             may_return,
@@ -282,7 +296,7 @@ impl Room {
         };
         let share = self.share(disk, returns, may_return, false);
         self.claims.change(disk, |held| {
-            *held.unwritten(need.borrowed) += need.bytes;
+            *held.unwritten(need.borrowed) = (*held.unwritten(need.borrowed)).saturating_add(need.bytes);
         });
         Ok(Some(Arc::new(Claim {
             share,
@@ -337,6 +351,7 @@ impl Room {
         ))
     }
 
+    #[must_use]
     pub fn meter(&self) -> Meter {
         Meter {
             room: self.clone(),
@@ -361,6 +376,8 @@ pub struct Meter {
     unchecked: u64,
 }
 
+crate::opaque_debug!(Meter);
+
 impl Meter {
     pub fn before_write(&mut self, fd: BorrowedFd<'_>, len: u64) -> Result<()> {
         if self.unchecked >= RECHECK_EVERY {
@@ -372,6 +389,7 @@ impl Meter {
     }
 }
 
+#[derive(Debug)]
 pub struct Guarded<W> {
     inner: W,
     meter: Meter,
@@ -409,6 +427,7 @@ impl<W: io::Seek> io::Seek for Guarded<W> {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use std::fs::File;
@@ -496,7 +515,7 @@ mod tests {
     fn guard_stops_writing_once_free_space_runs_out() {
         let free = Arc::new(AtomicU64::new(1 << 30));
         let calls = Arc::new(AtomicU64::new(0));
-        let (f2, c2) = (free.clone(), calls.clone());
+        let (f2, c2) = (Arc::clone(&free), Arc::clone(&calls));
         let room = Room::new(
             1 << 20,
             Arc::new(move |_| {
@@ -573,7 +592,7 @@ mod tests {
     #[test]
     fn meter_checks_on_first_write_then_every_step() {
         let calls = Arc::new(AtomicU64::new(0));
-        let c2 = calls.clone();
+        let c2 = Arc::clone(&calls);
         let room = Room::new(
             0,
             Arc::new(move |_| {
@@ -592,6 +611,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2, "step reached");
     }
 
+    #[allow(clippy::unused_async)]
     async fn space(free: u64) -> Result<(u64, u64)> {
         Ok((free, 10_000))
     }
@@ -631,7 +651,7 @@ mod tests {
     async fn a_claim_covers_only_what_is_still_to_be_written() {
         let room = fixed(0, 10_000);
         let seen = Arc::new(AtomicU64::new(0));
-        let told = seen.clone();
+        let told = Arc::clone(&seen);
         let first = room.claim("a", Need::lasting(60), || space(200)).await.unwrap();
         let progress = first.follow(80, Arc::new(move |done, _| told.store(done, Ordering::SeqCst)));
         progress(20, None);
@@ -758,7 +778,7 @@ mod tests {
         let (upload, copy) = (room.running(0, false), room.running(0, false));
         let lasting = room.claim(PHONE, Need::lasting(1), full).await;
         assert_eq!(lasting.err().map(|e| e.kind), Some(ErrorKind::NoSpace));
-        assert!(room.try_claim(PHONE, borrowed(1), full).await.is_err());
+        room.try_claim(PHONE, borrowed(1), full).await.unwrap_err();
         let mut waiting = pin!(room.claim(PHONE, borrowed(1), full));
         assert!(waits(waiting.as_mut()).await);
         drop(upload);
@@ -783,7 +803,7 @@ mod tests {
     async fn packing_waits_for_the_trash_only_when_it_does_not_fit_beside_it() {
         let file = tempfile::tempfile().unwrap();
         let free = Arc::new(AtomicU64::new(0));
-        let left = free.clone();
+        let left = Arc::clone(&free);
         let room = Room::new(
             100,
             Arc::new(move |_| Ok(info(left.load(Ordering::SeqCst), 10_000))),

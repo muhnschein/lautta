@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::At as _;
+use crate::num::Num as _;
 use exif::{Exif, In, Reader, Tag, Value};
 use std::io::Cursor;
 
@@ -51,6 +53,7 @@ fn rational(exif: &Exif, tag: Tag) -> Option<f64> {
     }
 }
 
+#[must_use]
 pub fn format_exposure(seconds: f64) -> Option<String> {
     if !seconds.is_finite() || seconds <= 0.0 {
         return None;
@@ -59,14 +62,14 @@ pub fn format_exposure(seconds: f64) -> Option<String> {
         let rounded = (seconds * 10.0).round() / 10.0;
         return Some(format!("{rounded} s"));
     }
-    Some(format!("1/{} s", (1.0 / seconds).round() as u64))
+    Some(format!("1/{} s", (1.0 / seconds).round().to_u64()))
 }
 
 fn format_date(raw: &str) -> String {
     let mut chars: Vec<char> = raw.chars().collect();
-    if chars.len() >= 10 && chars[4] == ':' && chars[7] == ':' {
-        chars[4] = '-';
-        chars[7] = '-';
+    if chars.len() >= 10 && chars.at(4) == ':' && chars.at(7) == ':' {
+        chars.put(4, '-');
+        chars.put(7, '-');
     }
     chars.into_iter().collect()
 }
@@ -75,10 +78,13 @@ fn gps_coordinate(exif: &Exif, value_tag: Tag, ref_tag: Tag, negative_ref: &str,
     let Value::Rational(dms) = &exif.get_field(value_tag, In::PRIMARY)?.value else {
         return None;
     };
-    if dms.len() < 3 || dms.iter().take(3).any(|r| r.denom == 0) {
+    let [degrees, minutes, seconds, ..] = dms.as_slice() else {
+        return None;
+    };
+    if [degrees, minutes, seconds].iter().any(|r| r.denom == 0) {
         return None;
     }
-    let deg = dms[0].to_f64() + dms[1].to_f64() / 60.0 + dms[2].to_f64() / 3600.0;
+    let deg = degrees.to_f64() + minutes.to_f64() / 60.0 + seconds.to_f64() / 3600.0;
     let sign = if text(exif, ref_tag).as_deref() == Some(negative_ref) {
         -1.0
     } else {
@@ -122,6 +128,7 @@ pub fn read_exif(bytes: &[u8]) -> Option<ExifInfo> {
     })
 }
 
+#[must_use]
 pub fn orientation(bytes: &[u8]) -> u8 {
     parse(bytes).and_then(|e| orientation_of(&e)).unwrap_or(1)
 }
@@ -134,6 +141,7 @@ fn thumbnail_range(exif: &Exif) -> Option<(usize, usize)> {
     (length > 0 && end <= exif.buf().len()).then_some((start, end))
 }
 
+#[must_use]
 pub fn exif_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     let exif = parse(bytes)?;
     let (start, end) = thumbnail_range(&exif)?;
@@ -141,7 +149,9 @@ pub fn exif_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 pub(crate) mod testutil {
+    use crate::num::Num as _;
     pub struct Spec {
         pub orientation: Option<u16>,
         pub thumbnail: Option<Vec<u8>>,
@@ -161,7 +171,7 @@ pub(crate) mod testutil {
         Entry {
             tag,
             typ: 2,
-            count: data.len() as u32,
+            count: data.len().to_u32(),
             data,
         }
     }
@@ -192,15 +202,15 @@ pub(crate) mod testutil {
         Entry {
             tag,
             typ: 5,
-            count: values.len() as u32,
+            count: values.len().to_u32(),
             data,
         }
     }
 
     fn ifd(mut entries: Vec<Entry>, at: u32, next: u32) -> Vec<u8> {
         entries.sort_by_key(|e| e.tag);
-        let table_len = 2 + 12 * entries.len() as u32 + 4;
-        let mut table = (entries.len() as u16).to_le_bytes().to_vec();
+        let table_len = 2 + 12 * entries.len().to_u32() + 4;
+        let mut table = entries.len().to_u16().to_le_bytes().to_vec();
         let mut extra: Vec<u8> = Vec::new();
         for e in &entries {
             table.extend_from_slice(&e.tag.to_le_bytes());
@@ -211,7 +221,7 @@ pub(crate) mod testutil {
                 inline.resize(4, 0);
                 table.extend_from_slice(&inline);
             } else {
-                table.extend_from_slice(&(at + table_len + extra.len() as u32).to_le_bytes());
+                table.extend_from_slice(&(at + table_len + extra.len().to_u32()).to_le_bytes());
                 extra.extend_from_slice(&e.data);
                 if extra.len() % 2 == 1 {
                     extra.push(0);
@@ -265,12 +275,12 @@ pub(crate) mod testutil {
     }
 
     fn tiff_with_latitude(spec: &Spec, latitude: &[(u32, u32)]) -> Vec<u8> {
-        let len0 = ifd(ifd0(spec, 0, 0), 8, 0).len() as u32;
+        let len0 = ifd(ifd0(spec, 0, 0), 8, 0).len().to_u32();
         let exif_at = 8 + len0;
-        let exif_len = ifd(exif_ifd(), exif_at, 0).len() as u32;
+        let exif_len = ifd(exif_ifd(), exif_at, 0).len().to_u32();
         let gps_at = exif_at + exif_len;
         let gps_len = if spec.gps {
-            ifd(gps_ifd(latitude), gps_at, 0).len() as u32
+            ifd(gps_ifd(latitude), gps_at, 0).len().to_u32()
         } else {
             0
         };
@@ -280,11 +290,11 @@ pub(crate) mod testutil {
             vec![
                 short(0x0103, 6),
                 long(0x0201, thumb_at),
-                long(0x0202, thumb.map_or(0, |t| t.len() as u32)),
+                long(0x0202, thumb.map_or(0, |t| t.len().to_u32())),
             ]
         };
         let ifd1_len = if thumb.is_some() {
-            ifd(thumb_entries(0), ifd1_at, 0).len() as u32
+            ifd(thumb_entries(0), ifd1_at, 0).len().to_u32()
         } else {
             0
         };
@@ -308,7 +318,7 @@ pub(crate) mod testutil {
 
     fn segment(tiff: &[u8]) -> Vec<u8> {
         let mut seg = vec![0xFF, 0xE1];
-        seg.extend_from_slice(&((tiff.len() + 8) as u16).to_be_bytes());
+        seg.extend_from_slice(&(tiff.len() + 8).to_u16().to_be_bytes());
         seg.extend_from_slice(b"Exif\0\0");
         seg.extend_from_slice(tiff);
         seg
@@ -442,9 +452,11 @@ mod tests {
     fn truncated_exif_does_not_panic() {
         let full = bare_jpeg(&spec());
         for cut in [10, 20, 40, 80, full.len() - 3] {
-            let _ = read_exif(&full[..cut]);
-            let _ = exif_thumbnail(&full[..cut]);
-            let _ = orientation(&full[..cut]);
+            std::hint::black_box((
+                read_exif(&full[..cut]),
+                exif_thumbnail(&full[..cut]),
+                orientation(&full[..cut]),
+            ));
         }
     }
 

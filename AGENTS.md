@@ -52,7 +52,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Local checks
 
 - Host deps (Ubuntu 24.04): `./tools/ci/install-host-deps.sh [nextest] [coverage] [mutants] [cross]`: Qt 5 dev files, `lupdate`, pinned Rust 1.95; extras = pinned cargo-nextest (`make test` runs 32 tests at once; without it `cargo test`), cargo-llvm-cov, cargo-mutants, `libc6-i386`.
-- `make check` = rustfmt, comment lint, test-wait lint, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real Lautta types, offscreen, no Silica). Fake bridge (netvfs `netvfs-bridge-proto`, git dependency pinned by commit, feature `fake`) stands in for netvfs.
+- `make check` = rustfmt, comment lint, test-wait lint, shellcheck, qmllint, catalogue drift, clippy (list in `doc/CONTRIBUTING-CODE.md`), `cargo doc`, host tests incl. host QML (`tests/qml/host`: real Lautta types, offscreen, no Silica). Fake bridge (netvfs `netvfs-bridge-proto`, git dependency pinned by commit, feature `fake`) stands in for netvfs.
 - Page tests (`tests/qml/tst_*.qml`, real Silica, Qt 5.6) run only on SDK target: `make rpm && make check-rpm` (docker, `libc6-i386`; also Harbour validator, linked libs, installability) or `tools/sdk-qml-check.sh` against running SDK container. QML change → run one, or say only CI did.
 - Missing tool (docker, cargo-mutants) → step skipped locally. Say which; CI runs all.
 - Local failure → rerun on untouched `main` before calling it environment.
@@ -86,7 +86,7 @@ Every added or changed test, before push:
 - No code comments. None: no why, no issue reference, no TODO, no doc comment, no commented-out code; in Rust, QML, JS, shell, Python, Makefile, YAML, TOML, spec, properties. Names and tests say what code does. `make check` runs `tools/no_comments.py`.
 - No workarounds for this rule, no write-ups of code workarounds: no comment archive, no notes or doc file standing in for comments, no comment text hidden in strings or names. Only an absolutely critical fact (code breaks or regresses without it) gets written down: project memory, one short sentence each, nothing more.
 - Branch from before the ban (lint red after merging `main`): `python3 tools/no_comments.py --fix`, then `cargo fmt --all`.
-- Kept, because a tool reads them: shebang; SPDX line 1 (line 2 after shebang); `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` section right above a `pub unsafe fn` (clippy `missing_safety_doc`). Not checked: `third_party/`, `qml/components/viewers/gallery/`, CodeQL query copy (licences keep their notices), fixtures, `doc/`, Markdown.
+- Kept, because a tool reads them: shebang; SPDX line 1 (line 2 after shebang); `//%` lupdate source text; bare `// NOSONAR`; `// SAFETY:` above `unsafe` (clippy `undocumented_unsafe_blocks`); `/// # Safety` section right above a `pub unsafe fn` (clippy `missing_safety_doc`). Not checked: `third_party/`, `qml/components/viewers/gallery/`, CodeQL query copy (licences keep their notices), fixtures, `doc/`, Markdown.
 - `doc/*.md`, this file: caveman-full. What is true now and why; keep constraints. No changelog, bug report, history, story (git's job). Existing prose: rewrite what you touch, not more.
 - No specs: code and tests say what it does.
 - `README.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, as short and to the point as possible.

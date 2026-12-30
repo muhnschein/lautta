@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 mod wait;
 
@@ -123,16 +129,16 @@ async fn search_reporting_failures(
 ) -> Seen {
     let groups = h.core.search_groups(&scope, folder);
     let (tx, mut rx) = mpsc::channel(8);
-    let core = h.core.clone();
+    let core = Arc::clone(&h.core);
     let task = tokio::spawn(async move {
         core.search_scope(&groups, &req, Arc::new(AtomicBool::new(false)), tx)
-            .await
+            .await;
     });
     let mut seen = Seen::default();
     while let Some(e) = rx.recv().await {
         match e {
             ScopeEvent::Hits { group, hits, .. } => {
-                for x in hits.iter() {
+                for x in &hits {
                     seen.sizes.insert(x.uri.to_string(), x.entry.size);
                 }
                 let mut names: Vec<String> = hits.iter().map(|x| x.uri.to_string()).collect();
@@ -150,7 +156,7 @@ async fn search_reporting_failures(
                     seen.failed.insert(group, e.kind);
                 }
             },
-            _ => {}
+            ScopeEvent::Progress { .. } => {}
         }
     }
     task.await.unwrap();
@@ -246,7 +252,7 @@ async fn filters_pick_from_every_indexed_name_before_the_answer_is_capped() {
     }
     index_everything(&h).await;
     let req = SearchRequest {
-        types: ["document".to_owned()].into_iter().collect(),
+        types: std::iter::once("document".to_owned()).collect(),
         ..Default::default()
     };
     let seen = search_with(&h, SearchScope::Device, None, req).await;
@@ -358,7 +364,9 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
         "NAS",
         None,
     );
-    h.core.locations.register(location, nas.clone());
+    h.core
+        .locations
+        .register(location, Arc::<MemoryProvider>::clone(&nas));
     h.core
         .location_prefs
         .set(&LocationPrefs {
@@ -424,7 +432,7 @@ async fn servers_are_crawled_only_while_the_app_is_in_the_foreground() {
     })
     .await
     .expect("the charger keeps the device crawl going");
-    let _ = hold.release.send(());
+    hold.release.send(()).ok();
     let listed = |c: &String| c.starts_with("list ");
     eventually("the held folder to finish", || nas.calls().iter().any(listed)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -461,7 +469,9 @@ async fn on_the_charger_servers_are_indexed_on_wifi_and_on_mobile_data_only_when
         "NAS",
         None,
     );
-    h.core.locations.register(location, nas.clone());
+    h.core
+        .locations
+        .register(location, Arc::<MemoryProvider>::clone(&nas));
     h.core
         .location_prefs
         .set(&LocationPrefs {
@@ -679,14 +689,14 @@ async fn a_glob_with_character_classes_finds_the_same_once_indexed() {
     assert_eq!(hits(&indexed), Some(2), "the index finds both pictures too");
 }
 
-fn set_modified(path: &Path, ago: std::time::Duration) {
+fn set_modified(path: &Path, ago: Duration) {
     std::fs::File::open(path)
         .unwrap()
         .set_modified(std::time::SystemTime::now() - ago)
         .unwrap();
 }
 
-const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
+const HOUR: Duration = Duration::from_hours(1);
 
 async fn indexed_then_rewritten_in_place(h: &Home, name: &str, data: &[u8]) {
     let file = h.root.join("Documents").join(name);
@@ -1121,7 +1131,9 @@ async fn a_crawl_running_when_charging_starts_behind_is_checked_once_more() {
     mem.set_mtime("/docs", 1_000);
     mem.set_mtime("/docs/inner", 1_000);
     let location = Location::local("mem-docs", LocationKind::UserFolder, "Mem", h.root.join("mem"));
-    h.core.locations.register(location, mem.clone());
+    h.core
+        .locations
+        .register(location, Arc::<MemoryProvider>::clone(&mem));
     let hold = mem.hold_next("stat", "/docs/inner");
     h.core.index_set_conditions(|c| c.app_active = true);
     hold.reached.await.unwrap();
@@ -1131,7 +1143,7 @@ async fn a_crawl_running_when_charging_starts_behind_is_checked_once_more() {
         c.app_active = false;
         charger(c);
     });
-    let _ = hold.release.send(());
+    hold.release.send(()).ok();
     until_indexed(&h, "mem-docs", "late-note").await;
     until_idle(&h).await;
 }
@@ -1202,7 +1214,9 @@ async fn indexed_server(h: &Home, files: &[&str]) -> Arc<MemoryProvider> {
         "NAS",
         None,
     );
-    h.core.locations.register(location, nas.clone());
+    h.core
+        .locations
+        .register(location, Arc::<MemoryProvider>::clone(&nas));
     h.core
         .location_prefs
         .set(&LocationPrefs {
@@ -1374,7 +1388,9 @@ async fn a_failed_server_waits_out_battery_ticks_and_is_tried_again_on_a_new_net
         "NAS",
         None,
     );
-    h.core.locations.register(location, nas.clone());
+    h.core
+        .locations
+        .register(location, Arc::<MemoryProvider>::clone(&nas));
     h.core
         .location_prefs
         .set(&LocationPrefs {
@@ -1475,7 +1491,7 @@ async fn a_failed_server_skipped_by_a_running_crawl_is_tried_again_on_a_new_netw
             "Slow",
             None,
         ),
-        slow.clone(),
+        Arc::<MemoryProvider>::clone(&slow),
     );
     h.core
         .location_prefs
@@ -1495,7 +1511,7 @@ async fn a_failed_server_skipped_by_a_running_crawl_is_tried_again_on_a_new_netw
     };
     assert_eq!(nas_state(), Some(RootState::Failed));
     h.core.index_set_conditions(|c| c.network = Network::Wifi);
-    let _ = hold.release.send(());
+    hold.release.send(()).ok();
     until_indexed(&h, "nv-slow", "slow").await;
     let mut changes = index.subscribe();
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -1579,7 +1595,7 @@ async fn a_change_made_while_the_servers_are_crawled_is_picked_up_before_they_st
             "Slow",
             None,
         ),
-        b.clone(),
+        Arc::<MemoryProvider>::clone(&b),
     );
     h.core
         .location_prefs
@@ -1594,7 +1610,7 @@ async fn a_change_made_while_the_servers_are_crawled_is_picked_up_before_they_st
         .rename(&nas_uri("share/report.txt"), b"final.txt")
         .await
         .unwrap();
-    let _ = hold.release.send(());
+    hold.release.send(()).ok();
     until_indexed(&h, "nv-slow", "slow").await;
     until_indexed(&h, "nv-nas", "final").await;
 }

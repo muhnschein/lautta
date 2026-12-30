@@ -88,19 +88,21 @@ pub enum ConnectionState {
 }
 
 impl ConnectionState {
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
-            ConnectionState::Unknown => "",
-            ConnectionState::Disconnected => "disconnected",
-            ConnectionState::Connecting => "connecting",
-            ConnectionState::Connected => "connected",
-            ConnectionState::Failed(_) => "failed",
+            Self::Unknown => "",
+            Self::Disconnected => "disconnected",
+            Self::Connecting => "connecting",
+            Self::Connected => "connected",
+            Self::Failed(_) => "failed",
         }
     }
 
+    #[must_use]
     pub fn error(&self) -> &str {
         match self {
-            ConnectionState::Failed(error) => error,
+            Self::Failed(error) => error,
             _ => "",
         }
     }
@@ -125,8 +127,8 @@ impl Location {
         kind: LocationKind,
         name: impl Into<String>,
         root: PathBuf,
-    ) -> Location {
-        Location {
+    ) -> Self {
+        Self {
             id: id.into(),
             kind,
             name: name.into(),
@@ -144,8 +146,8 @@ impl Location {
         kind: LocationKind,
         name: impl Into<String>,
         url: Option<String>,
-    ) -> Location {
-        Location {
+    ) -> Self {
+        Self {
             id: id.into(),
             kind,
             name: name.into(),
@@ -158,10 +160,12 @@ impl Location {
         }
     }
 
+    #[must_use]
     pub fn is_local(&self) -> bool {
         self.local_root.is_some()
     }
 
+    #[must_use]
     pub fn archive_file(&self) -> Option<Uri> {
         let url = self.url.as_deref().filter(|_| self.kind == LocationKind::Archive);
         Uri::parse(url?).ok()
@@ -223,20 +227,24 @@ pub struct LocationRegistry {
     inner: Arc<Inner>,
 }
 
+crate::opaque_debug!(LocationRegistry);
+
 impl LocationRegistry {
     pub async fn local_io_idle(&self) {
         let all = u32::try_from(crate::provider::local::IO_PERMITS).unwrap_or(u32::MAX);
-        let _ = self.inner.io.acquire_many(all).await;
+        self.inner.io.acquire_many(all).await.ok();
     }
 
-    pub fn new(paths: AppPaths) -> LocationRegistry {
+    #[must_use]
+    pub fn new(paths: AppPaths) -> Self {
         let media_root = volumes::media_root(&paths);
-        LocationRegistry::with_media_root(paths, media_root)
+        Self::with_media_root(paths, media_root)
     }
 
-    pub fn with_media_root(paths: AppPaths, media_root: PathBuf) -> LocationRegistry {
+    #[must_use]
+    pub fn with_media_root(paths: AppPaths, media_root: PathBuf) -> Self {
         let (changed, _) = watch::channel(0);
-        let reg = LocationRegistry {
+        let reg = Self {
             inner: Arc::new(Inner {
                 paths,
                 media_root,
@@ -249,8 +257,9 @@ impl LocationRegistry {
         reg
     }
 
+    #[must_use]
     pub fn io_semaphore(&self) -> Arc<Semaphore> {
-        self.inner.io.clone()
+        Arc::clone(&self.inner.io)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -261,21 +270,25 @@ impl LocationRegistry {
     }
 
     fn notify(&self) {
-        self.inner.changed.send_modify(|generation| *generation += 1);
+        self.inner
+            .changed
+            .send_modify(|generation| *generation = (*generation).saturating_add(1));
     }
 
+    #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<u64> {
         self.inner.changed.subscribe()
     }
 
+    #[allow(clippy::must_use_candidate)]
     pub fn refresh(&self) -> bool {
         let names = self.state().folder_names.clone();
         let home = &self.inner.paths.home;
-        let user = scan_folders(home, &USER_FOLDERS, LocationKind::UserFolder, &names);
+        let user = scan_folders(home, &USER_FOLDERS, &LocationKind::UserFolder, &names);
         let android = scan_folders(
             &home.join(ANDROID_DIR),
             &ANDROID_FOLDERS,
-            LocationKind::Android,
+            &LocationKind::Android,
             &names,
         );
         let vols = volumes::scan(&self.inner.media_root);
@@ -289,7 +302,7 @@ impl LocationRegistry {
     }
 
     fn local_provider(&self, root: &Path, keeps_trash: bool) -> Arc<dyn Provider> {
-        let mut provider = LocalProvider::new(root.to_path_buf()).with_semaphore(self.inner.io.clone());
+        let mut provider = LocalProvider::new(root.to_path_buf()).with_semaphore(Arc::clone(&self.inner.io));
         if keeps_trash {
             provider = provider.with_capability(cap::TRASH);
         }
@@ -337,6 +350,7 @@ impl LocationRegistry {
         self.replace_slots(|s| &mut s.volumes, locations)
     }
 
+    #[allow(clippy::must_use_candidate)]
     pub fn refresh_volumes(&self) -> bool {
         let changed = self.apply_volumes_inner(volumes::scan(&self.inner.media_root));
         if changed {
@@ -345,6 +359,7 @@ impl LocationRegistry {
         changed
     }
 
+    #[allow(clippy::must_use_candidate)]
     pub fn apply_volume_event(&self, event: &VolumeEvent) -> bool {
         let mut current = self.state().vols.clone();
         match event {
@@ -387,6 +402,7 @@ impl LocationRegistry {
         }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn set_folder_names(&self, names: BTreeMap<String, String>) {
         let changed = {
             let mut state = self.state();
@@ -419,10 +435,12 @@ impl LocationRegistry {
         }
     }
 
+    #[must_use]
     pub fn volume_words(&self) -> VolumeWords {
         self.state().words.clone()
     }
 
+    #[must_use]
     pub fn volume_kind(&self, id: &str) -> Option<DriveKind> {
         self.state()
             .vols
@@ -433,7 +451,7 @@ impl LocationRegistry {
 
     pub fn watch_volumes(&self) -> Result<VolumeWatcher> {
         let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| Error::new(ErrorKind::Internal, "volume watching needs a tokio runtime"))?;
+            .map_err(|_cause| Error::new(ErrorKind::Internal, "volume watching needs a tokio runtime"))?;
         let (watcher, mut rx) =
             VolumeWatcher::start(self.inner.media_root.clone(), volumes::VOLUME_DEBOUNCE)?;
         self.refresh_volumes();
@@ -446,6 +464,7 @@ impl LocationRegistry {
         Ok(watcher)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn set_remote(&self, remote: Vec<(Location, Arc<dyn Provider>)>) {
         let slots: Vec<Slot> = remote
             .into_iter()
@@ -465,6 +484,8 @@ impl LocationRegistry {
         self.notify();
     }
 
+    #[must_use]
+    #[allow(clippy::significant_drop_tightening)]
     pub fn name(&self, id: &str) -> Option<String> {
         let state = self.state();
         let name = state
@@ -484,6 +505,7 @@ impl LocationRegistry {
         self.notify();
     }
 
+    #[allow(clippy::must_use_candidate)]
     pub fn unregister(&self, id: &str) -> bool {
         let removed = {
             let mut state = self.state();
@@ -491,6 +513,7 @@ impl LocationRegistry {
             let removed = at.map(|at| state.extra.remove(at).location);
             if let Some(location) = removed.as_ref().filter(|l| l.kind == LocationKind::Archive) {
                 state.closed.insert(location.id.clone(), location.clone());
+                drop(state);
             }
             removed.is_some()
         };
@@ -500,6 +523,7 @@ impl LocationRegistry {
         removed
     }
 
+    #[must_use]
     pub fn set_status(&self, id: &str, status: LocationStatus, attention: Option<String>) -> bool {
         let changed = {
             let mut state = self.state();
@@ -518,10 +542,12 @@ impl LocationRegistry {
         changed
     }
 
+    #[must_use]
     pub fn locations(&self) -> Vec<Location> {
         self.state().all().map(|s| s.location.clone()).collect()
     }
 
+    #[must_use]
     pub fn get(&self, id: &str) -> Option<Location> {
         self.state()
             .all()
@@ -555,6 +581,7 @@ impl LocationRegistry {
         }
     }
 
+    #[must_use]
     pub fn path_to_copy(&self, uri: &Uri) -> Option<PathToCopy> {
         let loc = self.get(&uri.location)?;
         if let Some(path) = local_path_of(&loc, uri) {
@@ -574,10 +601,12 @@ impl LocationRegistry {
             .is_some_and(slot_keeps_trash)
     }
 
+    #[must_use]
     pub fn to_local_path(&self, uri: &Uri) -> Option<PathBuf> {
         local_path_of(&self.get(&uri.location)?, uri)
     }
 
+    #[must_use]
     pub fn uri_for_local_path(&self, path: &Path) -> Option<Uri> {
         if !path.is_absolute() {
             return None;
@@ -603,16 +632,15 @@ impl LocationRegistry {
 fn scan_folders(
     base: &Path,
     table: &[(&str, &str)],
-    kind: LocationKind,
+    kind: &LocationKind,
     names: &BTreeMap<String, String>,
 ) -> Vec<Location> {
     table
         .iter()
         .filter_map(|(dir, id)| {
             let root = base.join(dir);
-            (std::fs::metadata(&root).map(|m| m.is_dir()).unwrap_or(false)
-                && std::fs::read_dir(&root).is_ok())
-            .then(|| Location::local(*id, kind.clone(), folder_name(names, id, dir), root))
+            (std::fs::metadata(&root).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(&root).is_ok())
+                .then(|| Location::local(*id, kind.clone(), folder_name(names, id, dir), root))
         })
         .collect()
 }
@@ -638,7 +666,7 @@ impl ProviderResolver for LocationRegistry {
     fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
         let state = self.state();
         if let Some(slot) = state.all().find(|s| s.location.id == location) {
-            return Ok(slot.provider.clone());
+            return Ok(Arc::clone(&slot.provider));
         }
         Err(match state.gone.get(location) {
             Some(name) => Error::new(ErrorKind::LocationGone, format!("{name} is no longer connected")),
@@ -649,17 +677,25 @@ impl ProviderResolver for LocationRegistry {
 
 pub(crate) fn strip_secrets(url: &str) -> String {
     let cut = url.find(['?', '#']).unwrap_or(url.len());
-    let url = &url[..cut];
+    let url = url.get(..cut).unwrap_or_default();
     let Some(scheme_end) = url.find("://") else {
         return url.to_owned();
     };
-    let (scheme, rest) = url.split_at(scheme_end + 3);
+    let (scheme, rest) = url.split_at(scheme_end.saturating_add(3));
     let auth_end = rest.find('/').unwrap_or(rest.len());
     let (authority, path) = rest.split_at(auth_end);
     match authority.rfind('@') {
         Some(at) => {
-            let user = authority[..at].split(':').next().unwrap_or("");
-            format!("{scheme}{user}@{}{path}", &authority[at + 1..])
+            let user = authority
+                .get(..at)
+                .unwrap_or_default()
+                .split(':')
+                .next()
+                .unwrap_or("");
+            format!(
+                "{scheme}{user}@{}{path}",
+                authority.get(at.saturating_add(1)..).unwrap_or_default()
+            )
         }
         None => url.to_owned(),
     }
@@ -1065,7 +1101,7 @@ mod tests {
         e.reg.set_remote(vec![(nas, mem()), (pi, mem())]);
         assert!(rx.has_changed().unwrap());
         assert_eq!(ids(&e.reg), ["user-documents", "nv-1", "nv-2"]);
-        assert!(e.reg.provider("nv-1").is_ok());
+        e.reg.provider("nv-1").unwrap();
         assert!(!e.reg.get("nv-1").unwrap().is_local());
         e.reg.set_remote(Vec::new());
         assert_eq!(ids(&e.reg), ["user-documents"]);
@@ -1095,7 +1131,7 @@ mod tests {
         assert_eq!(e.reg.name("nv-9"), None);
         assert_eq!(e.reg.name("user-documents").as_deref(), Some("Documents"));
         e.reg.set_remote(vec![(nas(), mem())]);
-        assert!(e.reg.provider("nv-1").is_ok());
+        e.reg.provider("nv-1").unwrap();
         e.reg.set_remote(vec![(nas(), mem())]);
         assert!(
             e.reg.provider("nv-1").is_ok(),

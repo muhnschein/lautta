@@ -5,6 +5,7 @@ use crate::rows::{update_rows, KeyedRows};
 use crate::runtime::core;
 use lautta_core::app_transfers::ProgressBook;
 use lautta_core::app_transfers::{shown_state, wait_reason_name, TransferRow};
+use lautta_core::num::Num as _;
 use lautta_core::transfer::TransferEvent;
 use qmetaobject::prelude::*;
 use qmetaobject::QPointer;
@@ -40,7 +41,7 @@ const ROLES: [&str; 25] = [
 ];
 const FIRST_ROLE: i32 = 257;
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RowData {
     pub id: i64,
     pub group: &'static str,
@@ -73,7 +74,7 @@ fn to_i64(v: u64) -> i64 {
 impl RowData {
     fn progress(&self) -> f64 {
         if self.bytes_total > 0 {
-            (self.bytes_done as f64 / self.bytes_total as f64).clamp(0.0, 1.0)
+            (self.bytes_done.to_f64() / self.bytes_total.to_f64()).clamp(0.0, 1.0)
         } else {
             0.0
         }
@@ -135,7 +136,7 @@ pub(super) fn transfer_row(r: &TransferRow) -> RowData {
         dest_uri: s.dest.to_string(),
         created_ms: s.created_ms,
         finished_ms: s.finished_ms.unwrap_or(-1),
-        questions: r.questions as i64,
+        questions: r.questions.to_i64(),
     }
 }
 
@@ -154,12 +155,14 @@ pub struct TransfersModel {
 impl QAbstractListModel for TransfersModel {
     fn row_count(&self) -> i32 {
         self.ensure_registered();
-        self.rows.len() as i32
+        self.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
         let row = usize::try_from(index.row()).ok().and_then(|i| self.rows.get(i));
-        let name = usize::try_from(role - FIRST_ROLE).ok().and_then(|i| ROLES.get(i));
+        let name = usize::try_from(role.saturating_sub(FIRST_ROLE))
+            .ok()
+            .and_then(|i| ROLES.get(i));
         match (row, name) {
             (Some(r), Some(n)) => r.value(n),
             _ => QVariant::default(),
@@ -171,7 +174,7 @@ impl QAbstractListModel for TransfersModel {
         ROLES
             .iter()
             .enumerate()
-            .map(|(i, n)| (FIRST_ROLE + i as i32, QByteArray::from(*n)))
+            .map(|(i, n)| (FIRST_ROLE.saturating_add(i.to_i32()), QByteArray::from(*n)))
             .collect()
     }
 }
@@ -237,7 +240,7 @@ impl TransfersModel {
 
     fn apply(&mut self, new: Vec<RowData>) {
         update_rows(self, new);
-        let count = self.rows.len() as i32;
+        let count = self.rows.len().to_i32();
         if self.count != count {
             self.count = count;
             self.countChanged();
@@ -246,6 +249,7 @@ impl TransfersModel {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 
@@ -275,11 +279,15 @@ mod tests {
 
     #[test]
     fn rows_carry_their_date_section() {
-        own_process!();
         use lautta_core::app_transfers::{Direction, TransferGroup};
+
         use lautta_core::date_group::DateGroup;
+
         use lautta_core::ops::OperationKind;
+
         use lautta_core::transfer::{TransferOptions, TransferState, TransferSummary};
+
+        own_process!();
         let row = TransferRow {
             summary: TransferSummary {
                 id: 3,
@@ -344,11 +352,15 @@ mod tests {
 
     #[test]
     fn a_running_transfer_has_no_time_left_or_end_yet() {
-        own_process!();
         use lautta_core::app_transfers::{Direction, TransferGroup};
+
         use lautta_core::date_group::DateGroup;
+
         use lautta_core::ops::OperationKind;
+
         use lautta_core::transfer::{TransferOptions, TransferState, TransferSummary};
+
+        own_process!();
         let row = TransferRow {
             summary: TransferSummary {
                 id: 4,

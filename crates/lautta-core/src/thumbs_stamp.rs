@@ -13,30 +13,31 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub fn of(entry: &Entry) -> Stamp {
-        Stamp {
+    #[must_use]
+    pub fn of(entry: &Entry) -> Self {
+        Self {
             modified: entry.modified_ms(),
             size: entry.size,
             etag: entry.etag.clone(),
         }
     }
 
-    pub fn of_file(path: &Path) -> Stamp {
+    pub fn of_file(path: &Path) -> Self {
         let Ok(meta) = std::fs::metadata(path) else {
-            return Stamp::default();
+            return Self::default();
         };
-        Stamp {
+        Self {
             modified: meta.modified().ok().map(system_time_to_ms),
             size: Some(meta.len()),
             etag: None,
         }
     }
 
-    pub fn parse(text: &str) -> Option<Stamp> {
+    pub fn parse(text: &str) -> Option<Self> {
         let mut parts = text.splitn(3, '.');
         let mut part = || Some(parts.next()?).map(|p| Some(p).filter(|p| !p.is_empty()));
         let (modified, size, etag) = (part()?, part()?, part()?);
-        Some(Stamp {
+        Some(Self {
             modified: modified.map(str::parse).transpose().ok()?,
             size: size.map(str::parse).transpose().ok()?,
             etag: etag.map(hex::decode).transpose().ok()?,
@@ -52,8 +53,9 @@ impl Stamp {
         }
     }
 
+    #[must_use]
     pub fn on(&self, address: String) -> String {
-        if *self == Stamp::default() {
+        if *self == Self::default() {
             address
         } else {
             format!("{address}#{self}")

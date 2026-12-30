@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 
 use super::*;
+use crate::num::Num as _;
 
 fn syntax_name(name: &str, first_line: &str) -> Option<&'static str> {
     syntax_for(name.as_bytes(), first_line).map(|s| s.name.as_str())
@@ -8,7 +10,7 @@ fn syntax_name(name: &str, first_line: &str) -> Option<&'static str> {
 
 fn coloured(name: &str, text: &str) -> ColouredText {
     let limits = Limits {
-        budget: Duration::from_secs(600),
+        budget: Duration::from_mins(10),
         max_line_bytes: 4096,
     };
     colour(name.as_bytes(), text.to_owned(), &limits)
@@ -19,7 +21,7 @@ fn pieces(doc: &ColouredText, index: usize) -> Vec<(&str, Class)> {
     let mut from = 0;
     let mut out = Vec::new();
     for span in doc.spans(index).unwrap_or_default() {
-        out.push((&line[from..span.end as usize], span.class));
+        out.push((line.get(from..span.end as usize).unwrap(), span.class));
         from = span.end as usize;
     }
     out
@@ -233,7 +235,7 @@ fn an_overlong_line_ends_the_colours() {
     let palette = Palette::parse("function=#112233");
     assert!(doc.styled_row(0, 0, "echo a", &palette).contains("<font"));
     assert_eq!(doc.styled_row(2, 0, "echo b", &palette), "echo b");
-    let at_limit = format!("echo a\n{}\necho b", &long[..4096]);
+    let at_limit = format!("echo a\n{}\necho b", long.get(..4096).unwrap());
     assert_eq!(coloured("x.sh", &at_limit).coloured_lines(), 3);
 }
 
@@ -252,7 +254,7 @@ fn colours_stop_when_time_is_up() {
 
 fn thread_cpu_time() -> Duration {
     let t = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
-    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    Duration::new(t.tv_sec.to_u64(), t.tv_nsec.to_u32())
 }
 
 fn colour_against_the_clock(name: &str, text: String) -> ColouredText {
@@ -262,7 +264,7 @@ fn colour_against_the_clock(name: &str, text: String) -> ColouredText {
     };
     let started = thread_cpu_time();
     let doc = colour(name.as_bytes(), text, &limits);
-    let took = thread_cpu_time() - started;
+    let took = thread_cpu_time().checked_sub(started).unwrap();
     assert!(
         took < limits.budget + Duration::from_secs(5),
         "{name} took {took:?}"
@@ -326,7 +328,7 @@ fn doc_of(pieces: &[(&str, Class)]) -> ColouredText {
     for (piece, class) in pieces {
         end += piece.len();
         doc.spans.push(Span {
-            end: end as u32,
+            end: end.to_u32(),
             class: *class,
         });
     }
@@ -431,7 +433,7 @@ fn shown_by_qt(styled: &str) -> Vec<(char, Option<String>)> {
     };
     let mut rest = styled;
     while let Some(c) = rest.chars().next() {
-        rest = &rest[c.len_utf8()..];
+        rest = rest.get(c.len_utf8()..).unwrap();
         match c {
             '<' => rest = qt.tag(rest),
             '&' => rest = qt.entity(rest),
@@ -610,7 +612,7 @@ impl Rng {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        (self.0 % n as u64) as usize
+        (self.0 % n as u64).to_usize()
     }
 }
 
@@ -678,15 +680,15 @@ fn qt_shows_random_markup_as_text() {
     let classes: Vec<Class> = CLASSES.iter().map(|(c, _)| *c).collect();
     for n in 0..2000 {
         let line = nasty_line(&mut rng).repeat(if n % 20 == 0 { 120 } else { 1 });
-        let cuts: Vec<usize> = line.char_indices().map(|(i, _)| i).skip(1).collect();
-        let cuts: Vec<usize> = cuts.into_iter().filter(|_| rng.below(3) == 0).collect();
+        let mut cuts: Vec<usize> = line.char_indices().map(|(i, _)| i).skip(1).collect();
+        cuts.retain(|_| rng.below(3) == 0);
         let mut pieces = Vec::new();
         let mut from = 0;
         for cut in cuts {
-            pieces.push((&line[from..cut], classes[rng.below(classes.len())]));
+            pieces.push((line.get(from..cut).unwrap(), classes[rng.below(classes.len())]));
             from = cut;
         }
-        pieces.push((&line[from..], classes[rng.below(classes.len())]));
+        pieces.push((line.get(from..).unwrap(), classes[rng.below(classes.len())]));
         check_shown(&doc_of(&pieces), 0, &palette());
         check_shown(&ColouredText::plain(line.clone()), 0, &palette());
     }
@@ -727,11 +729,11 @@ fn the_model_of_qt_catches_unescaped_text() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_colours_off_the_runtime() {
     let limits = Limits {
-        budget: Duration::from_secs(600),
+        budget: Duration::from_mins(10),
         ..LIMITS
     };
     let job = start_with(b"x.sh".to_vec(), BASH.to_owned(), limits, GRACE);
-    let doc = job.wait(Duration::from_secs(600)).await;
+    let doc = job.wait(Duration::from_mins(10)).await;
     let doc = doc.unwrap().unwrap();
     assert_eq!(doc.syntax(), Some("Bourne Again Shell (bash)"));
     assert_eq!(doc.coloured_lines(), doc.line_count());
@@ -740,11 +742,11 @@ async fn a_job_colours_off_the_runtime() {
 fn gated_job(deadline: Instant) -> (ColourJob, std::sync::mpsc::Sender<()>) {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let limits = Limits {
-        budget: Duration::from_secs(600),
+        budget: Duration::from_mins(10),
         ..LIMITS
     };
     let handle = tokio::task::spawn_blocking(move || {
-        let _ = gate.recv();
+        gate.recv().ok();
         colour(b"x.md", MARKDOWN.to_owned(), &limits)
     });
     (ColourJob { handle, deadline }, go)
@@ -752,7 +754,7 @@ fn gated_job(deadline: Instant) -> (ColourJob, std::sync::mpsc::Sender<()>) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_not_ready_comes_back_and_finishes_later() {
-    let (job, go) = gated_job(Instant::now() + Duration::from_secs(600));
+    let (job, go) = gated_job(Instant::now() + Duration::from_mins(10));
     let job = job.wait(Duration::ZERO).await.unwrap_err();
     go.send(()).unwrap();
     let doc = job.finish().await.unwrap();

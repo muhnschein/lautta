@@ -20,6 +20,7 @@ pub const SHARE_FOLDERS_MAX: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Settings {
     pub sort_key: String,
     pub sort_descending: bool,
@@ -57,7 +58,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings {
+        Self {
             sort_key: "name".to_owned(),
             sort_descending: false,
             folders_first: true,
@@ -94,7 +95,7 @@ fn clamp<T: Ord>(v: T, range: (T, T)) -> T {
 
 impl Settings {
     pub fn sanitise(&mut self) {
-        let defaults = Settings::default();
+        let defaults = Self::default();
         if !SORT_KEYS.contains(&self.sort_key.as_str()) {
             self.sort_key = defaults.sort_key;
         }
@@ -119,22 +120,26 @@ impl Settings {
         self.share_folders = kept;
     }
 
-    pub fn sanitised(mut self) -> Settings {
+    #[must_use]
+    pub fn sanitised(mut self) -> Self {
         self.sanitise();
         self
     }
 
+    #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
     }
 
-    pub fn from_json(json: &str) -> Settings {
+    #[must_use]
+    pub fn from_json(json: &str) -> Self {
         match serde_json::from_str::<Value>(json) {
-            Ok(Value::Object(obj)) => Settings::from_map(&obj.into_iter().collect::<BTreeMap<_, _>>()),
-            _ => Settings::default(),
+            Ok(Value::Object(obj)) => Self::from_map(&obj.into_iter().collect::<BTreeMap<_, _>>()),
+            _ => Self::default(),
         }
     }
 
+    #[must_use]
     pub fn to_map(&self) -> BTreeMap<String, Value> {
         match serde_json::to_value(self) {
             Ok(Value::Object(obj)) => obj.into_iter().collect(),
@@ -142,8 +147,9 @@ impl Settings {
         }
     }
 
-    pub fn from_map(map: &BTreeMap<String, Value>) -> Settings {
-        let mut current = Settings::default();
+    #[must_use]
+    pub fn from_map(map: &BTreeMap<String, Value>) -> Self {
+        let mut current = Self::default();
         for (key, value) in map {
             let mut candidate = current.to_map();
             if !candidate.contains_key(key) {
@@ -151,7 +157,7 @@ impl Settings {
             }
             candidate.insert(key.clone(), value.clone());
             let doc = Value::Object(candidate.into_iter().collect());
-            if let Ok(next) = serde_json::from_value::<Settings>(doc) {
+            if let Ok(next) = serde_json::from_value::<Self>(doc) {
                 current = next;
             }
         }
@@ -165,7 +171,7 @@ impl Settings {
         }
         map.insert(key.to_owned(), value);
         let doc = Value::Object(map.into_iter().collect());
-        match serde_json::from_value::<Settings>(doc) {
+        match serde_json::from_value::<Self>(doc) {
             Ok(next) => {
                 *self = next.sanitised();
                 true
@@ -187,8 +193,9 @@ pub struct LocationPrefs {
 }
 
 impl LocationPrefs {
-    pub fn new(location_id: &str) -> LocationPrefs {
-        LocationPrefs {
+    #[must_use]
+    pub fn new(location_id: &str) -> Self {
+        Self {
             location_id: location_id.to_owned(),
             display_name: None,
             start_folder: None,
@@ -199,7 +206,7 @@ impl LocationPrefs {
         }
     }
 
-    fn normalised(&self) -> LocationPrefs {
+    fn normalised(&self) -> Self {
         let mut p = self.clone();
         p.display_name = p
             .display_name
@@ -210,7 +217,7 @@ impl LocationPrefs {
     }
 
     fn is_default(&self) -> bool {
-        *self == LocationPrefs::new(&self.location_id)
+        *self == Self::new(&self.location_id)
     }
 }
 
@@ -218,6 +225,8 @@ impl LocationPrefs {
 pub struct LocationPrefsStore {
     db: Db,
 }
+
+crate::opaque_debug!(LocationPrefsStore);
 
 type RawPrefs = (String, Option<String>, Option<String>, i64, i64, Option<i64>, i64);
 
@@ -249,10 +258,12 @@ const PREF_COLUMNS: &str =
     "location_id, display_name, start_folder, no_listing_cache, no_thumb_cache, bulk_lanes, index_names";
 
 impl LocationPrefsStore {
-    pub fn new(db: Db) -> LocationPrefsStore {
-        LocationPrefsStore { db }
+    #[must_use]
+    pub fn new(db: Db) -> Self {
+        Self { db }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn get(&self, location_id: &str) -> Result<LocationPrefs> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare(&format!(
@@ -295,6 +306,7 @@ impl LocationPrefsStore {
                 i64::from(p.index_names),
             ],
         )?;
+        drop(conn);
         Ok(())
     }
 
@@ -306,6 +318,7 @@ impl LocationPrefsStore {
         Ok(n > 0)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn list(&self) -> Result<Vec<LocationPrefs>> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare(&format!(
@@ -380,7 +393,7 @@ mod tests {
             large_op_items: 0,
             large_op_bytes: 0,
             sort_key: "bogus".into(),
-            view_mode: "".into(),
+            view_mode: String::new(),
             ..Settings::default()
         };
         s.sanitise();

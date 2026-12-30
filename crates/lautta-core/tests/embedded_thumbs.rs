@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 use lautta_core::app::Core;
 use lautta_core::app_viewers::Previews;
@@ -48,7 +53,9 @@ async fn home() -> Home {
 }
 
 async fn thumbnail(h: &Home, uri: &str, size: u32) -> Result<image::RgbImage, lautta_core::Error> {
-    let t = h.previews.request(h.core.clone(), Uri::parse(uri).unwrap(), size);
+    let t = h
+        .previews
+        .request(Arc::clone(&h.core), Uri::parse(uri).unwrap(), size);
     t.rx.await
         .unwrap()
         .map(|b| image::load_from_memory(&b).unwrap().to_rgb8())
@@ -190,7 +197,7 @@ async fn an_ebook_without_a_readable_cover_keeps_its_glyph() {
     let h = home().await;
     let no_cover = package(&[
         ("META-INF/container.xml", CONTAINER),
-        ("OEBPS/content.opf", br#"<package><manifest/></package>"#),
+        ("OEBPS/content.opf", br"<package><manifest/></package>"),
     ]);
     let broken_cover = book(b"not a picture");
     let big_cover = book(&vec![0u8; 8 * 1024 * 1024 + 1]);

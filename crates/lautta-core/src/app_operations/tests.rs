@@ -34,7 +34,7 @@ fn plan(items: Vec<PlanItem>) -> Plan {
         },
         items,
         needs_summary: false,
-        hold: Default::default(),
+        hold: PlanHold::default(),
     }
 }
 
@@ -81,7 +81,7 @@ async fn starting_a_lent_plan_waits_for_it() {
     let id = pending.insert(plan(vec![item("lautta://a/x", "lautta://b/x", Kind::File, None)]));
     let lent = pending.lend(id).unwrap();
     let waiter = tokio::spawn({
-        let pending = pending.clone();
+        let pending = Arc::clone(&pending);
         async move { pending.take_when_returned(id).await }
     });
     tokio::task::yield_now().await;
@@ -104,7 +104,7 @@ async fn starting_waits_end_when_the_plan_is_discarded_or_missing() {
     let id = pending.insert(plan(vec![]));
     let _lent = pending.lend(id).unwrap();
     let waiter = tokio::spawn({
-        let pending = pending.clone();
+        let pending = Arc::clone(&pending);
         async move { pending.take_when_returned(id).await }
     });
     tokio::task::yield_now().await;
@@ -246,7 +246,7 @@ fn entries_left_out_of_an_archive_become_failed_items_named_where_they_would_hav
             ("d/x".to_owned(), joined),
             ("abs/y".to_owned(), abs),
             ("n_ul".to_owned(), at("n_ul")),
-            ("".to_owned(), dest.to_string()),
+            (String::new(), dest.to_string()),
         ]
     );
     assert!(items

@@ -36,11 +36,12 @@ pub enum ArchiveKind {
 
 impl ArchiveKind {
     fn needs_size(self) -> bool {
-        matches!(self, ArchiveKind::TarXz | ArchiveKind::TarGz)
+        matches!(self, Self::TarXz | Self::TarGz)
     }
 
+    #[must_use]
     pub fn takes_password(self) -> bool {
-        matches!(self, ArchiveKind::Zip | ArchiveKind::SevenZ)
+        matches!(self, Self::Zip | Self::SevenZ)
     }
 }
 
@@ -59,7 +60,7 @@ pub trait Sink: Write + Send + 'static {
 
 impl Sink for std::fs::File {
     fn into_spool(mut self) -> std::result::Result<Box<dyn Spool>, Self> {
-        match io::Seek::stream_position(&mut self) {
+        match Seek::stream_position(&mut self) {
             Ok(_) => Ok(Box::new(self)),
             Err(_) => Err(self),
         }
@@ -85,9 +86,12 @@ pub struct CompressOptions {
     pub uses_room: Option<Arc<Share>>,
 }
 
+crate::opaque_debug!(CompressOptions);
+
 impl CompressOptions {
-    pub fn new(kind: ArchiveKind) -> CompressOptions {
-        CompressOptions {
+    #[must_use]
+    pub fn new(kind: ArchiveKind) -> Self {
+        Self {
             kind,
             level: 6,
             total_hint: None,
@@ -137,10 +141,10 @@ struct ChunkReader<'a> {
 impl Read for ChunkReader<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         loop {
-            if self.pos < self.buf.len() {
-                let n = (self.buf.len() - self.pos).min(out.len());
-                out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
-                self.pos += n;
+            let mut rest = self.buf.get(self.pos..).unwrap_or_default();
+            if !rest.is_empty() {
+                let n = rest.read(out)?;
+                self.pos = self.pos.saturating_add(n);
                 return Ok(n);
             }
             if self.done {
@@ -229,6 +233,7 @@ fn sevenz_dict(size: Option<u64>) -> u32 {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn sevenz_err(e: sevenz_rust2::Error) -> io::Error {
     let kind = match &e {
         sevenz_rust2::Error::Io(inner, _) => inner.kind(),
@@ -265,7 +270,7 @@ impl<W: Sink> SevenZ<W> {
             o.num_cycles_power = SEVENZ_KEY_ROUNDS_POWER;
             o
         });
-        Ok(SevenZ {
+        Ok(Self {
             archive,
             level,
             forward,
@@ -283,7 +288,7 @@ impl<W: Sink> SevenZ<W> {
 
     fn entry(meta: &EntryMeta) -> io::Result<sevenz_rust2::ArchiveEntry> {
         let name = std::str::from_utf8(&meta.path)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "7z names must be UTF-8"))?;
+            .map_err(|_cause| io::Error::new(io::ErrorKind::InvalidInput, "7z names must be UTF-8"))?;
         let (mut entry, unix_type, default_mode) = match meta.kind {
             Kind::Dir => (sevenz_rust2::ArchiveEntry::new_directory(name), 0o040_000, 0o755),
             Kind::Symlink => (sevenz_rust2::ArchiveEntry::new_file(name), 0o120_000, 0o777),
@@ -327,7 +332,7 @@ impl<W: Sink> MemberWriter for SevenZ<W> {
         let mut file = self.archive.finish()?;
         match self.forward {
             Some(mut sink) => {
-                io::Seek::seek(&mut file, io::SeekFrom::Start(0))?;
+                Seek::seek(&mut file, io::SeekFrom::Start(0))?;
                 io::copy(&mut file, &mut sink)?;
                 sink.flush()
             }
@@ -424,7 +429,7 @@ fn print_before_writing(opts: &CompressOptions, listing: &[Entry]) -> Print {
 
 impl Walker<'_> {
     async fn send(&self, msg: Msg) -> Result<()> {
-        self.tx.send(msg).await.map_err(|_| writer_gone())
+        self.tx.send(msg).await.map_err(|_cause| writer_gone())
     }
 
     async fn add_source(&mut self, uri: &Uri, name: Vec<u8>) -> Result<()> {
@@ -463,7 +468,7 @@ impl Walker<'_> {
                         stack.push(shown);
                     }
                 }
-                _ => self.stats.skipped += 1,
+                _ => self.stats.skipped = self.stats.skipped.saturating_add(1),
             }
         }
         Ok(())
@@ -490,12 +495,12 @@ impl Walker<'_> {
             .then(|| print_before_writing(self.opts, &children))
             .flatten();
         if repeats(print, &loops.path) || repeats(print, &loops.above) {
-            self.stats.skipped += 1;
+            self.stats.skipped = self.stats.skipped.saturating_add(1);
             return Ok(());
         }
         loops.path.push(print);
         self.send(Msg::Entry(Self::meta(&item))).await?;
-        self.stats.dirs += 1;
+        self.stats.dirs = self.stats.dirs.saturating_add(1);
         for child in children.into_iter().rev() {
             validate_name(&child.name)?;
             let mut name = item.name.clone();
@@ -507,7 +512,7 @@ impl Walker<'_> {
                 path: item.path.join(&child.name)?,
                 name,
                 entry: child,
-                depth: item.depth + 1,
+                depth: item.depth.saturating_add(1),
             });
         }
         Ok(())
@@ -529,7 +534,7 @@ impl Walker<'_> {
         meta.size = None;
         meta.link = Some(link);
         self.send(Msg::Entry(meta)).await?;
-        self.stats.symlinks += 1;
+        self.stats.symlinks = self.stats.symlinks.saturating_add(1);
         Ok(None)
     }
 
@@ -542,8 +547,7 @@ impl Walker<'_> {
             .map_err(|e| e.about(&at))?;
         let mut meta = Self::meta(item);
         meta.size = item.entry.size.or_else(|| handle.size());
-        let mut spool = None;
-        if meta.size.is_none() && self.opts.kind.needs_size() {
+        let spool = if meta.size.is_none() && self.opts.kind.needs_size() {
             let data = crate::provider::read_all(handle.as_ref(), SPOOL_LIMIT + 1)
                 .await
                 .map_err(|e| e.about(&at))?;
@@ -554,8 +558,10 @@ impl Walker<'_> {
                 ));
             }
             meta.size = Some(data.len() as u64);
-            spool = Some(data);
-        }
+            Some(data)
+        } else {
+            None
+        };
         let size = meta.size;
         self.send(Msg::Entry(meta)).await?;
         match spool {
@@ -563,12 +569,12 @@ impl Walker<'_> {
             None => self.stream_file(handle.as_ref(), size, &at).await?,
         }
         self.send(Msg::EndData).await?;
-        self.stats.files += 1;
+        self.stats.files = self.stats.files.saturating_add(1);
         Ok(())
     }
 
     async fn send_data(&mut self, data: Vec<u8>) -> Result<()> {
-        self.stats.bytes += data.len() as u64;
+        self.stats.bytes = self.stats.bytes.saturating_add(data.len() as u64);
         (self.opts.progress)(self.stats.bytes, self.opts.total_hint);
         self.send(Msg::Data(data)).await
     }
@@ -581,7 +587,7 @@ impl Walker<'_> {
     ) -> Result<()> {
         let mut offset = 0u64;
         loop {
-            let want = size.map_or(CHUNK as u64, |s| (s - offset).min(CHUNK as u64));
+            let want = size.map_or(CHUNK as u64, |s| s.saturating_sub(offset).min(CHUNK as u64));
             if want == 0 {
                 return Ok(());
             }
@@ -596,7 +602,7 @@ impl Walker<'_> {
                 };
             }
             chunk.truncate(usize::try_from(want).unwrap_or(CHUNK));
-            offset += chunk.len() as u64;
+            offset = offset.saturating_add(chunk.len() as u64);
             self.send_data(chunk).await?;
         }
     }

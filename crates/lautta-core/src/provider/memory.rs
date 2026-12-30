@@ -37,6 +37,7 @@ type Callback = Box<dyn FnOnce() + Send>;
 type PathCallback = Box<dyn FnOnce(&str) + Send>;
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)]
 struct State {
     nodes: BTreeMap<VPath, Node>,
     failures: HashMap<(String, VPath), Vec<Error>>,
@@ -61,6 +62,8 @@ pub struct Hold {
     pub release: oneshot::Sender<()>,
 }
 
+crate::opaque_debug!(Hold);
+
 #[derive(Clone)]
 pub struct MemoryProvider {
     state: Arc<Mutex<State>>,
@@ -68,9 +71,11 @@ pub struct MemoryProvider {
     batch: usize,
 }
 
+crate::opaque_debug!(MemoryProvider);
+
 impl Default for MemoryProvider {
     fn default() -> Self {
-        MemoryProvider::new(Capabilities::with(&[
+        Self::new(Capabilities::with(&[
             cap::WRITE,
             cap::SYMLINKS,
             cap::PERMISSIONS,
@@ -85,7 +90,8 @@ impl Default for MemoryProvider {
 }
 
 impl MemoryProvider {
-    pub fn new(caps: Capabilities) -> MemoryProvider {
+    #[must_use]
+    pub fn new(caps: Capabilities) -> Self {
         let mut state = State::default();
         state.nodes.insert(
             VPath::root(),
@@ -94,42 +100,48 @@ impl MemoryProvider {
                 mode: 0o755,
             },
         );
-        MemoryProvider {
+        Self {
             state: Arc::new(Mutex::new(state)),
             caps,
             batch: 64,
         }
     }
 
-    pub fn rooted_at(self, dir: &str) -> MemoryProvider {
+    #[must_use]
+    pub fn rooted_at(self, dir: &str) -> Self {
         self.lock().root_at = dir.trim_end_matches('/').as_bytes().to_vec();
         self
     }
 
-    pub fn with_deep_etags(mut self) -> MemoryProvider {
+    #[must_use]
+    pub fn with_deep_etags(mut self) -> Self {
         self.lock().deep_etags = true;
         self.caps.raw.insert(cap::DEEP_ETAGS.to_owned());
         self
     }
 
-    pub fn hiding_links(mut self) -> MemoryProvider {
+    #[must_use]
+    pub fn hiding_links(mut self) -> Self {
         self.lock().hides_links = true;
         self.caps.raw.remove(cap::SYMLINKS);
         self
     }
 
-    pub fn with_untold_links(mut self) -> MemoryProvider {
+    #[must_use]
+    pub fn with_untold_links(mut self) -> Self {
         self.lock().untold_links = true;
         self.caps.raw.remove(cap::SYMLINKS);
         self
     }
 
-    pub fn emptying_uploads_of_unknown_size(self) -> MemoryProvider {
+    #[must_use]
+    pub fn emptying_uploads_of_unknown_size(self) -> Self {
         self.lock().empties_unsized = true;
         self
     }
 
-    pub fn with_mount(self, dir: &str) -> MemoryProvider {
+    #[must_use]
+    pub fn with_mount(self, dir: &str) -> Self {
         self.lock().mounts.push(Self::vp(dir));
         self
     }
@@ -140,10 +152,11 @@ impl MemoryProvider {
             .enumerate()
             .filter(|(_, m)| path.starts_with(m))
             .max_by_key(|(_, m)| m.depth())
-            .map_or(1, |(i, _)| i as u64 + 2)
+            .map_or(1, |(i, _)| (i as u64).saturating_add(2))
     }
 
-    pub fn with_batch(mut self, batch: usize) -> MemoryProvider {
+    #[must_use]
+    pub fn with_batch(mut self, batch: usize) -> Self {
         self.batch = batch.max(1);
         self
     }
@@ -186,11 +199,8 @@ impl MemoryProvider {
     pub fn set_mtime(&self, path: &str, mtime_ms: i64) {
         let p = Self::vp(path);
         let mut st = self.lock();
-        match st.nodes.get_mut(&p) {
-            Some(Node::Dir { mtime, .. }) | Some(Node::File { mtime, .. }) => {
-                *mtime = crate::entry::ms_to_system_time(mtime_ms);
-            }
-            _ => {}
+        if let Some(Node::Dir { mtime, .. } | Node::File { mtime, .. }) = st.nodes.get_mut(&p) {
+            *mtime = crate::entry::ms_to_system_time(mtime_ms);
         }
     }
 
@@ -206,6 +216,7 @@ impl MemoryProvider {
         );
     }
 
+    #[must_use]
     pub fn read_file(&self, path: &str) -> Option<Vec<u8>> {
         match self.lock().nodes.get(&Self::vp(path)) {
             Some(Node::File { data, .. }) => Some(data.clone()),
@@ -213,6 +224,7 @@ impl MemoryProvider {
         }
     }
 
+    #[must_use]
     pub fn exists(&self, path: &str) -> bool {
         self.lock().nodes.contains_key(&Self::vp(path))
     }
@@ -252,6 +264,7 @@ impl MemoryProvider {
         self.lock().any_path_callbacks.insert(op.to_owned(), Box::new(f));
     }
 
+    #[must_use]
     pub fn hold_next(&self, op: &str, path: &str) -> Hold {
         let (reached_tx, reached) = oneshot::channel();
         let (release, release_rx) = oneshot::channel();
@@ -282,7 +295,7 @@ impl MemoryProvider {
             std::task::Poll::Ready(_) => std::task::Poll::Ready(()),
             std::task::Poll::Pending => {
                 if let Some(r) = reached.take() {
-                    let _ = r.send(());
+                    r.send(()).ok();
                 }
                 std::task::Poll::Pending
             }
@@ -294,10 +307,12 @@ impl MemoryProvider {
         self.lock().calls.clear();
     }
 
+    #[must_use]
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
     }
 
+    #[must_use]
     pub fn lanes(&self) -> Vec<Lane> {
         self.lock().lanes.clone()
     }
@@ -318,6 +333,7 @@ impl MemoryProvider {
                 return Err(queue.remove(0));
             }
         }
+        drop(st);
         Ok(())
     }
 
@@ -433,7 +449,7 @@ const SERVER_SIDE_HOPS: usize = 8;
 fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
     let names: Vec<&[u8]> = path.components().collect();
     let mut cur = VPath::root();
-    let mut hops = 0;
+    let mut hops = 0_usize;
     let max_hops = if st.hides_links {
         SERVER_SIDE_HOPS
     } else {
@@ -443,9 +459,9 @@ fn canonical(st: &State, path: &VPath, follow_last: bool) -> VPath {
         let Ok(mut next) = cur.join(name) else {
             return path.clone();
         };
-        let follow = follow_last || i + 1 < names.len();
+        let follow = follow_last || i.saturating_add(1) < names.len();
         while let (true, Some(Node::Link { target })) = (follow, st.nodes.get(&next)) {
-            hops += 1;
+            hops = hops.saturating_add(1);
             match resolve_link(&next, target, &st.root_at) {
                 Some(t) if hops <= max_hops => next = t,
                 _ => return path.clone(),
@@ -526,6 +542,7 @@ impl Provider for MemoryProvider {
             .collect())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     async fn list(&self, dir: &VPath, lane: Lane, out: mpsc::Sender<Vec<Entry>>) -> Result<()> {
         self.lock().lanes.push(lane);
         self.enter("list", dir)?;
@@ -555,6 +572,7 @@ impl Provider for MemoryProvider {
             .get(&real)
             .ok_or_else(|| Error::kind(ErrorKind::NotFound))?;
         let mut entry = Self::entry_for(&real, node, &st, follow || st.hides_links);
+        drop(st);
         entry.name = path.name().unwrap_or(b"").to_vec();
         Ok(entry)
     }
@@ -609,6 +627,7 @@ impl Provider for MemoryProvider {
                 mode: 0o644,
             },
         );
+        drop(st);
         Ok(())
     }
 
@@ -627,6 +646,7 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     async fn remove_dir(&self, path: &VPath) -> Result<()> {
         self.enter("remove_dir", path)?;
         self.require_write()?;
@@ -642,6 +662,7 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     async fn remove_tree(&self, path: &VPath) -> Result<()> {
         self.enter("remove_tree", path)?;
         self.require_write()?;
@@ -651,6 +672,7 @@ impl Provider for MemoryProvider {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     async fn file_id(&self, path: &VPath) -> Option<FileId> {
         let st = self.lock();
         if st.mounts.is_empty() || !st.nodes.contains_key(path) {
@@ -710,7 +732,7 @@ impl Provider for MemoryProvider {
         }
         let mut st = self.lock();
         match st.nodes.get_mut(path) {
-            Some(Node::File { mtime, mode, .. }) | Some(Node::Dir { mtime, mode }) => {
+            Some(Node::File { mtime, mode, .. } | Node::Dir { mtime, mode }) => {
                 if let Some(m) = changes.mode {
                     *mode = m;
                 }
@@ -741,6 +763,7 @@ impl Provider for MemoryProvider {
                 target: target.to_vec(),
             },
         );
+        drop(st);
         Ok(())
     }
 
@@ -760,6 +783,7 @@ impl Provider for MemoryProvider {
             return Err(Error::kind(ErrorKind::AlreadyExists));
         }
         st.nodes.insert(new_path.clone(), node);
+        drop(st);
         Ok(())
     }
 
@@ -777,6 +801,7 @@ impl Provider for MemoryProvider {
         }
     }
 
+    #[allow(clippy::verbose_file_reads)]
     async fn upload_from(
         &self,
         src: OwnedFd,
@@ -859,7 +884,7 @@ impl Provider for MemoryProvider {
         tokio::task::spawn_blocking(move || -> Result<()> {
             let mut file = std::fs::File::from(dst);
             file.seek(SeekFrom::Start(start as u64))?;
-            file.write_all(&data[start..])?;
+            file.write_all(data.get(start..).unwrap_or_default())?;
             Ok(())
         })
         .await
@@ -895,6 +920,7 @@ impl Provider for MemoryProvider {
             return Err(Error::kind(ErrorKind::AlreadyExists));
         }
         st.nodes.insert(to.clone(), node);
+        drop(st);
         Ok(())
     }
 
@@ -931,9 +957,10 @@ impl Provider for MemoryProvider {
                 _ => 0,
             })
             .sum();
+        drop(st);
         Ok(SpaceInfo {
             free,
-            total: free + used,
+            total: free.saturating_add(used),
             used,
         })
     }
@@ -1010,7 +1037,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.kind, ErrorKind::NotFound, "outside the location");
         m.add_symlink("loop", "loop");
-        assert!(m.stat(&vp("loop/x"), true, Lane::Interactive).await.is_err());
+        m.stat(&vp("loop/x"), true, Lane::Interactive).await.unwrap_err();
     }
 
     #[tokio::test]
@@ -1079,7 +1106,7 @@ mod tests {
             m.stat(&vp("f"), false, Lane::Bulk).await.unwrap_err().kind,
             ErrorKind::ConnectionLost
         );
-        assert!(m.stat(&vp("f"), false, Lane::Bulk).await.is_ok());
+        m.stat(&vp("f"), false, Lane::Bulk).await.unwrap();
         assert_eq!(m.calls(), vec!["stat f", "stat f"]);
     }
 
@@ -1100,6 +1127,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::verbose_file_reads)]
     async fn byte_movement() {
         let m = MemoryProvider::default();
         m.add_file("src", b"0123456789", 0);
@@ -1154,7 +1182,7 @@ mod tests {
         let m = MemoryProvider::default();
         m.add_file("partial", b"0123", 0);
         let (r, w) = rustix::pipe::pipe().unwrap();
-        std::io::Write::write_all(&mut std::fs::File::from(w), b"0123456789").unwrap();
+        Write::write_all(&mut std::fs::File::from(w), b"0123456789").unwrap();
         let opts = WriteOptions {
             disposition: Disposition::Resume,
             offset: 4,

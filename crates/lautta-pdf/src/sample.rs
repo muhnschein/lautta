@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
-#[derive(Clone)]
+use std::fmt::Write as _;
+#[derive(Clone, Debug)]
 pub struct Spec {
     pub w: u32,
     pub h: u32,
@@ -10,15 +12,17 @@ pub struct Spec {
 
 pub const RED_SQUARE: &str = "1 0 0 rg 0 0 50 50 re f";
 
+#[must_use]
 pub fn page(w: u32, h: u32, content: &str) -> Spec {
     Spec {
         w,
         h,
         rotate: 0,
-        content: content.to_string(),
+        content: content.to_owned(),
     }
 }
 
+#[must_use]
 pub fn text(x: u32, y: u32, s: &str) -> String {
     let s: String = s
         .chars()
@@ -34,19 +38,23 @@ pub fn text(x: u32, y: u32, s: &str) -> String {
 const FONT: &str =
     "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >>";
 
+#[must_use]
 pub fn build(pages: &[Spec]) -> Vec<u8> {
     Doc::new(pages.to_vec()).build()
 }
 
+#[must_use]
 pub fn page_ref(index: usize) -> String {
     format!("{} 0 R", 3 + 2 * index)
 }
 
+#[must_use]
 pub fn link(rect: [i32; 4], target: &str) -> String {
     let [x0, y0, x1, y1] = rect;
     format!("<< /Type /Annot /Subtype /Link /Rect [{x0} {y0} {x1} {y1}] {target} >>")
 }
 
+#[derive(Debug)]
 pub struct Doc {
     pages: Vec<Spec>,
     catalog: String,
@@ -56,10 +64,11 @@ pub struct Doc {
 }
 
 impl Doc {
-    pub fn new(pages: Vec<Spec>) -> Doc {
+    #[must_use]
+    pub fn new(pages: Vec<Spec>) -> Self {
         let page_entries = vec![String::new(); pages.len()];
         let page_resources = page_entries.clone();
-        Doc {
+        Self {
             pages,
             catalog: String::new(),
             page_entries,
@@ -68,35 +77,36 @@ impl Doc {
         }
     }
 
-    pub fn catalog(&mut self, entry: &str) -> &mut Doc {
+    pub fn catalog(&mut self, entry: &str) -> &mut Self {
         self.catalog.push(' ');
         self.catalog.push_str(entry);
         self
     }
 
-    pub fn page_entry(&mut self, index: usize, entry: &str) -> &mut Doc {
+    pub fn page_entry(&mut self, index: usize, entry: &str) -> &mut Self {
         self.page_entries[index].push(' ');
         self.page_entries[index].push_str(entry);
         self
     }
 
-    pub fn page_resource(&mut self, index: usize, entry: &str) -> &mut Doc {
+    pub fn page_resource(&mut self, index: usize, entry: &str) -> &mut Self {
         self.page_resources[index].push(' ');
         self.page_resources[index].push_str(entry);
         self
     }
 
+    #[must_use]
     pub fn ahead(&self, k: usize) -> String {
         format!("{} 0 R", 3 + 2 * self.pages.len() + self.objects.len() + k)
     }
 
     pub fn object(&mut self, body: &str) -> String {
         let r = self.ahead(0);
-        self.objects.push(body.to_string());
+        self.objects.push(body.to_owned());
         r
     }
 
-    pub fn outline(&mut self, items: &[(&str, u32, &str)]) -> &mut Doc {
+    pub fn outline(&mut self, items: &[(&str, u32, &str)]) -> &mut Self {
         let root = self.ahead(0);
         let refs: Vec<String> = (0..items.len()).map(|k| self.ahead(1 + k)).collect();
         self.catalog(&format!("/Outlines {root}"));
@@ -105,11 +115,11 @@ impl Doc {
             let later = &items[k + 1..];
             let mut item = format!("<< /Title {title} {target}");
             if later.first().is_some_and(|i| i.1 == level + 1) {
-                item.push_str(&format!(" /First {}", refs[k + 1]));
+                write!(item, " /First {}", refs[k + 1]).ok();
             }
             let next = later.iter().position(|i| i.1 <= level);
             if let Some(j) = next.filter(|&j| later[j].1 == level) {
-                item.push_str(&format!(" /Next {}", refs[k + 1 + j]));
+                write!(item, " /Next {}", refs[k + 1 + j]).ok();
             }
             item.push_str(" >>");
             self.object(&item);

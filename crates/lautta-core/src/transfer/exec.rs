@@ -48,10 +48,14 @@ pub struct ItemEnv {
     pub server_copies: ServerCopies,
 }
 
+crate::opaque_debug!(ItemEnv);
+
 #[derive(Clone, Default)]
 pub struct ServerCopies {
     running: Arc<Mutex<HashMap<Uri, watch::Receiver<()>>>>,
 }
+
+crate::opaque_debug!(ServerCopies);
 
 impl ServerCopies {
     fn lock(&self) -> MutexGuard<'_, HashMap<Uri, watch::Receiver<()>>> {
@@ -63,10 +67,10 @@ impl ServerCopies {
         self.lock().insert(to.clone(), ended);
         let copies = self.clone();
         tokio::spawn(async move {
-            let copied = copy.await;
+            let done = copy.await;
             copies.lock().remove(&to);
             drop(running);
-            copied
+            done
         })
         .await
         .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?
@@ -75,7 +79,7 @@ impl ServerCopies {
     pub async fn ended(&self, to: &Uri) {
         let running = self.lock().get(to).cloned();
         if let Some(mut running) = running {
-            let _ = running.changed().await;
+            running.changed().await.ok();
         }
     }
 }
@@ -99,10 +103,11 @@ pub enum Outcome {
     KeepBoth(Uri),
 }
 
+#[must_use]
 pub fn temp_name_for(name: &[u8], transfer: i64, seq: u32) -> Vec<u8> {
     let t = u32::try_from(transfer & 0xffff_ffff).unwrap_or(0);
     let short = t.wrapping_mul(0x9E37_79B1) ^ seq;
-    let stem = &name[..temp_stem_len(name)];
+    let stem = name.get(..temp_stem_len(name)).unwrap_or_default();
     let mut out = vec![b'.'];
     out.extend_from_slice(stem);
     out.extend_from_slice(format!(".lautta-{short:08x}.partial").as_bytes());
@@ -125,6 +130,7 @@ fn temp_stem_len(name: &[u8]) -> usize {
     }
 }
 
+#[must_use]
 pub fn common_algorithm(a: &Capabilities, b: &Capabilities) -> Option<String> {
     const PREFERRED: [&str; 3] = ["sha256", "sha1", "md5"];
     if !a.has(cap::CHECKSUMS) || !b.has(cap::CHECKSUMS) {
@@ -238,6 +244,7 @@ pub(super) fn temp_path(dst: &Uri, temp_name: &[u8]) -> Result<VPath> {
         .join(temp_name)
 }
 
+#[must_use]
 pub fn part_of(dst: &Uri, temp_name: &[u8]) -> Option<Uri> {
     let path = temp_path(dst, temp_name).ok()?;
     Some(Uri::new(dst.location.clone(), path))
@@ -272,7 +279,7 @@ async fn remove_moved_source(env: &ItemEnv, job: &ItemJob) -> Result<()> {
         return remove_if_exists(&*env.src, &plan.src.path).await;
     }
     let aside = temp_path(&plan.src, &set_aside_name(&job.temp_name))?;
-    let (src, dst) = (env.src.clone(), env.dst.clone());
+    let (src, dst) = (Arc::clone(&env.src), Arc::clone(&env.dst));
     let (from, to) = (plan.src.path.clone(), plan.dst.path.clone());
     tokio::spawn(async move { remove_unless_it_is_the_target(&*src, &from, &aside, &*dst, &to).await })
         .await
@@ -309,7 +316,7 @@ async fn remove_unless_it_is_the_target(
         Ok(Some(_)) => remove_if_exists(src, aside).await,
         Ok(None) => src.rename(aside, from, RenameMode::NoReplace).await,
         Err(e) => {
-            let _ = src.rename(aside, from, RenameMode::NoReplace).await;
+            src.rename(aside, from, RenameMode::NoReplace).await.ok();
             Err(e)
         }
     }
@@ -476,12 +483,12 @@ fn fits_the_drive(caps: &Capabilities, size: Option<u64>) -> Result<()> {
 
 async fn server_copy_to(env: &ItemEnv, plan: &PlanItem, part: Uri, size: u64) -> Result<()> {
     let claim = claim_room_beside(env, plan, &part.path, size).await?;
-    let (dst, from, to) = (env.dst.clone(), plan.src.path.clone(), part.path.clone());
+    let (dst, from, to) = (Arc::clone(&env.dst), plan.src.path.clone(), part.path.clone());
     let opts = CopyOptions {
         replace: false,
         preserve_mtime: env.options.preserve_mtime,
     };
-    let progress = following(&claim, size, env);
+    let progress = following(claim.as_ref(), size, env);
     let copy = async move { dst.server_copy(&from, &to, opts, progress).await };
     if is_bridge_location(&part.location) {
         env.server_copies.run(part, copy).await
@@ -530,18 +537,20 @@ fn clamp_to(done: u64, total: Option<u64>) -> u64 {
     total.map_or(done, |t| done.min(t))
 }
 
-fn phase_sinks(report: ProgressSink, base: u64, total: Option<u64>) -> (ProgressSink, ProgressSink) {
+fn phase_sinks(report: &ProgressSink, base: u64, total: Option<u64>) -> (ProgressSink, ProgressSink) {
     let down = Arc::new(AtomicU64::new(base));
     let up = Arc::new(AtomicU64::new(base));
     let make = |mine: Arc<AtomicU64>, other: Arc<AtomicU64>| -> ProgressSink {
-        let report = report.clone();
+        let report = Arc::clone(report);
         Arc::new(move |done, _| {
             mine.store(clamp_to(done.max(base), total), Ordering::Relaxed);
-            let sum = mine.load(Ordering::Relaxed) + other.load(Ordering::Relaxed);
+            let sum = mine
+                .load(Ordering::Relaxed)
+                .saturating_add(other.load(Ordering::Relaxed));
             report(sum / 2, total);
         })
     };
-    (make(down.clone(), up.clone()), make(up, down))
+    (make(Arc::clone(&down), Arc::clone(&up)), make(up, down))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> Result<T> {
@@ -587,7 +596,7 @@ async fn stream_to(
     .await?;
     let end = total.unwrap_or(0);
     let claim = claim_room(env, PHONE, &scratch, end.saturating_sub(offset)).await?;
-    let (down, up) = phase_sinks(env.progress.clone(), offset, total);
+    let (down, up) = phase_sinks(&env.progress, offset, total);
     let fd = OwnedFd::from(scratch.try_clone().map_err(Error::from)?);
     env.src
         .download_into(
@@ -621,8 +630,8 @@ pub(super) fn keeps_room(env: &ItemEnv) -> bool {
     env.dst.capabilities().has(cap::TRASH)
 }
 
-fn following(claim: &Option<Arc<Claim>>, end: u64, env: &ItemEnv) -> ProgressSink {
-    let progress = env.progress.clone();
+fn following(claim: Option<&Arc<Claim>>, end: u64, env: &ItemEnv) -> ProgressSink {
+    let progress = Arc::clone(&env.progress);
     match claim {
         Some(claim) => claim.follow(end, progress),
         None => progress,
@@ -677,7 +686,7 @@ async fn download_direct(
             &plan.src.path,
             fd,
             ReadOptions { offset },
-            claim.follow(end, env.progress.clone()),
+            claim.follow(end, Arc::clone(&env.progress)),
         )
         .await
 }
@@ -711,7 +720,12 @@ async fn upload_direct(
         lane: Lane::Bulk,
     };
     env.dst
-        .upload_from(OwnedFd::from(file), write_path, opts, following(&claim, len, env))
+        .upload_from(
+            OwnedFd::from(file),
+            write_path,
+            opts,
+            following(claim.as_ref(), len, env),
+        )
         .await
 }
 
@@ -884,6 +898,7 @@ pub(super) async fn keep_both(env: &ItemEnv, plan: &PlanItem) -> Result<Outcome>
     Err(Error::new(ErrorKind::AlreadyExists, "no free name for the copy"))
 }
 
+#[must_use]
 pub fn keep_both_guess(plan: &PlanItem) -> Vec<u8> {
     let name = plan.dst.name().unwrap_or_default();
     let is_dir = plan.kind == Kind::Dir;
@@ -926,6 +941,7 @@ pub async fn a_server_is_silent(
     false
 }
 
+#[must_use]
 pub fn saves_start_first(job: &ItemJob, op: OperationKind) -> bool {
     job.fresh && job.plan.kind == Kind::Dir && op != OperationKind::Delete
 }
@@ -1081,7 +1097,7 @@ async fn run_symlink(env: &ItemEnv, job: &ItemJob) -> Result<Outcome> {
 
 fn trash_watch(env: &ItemEnv) -> TrashWatch<'_> {
     TrashWatch {
-        progress: env.progress.clone(),
+        progress: Arc::clone(&env.progress),
         commit: &*env.commit,
         waiting: &*env.waiting,
     }
@@ -1139,9 +1155,8 @@ pub async fn remove_tree(p: &dyn Provider, root: &VPath, is_dir: bool) -> Result
     }
     let mut dirs = vec![root.clone()];
     let mut next = 0;
-    while next < dirs.len() {
-        let dir = dirs[next].clone();
-        next += 1;
+    while let Some(dir) = dirs.get(next).cloned() {
+        next = next.saturating_add(1);
         for e in list_all(p, &dir, Lane::Bulk).await? {
             let child = dir.join(&e.name)?;
             if e.kind == Kind::Dir {
@@ -1163,6 +1178,7 @@ pub async fn remove_tree(p: &dyn Provider, root: &VPath, is_dir: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::num::Num as _;
     use crate::provider::memory::MemoryProvider;
     use crate::provider::no_progress;
 
@@ -1264,7 +1280,7 @@ mod tests {
         let shape = |n: &[u8]| {
             let n = String::from_utf8(n.to_vec()).unwrap();
             let token = n
-                .strip_prefix(&format!(".{}.lautta-", &long[..200]))?
+                .strip_prefix(&format!(".{}.lautta-", long.get(..200).unwrap()))?
                 .strip_suffix(".partial")?
                 .to_owned();
             Some(token.len() == 8 && token.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -1276,6 +1292,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::case_sensitive_file_extension_comparisons)]
     fn temp_names_are_not_ones_nextcloud_refuses() {
         let s = String::from_utf8(temp_name_for(b"movie.mkv", 7, 3)).unwrap();
         let lower = s.to_lowercase();
@@ -1368,6 +1385,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::case_sensitive_file_extension_comparisons)]
     fn a_source_is_set_aside_under_a_name_no_cleanup_removes() {
         let part = temp_name_for(b"f", 1, 0);
         let aside = String::from_utf8(set_aside_name(&part)).unwrap();
@@ -1663,16 +1681,16 @@ mod tests {
 
     #[test]
     fn digest_comparison() {
-        assert!(digests_match(b"ab", b"ab").is_ok());
+        digests_match(b"ab", b"ab").unwrap();
         assert_eq!(digests_match(b"ab", b"ac").unwrap_err().kind, ErrorKind::Io);
     }
 
     #[test]
     fn progress_halves_and_clamps() {
         let seen = Arc::new(AtomicU64::new(0));
-        let s2 = seen.clone();
+        let s2 = Arc::clone(&seen);
         let report: ProgressSink = Arc::new(move |d, _| s2.store(d, Ordering::SeqCst));
-        let (down, up) = phase_sinks(report, 10, Some(100));
+        let (down, up) = phase_sinks(&report, 10, Some(100));
         down(100, Some(100));
         assert_eq!(seen.load(Ordering::SeqCst), 55);
         up(50, Some(100));
@@ -1814,9 +1832,9 @@ mod tests {
         std::fs::write(d.path().join("a"), vec![7u8; 9 << 20]).unwrap();
         let local: Arc<dyn Provider> = Arc::new(crate::provider::local::LocalProvider::new(d.path().into()));
         let seen = Arc::new(AtomicU64::new(0));
-        let s2 = seen.clone();
+        let s2 = Arc::clone(&seen);
         let e = ItemEnv {
-            src: local.clone(),
+            src: Arc::clone(&local),
             dst: local,
             resolver: Arc::new(crate::provider::StaticResolver::default()),
             same_location: true,
@@ -1932,11 +1950,11 @@ mod tests {
         (out, dst, d)
     }
 
-    type Probed = Arc<std::sync::Mutex<Vec<PathBuf>>>;
+    type Probed = Arc<Mutex<Vec<PathBuf>>>;
 
     fn watched_disk(free: u64) -> (Room, Probed) {
         let probed = Probed::default();
-        let seen = probed.clone();
+        let seen = Arc::clone(&probed);
         let room = Room::new(
             0,
             Arc::new(move |fd| {
@@ -2361,8 +2379,8 @@ mod tests {
     async fn a_move_reports_the_file_in_place_before_it_removes_the_source() {
         let (src, dst) = (MemoryProvider::default(), MemoryProvider::default());
         src.add_file("a", b"data", 1);
-        let seen = Arc::new(std::sync::Mutex::new(None));
-        let (s2, d2, out) = (src.clone(), dst.clone(), seen.clone());
+        let seen = Arc::new(Mutex::new(None));
+        let (s2, d2, out) = (src.clone(), dst.clone(), Arc::clone(&seen));
         let e = ItemEnv {
             placed: Arc::new(move |_| {
                 *out.lock().unwrap() = Some((s2.exists("a"), d2.read_file("a")));
@@ -2374,7 +2392,7 @@ mod tests {
         let copy = env(&src, &dst, false, OperationKind::Copy);
         src.add_file("b", b"data", 1);
         let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let t2 = told.clone();
+        let t2 = Arc::clone(&told);
         let copy = ItemEnv {
             placed: Arc::new(move |_| t2.store(true, Ordering::SeqCst)),
             ..copy
@@ -2761,7 +2779,7 @@ mod tests {
         }
         let free = Arc::new(AtomicU64::new(150));
         let asked = Arc::new(AtomicU64::new(0));
-        let (left, looks) = (free.clone(), asked.clone());
+        let (left, looks) = (Arc::clone(&free), Arc::clone(&asked));
         let room = Room::new(
             0,
             Arc::new(move |_| {
@@ -2781,7 +2799,7 @@ mod tests {
         let second = async {
             held.reached.await.unwrap();
             let release = async {
-                until_asked(|| asked.load(Ordering::SeqCst) as usize).await;
+                until_asked(|| asked.load(Ordering::SeqCst).to_usize()).await;
                 free.store(50, Ordering::SeqCst);
                 held.release.send(()).unwrap();
             };
@@ -2836,7 +2854,7 @@ mod tests {
         assert!(from_card_dir.path().join("h").exists());
     }
 
-    struct FakeTrash(std::sync::Mutex<Vec<String>>, bool);
+    struct FakeTrash(Mutex<Vec<String>>, bool);
 
     #[async_trait::async_trait]
     impl Trasher for FakeTrash {
@@ -2870,10 +2888,9 @@ mod tests {
         let mut e = env(&p, &p, true, OperationKind::Move);
         e.options.restore = Some(7);
         let dir = job(item("d", "d", Kind::Dir, 0));
-        for trasher in [
-            None,
-            Some(Arc::new(FakeTrash(Default::default(), true)) as Arc<dyn Trasher>),
-        ] {
+        let trashers: [Option<Arc<dyn Trasher>>; 2] =
+            [None, Some(Arc::new(FakeTrash(Mutex::default(), true)))];
+        for trasher in trashers {
             e.trasher = trasher;
             let err = run_item(&e, &dir).await.unwrap_err();
             assert_eq!(err.kind, ErrorKind::Unsupported);
@@ -2888,14 +2905,14 @@ mod tests {
         p.add_file("keep", b"x", 1);
         let mut e = env(&p, &p, true, OperationKind::Delete);
         e.options.trash = true;
-        let trash = Arc::new(FakeTrash(Default::default(), true));
-        e.trasher = Some(trash.clone());
+        let trash = Arc::new(FakeTrash(Mutex::default(), true));
+        e.trasher = Some(Arc::<FakeTrash>::clone(&trash));
         let dir = job(item("d", "d", Kind::Dir, 0));
         assert_eq!(run_item(&e, &dir).await.unwrap(), Outcome::Subtree);
         assert_eq!(*trash.0.lock().unwrap(), vec!["d".to_owned()]);
         assert!(p.exists("d"), "the fake trasher moved nothing");
 
-        e.trasher = Some(Arc::new(FakeTrash(Default::default(), false)));
+        e.trasher = Some(Arc::new(FakeTrash(Mutex::default(), false)));
         assert_eq!(run_item(&e, &dir).await.unwrap(), Outcome::Subtree);
         assert!(!p.exists("d") && p.exists("keep"));
 
@@ -2966,7 +2983,7 @@ mod tests {
                 dst.fail_next(op, &temp, Error::kind(ErrorKind::ConnectionLost));
             }
             let e = env(&src, &dst, false, OperationKind::Copy);
-            assert!(run_item(&e, &j).await.is_err());
+            run_item(&e, &j).await.unwrap_err();
             let left = dst.stat(&vp(&temp), false, Lane::Bulk).await.unwrap();
             assert_eq!(left.mode, Some(0o600));
             assert_eq!(run_item(&e, &j).await.unwrap(), Outcome::Done);

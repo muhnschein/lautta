@@ -5,6 +5,7 @@ use crate::runtime::{core, spawn_then};
 use cpp::cpp;
 use lautta_core::app_viewers::ReadAhead;
 use lautta_core::error::{Error, ErrorKind, Result};
+use lautta_core::num::Num as _;
 use lautta_core::org::recents::RecentKind;
 use lautta_core::preview::boxes::boxes_of;
 use lautta_core::provider::ReadHandle;
@@ -395,14 +396,17 @@ fn reader_ptr(r: Arc<ReadAhead>) -> *mut c_void {
 }
 
 fn release_reader(ctx: *mut c_void) {
+    // SAFETY: `ctx` comes from `reader_ptr`, and the C++ side releases it once.
     drop(unsafe { Arc::from_raw(ctx as *const MediaRead) });
 }
 
 fn read_of<'a>(ctx: *mut c_void) -> &'a MediaRead {
+    // SAFETY: `ctx` comes from `reader_ptr`, and the C++ side keeps it until it calls `release_reader`.
     unsafe { &*(ctx as *const MediaRead) }
 }
 
 fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want: i64) -> i64 {
+    // SAFETY: `ctx` comes from `reader_ptr` and is still held; `ManuallyDrop` leaves that count alone.
     let read = ManuallyDrop::new(unsafe { Arc::from_raw(ctx as *const MediaRead) });
     let (Ok(off), Ok(want)) = (u64::try_from(off), usize::try_from(want)) else {
         return -1;
@@ -413,6 +417,7 @@ fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want
     }
     if let Some(data) = read.data(off, want) {
         let n = data.len().min(want);
+        // SAFETY: `buf` has room for `want` bytes, and `n` is at most `want`.
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), buf, n) };
         return i64::try_from(n).unwrap_or(-1);
     }
@@ -426,9 +431,9 @@ fn read_into(ctx: *mut c_void, device: *mut c_void, off: i64, buf: *mut u8, want
         let Some(read) = read.upgrade() else {
             return;
         };
-        let _ = read
-            .asked
-            .compare_exchange(off, NOT_ASKED, Ordering::Relaxed, Ordering::Relaxed);
+        read.asked
+            .compare_exchange(off, NOT_ASKED, Ordering::Relaxed, Ordering::Relaxed)
+            .ok();
         if data.as_ref().is_some_and(Vec::is_empty) {
             return;
         }
@@ -451,6 +456,7 @@ fn plays_in_part(code: i32, status: i32) -> bool {
     code == FORMAT_ERROR && (3..=7).contains(&status)
 }
 
+#[must_use]
 pub fn error_kind(code: i32, status: i32) -> &'static str {
     match code {
         0 => "",
@@ -463,6 +469,7 @@ pub fn error_kind(code: i32, status: i32) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn state_name(code: i32) -> &'static str {
     match code {
         1 => "playing",
@@ -495,7 +502,7 @@ fn stuck_polls(before: u32, stuck: bool, same_read: bool) -> u32 {
     match (stuck, same_read) {
         (false, _) => 0,
         (true, true) => before,
-        (true, false) => before + 1,
+        (true, false) => before.saturating_add(1),
     }
 }
 
@@ -516,6 +523,7 @@ struct PlayerReading {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct MediaSource {
     base: qt_base_class!(trait QObject),
     uri: qt_property!(QString; WRITE setUri NOTIFY uriChanged),
@@ -554,6 +562,9 @@ pub struct MediaSource {
     generation: u64,
 }
 
+lautta_core::opaque_debug!(MediaSource);
+
+#[allow(clippy::unused_self)]
 impl MediaSource {
     fn player_ptr(&self) -> *mut c_void {
         self.media as *mut c_void
@@ -652,6 +663,7 @@ impl MediaSource {
         self.apply_poll(&reading);
     }
 
+    #[allow(clippy::float_cmp)]
     fn apply_poll(&mut self, reading: &PlayerReading) {
         self.polls_left = self.polls_left.saturating_sub(1);
         let state = state_name(reading.state);
@@ -660,8 +672,8 @@ impl MediaSource {
         if let Some(ms) = due_seek(&mut self.seek_once_playing, state, before, self.player_position) {
             self.seek_player(ms);
         }
-        let position = self.seek_once_playing.unwrap_or(self.player_position) as f64;
-        let duration = reading.duration as f64;
+        let position = self.seek_once_playing.unwrap_or(self.player_position).to_f64();
+        let duration = reading.duration.to_f64();
         let (code, status) = (reading.code, reading.status);
         let mut changed = position != self.position || duration != self.duration;
         changed |= state != self.state.to_string();
@@ -672,7 +684,7 @@ impl MediaSource {
         if self.opened && state == "stopped" && status == END_OF_MEDIA {
             self.want_play = false;
         }
-        let stuck = self.opened && stuck_at_start(state, self.player_position, duration as i64, status);
+        let stuck = self.opened && stuck_at_start(state, self.player_position, duration.to_i64(), status);
         let waits_for = self.current_read().and_then(MediaRead::waits_for);
         let same_read = waits_for.is_some() && waits_for == self.waited_for;
         self.waited_for = waits_for;
@@ -731,7 +743,7 @@ impl MediaSource {
         }
         self.errorKind = kind;
         self.errorMessage = qstr(&e.message);
-        self.seek_once_playing = Some(self.position as i64).filter(|ms| *ms > 0);
+        self.seek_once_playing = Some(self.position.to_i64()).filter(|ms| *ms > 0);
         self.stop();
         true
     }
@@ -757,7 +769,7 @@ impl MediaSource {
         }
         self.uri = value;
         self.uriChanged();
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         self.opened = false;
         self.seek_once_playing = None;
         self.position = 0.0;
@@ -891,13 +903,13 @@ impl MediaSource {
             return;
         }
         self.wake();
-        let ms = ms.max(0.0) as i64;
+        let ms = ms.max(0.0).to_i64();
         if self.seek_once_playing.is_some()
             || self.getCanRetry()
             || waits_for_playback(self.opened, &self.state.to_string())
         {
             self.seek_once_playing = Some(ms);
-            self.position = ms as f64;
+            self.position = ms.to_f64();
             self.changed();
             return;
         }
@@ -920,6 +932,7 @@ impl Drop for MediaSource {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
 mod tests {
     use super::*;
 
@@ -1081,9 +1094,11 @@ mod tests {
 
     #[test]
     fn the_player_reports_a_playlist_guess_of_its_current_stream_as_a_failure() {
-        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
+
         use lautta_core::provider::{Lane, Provider};
+
+        own_process!();
         let rt = crate::runtime::handle();
         let mem = MemoryProvider::default();
         mem.add_file("a.aac", &[0xffu8; 1000], 0);
@@ -1154,25 +1169,24 @@ mod tests {
         let mut source = MediaSource::default();
         source.media = m as usize;
         assert_eq!(source.player_info(3), 6);
-        assert_eq!(error_kind(source.player_info(3) as i32, 2), "NotPlayable");
+        assert_eq!(error_kind(source.player_info(3).to_i32(), 2), "NotPlayable");
     }
 
     #[test]
     fn a_read_the_stream_could_not_answer_stops_the_player_and_says_why() {
-        own_process!();
         struct Lost;
+
         #[async_trait::async_trait]
         impl ReadHandle for Lost {
             fn size(&self) -> Option<u64> {
                 Some(10_000)
             }
             async fn read_at(&self, _: u64, _: usize) -> Result<Vec<u8>> {
-                Err(Error::new(
-                    lautta_core::error::ErrorKind::ConnectionLost,
-                    "handle closed",
-                ))
+                Err(Error::new(ErrorKind::ConnectionLost, "handle closed"))
             }
         }
+
+        own_process!();
         let reader = ReadAhead::new(Arc::new(Lost)).unwrap();
         let ctx = reader_ptr(Arc::new(reader));
         app();
@@ -1206,10 +1220,7 @@ mod tests {
         assert_eq!(source.errorKind.to_string(), "ConnectionLost");
         assert_eq!(source.errorMessage.to_string(), "handle closed");
         assert!(!source.want_play, "the player is stopped");
-        assert!(!source.read_failed(&Error::new(
-            lautta_core::error::ErrorKind::ConnectionLost,
-            "again"
-        )));
+        assert!(!source.read_failed(&Error::new(ErrorKind::ConnectionLost, "again")));
     }
 
     #[test]
@@ -1223,9 +1234,11 @@ mod tests {
 
     #[test]
     fn the_device_reads_through_the_reader() {
-        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
+
         use lautta_core::provider::{Lane, Provider};
+
+        own_process!();
         let rt = crate::runtime::handle();
         let mem = MemoryProvider::default();
         mem.add_file("a.bin", &(0..=255u8).cycle().take(10_000).collect::<Vec<_>>(), 0);
@@ -1250,28 +1263,29 @@ mod tests {
     struct Paced {
         size: u64,
         end: u64,
-        asked: std::sync::Mutex<Vec<u64>>,
+        asked: Mutex<Vec<u64>>,
         called: std::sync::Condvar,
         gate: tokio::sync::Semaphore,
         answered: std::sync::atomic::AtomicBool,
     }
 
     impl Paced {
-        fn new(size: u64, end: u64) -> Arc<Paced> {
-            Paced::gated(size, end, tokio::sync::Semaphore::MAX_PERMITS)
+        fn new(size: u64, end: u64) -> Arc<Self> {
+            Self::gated(size, end, tokio::sync::Semaphore::MAX_PERMITS)
         }
 
-        fn gated(size: u64, end: u64, permits: usize) -> Arc<Paced> {
-            Arc::new(Paced {
+        fn gated(size: u64, end: u64, permits: usize) -> Arc<Self> {
+            Arc::new(Self {
                 size,
                 end,
-                asked: Default::default(),
-                called: Default::default(),
+                asked: Mutex::default(),
+                called: std::sync::Condvar::default(),
                 gate: tokio::sync::Semaphore::new(permits),
-                answered: Default::default(),
+                answered: std::sync::atomic::AtomicBool::default(),
             })
         }
 
+        #[allow(clippy::significant_drop_tightening)]
         fn wait_asked(&self, what: impl Fn(&[u64]) -> bool) -> bool {
             let asked = self.asked.lock().unwrap();
             let (asked, _) = self
@@ -1302,7 +1316,7 @@ mod tests {
     fn a_part_dropped_from_the_cache_is_asked_for_again() {
         own_process!();
         let file = Paced::new(12 << 20, 12 << 20);
-        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
         let device = new_device(ctx, 12 << 20);
         assert_eq!(read_at(device, 0, 100).0, 0);
         assert!(wait_ready(device, 1));
@@ -1333,8 +1347,8 @@ mod tests {
         own_process!();
         let size = 16u64 << 20;
         let file = Paced::new(size, size);
-        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
-        let device = new_device(ctx, size as i64);
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
+        let device = new_device(ctx, size.to_i64());
         let index = 9usize << 20;
         assert_eq!(read_at(device, 40, index).0, 0);
         assert!(wait_ready(device, 1));
@@ -1344,7 +1358,7 @@ mod tests {
             "the fetch goes on behind it"
         );
         let (got, data) = read_at(device, 40, index);
-        assert_eq!(got, index as i64);
+        assert_eq!(got, index.to_i64());
         assert!(data == pattern(40, index), "the bytes asked for");
         assert_eq!(
             file.asked.lock().unwrap().iter().filter(|at| **at == 40).count(),
@@ -1399,7 +1413,7 @@ mod tests {
         let file = Paced::gated(1000, 1000, 0);
         let mut source = MediaSource::default();
         source.ensure_player();
-        source.attach(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        source.attach(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
         let m = source.player_ptr();
         let device = cpp!(unsafe [m as "LauttaMedia*"] -> *mut c_void as "LauttaMediaDevice*" {
             return m->device;
@@ -1431,7 +1445,7 @@ mod tests {
     fn a_read_across_two_cached_pieces_comes_back_whole() {
         own_process!();
         let file = Paced::new(12 << 20, 12 << 20);
-        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
         let device = new_device(ctx, 12 << 20);
         assert_eq!(read_at(device, 0, 100).0, 0);
         assert!(wait_ready(device, 1));
@@ -1447,7 +1461,7 @@ mod tests {
     fn a_file_that_ends_early_wakes_nobody_after_a_wait() {
         own_process!();
         let file = Paced::new(1000, 500);
-        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
         let device = new_device(ctx, 1000);
         assert_eq!(read_at(device, 600, 100).0, 0);
         assert!(file.wait_asked(|a| a == [600]));
@@ -1466,7 +1480,7 @@ mod tests {
     fn a_read_the_reader_has_not_got_yet_never_waits_for_the_file() {
         own_process!();
         let file = Paced::gated(1000, 1000, 0);
-        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
         let device = new_device(ctx, 1000);
         assert_eq!(read_at(device, 0, 100).0, 0);
         assert!(
@@ -1484,7 +1498,7 @@ mod tests {
     fn a_read_asked_again_before_the_answer_asks_the_file_once_after_a_wait() {
         own_process!();
         let file = Paced::gated(1000, 1000, 0);
-        let ctx = reader_ptr(Arc::new(ReadAhead::new(file.clone()).unwrap()));
+        let ctx = reader_ptr(Arc::new(ReadAhead::new(Arc::<Paced>::clone(&file)).unwrap()));
         let device = new_device(ctx, 1000);
         assert_eq!(read_at(device, 0, 100).0, 0);
         assert_eq!(read_at(device, 0, 100).0, 0);
@@ -1504,9 +1518,11 @@ mod tests {
 
     #[test]
     fn a_held_device_reads_nothing_until_a_seek_or_the_release() {
-        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
+
         use lautta_core::provider::{Lane, Provider};
+
+        own_process!();
         let rt = crate::runtime::handle();
         let mem = MemoryProvider::default();
         mem.add_file("a.bin", &(0..=255u8).cycle().take(100_000).collect::<Vec<_>>(), 0);
@@ -1559,20 +1575,22 @@ mod tests {
 
     #[test]
     fn a_ten_bit_film_plays_only_without_a_hardware_decoder() {
-        own_process!();
         use lautta_core::provider::memory::MemoryProvider;
+
         use lautta_core::provider::{Lane, Provider};
+
+        own_process!();
         let boxed = |kind: &[u8], fields: usize, body: &[u8]| {
             let size = u32::try_from(8 + fields + body.len()).unwrap();
             [&size.to_be_bytes(), kind, &vec![0; fields], body].concat()
         };
-        let film = |profile: u8| {
+        let movie = |profile: u8| {
             let video = boxed(b"avc1", 78, &boxed(b"avcC", 0, &[1, profile, 0, 30]));
             boxed(b"moov", 0, &boxed(b"stsd", 8, &video))
         };
         let mem = MemoryProvider::default();
-        mem.add_file("8.mp4", &film(100), 0);
-        mem.add_file("10.mp4", &film(110), 0);
+        mem.add_file("8.mp4", &movie(100), 0);
+        mem.add_file("10.mp4", &movie(110), 0);
         let dir = tempfile::tempdir().unwrap();
         let (there, gone) = (dir.path().to_path_buf(), dir.path().join("gone"));
         let refused = |name: &str, decoder: &Path| {
@@ -1608,7 +1626,7 @@ mod tests {
     fn a_released_reader_is_freed() {
         own_process!();
         let reader = lost_reader();
-        let ctx = reader_ptr(reader.clone());
+        let ctx = reader_ptr(Arc::clone(&reader));
         assert_eq!(Arc::strong_count(&reader), 2);
         release_reader(ctx);
         assert_eq!(Arc::strong_count(&reader), 1);
@@ -1980,7 +1998,7 @@ mod tests {
             Some(10_000)
         }
         async fn read_at(&self, _: u64, _: usize) -> Result<Vec<u8>> {
-            Err(Error::new(lautta_core::error::ErrorKind::ConnectionLost, "gone"))
+            Err(Error::new(ErrorKind::ConnectionLost, "gone"))
         }
     }
 
@@ -2117,7 +2135,7 @@ mod tests {
         cpp!(unsafe [page as "QObject *"] { QMetaObject::invokeMethod(page, "toggle"); });
         assert_eq!(
             (shows(page, "errorKind"), shows(page, "loading")),
-            ("".into(), "true".into())
+            (String::new(), "true".into())
         );
 
         set(page, "uri", qstr("lautta://nv-qt-media/none.mp4"));
@@ -2172,11 +2190,11 @@ mod tests {
         let mut source = MediaSource::default();
         source.ensure_player();
         let reader = lost_reader();
-        source.attach(reader.clone());
+        source.attach(Arc::clone(&reader));
         assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (true, 2));
         source.stop();
         assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (false, 1));
-        source.attach(reader.clone());
+        source.attach(Arc::clone(&reader));
         assert_eq!((has_stream(&source), Arc::strong_count(&reader)), (true, 2));
         source.attach(lost_reader());
         assert_eq!(Arc::strong_count(&reader), 1, "a new stream ends the old one");

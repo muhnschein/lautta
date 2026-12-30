@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::float_cmp)]
 
 use super::*;
 use lautta_core::ErrorKind;
@@ -45,6 +46,7 @@ fn names(r: &VerifyRows) -> Vec<(&str, &'static str)> {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn problems_move_to_the_top_in_order_found() {
     let mut r = VerifyRows::default();
     let listed = ["a", "b", "c", "d"]

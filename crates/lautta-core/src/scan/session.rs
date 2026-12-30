@@ -5,6 +5,7 @@ use super::tone::{black_white, grayscale, pack_bits};
 use super::warp::{output_size, warp};
 use super::{detect, Colour, Quad};
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::Num as _;
 use crate::paths::AppPaths;
 use crate::preview::exif;
 use crate::thumbs::apply_orientation;
@@ -38,7 +39,7 @@ fn load_upright(path: &Path) -> Result<RgbImage> {
         .map_err(bad_picture)?;
     let jpeg = reader.format() == Some(ImageFormat::Jpeg);
     let (w, h) = reader.into_dimensions().map_err(bad_picture)?;
-    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+    if u64::from(w).saturating_mul(u64::from(h)) > MAX_PIXELS {
         return Err(bad_picture("too large"));
     }
     let img = if jpeg {
@@ -113,12 +114,14 @@ pub struct ScanSession {
     next_shot: u32,
 }
 
+crate::opaque_debug!(ScanSession);
+
 impl ScanSession {
-    pub fn create(paths: &AppPaths) -> Result<ScanSession> {
+    pub fn create(paths: &AppPaths) -> Result<Self> {
         let root = paths.scan_dir();
-        let _ = std::fs::remove_dir_all(&root);
+        std::fs::remove_dir_all(&root).ok();
         std::fs::create_dir_all(&root)?;
-        Ok(ScanSession {
+        Ok(Self {
             dir: tempfile::Builder::new().prefix("scan-").tempdir_in(&root)?,
             pages: Vec::new(),
             next_id: 1,
@@ -126,14 +129,17 @@ impl ScanSession {
         })
     }
 
+    #[must_use]
     pub fn dir(&self) -> &Path {
         self.dir.path()
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.pages.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.pages.is_empty()
     }
@@ -150,10 +156,12 @@ impl ScanSession {
         self.pages.get(index).ok_or_else(no_page)
     }
 
+    #[must_use]
     pub fn position(&self, id: u32) -> Option<usize> {
         self.pages.iter().position(|p| p.id == id)
     }
 
+    #[must_use]
     pub fn pages(&self) -> Vec<PageInfo> {
         self.pages
             .iter()
@@ -173,7 +181,7 @@ impl ScanSession {
         let work = image::open(self.work(page.shot))
             .map_err(bad_picture)?
             .into_rgb8();
-        let revision = page.revision + 1;
+        let revision = page.revision.saturating_add(1);
         let (name, data) = match render(&work, page, WORK_SIDE) {
             Rendered::Colour(img) => ("jpg", jpeg(&img, WORK_QUALITY)?),
             Rendered::Gray(img) => ("jpg", jpeg(&img, WORK_QUALITY)?),
@@ -185,7 +193,7 @@ impl ScanSession {
         };
         let view = self.dir().join(format!("view-{}-{revision}.{name}", page.shot));
         std::fs::write(&view, data)?;
-        let _ = std::fs::remove_file(&page.view);
+        std::fs::remove_file(&page.view).ok();
         page.revision = revision;
         page.view = view;
         Ok(())
@@ -193,13 +201,13 @@ impl ScanSession {
 
     fn forget(&self, page: &Page) {
         for path in [self.photo(page.shot), self.work(page.shot), page.view.clone()] {
-            let _ = std::fs::remove_file(path);
+            std::fs::remove_file(path).ok();
         }
     }
 
     fn import(&mut self, photo: &Path, id: u32, colour: Colour) -> Result<Page> {
         let shot = self.next_shot;
-        self.next_shot += 1;
+        self.next_shot = self.next_shot.saturating_add(1);
         let kept = self.photo(shot);
         if photo.starts_with(self.dir()) {
             std::fs::rename(photo, &kept)?;
@@ -241,16 +249,18 @@ impl ScanSession {
     pub fn add(&mut self, photo: &Path) -> Result<usize> {
         let colour = self.pages.last().map(|p| p.colour).unwrap_or_default();
         let page = self.import(photo, self.next_id, colour)?;
-        self.next_id += 1;
+        self.next_id = self.next_id.saturating_add(1);
         self.pages.push(page);
-        Ok(self.pages.len() - 1)
+        Ok(self.pages.len().saturating_sub(1))
     }
 
     pub fn retake(&mut self, index: usize, photo: &Path) -> Result<()> {
         let (id, colour) = self.page(index).map(|p| (p.id, p.colour))?;
         let page = self.import(photo, id, colour)?;
-        let old = std::mem::replace(&mut self.pages[index], page);
-        self.forget(&old);
+        if let Some(slot) = self.pages.get_mut(index) {
+            let old = std::mem::replace(slot, page);
+            self.forget(&old);
+        }
         Ok(())
     }
 
@@ -258,7 +268,9 @@ impl ScanSession {
         let mut page = self.page(index)?.clone();
         edit(&mut page);
         self.refresh(&mut page)?;
-        self.pages[index] = page;
+        if let Some(slot) = self.pages.get_mut(index) {
+            *slot = page;
+        }
         Ok(())
     }
 
@@ -268,7 +280,7 @@ impl ScanSession {
 
     pub fn turn(&mut self, index: usize, quarters: i32) -> Result<()> {
         self.change(index, |p| {
-            p.turns = (i32::from(p.turns) + quarters).rem_euclid(4) as u8;
+            p.turns = i32::from(p.turns).saturating_add(quarters).rem_euclid(4).to_u8();
         })
     }
 
@@ -328,7 +340,7 @@ impl ScanSession {
         let mut writer = PdfWriter::new(out)?;
         for (done, page) in self.pages.iter().enumerate() {
             writer.add_page(&self.page_image(page)?)?;
-            progress(done + 1, self.pages.len());
+            progress(done.saturating_add(1), self.pages.len());
         }
         writer.finish(title, created)
     }

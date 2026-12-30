@@ -6,6 +6,8 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::filter::fold_text;
 use crate::fuzzy::{utf16_ranges, Pattern, Scratch};
 use crate::mime::{category_of, FileCategory};
+use crate::num::At as _;
+use crate::num::Num as _;
 use crate::provider::{list_all, Lane, Provider, ProviderResolver};
 use crate::uri::Uri;
 use crate::vpath::VPath;
@@ -31,13 +33,14 @@ pub enum MatchMode {
 }
 
 impl MatchMode {
-    pub fn for_text(text: &str, fuzzy: bool) -> MatchMode {
+    #[must_use]
+    pub fn for_text(text: &str, fuzzy: bool) -> Self {
         if text.contains(['*', '?', '[']) {
-            MatchMode::Glob
+            Self::Glob
         } else if fuzzy {
-            MatchMode::Fuzzy
+            Self::Fuzzy
         } else {
-            MatchMode::Substring
+            Self::Substring
         }
     }
 }
@@ -94,8 +97,10 @@ pub struct ListWalker<'a> {
     resolver: &'a dyn ProviderResolver,
 }
 
+crate::opaque_debug!(ListWalker<'_>);
+
 impl<'a> ListWalker<'a> {
-    pub fn new(resolver: &'a dyn ProviderResolver) -> ListWalker<'a> {
+    pub fn new(resolver: &'a dyn ProviderResolver) -> Self {
         ListWalker { resolver }
     }
 }
@@ -129,7 +134,7 @@ impl TreeWalker for ListWalker<'_> {
                 let Some((dir, depth)) = queue.pop_front() else {
                     break;
                 };
-                running.push(list_dir(provider.clone(), dir, depth));
+                running.push(list_dir(Arc::clone(&provider), dir, depth));
             }
             let Some((dir, depth, res)) = running.next().await else {
                 return Ok(stats);
@@ -141,11 +146,11 @@ impl TreeWalker for ListWalker<'_> {
                 Ok(entries) => entries,
                 Err(e) if dir == root.path => return Err(e),
                 Err(_) => {
-                    stats.errors += 1;
+                    stats.errors = stats.errors.saturating_add(1);
                     continue;
                 }
             };
-            stats.folders += 1;
+            stats.folders = stats.folders.saturating_add(1);
             enqueue_children(&dir, depth, &entries, opts, &mut seen, &mut queue);
             let folder = Uri::new(root.location.clone(), dir);
             if out.send(FolderListing { folder, entries }).await.is_err() {
@@ -169,7 +174,7 @@ fn enqueue_children(
     for entry in entries.iter().filter(|e| descend(e, opts)) {
         if let Ok(child) = dir.join(&entry.name) {
             if seen.insert(child.clone()) {
-                queue.push_back((child, depth + 1));
+                queue.push_back((child, depth.saturating_add(1)));
             }
         }
     }
@@ -193,37 +198,37 @@ fn longest_glob_literal(text: &str) -> String {
     let mut start = 0;
     let mut i = 0;
     while i < chars.len() {
-        let next = match chars[i] {
-            '*' | '?' => i + 1,
-            '[' => glob_class_end(&chars, i + 1),
+        let next = match chars.at(i) {
+            '*' | '?' => i.saturating_add(1),
+            '[' => glob_class_end(&chars, i.saturating_add(1)),
             _ => {
-                i += 1;
+                i = i.saturating_add(1);
                 continue;
             }
         };
-        if i - start > best.len() {
-            best = &chars[start..i];
+        if i.saturating_sub(start) > best.len() {
+            best = chars.get(start..i).unwrap_or_default();
         }
         i = next;
         start = next;
     }
     if chars.len().saturating_sub(start) > best.len() {
-        best = &chars[start..];
+        best = chars.get(start..).unwrap_or_default();
     }
     best.iter().collect()
 }
 
 fn glob_class_end(chars: &[char], mut i: usize) -> usize {
     if chars.get(i) == Some(&'!') {
-        i += 1;
+        i = i.saturating_add(1);
     }
     if chars.get(i) == Some(&']') {
-        i += 1;
+        i = i.saturating_add(1);
     }
-    while i < chars.len() && chars[i] != ']' {
-        i += 1;
+    while i < chars.len() && chars.at(i) != ']' {
+        i = i.saturating_add(1);
     }
-    i + 1
+    i.saturating_add(1)
 }
 
 fn literal_ranges(name: &str, literal: &[char]) -> Vec<(u32, u32)> {
@@ -232,13 +237,13 @@ fn literal_ranges(name: &str, literal: &[char]) -> Vec<(u32, u32)> {
     }
     let hay = lower_chars(name);
     let mut marked = Vec::new();
-    let mut at = 0;
-    while at + literal.len() <= hay.len() {
-        if hay[at..at + literal.len()] == *literal {
-            marked.extend(at as u32..(at + literal.len()) as u32);
-            at += literal.len();
+    let mut at = 0_usize;
+    while at.saturating_add(literal.len()) <= hay.len() {
+        if hay.get(at..at.saturating_add(literal.len())) == Some(literal) {
+            marked.extend(at.to_u32()..at.saturating_add(literal.len()).to_u32());
+            at = at.saturating_add(literal.len());
         } else {
-            at += 1;
+            at = at.saturating_add(1);
         }
     }
     utf16_ranges(name, &marked)
@@ -252,12 +257,14 @@ pub struct NameMatcher {
     marked: Vec<char>,
 }
 
+crate::opaque_debug!(NameMatcher);
+
 impl NameMatcher {
-    pub fn new(text: &str, mode: MatchMode) -> Result<NameMatcher> {
+    pub fn new(text: &str, mode: MatchMode) -> Result<Self> {
         let glob = match mode {
             MatchMode::Glob if !text.is_empty() => Some(
                 glob::Pattern::new(&fold_text(text))
-                    .map_err(|_| Error::new(ErrorKind::InvalidArgument, "invalid search pattern"))?,
+                    .map_err(|_cause| Error::new(ErrorKind::InvalidArgument, "invalid search pattern"))?,
             ),
             _ => None,
         };
@@ -275,7 +282,7 @@ impl NameMatcher {
             MatchMode::Fuzzy => Vec::new(),
             _ => lower_chars(&literal),
         };
-        Ok(NameMatcher {
+        Ok(Self {
             mode,
             glob,
             pattern,
@@ -284,10 +291,12 @@ impl NameMatcher {
         })
     }
 
+    #[must_use]
     pub fn literal(&self) -> &str {
         &self.literal
     }
 
+    #[must_use]
     pub fn asked_of_servers(&self) -> &str {
         match self.mode {
             MatchMode::Fuzzy => self.pattern.longest_word(),
@@ -298,7 +307,11 @@ impl NameMatcher {
     fn rank(&self, score: u32, length: usize) -> Relevance {
         Relevance {
             score: Reverse(score),
-            length: if self.pattern.is_empty() { 0 } else { length as u32 },
+            length: if self.pattern.is_empty() {
+                0
+            } else {
+                length.to_u32()
+            },
         }
     }
 
@@ -332,14 +345,17 @@ pub struct Matcher<'q> {
     name: NameMatcher,
 }
 
+crate::opaque_debug!(Matcher<'_>);
+
 impl<'q> Matcher<'q> {
-    pub fn new(query: &'q SearchQuery) -> Result<Matcher<'q>> {
+    pub fn new(query: &'q SearchQuery) -> Result<Self> {
         Ok(Matcher {
             query,
             name: NameMatcher::new(&query.text, query.mode)?,
         })
     }
 
+    #[must_use]
     pub fn name(&self) -> &NameMatcher {
         &self.name
     }
@@ -403,9 +419,11 @@ pub struct SearchOptions {
     pub progress: Option<FolderProgress>,
 }
 
+crate::opaque_debug!(SearchOptions);
+
 impl SearchOptions {
-    pub fn new(depth_limit: Option<u32>, cancel: Arc<AtomicBool>) -> SearchOptions {
-        SearchOptions {
+    pub fn new(depth_limit: Option<u32>, cancel: Arc<AtomicBool>) -> Self {
+        Self {
             depth_limit,
             cancel,
             walker: None,
@@ -413,7 +431,8 @@ impl SearchOptions {
         }
     }
 
-    pub fn with_progress(mut self, progress: FolderProgress) -> SearchOptions {
+    #[must_use]
+    pub fn with_progress(mut self, progress: FolderProgress) -> Self {
         self.progress = Some(progress);
         self
     }
@@ -431,7 +450,7 @@ pub async fn search(
     let walk_opts = WalkOptions {
         depth_limit: options.depth_limit,
         include_hidden: query.include_hidden,
-        cancel: options.cancel.clone(),
+        cancel: Arc::clone(&options.cancel),
     };
     let (tx, mut rx) = mpsc::channel::<FolderListing>(4);
     let list_walker = ListWalker::new(resolver);
@@ -446,7 +465,7 @@ pub async fn search(
         let mut folders = 0u64;
         let mut scratch = Scratch::default();
         while let Some(listing) = rx.recv().await {
-            folders += 1;
+            folders = folders.saturating_add(1);
             if let Some(report) = &progress {
                 report(folders);
             }
@@ -454,7 +473,7 @@ pub async fn search(
             if batch.is_empty() {
                 continue;
             }
-            hits += batch.len() as u64;
+            hits = hits.saturating_add(batch.len() as u64);
             if out_ref.send(batch).await.is_err() {
                 cancel_ref.store(true, Ordering::Relaxed);
                 break;
@@ -511,6 +530,7 @@ pub fn filter_hits<T>(
         .collect())
 }
 
+#[must_use]
 pub fn filter_type(entry: &Entry) -> String {
     let filter = match category_of(entry) {
         FileCategory::Folder => "folder",
@@ -533,9 +553,12 @@ pub struct RecentSearches {
     db: Db,
 }
 
+crate::opaque_debug!(RecentSearches);
+
 impl RecentSearches {
-    pub fn new(db: Db) -> RecentSearches {
-        RecentSearches { db }
+    #[must_use]
+    pub fn new(db: Db) -> Self {
+        Self { db }
     }
 
     pub fn add(&self, location: &str, query: &str) -> Result<()> {
@@ -557,8 +580,9 @@ impl RecentSearches {
             "DELETE FROM recent_searches WHERE location_id = ?1 AND id NOT IN
              (SELECT id FROM recent_searches WHERE location_id = ?1
               ORDER BY at_ms DESC, id DESC LIMIT ?2)",
-            (location, RECENT_SEARCHES_PER_LOCATION as i64),
+            (location, RECENT_SEARCHES_PER_LOCATION.to_i64()),
         )?;
+        drop(conn);
         Ok(())
     }
 
@@ -583,6 +607,7 @@ impl RecentSearches {
         self.add_at(location, query, at_ms)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn list(&self, location: &str) -> Result<Vec<String>> {
         let conn = self.db.lock();
         let mut stmt = conn.prepare(
@@ -604,6 +629,7 @@ impl RecentSearches {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
@@ -614,7 +640,7 @@ mod tests {
         m.add_file("a/b/y.txt", b"", 0);
         m.add_file("c/z.txt", b"", 0);
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let record = seen.clone();
+        let record = Arc::clone(&seen);
         let options = SearchOptions::new(None, Arc::new(AtomicBool::new(false)))
             .with_progress(Arc::new(move |n| record.lock().unwrap().push(n)));
         let (tx, mut rx) = mpsc::channel(64);
@@ -1189,12 +1215,12 @@ mod tests {
                 Entry::new(b"miss", Kind::File),
                 dated,
             ];
-            let _ = out
-                .send(FolderListing {
-                    folder: root.clone(),
-                    entries,
-                })
-                .await;
+            out.send(FolderListing {
+                folder: root.clone(),
+                entries,
+            })
+            .await
+            .ok();
             Ok(WalkStats {
                 folders: 1,
                 errors: 0,

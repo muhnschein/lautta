@@ -17,7 +17,7 @@ fn dest(index: usize, rest: &str) -> String {
 
 fn item(title: &str, level: u32, page: Option<usize>) -> OutlineItem {
     OutlineItem {
-        title: title.to_string(),
+        title: title.to_owned(),
         level,
         page,
     }
@@ -66,10 +66,10 @@ fn a_nested_outline_is_read_depth_first_with_levels_and_pages() {
         format!("/A << /S /GoTo /D [{} /FitH 50] >>", page_ref(2)),
         dest(1, "/FitR 0 0 10 10"),
         uri("(https://example.org)"),
-        "/Dest [99 0 R /Fit]".to_string(),
-        "/Dest [2 /Fit]".to_string(),
-        "/Dest [3 /Fit]".to_string(),
-        "/A << /S /JavaScript /JS (app.alert\\(1\\)) >>".to_string(),
+        "/Dest [99 0 R /Fit]".to_owned(),
+        "/Dest [2 /Fit]".to_owned(),
+        "/Dest [3 /Fit]".to_owned(),
+        "/A << /S /JavaScript /JS (app.alert\\(1\\)) >>".to_owned(),
         dest(0, ""),
     ];
     doc.outline(&[
@@ -321,10 +321,10 @@ fn only_http_and_https_uris_are_kept() {
         uri("<68747470733A2F2FC3A9>"),
         uri("(https)"),
         uri("5"),
-        "/A << /S /Launch /F (calc.exe) >>".to_string(),
-        "/A << /S /JavaScript /JS (app.alert\\(1\\)) >>".to_string(),
-        "/A << /S /GoToR /F (other.pdf) /D [0 /Fit] >>".to_string(),
-        "/A << /URI (https://no.action.type) >>".to_string(),
+        "/A << /S /Launch /F (calc.exe) >>".to_owned(),
+        "/A << /S /JavaScript /JS (app.alert\\(1\\)) >>".to_owned(),
+        "/A << /S /GoToR /F (other.pdf) /D [0 /Fit] >>".to_owned(),
+        "/A << /URI (https://no.action.type) >>".to_owned(),
     ]
     .iter()
     .map(|target| link([0, 0, 10, 10], target))
@@ -332,9 +332,9 @@ fn only_http_and_https_uris_are_kept() {
     assert_eq!(
         targets_of(&links_of(pages(1), &annots)),
         [
-            LinkTarget::Uri("https://example.org/a?b=c".to_string()),
-            LinkTarget::Uri("HTTP://EXAMPLE.ORG".to_string()),
-            LinkTarget::Uri("http://padded.example".to_string()),
+            LinkTarget::Uri("https://example.org/a?b=c".to_owned()),
+            LinkTarget::Uri("HTTP://EXAMPLE.ORG".to_owned()),
+            LinkTarget::Uri("http://padded.example".to_owned()),
             LinkTarget::Uri(longest),
         ]
     );
@@ -352,9 +352,9 @@ fn only_link_annotations_with_an_area_and_a_target_count() {
             link([0, 0, 10, 10], ""),
             format!("<< /Subtype /Link {target} >>"),
             link([300, 0, 400, 10], &target),
-            "null".to_string(),
+            "null".to_owned(),
             indirect,
-            "99 0 R".to_string(),
+            "99 0 R".to_owned(),
             link([0, 0, 10, 10], &format!("/Dest null {}", uri("(https://x.org)"))),
         ],
     );

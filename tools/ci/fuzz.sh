@@ -14,10 +14,10 @@ pick() {
         "" | *[!0-9]*) usage ;;
         *) ;;
     esac
-    [ "$spec" = "$k/$n" ] && [ "$k" -lt "$n" ] || usage
+    if [ "$spec" != "$k/$n" ] || [ "$k" -ge "$n" ]; then usage; fi
     awk -v k="$k" -v n="$n" '(NR - 1) % n == k'
 }
-[ $# -ge 1 ] && [ $# -le 2 ] || usage
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then usage; fi
 if [ "$1" = --pick ]; then
     [ $# -eq 2 ] || usage
     pick "$2"

@@ -31,18 +31,19 @@ fn runtime() -> &'static Runtime {
     })
 }
 
+#[must_use]
 pub fn handle() -> Handle {
     runtime().handle().clone()
 }
 
 pub fn init(paths: AppPaths) -> Result<Arc<Core>> {
     if let Some(core) = CORE.get() {
-        return Ok(core.clone());
+        return Ok(Arc::clone(core));
     }
     match runtime().block_on(Core::open(paths)) {
-        Ok(core) => Ok(CORE.get_or_init(|| core).clone()),
+        Ok(core) => Ok(Arc::clone(CORE.get_or_init(|| core))),
         Err(e) => {
-            let _ = START_ERROR.set(format!("{e}"));
+            START_ERROR.set(format!("{e}")).ok();
             Err(e)
         }
     }
@@ -61,7 +62,7 @@ pub const FLUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 pub fn flush_transfers() {
     if let Some(core) = core() {
         runtime().block_on(async move {
-            let _ = tokio::time::timeout(FLUSH_LIMIT, core.prepare_exit()).await;
+            tokio::time::timeout(FLUSH_LIMIT, core.prepare_exit()).await.ok();
         });
     }
 }
@@ -164,12 +165,13 @@ mod tests {
         let file = home.path().join("not-a-folder");
         std::fs::write(&file, "x").unwrap();
         assert_eq!(start_error(), "");
-        let e = init(AppPaths::new(&file)).err().expect("no app data in a file");
+        let e = init(AppPaths::new(&file)).expect_err("no app data in a file");
         assert_eq!(start_error(), format!("{e}"));
         assert!(!start_error().is_empty());
     }
 
     #[test]
+    #[allow(clippy::disallowed_methods)]
     fn a_copy_added_after_closing_never_starts() {
         own_process!();
         let home = tempfile::tempdir().unwrap();

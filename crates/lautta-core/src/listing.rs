@@ -2,7 +2,9 @@
 
 use crate::entry::Entry;
 use crate::filter::FilterOptions;
-use crate::sort::{compare_entries, sort_indices, SortKey, SortOptions, SortRecord};
+use crate::num::At as _;
+use crate::num::Num as _;
+use crate::sort::{compare_rows, sort_indices, SortKey, SortOptions, SortRecord};
 use crate::viewprefs::ViewPrefs;
 use std::collections::{HashMap, HashSet};
 
@@ -29,15 +31,18 @@ pub struct ListingState {
     loading: bool,
 }
 
+crate::opaque_debug!(ListingState);
+
 impl Default for ListingState {
-    fn default() -> ListingState {
-        ListingState::new(SortOptions::default(), FilterOptions::default())
+    fn default() -> Self {
+        Self::new(SortOptions::default(), FilterOptions::default())
     }
 }
 
 impl ListingState {
-    pub fn new(sort: SortOptions, filter: FilterOptions) -> ListingState {
-        ListingState {
+    #[must_use]
+    pub fn new(sort: SortOptions, filter: FilterOptions) -> Self {
+        Self {
             raw: Vec::new(),
             records: Vec::new(),
             by_name: HashMap::new(),
@@ -50,21 +55,25 @@ impl ListingState {
         }
     }
 
-    pub fn from_prefs(prefs: &ViewPrefs) -> ListingState {
-        ListingState::new(
+    #[must_use]
+    pub fn from_prefs(prefs: &ViewPrefs) -> Self {
+        Self::new(
             prefs.sort_options(),
             FilterOptions::with_hidden(prefs.show_hidden),
         )
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.visible.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.visible.is_empty()
     }
 
+    #[must_use]
     pub fn total_len(&self) -> usize {
         self.raw.len()
     }
@@ -73,36 +82,43 @@ impl ListingState {
         self.raw.iter().any(Entry::is_dir)
     }
 
+    #[must_use]
     pub fn entry_at(&self, visible_index: usize) -> Option<&Entry> {
         let raw_index = *self.visible.get(visible_index)?;
         self.raw.get(raw_index as usize)
     }
 
+    #[must_use]
     pub fn index_of(&self, name: &[u8]) -> Option<usize> {
         let raw_index = *self.by_name.get(name)?;
         self.visible.iter().position(|&r| r == raw_index)
     }
 
     pub fn visible_entries(&self) -> impl Iterator<Item = &Entry> + '_ {
-        self.visible.iter().map(|&r| &self.raw[r as usize])
+        self.visible.iter().filter_map(|&r| self.raw.get(r as usize))
     }
 
+    #[must_use]
     pub fn permutation(&self) -> &[u32] {
         &self.visible
     }
 
+    #[must_use]
     pub fn entry_named(&self, name: &[u8]) -> Option<&Entry> {
-        self.by_name.get(name).map(|&i| &self.raw[i as usize])
+        self.by_name.get(name).and_then(|&i| self.raw.get(i as usize))
     }
 
+    #[must_use]
     pub fn sort(&self) -> &SortOptions {
         &self.sort
     }
 
+    #[must_use]
     pub fn filter(&self) -> &FilterOptions {
         &self.filter
     }
 
+    #[must_use]
     pub fn effective_sort(&self) -> SortOptions {
         if self.is_large() {
             SortOptions {
@@ -115,18 +131,22 @@ impl ListingState {
         }
     }
 
+    #[must_use]
     pub fn is_large(&self) -> bool {
         self.raw.len() > LARGE_FOLDER_THRESHOLD
     }
 
+    #[must_use]
     pub fn sections_enabled(&self) -> bool {
         !self.is_large()
     }
 
+    #[must_use]
     pub fn thumbnails_enabled(&self) -> bool {
         !self.is_large()
     }
 
+    #[must_use]
     pub fn is_stale(&self) -> bool {
         self.stale
     }
@@ -135,6 +155,7 @@ impl ListingState {
         self.stale = stale;
     }
 
+    #[must_use]
     pub fn is_loading(&self) -> bool {
         self.loading
     }
@@ -152,12 +173,12 @@ impl ListingState {
             return self.merge_new(first_new);
         }
         let old_visible = self.visible.clone();
-        self.reconcile(old_visible, was_large, &changed)
+        self.reconcile(&old_visible, was_large, &changed)
     }
 
     fn merge_new(&mut self, first_new: usize) -> Vec<ListChange> {
-        let mut fresh: Vec<u32> = (first_new as u32..self.raw.len() as u32)
-            .filter(|&i| self.filter.matches(&self.raw[i as usize]))
+        let mut fresh: Vec<u32> = (first_new.to_u32()..self.raw.len().to_u32())
+            .filter(|&i| self.raw.get(i as usize).is_some_and(|e| self.filter.matches(e)))
             .collect();
         if fresh.is_empty() {
             return Vec::new();
@@ -165,20 +186,12 @@ impl ListingState {
         let opts = self.effective_sort();
         sort_indices(&mut fresh, &self.raw, &self.records, &opts);
         let old = std::mem::take(&mut self.visible);
-        let mut merged = Vec::with_capacity(old.len() + fresh.len());
+        let mut merged = Vec::with_capacity(old.len().saturating_add(fresh.len()));
         let mut changes: Vec<ListChange> = Vec::new();
         let mut old_iter = old.into_iter().peekable();
         for f in fresh {
             while let Some(&o) = old_iter.peek() {
-                let (fu, ou) = (f as usize, o as usize);
-                if compare_entries(
-                    &self.raw[fu],
-                    &self.records[fu],
-                    &self.raw[ou],
-                    &self.records[ou],
-                    &opts,
-                ) == std::cmp::Ordering::Less
-                {
+                if compare_rows(&self.raw, &self.records, f, o, &opts) == std::cmp::Ordering::Less {
                     break;
                 }
                 merged.push(o);
@@ -186,7 +199,9 @@ impl ListingState {
             }
             let at = merged.len();
             match changes.last_mut() {
-                Some(ListChange::Insert { index, count }) if *index + *count == at => *count += 1,
+                Some(ListChange::Insert { index, count }) if (*index).saturating_add(*count) == at => {
+                    *count = (*count).saturating_add(1);
+                }
                 _ => changes.push(ListChange::Insert { index: at, count: 1 }),
             }
             merged.push(f);
@@ -222,15 +237,15 @@ impl ListingState {
         let old_by_name = std::mem::take(&mut self.by_name);
         let mut old_records = std::mem::take(&mut self.records);
         for entry in fresh {
-            let kept = match old_by_name.get(&entry.name) {
-                Some(&o) if old_raw[o as usize] == entry && !self.by_name.contains_key(&entry.name) => Some(
-                    std::mem::replace(&mut old_records[o as usize], SortRecord::empty()),
-                ),
-                _ => None,
-            };
+            let kept = old_by_name
+                .get(&entry.name)
+                .map(|&o| o as usize)
+                .filter(|&o| old_raw.get(o) == Some(&entry) && !self.by_name.contains_key(&entry.name))
+                .and_then(|o| old_records.get_mut(o))
+                .map(|record| std::mem::replace(record, SortRecord::empty()));
             match kept {
                 Some(record) => {
-                    self.by_name.insert(entry.name.clone(), self.raw.len() as u32);
+                    self.by_name.insert(entry.name.clone(), self.raw.len().to_u32());
                     self.records.push(record);
                     self.raw.push(entry);
                 }
@@ -245,23 +260,23 @@ impl ListingState {
         self.loading = false;
 
         let new_visible = self.compute_visible();
-        let changes = if was_large != self.is_large() {
-            vec![ListChange::Reset]
-        } else {
+        let changes = if was_large == self.is_large() {
             let mut old_pos = vec![None; old_raw.len()];
             for (i, &r) in old_visible.iter().enumerate() {
-                old_pos[r as usize] = Some(i);
+                old_pos.put(r as usize, Some(i));
             }
             let mapping: Vec<Option<usize>> = new_visible
                 .iter()
                 .map(|&r| {
-                    let name = &self.raw[r as usize].name;
-                    old_by_name.get(name).and_then(|&o| old_pos[o as usize])
+                    let name = &self.raw.get(r as usize)?.name;
+                    old_by_name.get(name).and_then(|&o| old_pos.at(o as usize))
                 })
                 .collect();
             diff_from_mapping(old_visible.len(), &mapping, |j, i| {
-                old_raw[old_visible[i] as usize] != self.raw[new_visible[j] as usize]
+                old_raw.get(old_visible.at(i) as usize) != self.raw.get(new_visible.at(j) as usize)
             })
+        } else {
+            vec![ListChange::Reset]
         };
         self.visible = new_visible;
         changes
@@ -273,7 +288,7 @@ impl ListingState {
         }
         self.sort = sort;
         let old_visible = self.visible.clone();
-        self.reconcile(old_visible, self.is_large(), &HashSet::new())
+        self.reconcile(&old_visible, self.is_large(), &HashSet::new())
     }
 
     pub fn set_filter(&mut self, filter: FilterOptions) -> Vec<ListChange> {
@@ -282,17 +297,20 @@ impl ListingState {
         }
         self.filter = filter;
         let old_visible = self.visible.clone();
-        self.reconcile(old_visible, self.is_large(), &HashSet::new())
+        self.reconcile(&old_visible, self.is_large(), &HashSet::new())
     }
 
+    #[must_use]
     pub fn is_selected(&self, name: &[u8]) -> bool {
         self.selection.contains(name)
     }
 
+    #[must_use]
     pub fn selection_len(&self) -> usize {
         self.selection.len()
     }
 
+    #[must_use]
     pub fn selected_folders(&self) -> usize {
         self.selection
             .iter()
@@ -317,7 +335,11 @@ impl ListingState {
     pub fn select_all(&mut self) -> Vec<ListChange> {
         let mut changes = Vec::new();
         for (i, &r) in self.visible.iter().enumerate() {
-            if self.selection.insert(self.raw[r as usize].name.clone()) {
+            if self
+                .raw
+                .get(r as usize)
+                .is_some_and(|e| self.selection.insert(e.name.clone()))
+            {
                 changes.push(ListChange::Update { index: i });
             }
         }
@@ -329,13 +351,18 @@ impl ListingState {
             .visible
             .iter()
             .enumerate()
-            .filter(|(_, &r)| self.selection.contains(&self.raw[r as usize].name))
+            .filter(|(_, &r)| {
+                self.raw
+                    .get(r as usize)
+                    .is_some_and(|e| self.selection.contains(&e.name))
+            })
             .map(|(index, _)| ListChange::Update { index })
             .collect();
         self.selection.clear();
         changes
     }
 
+    #[must_use]
     pub fn selected_names(&self) -> Vec<Vec<u8>> {
         let mut out: Vec<Vec<u8>> = self
             .visible_entries()
@@ -360,8 +387,8 @@ impl ListingState {
         }
         let mut seen = vec![false; self.raw.len()];
         fresh.iter().all(|e| match self.by_name.get(&e.name) {
-            Some(&i) if !seen[i as usize] && self.raw[i as usize] == *e => {
-                seen[i as usize] = true;
+            Some(&i) if !seen.at(i as usize) && self.raw.get(i as usize) == Some(e) => {
+                seen.put(i as usize, true);
                 true
             }
             _ => false,
@@ -376,14 +403,18 @@ impl ListingState {
 
     fn upsert(&mut self, entry: Entry) -> Option<u32> {
         if let Some(&i) = self.by_name.get(&entry.name) {
-            if self.raw[i as usize] == entry {
-                return None;
+            if let (Some(raw), Some(record)) =
+                (self.raw.get_mut(i as usize), self.records.get_mut(i as usize))
+            {
+                if *raw == entry {
+                    return None;
+                }
+                *record = SortRecord::for_entry(&entry);
+                *raw = entry;
             }
-            self.records[i as usize] = SortRecord::for_entry(&entry);
-            self.raw[i as usize] = entry;
             return Some(i);
         }
-        let i = self.raw.len() as u32;
+        let i = self.raw.len().to_u32();
         self.by_name.insert(entry.name.clone(), i);
         self.records.push(SortRecord::for_entry(&entry));
         self.raw.push(entry);
@@ -391,19 +422,14 @@ impl ListingState {
     }
 
     fn compute_visible(&self) -> Vec<u32> {
-        let mut idx: Vec<u32> = (0..self.raw.len() as u32)
-            .filter(|&i| self.filter.matches(&self.raw[i as usize]))
+        let mut idx: Vec<u32> = (0..self.raw.len().to_u32())
+            .filter(|&i| self.raw.get(i as usize).is_some_and(|e| self.filter.matches(e)))
             .collect();
         sort_indices(&mut idx, &self.raw, &self.records, &self.effective_sort());
         idx
     }
 
-    fn reconcile(
-        &mut self,
-        old_visible: Vec<u32>,
-        was_large: bool,
-        changed: &HashSet<u32>,
-    ) -> Vec<ListChange> {
+    fn reconcile(&mut self, old_visible: &[u32], was_large: bool, changed: &HashSet<u32>) -> Vec<ListChange> {
         let new_visible = self.compute_visible();
         if was_large != self.is_large() {
             self.visible = new_visible;
@@ -411,14 +437,14 @@ impl ListingState {
         }
         let mut old_pos = vec![None; self.raw.len()];
         for (i, &r) in old_visible.iter().enumerate() {
-            old_pos[r as usize] = Some(i);
+            old_pos.put(r as usize, Some(i));
         }
-        let mapping: Vec<Option<usize>> = new_visible.iter().map(|&r| old_pos[r as usize]).collect();
-        let changes = diff_from_mapping(old_visible.len(), &mapping, |j, _| {
-            changed.contains(&new_visible[j])
+        let mapping: Vec<Option<usize>> = new_visible.iter().map(|&r| old_pos.at(r as usize)).collect();
+        let steps = diff_from_mapping(old_visible.len(), &mapping, |j, _| {
+            changed.contains(&new_visible.at(j))
         });
         self.visible = new_visible;
-        changes
+        steps
     }
 }
 
@@ -431,19 +457,19 @@ fn lis_mask(mapping: &[Option<usize>]) -> Vec<bool> {
     let mut tails: Vec<usize> = Vec::new();
     let mut prev: Vec<Option<usize>> = vec![None; items.len()];
     for (k, &(_, value)) in items.iter().enumerate() {
-        let at = tails.partition_point(|&t| items[t].1 < value);
-        prev[k] = at.checked_sub(1).map(|i| tails[i]);
+        let at = tails.partition_point(|&t| items.at(t).1 < value);
+        prev.put(k, at.checked_sub(1).map(|i| tails.at(i)));
         if at == tails.len() {
             tails.push(k);
         } else {
-            tails[at] = k;
+            tails.put(at, k);
         }
     }
     let mut mask = vec![false; mapping.len()];
     let mut cur = tails.last().copied();
     while let Some(k) = cur {
-        mask[items[k].0] = true;
-        cur = prev[k];
+        mask.put(items.at(k).0, true);
+        cur = prev.at(k);
     }
     mask
 }
@@ -457,7 +483,7 @@ fn removal_runs(kept_old: &[bool]) -> Vec<ListChange> {
             (true, Some(s)) => {
                 runs.push(ListChange::Remove {
                     index: s,
-                    count: i - s,
+                    count: i.saturating_sub(s),
                 });
                 start = None;
             }
@@ -467,7 +493,7 @@ fn removal_runs(kept_old: &[bool]) -> Vec<ListChange> {
     if let Some(s) = start {
         runs.push(ListChange::Remove {
             index: s,
-            count: kept_old.len() - s,
+            count: kept_old.len().saturating_sub(s),
         });
     }
     runs.reverse();
@@ -482,11 +508,11 @@ fn inserts_and_updates(
     let mut out = Vec::new();
     let mut run_start: Option<usize> = None;
     for (j, m) in mapping.iter().enumerate() {
-        if keep[j] {
+        if keep.at(j) {
             if let Some(s) = run_start.take() {
                 out.push(ListChange::Insert {
                     index: s,
-                    count: j - s,
+                    count: j.saturating_sub(s),
                 });
             }
             if m.is_some_and(|i| changed(j, i)) {
@@ -499,7 +525,7 @@ fn inserts_and_updates(
     if let Some(s) = run_start {
         out.push(ListChange::Insert {
             index: s,
-            count: mapping.len() - s,
+            count: mapping.len().saturating_sub(s),
         });
     }
     out
@@ -513,8 +539,8 @@ fn diff_from_mapping(
     let keep = lis_mask(mapping);
     let mut kept_old = vec![false; old_len];
     for (j, m) in mapping.iter().enumerate() {
-        if let (true, Some(i)) = (keep[j], m) {
-            kept_old[*i] = true;
+        if let (true, Some(i)) = (keep.at(j), m) {
+            kept_old.put(*i, true);
         }
     }
     let mut out = removal_runs(&kept_old);
@@ -523,6 +549,7 @@ fn diff_from_mapping(
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use crate::entry::{ms_to_system_time, Kind};
@@ -584,7 +611,7 @@ mod tests {
         }
 
         fn below(&mut self, n: usize) -> usize {
-            (self.next() % n as u64) as usize
+            (self.next() % n as u64).to_usize()
         }
 
         fn chance(&mut self, percent: usize) -> bool {
@@ -598,7 +625,7 @@ mod tests {
         let kind = if rng.chance(25) { Kind::Dir } else { Kind::File };
         let mut e = Entry::new(name.as_bytes(), kind);
         e.size = Some(rng.below(5) as u64);
-        e.modified = Some(ms_to_system_time(rng.below(4) as i64 * 1000));
+        e.modified = Some(ms_to_system_time(rng.below(4).to_i64() * 1000));
         e
     }
 
@@ -787,12 +814,7 @@ mod tests {
         s.apply_batch(vec![file("a.png", 1), file("b", 1)]);
         s.replace_with_fresh(vec![Entry::new(b"a.png", Kind::Dir), file("b", 1), file("c", 1)]);
         for (record, entry) in s.records.iter().zip(&s.raw) {
-            assert_eq!(
-                *record,
-                crate::sort::SortRecord::for_entry(entry),
-                "{}",
-                entry.display_name()
-            );
+            assert_eq!(*record, SortRecord::for_entry(entry), "{}", entry.display_name());
         }
     }
 
@@ -1066,10 +1088,7 @@ mod tests {
         assert!(!s.thumbnails_enabled());
         let eff = s.effective_sort();
         assert_eq!((eff.key, eff.descending), (SortKey::Name, false));
-        assert_eq!(
-            s.entry_at(0).map(|e| e.display_name()).as_deref(),
-            Some("f000000")
-        );
+        assert_eq!(s.entry_at(0).map(Entry::display_name).as_deref(), Some("f000000"));
         assert_eq!(s.sort().key, SortKey::Size, "the chosen order is kept for later");
 
         assert!(s.set_sort(SortOptions::default()).is_empty());

@@ -1,29 +1,32 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use super::{Point, Quad};
+use crate::num::At as _;
+use crate::num::Num as _;
 use image::{Rgb, RgbImage};
 
+#[must_use]
 pub fn output_size(quad: &Quad, src_w: u32, src_h: u32, max_long: u32) -> (u32, u32) {
-    let p = quad.0.map(|c| (c.x * src_w as f32, c.y * src_h as f32));
-    let side = |a: usize, b: usize| (p[a].0 - p[b].0).hypot(p[a].1 - p[b].1);
-    let w = (side(0, 1) + side(3, 2)) / 2.0;
-    let h = (side(1, 2) + side(0, 3)) / 2.0;
-    let scale = (max_long as f32 / w.max(h)).min(1.0);
-    let px = |v: f32| ((v * scale).round() as u32).max(1);
+    let p = quad.0.map(|c| (c.x * src_w.to_f32(), c.y * src_h.to_f32()));
+    let side = |a: usize, b: usize| (p.at(a).0 - p.at(b).0).hypot(p.at(a).1 - p.at(b).1);
+    let w = f32::midpoint(side(0, 1), side(3, 2));
+    let h = f32::midpoint(side(1, 2), side(0, 3));
+    let scale = (max_long.to_f32() / w.max(h)).min(1.0);
+    let px = |v: f32| (v * scale).round().to_u32().max(1);
     (px(w), px(h))
 }
 
 fn solve(mut m: [[f64; 9]; 8]) -> Option<[f64; 8]> {
     for col in 0..8 {
-        let pivot = (col..8).max_by(|&a, &b| m[a][col].abs().total_cmp(&m[b][col].abs()))?;
-        if m[pivot][col].abs() < 1e-12 {
+        let pivot = (col..8).max_by(|&a, &b| m.at(a).at(col).abs().total_cmp(&m.at(b).at(col).abs()))?;
+        if m.at(pivot).at(col).abs() < 1e-12 {
             return None;
         }
         m.swap(col, pivot);
-        let lead = m[col];
+        let lead = m.at(col);
         for (row, line) in m.iter_mut().enumerate() {
             if row != col {
-                let f = line[col] / lead[col];
+                let f = line.at(col) / lead.at(col);
                 for (cell, above) in line.iter_mut().zip(lead).skip(col) {
                     *cell -= f * above;
                 }
@@ -32,7 +35,7 @@ fn solve(mut m: [[f64; 9]; 8]) -> Option<[f64; 8]> {
     }
     let mut x = [0.0; 8];
     for (i, v) in x.iter_mut().enumerate() {
-        *v = m[i][8] / m[i][i];
+        *v = m.at(i)[8] / m.at(i).at(i);
     }
     Some(x)
 }
@@ -41,17 +44,22 @@ fn solve(mut m: [[f64; 9]; 8]) -> Option<[f64; 8]> {
 pub struct Homography([f64; 8]);
 
 impl Homography {
-    pub fn new(w: f64, h: f64, corners: [(f64, f64); 4]) -> Option<Homography> {
+    #[allow(clippy::many_single_char_names)]
+    pub fn new(w: f64, h: f64, corners: [(f64, f64); 4]) -> Option<Self> {
         let from = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
         let mut m = [[0.0; 9]; 8];
         for i in 0..4 {
-            let ((x, y), (u, v)) = (from[i], corners[i]);
-            m[2 * i] = [x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y, u];
-            m[2 * i + 1] = [0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y, v];
+            let ((x, y), (u, v)) = (from.at(i), corners.at(i));
+            m.put(i.saturating_mul(2), [x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y, u]);
+            m.put(
+                i.saturating_mul(2).saturating_add(1),
+                [0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y, v],
+            );
         }
         solve(m).map(Homography)
     }
 
+    #[must_use]
     pub fn apply(&self, x: f64, y: f64) -> (f64, f64) {
         let h = &self.0;
         let d = h[6] * x + h[7] * y + 1.0;
@@ -59,12 +67,16 @@ impl Homography {
     }
 }
 
+#[allow(clippy::many_single_char_names)]
 fn sample(src: &RgbImage, x: f64, y: f64) -> Rgb<u8> {
     let (w, h) = (src.width(), src.height());
-    let fx = (x - 0.5).clamp(0.0, f64::from(w - 1));
-    let fy = (y - 0.5).clamp(0.0, f64::from(h - 1));
-    let (x0, y0) = (fx.floor() as u32, fy.floor() as u32);
-    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+    let fx = (x - 0.5).clamp(0.0, f64::from(w.saturating_sub(1)));
+    let fy = (y - 0.5).clamp(0.0, f64::from(h.saturating_sub(1)));
+    let (x0, y0) = (fx.floor().to_u32(), fy.floor().to_u32());
+    let (x1, y1) = (
+        x0.saturating_add(1).min(w.saturating_sub(1)),
+        y0.saturating_add(1).min(h.saturating_sub(1)),
+    );
     let (tx, ty) = (fx - f64::from(x0), fy - f64::from(y0));
     let (a, b) = (src.get_pixel(x0, y0), src.get_pixel(x1, y0));
     let (c, d) = (src.get_pixel(x0, y1), src.get_pixel(x1, y1));
@@ -72,11 +84,12 @@ fn sample(src: &RgbImage, x: f64, y: f64) -> Rgb<u8> {
     for (i, o) in out.iter_mut().enumerate() {
         let top = f64::from(a[i]) * (1.0 - tx) + f64::from(b[i]) * tx;
         let bottom = f64::from(c[i]) * (1.0 - tx) + f64::from(d[i]) * tx;
-        *o = (top * (1.0 - ty) + bottom * ty).round() as u8;
+        *o = (top * (1.0 - ty) + bottom * ty).round().to_u8();
     }
     Rgb(out)
 }
 
+#[must_use]
 pub fn warp(src: &RgbImage, quad: &Quad, out_w: u32, out_h: u32) -> RgbImage {
     let mut out = RgbImage::from_pixel(out_w, out_h, Rgb([255, 255, 255]));
     let (sw, sh) = (f64::from(src.width()), f64::from(src.height()));

@@ -11,15 +11,15 @@ pub(crate) struct TextAsk {
 }
 
 impl TextAsk {
-    pub(crate) fn of(uri: Uri, told: impl FnOnce(u64, Option<String>) + 'static) -> Option<TextAsk> {
+    pub(crate) fn of(uri: Uri, told: impl FnOnce(u64, Option<String>) + 'static) -> Option<Self> {
         static ASKED: AtomicU64 = AtomicU64::new(0);
         let core = core()?;
         let previews = core.previews(&handle()).ok()?;
         let id = ASKED.fetch_add(1, Ordering::Relaxed);
         let task = spawn_then(async move { previews.text(&core, &uri).await }, move |text| {
-            told(id, text)
+            told(id, text);
         });
-        Some(TextAsk { id, task })
+        Some(Self { id, task })
     }
 
     pub(crate) fn is(&self, id: u64) -> bool {
@@ -27,9 +27,9 @@ impl TextAsk {
     }
 
     #[cfg(test)]
-    pub(crate) fn unanswered(id: u64) -> TextAsk {
+    pub(crate) fn unanswered(id: u64) -> Self {
         let task = handle().spawn(std::future::pending::<()>()).abort_handle();
-        TextAsk { id, task }
+        Self { id, task }
     }
 }
 

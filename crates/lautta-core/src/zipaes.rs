@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::At as _;
 use crate::password::Password;
 use aes::cipher::{KeyIvInit, StreamCipher};
 use hmac::{KeyInit, Mac};
@@ -28,26 +29,26 @@ pub enum Strength {
 impl Strength {
     fn code(self) -> u8 {
         match self {
-            Strength::Aes128 => 1,
-            Strength::Aes192 => 2,
-            Strength::Aes256 => 3,
+            Self::Aes128 => 1,
+            Self::Aes192 => 2,
+            Self::Aes256 => 3,
         }
     }
 
-    fn from_code(code: u8) -> Option<Strength> {
+    fn from_code(code: u8) -> Option<Self> {
         match code {
-            1 => Some(Strength::Aes128),
-            2 => Some(Strength::Aes192),
-            3 => Some(Strength::Aes256),
+            1 => Some(Self::Aes128),
+            2 => Some(Self::Aes192),
+            3 => Some(Self::Aes256),
             _ => None,
         }
     }
 
     fn key_len(self) -> usize {
         match self {
-            Strength::Aes128 => 16,
-            Strength::Aes192 => 24,
-            Strength::Aes256 => 32,
+            Self::Aes128 => 16,
+            Self::Aes192 => 24,
+            Self::Aes256 => 32,
         }
     }
 
@@ -56,7 +57,7 @@ impl Strength {
     }
 
     pub fn overhead(self) -> u64 {
-        (self.salt_len() + CHECK_LEN + TAG_LEN) as u64
+        self.salt_len().saturating_add(CHECK_LEN).saturating_add(TAG_LEN) as u64
     }
 }
 
@@ -68,27 +69,27 @@ pub struct AesField {
 }
 
 impl AesField {
-    pub fn written(method: u16) -> AesField {
-        AesField {
+    pub fn written(method: u16) -> Self {
+        Self {
             version: AE2,
             strength: Strength::Aes256,
             method,
         }
     }
 
-    pub fn parse(data: &[u8]) -> Option<AesField> {
+    pub fn parse(data: &[u8]) -> Option<Self> {
         let version = u16::from_le_bytes([*data.first()?, *data.get(1)?]);
         if (version != AE1 && version != AE2) || data.get(2..4)? != VENDOR {
             return None;
         }
-        Some(AesField {
+        Some(Self {
             version,
             strength: Strength::from_code(*data.get(4)?)?,
             method: u16::from_le_bytes([*data.get(5)?, *data.get(6)?]),
         })
     }
 
-    pub fn record(&self) -> [u8; 11] {
+    pub fn record(self) -> [u8; 11] {
         let mut r = [0u8; 11];
         r[0..2].copy_from_slice(&EXTRA_ID.to_le_bytes());
         r[2..4].copy_from_slice(&7u16.to_le_bytes());
@@ -99,7 +100,7 @@ impl AesField {
         r
     }
 
-    pub fn has_crc(&self) -> bool {
+    pub fn has_crc(self) -> bool {
         self.version == AE1
     }
 }
@@ -112,21 +113,22 @@ enum Ctr {
 
 impl Ctr {
     #[allow(clippy::expect_used)]
-    fn new(strength: Strength, key: &[u8]) -> Ctr {
-        let iv = 1u128.to_le_bytes();
+    fn new(strength: Strength, key: &[u8]) -> Self {
         const FITS: &str = "key length follows strength";
+
+        let iv = 1u128.to_le_bytes();
         match strength {
-            Strength::Aes128 => Ctr::A128(ctr::Ctr128LE::new_from_slices(key, &iv).expect(FITS)),
-            Strength::Aes192 => Ctr::A192(ctr::Ctr128LE::new_from_slices(key, &iv).expect(FITS)),
-            Strength::Aes256 => Ctr::A256(ctr::Ctr128LE::new_from_slices(key, &iv).expect(FITS)),
+            Strength::Aes128 => Self::A128(ctr::Ctr128LE::new_from_slices(key, &iv).expect(FITS)),
+            Strength::Aes192 => Self::A192(ctr::Ctr128LE::new_from_slices(key, &iv).expect(FITS)),
+            Strength::Aes256 => Self::A256(ctr::Ctr128LE::new_from_slices(key, &iv).expect(FITS)),
         }
     }
 
     fn apply(&mut self, buf: &mut [u8]) {
         match self {
-            Ctr::A128(c) => c.apply_keystream(buf),
-            Ctr::A192(c) => c.apply_keystream(buf),
-            Ctr::A256(c) => c.apply_keystream(buf),
+            Self::A128(c) => c.apply_keystream(buf),
+            Self::A192(c) => c.apply_keystream(buf),
+            Self::A256(c) => c.apply_keystream(buf),
         }
     }
 }
@@ -140,12 +142,14 @@ struct Keys {
 #[allow(clippy::expect_used)]
 fn derive(password: &Password, salt: &[u8], strength: Strength) -> Keys {
     let n = strength.key_len();
-    let mut out = Zeroizing::new(vec![0u8; 2 * n + CHECK_LEN]);
+    let mut out = Zeroizing::new(vec![0u8; n.saturating_mul(2).saturating_add(CHECK_LEN)]);
     pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password.as_bytes(), salt, ROUNDS, &mut out);
+    let (cipher, rest) = out.split_at(n);
+    let (mac, check) = rest.split_at(n);
     Keys {
-        cipher: Ctr::new(strength, &out[..n]),
-        mac: HmacSha1::new_from_slice(&out[n..2 * n]).expect("HMAC takes any key length"),
-        check: [out[2 * n], out[2 * n + 1]],
+        cipher: Ctr::new(strength, cipher),
+        mac: HmacSha1::new_from_slice(mac).expect("HMAC takes any key length"),
+        check: [check.at(0), check.at(1)],
     }
 }
 
@@ -156,14 +160,14 @@ pub struct Encryptor<W: Write> {
 }
 
 impl<W: Write> Encryptor<W> {
-    pub fn new(mut out: W, password: &Password) -> io::Result<Encryptor<W>> {
+    pub fn new(mut out: W, password: &Password) -> io::Result<Self> {
         let strength = Strength::Aes256;
         let mut salt = vec![0u8; strength.salt_len()];
         getrandom::fill(&mut salt).map_err(|e| io::Error::other(format!("no random salt: {e}")))?;
         let keys = derive(password, &salt, strength);
         out.write_all(&salt)?;
         out.write_all(&keys.check)?;
-        Ok(Encryptor {
+        Ok(Self {
             out,
             keys,
             buf: Vec::new(),
@@ -171,9 +175,9 @@ impl<W: Write> Encryptor<W> {
     }
 
     pub fn finish(self) -> io::Result<W> {
-        let Encryptor { mut out, keys, .. } = self;
+        let Self { mut out, keys, .. } = self;
         let tag = keys.mac.finalize().into_bytes();
-        out.write_all(&tag[..TAG_LEN])?;
+        out.write_all(tag.get(..TAG_LEN).unwrap_or_default())?;
         Ok(out)
     }
 }
@@ -208,18 +212,18 @@ pub struct Decryptor<R: Read> {
 }
 
 impl<R: Read> Decryptor<R> {
-    pub fn new(mut inner: R, stored: u64, password: &Password, strength: Strength) -> Result<Decryptor<R>> {
+    pub fn new(mut inner: R, stored: u64, password: &Password, strength: Strength) -> Result<Self> {
         let left = stored
             .checked_sub(strength.overhead())
             .ok_or_else(|| Error::new(ErrorKind::ProtocolError, "corrupt zip: encrypted entry too short"))?;
-        let mut head = vec![0u8; strength.salt_len() + CHECK_LEN];
+        let mut head = vec![0u8; strength.salt_len().saturating_add(CHECK_LEN)];
         inner.read_exact(&mut head)?;
         let (salt, check) = head.split_at(strength.salt_len());
         let keys = derive(password, salt, strength);
         if keys.check[..] != *check {
             return Err(Error::kind(ErrorKind::WrongPassword));
         }
-        Ok(Decryptor {
+        Ok(Self {
             inner,
             cipher: keys.cipher,
             mac: Some(keys.mac),
@@ -233,14 +237,14 @@ impl<R: Read> Decryptor<R> {
             let want = usize::try_from(self.left)
                 .unwrap_or(usize::MAX)
                 .min(scratch.len());
-            self.read_cipher(&mut scratch[..want])?;
+            self.read_cipher(scratch.get_mut(..want).unwrap_or_default())?;
         }
         let Some(mac) = self.mac.take() else {
             return Ok(());
         };
         let mut tag = [0u8; TAG_LEN];
         self.inner.read_exact(&mut tag)?;
-        mac.verify_truncated_left(&tag).map_err(|_| auth_failed())
+        mac.verify_truncated_left(&tag).map_err(|_cause| auth_failed())
     }
 
     fn read_cipher(&mut self, out: &mut [u8]) -> io::Result<usize> {
@@ -252,10 +256,10 @@ impl<R: Read> Decryptor<R> {
             ));
         }
         if let Some(mac) = self.mac.as_mut() {
-            mac.update(&out[..n]);
+            mac.update(out.get(..n).unwrap_or_default());
         }
-        self.cipher.apply(&mut out[..n]);
-        self.left -= n as u64;
+        self.cipher.apply(out.get_mut(..n).unwrap_or_default());
+        self.left = self.left.saturating_sub(n as u64);
         Ok(n)
     }
 }
@@ -267,7 +271,7 @@ impl<R: Read> Read for Decryptor<R> {
             self.finish()?;
             return Ok(0);
         }
-        let n = self.read_cipher(&mut out[..want])?;
+        let n = self.read_cipher(out.get_mut(..want).unwrap_or_default())?;
         if self.left == 0 {
             self.finish()?;
         }

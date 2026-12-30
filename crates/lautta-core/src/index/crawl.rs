@@ -25,12 +25,13 @@ pub enum CrawlEvent {
     Ready { root: i64 },
 }
 
+#[must_use]
 pub fn version_of(entry: &Entry, now_ms: i64) -> Option<Vec<u8>> {
     if let Some(etag) = entry.etag.as_ref().filter(|e| !e.is_empty()) {
         return Some([&[ETAG][..], etag].concat());
     }
     let mtime = entry.modified_ms()?;
-    if mtime < 0 || mtime > now_ms - RACY_MS {
+    if mtime < 0 || mtime > now_ms.saturating_sub(RACY_MS) {
         return None;
     }
     Some([&[DATE][..], &mtime.to_be_bytes()].concat())
@@ -71,6 +72,8 @@ pub struct Crawl<'a> {
     pub now_ms: &'a (dyn Fn() -> i64 + Send + Sync),
     pub events: Option<&'a (dyn Fn(CrawlEvent) + Send + Sync)>,
 }
+
+crate::opaque_debug!(Crawl<'_>);
 
 impl Crawl<'_> {
     fn emit(&self, event: CrawlEvent) {
@@ -221,9 +224,9 @@ impl Crawl<'_> {
                 Ok(Some(mark)) => marks.push(mark),
                 Ok(None) => return Ok(Turn::Stop),
                 Err(e) => {
-                    let _ = self
-                        .store
-                        .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks);
+                    self.store
+                        .mark_checked_since(root.id, &root.path, pass, Some(seen), &marks)
+                        .ok();
                     return Err(e);
                 }
             }
@@ -409,7 +412,7 @@ mod tests {
     async fn a_folder_racy_at_check_time_is_listed_again_however_long_the_batch_took() {
         let r = rig();
         r.mem.set_mtime("b", NOW - RACY_MS / 2);
-        let late = std::sync::atomic::AtomicBool::new(false);
+        let late = AtomicBool::new(false);
         let now = || {
             if late.load(Ordering::Relaxed) {
                 NOW + 60_000
@@ -525,7 +528,7 @@ mod tests {
         let control = async {
             hold.reached.await.unwrap();
             stop.store(true, Ordering::Relaxed);
-            let _ = hold.release.send(());
+            hold.release.send(()).ok();
         };
         let ((out, listed), ()) = tokio::join!(crawl(&r, &stop), control);
         assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
@@ -539,7 +542,7 @@ mod tests {
         let control = async {
             hold.reached.await.unwrap();
             stop.store(true, Ordering::Relaxed);
-            let _ = hold.release.send(());
+            hold.release.send(()).ok();
         };
         let ((out, listed), ()) = tokio::join!(crawl(&r, &stop), control);
         assert_eq!(out.unwrap(), CrawlOutcome::Stopped);
@@ -567,7 +570,7 @@ mod tests {
             r.mem.add_file("b/newer/newer-note.txt", b"x", OLD);
             r.mem.set_mtime("b/newer", OLD);
             r.mem.set_mtime("b", OLD + 9_000);
-            let _ = hold.release.send(());
+            hold.release.send(()).ok();
         };
         let newer = r.mem.hold_next("stat", "b/newer");
         let (newer_reached, newer_release) = (newer.reached, newer.release);
@@ -589,7 +592,7 @@ mod tests {
             .map(|e| e.name)
             .collect();
         assert!(!names.contains(&b"newer".to_vec()), "{names:?}");
-        let _ = newer_release.send(());
+        newer_release.send(()).ok();
         let (out, listed) = crawl(&r, &AtomicBool::new(false)).await;
         assert_eq!(
             (out.unwrap(), listed),
@@ -613,7 +616,7 @@ mod tests {
                     &[Entry::new(b"gone", crate::entry::Kind::Dir)],
                 )
                 .unwrap();
-            let _ = hold.release.send(());
+            hold.release.send(()).ok();
         };
         let stop = AtomicBool::new(false);
         let old = async {
@@ -689,7 +692,7 @@ mod tests {
                 }
                 r.mem
                     .fail_next("list", "", Error::kind(ErrorKind::ConnectionLost));
-                let _ = hold.release.send(());
+                hold.release.send(()).ok();
             };
             let ((out, _), ()) = tokio::join!(crawl(&r, &stop), control);
             assert_eq!(out.unwrap(), CrawlOutcome::Stopped, "{step}");
@@ -722,7 +725,7 @@ mod tests {
             r.store.rebuild().unwrap();
             r.mem
                 .fail_next("list", "", Error::kind(ErrorKind::ConnectionLost));
-            let _ = hold.release.send(());
+            hold.release.send(()).ok();
         };
         let stop = AtomicBool::new(false);
         let ((out, _), ()) = tokio::join!(crawl(&r, &stop), control);

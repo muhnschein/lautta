@@ -34,6 +34,7 @@ const FOLDER_ICON: &str = "file-folder";
 
 const MOUNT_LOOKS: u32 = 10;
 
+#[must_use]
 pub fn standard_folder_icon(location_id: &str) -> &'static str {
     match location_id {
         "user-documents" | "android-documents" => "file-folder-documents",
@@ -90,17 +91,18 @@ pub struct RecentTile {
 }
 
 impl Row {
-    fn new(section: &'static str, kind: &'static str) -> Row {
-        Row {
+    fn new(section: &'static str, kind: &'static str) -> Self {
+        Self {
             section,
             kind,
             status: "ready",
             free: -1,
             total: -1,
-            ..Row::default()
+            ..Self::default()
         }
     }
 
+    #[must_use]
     pub fn key(&self) -> (&'static str, &'static str, &str, &str) {
         (self.section, self.kind, &self.uri, &self.item_id)
     }
@@ -200,6 +202,7 @@ pub struct RecentLook {
     pub type_icon: &'static str,
 }
 
+#[must_use]
 pub fn fs_kind_name(magic: u64) -> &'static str {
     match magic {
         0x2011_BAB0 => "exFAT",
@@ -215,6 +218,7 @@ pub fn fs_kind_name(magic: u64) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn provider_label(provider: &str) -> String {
     match provider {
         "sftp" | "ssh" => "SFTP".to_owned(),
@@ -226,6 +230,7 @@ pub fn provider_label(provider: &str) -> String {
     }
 }
 
+#[must_use]
 pub fn nearby_url(n: &NearbyServer) -> String {
     let default_port = match n.provider.as_str() {
         "sftp" | "ssh" => 22,
@@ -361,9 +366,9 @@ impl Core {
     }
 
     pub async fn move_home_row(self: &Arc<Self>, section: &str, item: &str, index: usize) -> Result<()> {
-        let core = self.clone();
+        let core = Arc::clone(self);
         if section == "favourites" {
-            let id: i64 = item.parse().map_err(|_| Error::kind(ErrorKind::NotFound))?;
+            let id: i64 = item.parse().map_err(|_cause| Error::kind(ErrorKind::NotFound))?;
             return blocking(move || core.favourites.move_to(id, index)).await;
         }
         let mut items: Vec<String> = self
@@ -384,7 +389,7 @@ impl Core {
     }
 
     async fn arranged_rows(self: &Arc<Self>) -> (Vec<Row>, Layout) {
-        let core = self.clone();
+        let core = Arc::clone(self);
         let blocking = tokio::task::spawn_blocking(move || {
             core.locations.refresh();
             core.local_rows()
@@ -396,7 +401,7 @@ impl Core {
         rows.extend(blocking.device);
         rows.extend(blocking.android);
         rows.extend(self.volume_rows().await);
-        rows.extend(self.server_rows(&blocking.prefs).await);
+        rows.extend(self.server_rows(&blocking.prefs));
         rows.extend(self.nearby_rows());
         let layout = blocking.layout;
         let rows = layout.arrange(rows, |r| (r.section.to_owned(), layout_item(r.kind, &r.item_id)));
@@ -415,7 +420,7 @@ impl Core {
         let mut device = self.folder_rows("device", &LocationKind::UserFolder, &prefs);
         if settings.recently_deleted || self.trash.holds_something() {
             let mut row = Row::new("device", "deleted");
-            row.icon = "image://theme/icon-m-delete".to_owned();
+            "image://theme/icon-m-delete".clone_into(&mut row.icon);
             device.push(row);
         }
         LocalRows {
@@ -451,11 +456,11 @@ impl Core {
             .filter(|r| !self.known_gone(r))
             .filter(|r| seen.insert(r.uri.to_string()))
             .take(limit)
-            .map(|r| self.recent_tile(r, settings.thumbnails_local, &thumbs))
+            .map(|r| self.recent_tile(r, settings.thumbnails_local, thumbs))
             .collect())
     }
 
-    fn recent_tile(&self, r: Recent, shown: bool, thumbs: &ThumbSettings) -> RecentTile {
+    fn recent_tile(&self, r: Recent, shown: bool, thumbs: ThumbSettings) -> RecentTile {
         RecentTile {
             look: self.recent_look(&r.uri, AsOf::Recent(r.at_ms), shown, thumbs),
             id: r.id,
@@ -481,7 +486,7 @@ impl Core {
             uri,
             as_of,
             settings.thumbnails_local,
-            &ThumbSettings::new(settings),
+            ThumbSettings::new(settings),
         )
     }
 
@@ -496,11 +501,11 @@ impl Core {
         }
     }
 
-    fn recent_look(&self, uri: &Uri, as_of: AsOf<'_>, shown: bool, thumbs: &ThumbSettings) -> RecentLook {
+    fn recent_look(&self, uri: &Uri, as_of: AsOf<'_>, shown: bool, thumbs: ThumbSettings) -> RecentLook {
         let name = uri.name().unwrap_or_default();
         let entry = Entry::new(name, Kind::File);
         let local = self.locations.to_local_path(uri);
-        let source = thumbnail_source(&entry, local.is_some(), shown, thumbs);
+        let source = thumbnail_source(&entry, local.is_some(), shown, &thumbs);
         let text_thumb = source == ThumbSource::Text;
         let address = match (source, &local) {
             (ThumbSource::System, Some(path)) => file_url(path),
@@ -546,7 +551,7 @@ impl Core {
                 let mut row = Row::new(section, "folder");
                 row.uri = Uri::root(l.id.clone()).to_string();
                 row.name = display_of(&l, prefs);
-                row.icon = self.location_icon(&l).to_owned();
+                self.location_icon(&l).clone_into(&mut row.icon);
                 row.item_id = l.id;
                 row
             })
@@ -570,7 +575,7 @@ impl Core {
     }
 
     async fn volume_rows(&self) -> Vec<Row> {
-        let drives = self.bridge.as_ref().map(|b| b.drives()).unwrap_or_default();
+        let drives = self.bridge.as_ref().map(BridgeClient::drives).unwrap_or_default();
         let mut rows = Vec::new();
         for l in self
             .locations
@@ -589,7 +594,7 @@ impl Core {
                 .find(|d| d.mount_point.is_some() && d.mount_point == l.local_root)
             {
                 row.drive = d.id.clone();
-                row.icon = drive_icon(d.kind).to_owned();
+                drive_icon(d.kind).clone_into(&mut row.icon);
             }
             if let Ok(info) = self.volume_info(&uri).await {
                 row.free = clamp_i64(info.free);
@@ -625,7 +630,7 @@ impl Core {
             if look > 0 {
                 tokio::time::sleep(MOUNT_LOOK_EVERY).await;
             }
-            let (core, point) = (self.clone(), point.clone());
+            let (core, point) = (Arc::clone(self), point.clone());
             if let Some(uri) = blocking(move || Ok(core.volume_at(&point))).await? {
                 return Ok(uri);
             }
@@ -638,12 +643,12 @@ impl Core {
 
     pub async fn unmount_drive(self: &Arc<Self>, drive: &str) -> Result<()> {
         self.drive_client()?.unmount_drive(drive).await?;
-        let core = self.clone();
+        let core = Arc::clone(self);
         blocking(move || Ok(core.locations.refresh_volumes())).await?;
         Ok(())
     }
 
-    fn drive_client(&self) -> Result<&crate::bridge::BridgeClient> {
+    fn drive_client(&self) -> Result<&BridgeClient> {
         self.bridge
             .as_ref()
             .ok_or_else(|| Error::new(ErrorKind::BridgeUnavailable, "drives are mounted by netvfs"))
@@ -658,14 +663,14 @@ impl Core {
             .map(|l| Uri::root(l.id))
     }
 
-    async fn server_rows(&self, prefs: &BTreeMap<String, LocationPrefs>) -> Vec<Row> {
+    fn server_rows(&self, prefs: &BTreeMap<String, LocationPrefs>) -> Vec<Row> {
         let Some(client) = &self.bridge else {
             return Vec::new();
         };
         match client.status() {
             BridgeStatus::ConsentUnknown => {
                 let mut row = Row::new("servers", "consent");
-                row.icon = SERVER_ICON.to_owned();
+                SERVER_ICON.clone_into(&mut row.icon);
                 vec![row]
             }
             BridgeStatus::Reconnecting | BridgeStatus::Unavailable => {
@@ -703,12 +708,12 @@ impl Core {
                 row.status = status_name(l.status);
                 row.attention = l.attention.clone().unwrap_or_default();
                 row.connection = l.connection.name();
-                row.connection_error = l.connection.error().to_owned();
-                row.icon = SERVER_ICON.to_owned();
+                l.connection.error().clone_into(&mut row.connection_error);
+                SERVER_ICON.clone_into(&mut row.icon);
                 row.place = l.url.clone().unwrap_or_default();
                 if let Some(r) = &remote {
                     row.provider = provider_label(&r.provider);
-                    row.host = r.host.clone();
+                    row.host.clone_from(&r.host);
                 }
                 row.item_id = l.id;
                 row
@@ -729,11 +734,11 @@ impl Core {
             .enumerate()
             .map(|(i, n)| {
                 let mut row = Row::new("nearby", "nearby");
-                row.name = n.name.clone();
+                row.name.clone_from(&n.name);
                 row.provider = provider_label(&n.provider);
-                row.host = n.host.clone();
+                row.host.clone_from(&n.host);
                 row.uri = nearby_url(n);
-                row.icon = "image://theme/icon-m-wlan".to_owned();
+                "image://theme/icon-m-wlan".clone_into(&mut row.icon);
                 row.item_id = i.to_string();
                 row
             })
@@ -759,6 +764,7 @@ impl Core {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn remembered_accounts(&self) -> Result<BTreeSet<String>> {
         let conn = self.db.lock();
         let mut found = BTreeSet::new();
@@ -824,7 +830,7 @@ impl Core {
             .filter(|r| !self.known_gone(r))
             .filter(|r| seen.insert(r.uri.to_string()))
             .take(filter.limit.unwrap_or(usize::MAX))
-            .map(|r| self.recent_row(r, now, settings.thumbnails_local, &thumbs))
+            .map(|r| self.recent_row(r, now, settings.thumbnails_local, thumbs))
             .collect())
     }
 
@@ -846,7 +852,7 @@ impl Core {
         }
     }
 
-    fn recent_row(&self, r: Recent, now: i64, shown: bool, thumbs: &ThumbSettings) -> RecentRow {
+    fn recent_row(&self, r: Recent, now: i64, shown: bool, thumbs: ThumbSettings) -> RecentRow {
         let folder = r.uri.parent().unwrap_or_else(|| r.uri.clone());
         let place = if r.kind == org::RecentKind::Transferred {
             self.location(&r.uri.location).map(|l| l.name).unwrap_or_default()
@@ -910,9 +916,9 @@ fn unmounted_row(d: &Drive, words: &VolumeWords) -> Row {
     } else {
         d.label.clone()
     };
-    row.icon = drive_icon(d.kind).to_owned();
+    drive_icon(d.kind).clone_into(&mut row.icon);
     row.total = d.size;
-    row.drive = d.id.clone();
+    row.drive.clone_from(&d.id);
     row
 }
 
@@ -946,11 +952,11 @@ async fn purge_step(
         return Some(());
     }
     let current = account_ids(list);
-    let c = core.clone();
+    let c = Arc::clone(&core);
     let mut seen = tokio::task::spawn_blocking(move || c.remembered_accounts())
         .await
         .ok()
-        .and_then(|r| r.ok())
+        .and_then(std::result::Result::ok)
         .unwrap_or_default();
     seen.extend(known.take().unwrap_or_default());
     let gone: Vec<String> = seen.difference(&current).cloned().collect();
@@ -963,15 +969,16 @@ async fn purge_step(
     }
     let gone = removed;
     if !gone.is_empty() {
-        let c = core.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let c = Arc::clone(&core);
+        tokio::task::spawn_blocking(move || {
             for id in gone {
                 if let Err(e) = c.purge_location_data(&id) {
                     log::warn!("cannot purge a removed account: {e}");
                 }
             }
         })
-        .await;
+        .await
+        .ok();
         on_purged();
     }
     Some(())

@@ -72,6 +72,8 @@ pub struct NameIndex {
     marks: watch::Sender<u64>,
 }
 
+crate::opaque_debug!(NameIndex);
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     match m.lock() {
         Ok(g) => g,
@@ -84,8 +86,9 @@ fn now_ms() -> i64 {
 }
 
 impl NameIndex {
-    pub fn new(store: IndexStore) -> NameIndex {
-        NameIndex {
+    #[must_use]
+    pub fn new(store: IndexStore) -> Self {
+        Self {
             store,
             conditions: Mutex::default(),
             worker: Mutex::default(),
@@ -116,10 +119,15 @@ impl NameIndex {
         lock(&self.failures).get(location).map(|f| f.kind)
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn retry_failed(&self, location: &str) -> Option<bool> {
         let failures = lock(&self.failures);
         let failure = failures.get(location)?;
-        Some(failure.at_ms.is_none_or(|at| now_ms() - at >= FAILED_RETRY_MS))
+        Some(
+            failure
+                .at_ms
+                .is_none_or(|at| now_ms().saturating_sub(at) >= FAILED_RETRY_MS),
+        )
     }
 
     fn retry_failed_soon(&self) {
@@ -146,6 +154,7 @@ impl NameIndex {
         }
         self.store.forget_versions(root.id)?;
         seen.insert(root.location.clone(), mount);
+        drop(seen);
         Ok(())
     }
 
@@ -159,15 +168,17 @@ impl NameIndex {
     }
 
     pub fn reset(&self) -> Result<()> {
-        if let Some(w) = lock(&self.worker).take() {
+        let worker = lock(&self.worker).take();
+        if let Some(w) = worker {
             w.stop.store(true, Ordering::Relaxed);
         }
-        if let Some(stop) = lock(&self.servers).take() {
+        let servers = lock(&self.servers).take();
+        if let Some(stop) = servers {
             stop.store(true, Ordering::Relaxed);
         }
         self.store.rebuild()?;
         let mut refreshed = lock(&self.refreshed);
-        refreshed.round += 1;
+        refreshed.round = refreshed.round.saturating_add(1);
         refreshed.roots.clear();
         drop(refreshed);
         lock(&self.failures).clear();
@@ -201,9 +212,10 @@ impl NameIndex {
         }
         if conditions.charging_in_background() && !before.charging_in_background() {
             let mut refreshed = lock(&self.refreshed);
-            refreshed.round += 1;
+            refreshed.round = refreshed.round.saturating_add(1);
             refreshed.roots.clear();
         }
+        drop(conditions);
         before
     }
 
@@ -235,6 +247,7 @@ impl NameIndex {
     }
 }
 
+#[must_use]
 pub fn indexed_by_default(location: &Location) -> bool {
     matches!(
         location.kind,
@@ -260,6 +273,7 @@ pub(crate) fn hidden_below(root: &VPath, folder: &VPath) -> bool {
         .is_some_and(|rel| rel.components().any(|c| c.first() == Some(&b'.')))
 }
 
+#[must_use]
 pub fn index_hit(
     location: &str,
     root_path: &VPath,
@@ -355,29 +369,32 @@ impl Core {
         } else {
             index.store.hidden_folders(root.id)
         };
-        let _ = index.store.names_each(
-            root.id,
-            below,
-            names.literal(),
-            wide_after(root.names),
-            |id, parent, name| {
-                if stop.load(Ordering::Relaxed) {
-                    return false;
-                }
-                if !include_hidden {
-                    if folder.0 != parent {
-                        folder = (parent.to_vec(), !hidden_path(below, parent, &flagged));
+        index
+            .store
+            .names_each(
+                root.id,
+                below,
+                names.literal(),
+                wide_after(root.names),
+                |id, parent, name| {
+                    if stop.load(Ordering::Relaxed) {
+                        return false;
                     }
-                    if !folder.1 || name.first() == Some(&b'.') {
-                        return true;
+                    if !include_hidden {
+                        if folder.0 != parent {
+                            folder = (parent.to_vec(), !hidden_path(below, parent, &flagged));
+                        }
+                        if !folder.1 || name.first() == Some(&b'.') {
+                            return true;
+                        }
                     }
-                }
-                if let Some(relevance) = names.relevance(name, &mut scratch) {
-                    found.push((relevance, id));
-                }
-                true
-            },
-        );
+                    if let Some(relevance) = names.relevance(name, &mut scratch) {
+                        found.push((relevance, id));
+                    }
+                    true
+                },
+            )
+            .ok();
         if found.len() > QUERY_LIMIT {
             let dates = index.store.modified_times(root.id).unwrap_or_default();
             found.sort_unstable_by_key(|(relevance, id)| (*relevance, Reverse(dates.get(id)), *id));
@@ -455,10 +472,12 @@ impl Core {
     pub fn index_restart(self: &Arc<Self>) {
         let Some(index) = &self.index else { return };
         index.retry_failed_soon();
-        if let Some(w) = lock(&index.worker).take() {
+        let worker = lock(&index.worker).take();
+        if let Some(w) = worker {
             w.stop.store(true, Ordering::Relaxed);
         }
-        if let Some(stop) = lock(&index.servers).take() {
+        let servers = lock(&index.servers).take();
+        if let Some(stop) = servers {
             stop.store(true, Ordering::Relaxed);
         }
         self.index_kick();
@@ -487,7 +506,7 @@ impl Core {
         }
         let stop = Arc::new(AtomicBool::new(false));
         *worker = Some(Worker {
-            stop: stop.clone(),
+            stop: Arc::clone(&stop),
             mode,
         });
         drop(worker);
@@ -528,12 +547,12 @@ impl Core {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        *servers = Some(stop.clone());
+        *servers = Some(Arc::clone(&stop));
         drop(servers);
         self.runtime.spawn(run_servers(Arc::downgrade(self), stop));
     }
 
-    fn index_due(&self, index: &NameIndex, target: &IndexTarget) -> Result<Option<RootInfo>> {
+    fn index_due(index: &NameIndex, target: &IndexTarget) -> Result<Option<RootInfo>> {
         let retry = index.retry_failed(&target.location);
         if retry == Some(false) {
             return Ok(None);
@@ -544,7 +563,8 @@ impl Core {
                 RootState::Pending | RootState::Crawling | RootState::Failed => true,
                 RootState::Ready if target.local => !lock(&index.refreshed).roots.contains(&root.id),
                 RootState::Ready => {
-                    root.checked_ms.is_none_or(|t| now_ms() - t > SERVER_REFRESH_MS)
+                    root.checked_ms
+                        .is_none_or(|t| now_ms().saturating_sub(t) > SERVER_REFRESH_MS)
                         || index.store.tops_up(root.id).unwrap_or(true)
                 }
             };
@@ -607,7 +627,7 @@ impl Core {
         for root in index.store.roots().unwrap_or_default() {
             let known = self.locations.get(&root.location).is_some();
             if known && !targets.contains(&root.location) {
-                let _ = index.store.remove_root(root.id);
+                index.store.remove_root(root.id).ok();
             }
         }
     }
@@ -627,7 +647,7 @@ async fn refresh_due(core: &Weak<Core>, stop: &Arc<AtomicBool>, local: bool) {
         }
         let Some(c) = core.upgrade() else { return };
         let Some(index) = &c.index else { return };
-        let root = match c.index_due(index, &target) {
+        let root = match Core::index_due(index, &target) {
             Ok(Some(root)) => root,
             Ok(None) => continue,
             Err(e) => {
@@ -785,9 +805,9 @@ mod tests {
             .find(|t| t.location == "nv-nas")
             .unwrap();
         checked_root(index, "nv-nas", crate::org::now_ms() - 5 * HOUR_MS);
-        assert!(core.index_due(index, &target).unwrap().is_none());
+        assert!(Core::index_due(index, &target).unwrap().is_none());
         checked_root(index, "nv-nas", crate::org::now_ms() - 7 * HOUR_MS);
-        assert!(core.index_due(index, &target).unwrap().is_some());
+        assert!(Core::index_due(index, &target).unwrap().is_some());
     }
 
     #[tokio::test]
@@ -869,11 +889,10 @@ mod tests {
         let index = core.index.as_ref().unwrap();
         let mut changes = index.subscribe();
         let (done, crawled) = std::sync::mpsc::channel();
-        let watched = core.clone();
+        let seen = Arc::clone(&core);
         let watcher = std::thread::spawn(move || {
             let documents_ready = || {
-                watched
-                    .index_status()
+                seen.index_status()
                     .iter()
                     .any(|s| s.location == "user-documents" && s.state == RootState::Ready)
             };
@@ -884,7 +903,7 @@ mod tests {
                         return;
                     }
                 }
-                let _ = done.send(());
+                done.send(()).ok();
             });
         });
         core.index_set_conditions(|c| c.app_active = true);
@@ -951,11 +970,11 @@ mod tests {
         let index = core.index.as_ref().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         *lock(&index.worker) = Some(Worker {
-            stop: stop.clone(),
+            stop: Arc::clone(&stop),
             mode: Mode::Idle,
         });
         let servers = Arc::new(AtomicBool::new(false));
-        *lock(&index.servers) = Some(servers.clone());
+        *lock(&index.servers) = Some(Arc::clone(&servers));
         index.record("nv-nas", Some(ErrorKind::ConnectionLost));
         lock(&index.refreshed).roots.insert(7);
         let round = index.round();

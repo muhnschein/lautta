@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::{Error, ErrorKind, Result};
+use crate::num::Num as _;
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 const MIGRATIONS: &[&str] = &[
-    r#"
+    r"
     CREATE TABLE favourites (
         id INTEGER PRIMARY KEY,
         uri TEXT NOT NULL UNIQUE,
@@ -103,16 +104,16 @@ const MIGRATIONS: &[&str] = &[
         name TEXT NOT NULL,
         last_used_ms INTEGER NOT NULL
     );
-    "#,
-    r#"
+    ",
+    r"
     CREATE TABLE reading_positions (
         uri TEXT PRIMARY KEY,
         location_id TEXT NOT NULL,
         page INTEGER NOT NULL,
         at_ms INTEGER NOT NULL
     );
-    "#,
-    r#"
+    ",
+    r"
     CREATE TABLE browse_layout (
         section TEXT NOT NULL,
         item TEXT NOT NULL,
@@ -120,21 +121,21 @@ const MIGRATIONS: &[&str] = &[
         position INTEGER,
         PRIMARY KEY (section, item)
     );
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE trash_items ADD COLUMN bin BLOB;
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE favourites ADD COLUMN is_dir INTEGER NOT NULL DEFAULT 1;
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE favourites ADD COLUMN icon TEXT;
-    "#,
-    r#"
+    ",
+    r"
     CREATE TABLE trash_drain (due INTEGER NOT NULL);
     INSERT INTO trash_drain VALUES (1);
-    "#,
-    r#"
+    ",
+    r"
     DROP TABLE adhoc_servers;
     DELETE FROM favourites WHERE uri LIKE 'lautta://nv-adhoc:%';
     DELETE FROM recents WHERE location_id LIKE 'nv-adhoc:%';
@@ -143,32 +144,33 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM dircache WHERE location_id LIKE 'nv-adhoc:%';
     DELETE FROM recent_searches WHERE location_id LIKE 'nv-adhoc:%';
     DELETE FROM reading_positions WHERE location_id LIKE 'nv-adhoc:%';
-    "#,
-    r#"
+    ",
+    r"
     INSERT OR REPLACE INTO browse_layout(section, item, hidden)
         SELECT 'recents', 'section', 1 FROM browse_layout
         WHERE section = 'device' AND item = 'recents' AND hidden = 1;
     DELETE FROM browse_layout WHERE section = 'device' AND item = 'recents';
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE browse_layout RENAME TO home_layout;
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE location_prefs ADD COLUMN index_names INTEGER NOT NULL DEFAULT 0;
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE transfers ADD COLUMN cancel_pending INTEGER NOT NULL DEFAULT 0;
-    "#,
-    r#"
+    ",
+    r"
     ALTER TABLE transfers ADD COLUMN items_skipped INTEGER NOT NULL DEFAULT 0;
     UPDATE transfers SET items_skipped = (
         SELECT COUNT(*) FROM transfer_items
         WHERE transfer_items.transfer_id = transfers.id AND transfer_items.state = 'skipped'
     );
-    "#,
+    ",
     "CREATE TABLE archive_parts (uri TEXT PRIMARY KEY, address TEXT);",
 ];
 
+#[allow(clippy::cast_possible_truncation)]
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 #[derive(Clone)]
@@ -176,27 +178,29 @@ pub struct Db {
     conn: Arc<Mutex<Connection>>,
 }
 
+crate::opaque_debug!(Db);
+
 impl Db {
-    pub fn open(path: &Path) -> Result<Db> {
+    pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let conn = Connection::open(path)?;
         restrict_mode(path);
-        Db::init(conn)
+        Self::init(conn)
     }
 
-    pub fn open_in_memory() -> Result<Db> {
-        Db::init(Connection::open_in_memory()?)
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(conn: Connection) -> Result<Db> {
+    fn init(conn: Connection) -> Result<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate(&conn)?;
-        Ok(Db {
+        Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
     }
@@ -225,7 +229,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         ));
     }
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
-        let version = i as u32 + 1;
+        let version = i.to_u32().saturating_add(1);
         conn.execute_batch(&format!(
             "BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
         ))?;
@@ -235,12 +239,13 @@ fn migrate(conn: &Connection) -> Result<()> {
 
 fn restrict_mode(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).ok();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn fresh_database_has_current_schema() {
@@ -290,7 +295,7 @@ mod tests {
         }
         let db = Db::open(&path).unwrap();
         assert_eq!(db.version().unwrap(), SCHEMA_VERSION);
-        let favourites = crate::org::favourites::Favourites::new(db.clone());
+        let favourites = crate::org::favourites::Favourites::new(db);
         let list = favourites.list().unwrap();
         assert_eq!(list.len(), 1);
         assert!(list[0].is_dir, "rows from before are folders");
@@ -299,6 +304,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::significant_drop_tightening)]
     fn ad_hoc_servers_and_their_data_go_accounts_stay() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v7.db");
@@ -311,7 +317,8 @@ mod tests {
             let mut rows =
                 String::from("INSERT INTO adhoc_servers VALUES ('nv-adhoc:a-1', 'sftp://h/', 'h', 1);");
             for (n, loc) in ["nv-adhoc:a-1", "nv-account:1"].iter().enumerate() {
-                rows += &format!(
+                write!(
+                    rows,
                     "INSERT INTO favourites(uri, label, position) VALUES ('lautta://{loc}/x', 'x', {n}); \
                      INSERT INTO recents(uri, name, kind, location_id, at_ms) \
                        VALUES ('lautta://{loc}/x', 'x', 'opened', '{loc}', 1); \
@@ -320,7 +327,8 @@ mod tests {
                      INSERT INTO dircache VALUES ('lautta://{loc}/', '{loc}', 1, x'00'); \
                      INSERT INTO recent_searches(location_id, query, at_ms) VALUES ('{loc}', 'q', 1); \
                      INSERT INTO reading_positions VALUES ('lautta://{loc}/x', '{loc}', 1, 1);"
-                );
+                )
+                .ok();
             }
             c.execute_batch(&rows).unwrap();
         }
@@ -398,6 +406,7 @@ mod tests {
         assert_eq!(again.icon.as_deref(), Some("home"), "the icon is stored");
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn layout_after_schema_8(rows: &str) -> Vec<(String, String, i64, Option<i64>)> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v8.db");
@@ -484,7 +493,7 @@ mod tests {
             for sql in &MIGRATIONS[..before] {
                 c.execute_batch(sql).unwrap();
             }
-            c.pragma_update(None, "user_version", before as u32).unwrap();
+            c.pragma_update(None, "user_version", before.to_u32()).unwrap();
             c.execute(
                 "INSERT INTO transfers(kind,title,state,dest_location,dest_uri,position,created_ms) \
                  VALUES ('copy','t','running','l','lautta://l/',1,1)",
@@ -513,7 +522,7 @@ mod tests {
             for sql in &MIGRATIONS[..before] {
                 c.execute_batch(sql).unwrap();
             }
-            c.pragma_update(None, "user_version", before as u32).unwrap();
+            c.pragma_update(None, "user_version", before.to_u32()).unwrap();
             c.execute(
                 "INSERT INTO transfers(kind,title,state,dest_location,dest_uri,position,created_ms,items_total) \
                  VALUES ('copy','t','completed','l','lautta://l/',1,1,3)",
@@ -524,7 +533,7 @@ mod tests {
                 c.execute(
                     "INSERT INTO transfer_items(transfer_id,seq,src_uri,dst_uri,kind,state) \
                      VALUES (1,?,'lautta://l/a','lautta://l/b','file',?)",
-                    rusqlite::params![seq as i64, state],
+                    rusqlite::params![seq.to_i64(), state],
                 )
                 .unwrap();
             }
@@ -591,7 +600,7 @@ mod tests {
             for sql in &MIGRATIONS[..DEVICE_SCHEMA] {
                 c.execute_batch(sql).unwrap();
             }
-            c.pragma_update(None, "user_version", DEVICE_SCHEMA as i64)
+            c.pragma_update(None, "user_version", DEVICE_SCHEMA.to_i64())
                 .unwrap();
             c.execute(
                 "INSERT INTO trash_items(original_uri, trashed_at, stored_name, bin) \
@@ -633,6 +642,7 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT count(*) FROM transfer_items", [], |r| r.get(0))
             .unwrap();
+        drop(c);
         assert_eq!(n, 0);
     }
 }

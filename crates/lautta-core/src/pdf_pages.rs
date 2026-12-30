@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::app_pdf::PdfFailure;
+use crate::num::Num as _;
 use lautta_pdf::{PageSize, RenderedPage};
 use std::collections::VecDeque;
 use std::future::Future;
@@ -13,11 +14,12 @@ const MAX_REFUSED_PAGES: usize = 256;
 const TALLEST: f32 = 1.5;
 const WIDEST: f32 = 1.0 / TALLEST;
 
+#[must_use]
 pub fn thumb_width(size: PageSize, asked: u32) -> u32 {
     let width = asked.clamp(1, MAX_PAGE_THUMB_WIDTH);
-    let fits = (width as f32 * TALLEST * size.width / size.height.max(1.0)).floor();
+    let fits = (width.to_f32() * TALLEST * size.width / size.height.max(1.0)).floor();
     if fits.is_finite() && fits >= 1.0 {
-        width.min(fits as u32)
+        width.min(fits.to_u32())
     } else {
         1
     }
@@ -51,15 +53,18 @@ pub struct PageThumbs {
     kept: Mutex<Kept>,
 }
 
+crate::opaque_debug!(PageThumbs);
+
 impl Default for PageThumbs {
     fn default() -> Self {
-        PageThumbs::with_budget(PAGE_THUMB_CACHE_BYTES)
+        Self::with_budget(PAGE_THUMB_CACHE_BYTES)
     }
 }
 
 impl PageThumbs {
+    #[must_use]
     pub fn with_budget(budget: usize) -> Self {
-        PageThumbs {
+        Self {
             gate: Arc::new(Semaphore::new(1)),
             budget,
             kept: Mutex::default(),
@@ -87,6 +92,7 @@ impl PageThumbs {
         let hit = kept.pages.remove(at)?;
         let page = Arc::clone(&hit.1);
         kept.pages.push_back(hit);
+        drop(kept);
         Some(page)
     }
 
@@ -96,13 +102,13 @@ impl PageThumbs {
             return;
         }
         let mut kept = self.kept();
-        while kept.bytes + size > self.budget {
+        while kept.bytes.saturating_add(size) > self.budget {
             let Some((_, old)) = kept.pages.pop_front() else {
                 break;
             };
-            kept.bytes -= old.rgba.len();
+            kept.bytes = kept.bytes.saturating_sub(old.rgba.len());
         }
-        kept.bytes += size;
+        kept.bytes = kept.bytes.saturating_add(size);
         kept.pages.push_back((key, Arc::clone(page)));
     }
 
@@ -160,6 +166,7 @@ impl PageThumbs {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
 mod tests {
     use super::*;
     use crate::error::{Error, ErrorKind};
@@ -374,23 +381,24 @@ mod tests {
                 Err(PdfFailure::File(Error::kind(ErrorKind::ConnectionLost)))
             })
             .await;
-        assert!(res.is_err());
+        res.unwrap_err();
         assert!(!thumbs.is_refused("a", 0));
-        assert!(thumbs
+        thumbs
             .make(v("a"), 0, 100, |_| async { Ok(drawn(100, 150)) })
             .await
-            .is_ok());
+            .unwrap();
     }
 
     #[tokio::test]
     async fn the_refused_list_forgets_the_oldest_past_its_limit() {
         let thumbs = PageThumbs::default();
         for page in 0..=MAX_REFUSED_PAGES {
-            let _ = thumbs
+            thumbs
                 .make(v("a"), page, 10, |_| async {
                     Err(PdfFailure::Pdf(PdfError::Invalid))
                 })
-                .await;
+                .await
+                .ok();
         }
         assert!(!thumbs.is_refused("a", 0));
         assert!(thumbs.is_refused("a", 1) && thumbs.is_refused("a", MAX_REFUSED_PAGES));
@@ -408,8 +416,8 @@ mod tests {
                     .make(v("a"), 0, 10, move |turn| {
                         let render = tokio::task::spawn_blocking(move || {
                             let _turn = turn;
-                            let _ = started.send(());
-                            let _ = released.recv();
+                            started.send(()).ok();
+                            released.recv().ok();
                             drawn(10, 10)
                         });
                         async move { Ok(render.await.unwrap()) }
@@ -428,7 +436,7 @@ mod tests {
         )
         .await
         .expect("the turn comes back once the render ends");
-        assert!(next.is_ok());
+        next.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -451,7 +459,7 @@ mod tests {
                         let _turn = turn;
                         let inside = now.fetch_add(1, Ordering::SeqCst) + 1;
                         most.fetch_max(inside, Ordering::SeqCst);
-                        let _ = wait.wait_for(|go| *go).await;
+                        wait.wait_for(|go| *go).await.ok();
                         now.fetch_sub(1, Ordering::SeqCst);
                         Ok(drawn(10, 10))
                     })
@@ -463,7 +471,7 @@ mod tests {
         }
         release.send(true).unwrap();
         for t in tasks {
-            assert!(t.await.unwrap().is_ok());
+            t.await.unwrap().unwrap();
         }
         assert_eq!(most.load(Ordering::SeqCst), 1);
     }

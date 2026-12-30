@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 
 use super::*;
 use crate::password::Password;
@@ -306,7 +307,7 @@ fn zip_crate_zipcrypto(files: &[(&str, &[u8], zip::CompressionMethod)], password
     w.finish().unwrap().into_inner()
 }
 
-fn locked_data<'a>(bytes: &'a [u8], name: &[u8], password: &str) -> Option<impl std::io::Read + 'a> {
+fn locked_data<'a>(bytes: &'a [u8], name: &[u8], password: &str) -> Option<impl Read + 'a> {
     let at = central_of(bytes, name);
     let flags = u16::from_le_bytes([bytes[at + 8], bytes[at + 9]]);
     let compressed = u32::from_le_bytes(bytes[at + 20..at + 24].try_into().unwrap()) as usize;
@@ -331,9 +332,8 @@ fn inflates_to_an_early_end(bytes: &[u8], name: &[u8], password: &str) -> bool {
     let size = u32::from_le_bytes(bytes[at + 24..at + 28].try_into().unwrap());
     locked_data(bytes, name, password).is_some_and(|data| {
         let mut out = Vec::new();
-        let mut plain = std::io::Read::take(flate2::read::DeflateDecoder::new(data), size.into());
-        std::io::Read::read_to_end(&mut plain, &mut out)
-            .is_err_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
+        let mut plain = Read::take(flate2::read::DeflateDecoder::new(data), size.into());
+        Read::read_to_end(&mut plain, &mut out).is_err_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)
     })
 }
 

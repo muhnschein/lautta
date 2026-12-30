@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 use lautta_core::app::{Core, Started};
 use lautta_core::app_home::ROW_TILES;
 use lautta_core::departures::Departure;
 use lautta_core::locations::LocationRegistry;
+use lautta_core::num::Num as _;
 use lautta_core::ops::{ConflictChoice, OperationKind};
 use lautta_core::org::{RecentKind, RecentsFilter};
 use lautta_core::paths::AppPaths;
@@ -135,7 +141,7 @@ async fn favourites_follow_moves() {
         panic!("small plans start at once")
     };
     let done = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        Duration::from_secs(10),
         h.core.engine.wait_for(id, |s| s.state.is_finished()),
     )
     .await
@@ -216,7 +222,7 @@ async fn a_file_kept_beside_another_in_a_merged_folder_takes_its_favourite_to_th
     };
     for choice in [ConflictChoice::Merge, ConflictChoice::KeepBoth] {
         let asked = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            Duration::from_secs(10),
             h.core.engine.wait_for(id, |s| {
                 matches!(s.state, TransferState::Waiting(_)) || s.state.is_finished()
             }),
@@ -360,7 +366,7 @@ async fn a_move_kept_beside_another_takes_its_favourite_to_the_new_name() {
         .answer(id, 0, ConflictChoice::KeepBoth, false)
         .unwrap();
     let done = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        Duration::from_secs(10),
         h.core.engine.wait_for(id, |s| s.state.is_finished()),
     )
     .await
@@ -602,6 +608,7 @@ fn stored_listings(core: &Core) -> i64 {
         .unwrap()
 }
 
+#[allow(clippy::used_underscore_binding)]
 async fn restart_with_listings_aged(h: Home, days: i64) -> (tempfile::TempDir, Arc<Core>) {
     let Home { _dir, root, core } = h;
     core.list(&uri("lautta://user-documents/"), |_| {}).await.unwrap();
@@ -766,7 +773,7 @@ async fn a_copy_into_its_own_folder_never_offers_to_replace_itself() {
 async fn offered_through_a_linked_folder(
     kind: OperationKind,
     name: &str,
-    make: impl Fn(&std::path::Path),
+    make: impl Fn(&Path),
 ) -> Vec<ConflictChoice> {
     let h = home().await;
     make(&h.root.join("Downloads"));
@@ -831,7 +838,7 @@ async fn an_item_moved_or_copied_onto_itself_through_a_linked_folder_is_never_of
 #[tokio::test]
 async fn resume_chosen_for_a_phone_folder_finishes_the_copy() {
     let h = home().await;
-    let data: Vec<u8> = (0..4096u32).map(|i| i as u8).collect();
+    let data: Vec<u8> = (0..4096u32).map(|i| (i % 256).to_u8()).collect();
     write(&h.root.join("Downloads/big.bin"), &data);
     write(&h.root.join("Documents/big.bin"), &data[..1024]);
     let mut plan = h
@@ -1094,5 +1101,5 @@ async fn followers_hear_which_files_left_their_place() {
         .await
         .unwrap();
     assert_eq!(last, Some(gone("deleted")));
-    assert!(left.try_recv().is_err());
+    left.try_recv().unwrap_err();
 }

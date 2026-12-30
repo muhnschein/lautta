@@ -30,14 +30,15 @@ pub struct TextRows {
 }
 
 impl TextRows {
-    pub fn new(text: &str) -> TextRows {
-        let mut out = TextRows {
+    #[must_use]
+    pub fn new(text: &str) -> Self {
+        let mut out = Self {
             shown: String::with_capacity(text.len()),
-            ..TextRows::default()
+            ..Self::default()
         };
         for (line, raw) in text.split('\n').enumerate() {
             out.push_line(line, raw);
-            out.lines += 1;
+            out.lines = out.lines.saturating_add(1);
         }
         out
     }
@@ -52,7 +53,7 @@ impl TextRows {
             } else {
                 self.shown.push(c);
             }
-            column += width;
+            column = column.saturating_add(width);
         }
         let first = self.rows.len();
         let mut row = Span {
@@ -61,10 +62,10 @@ impl TextRows {
             indent: 0,
             bytes: begin..begin,
         };
-        let mut column = 0;
-        for (at, c) in self.shown[begin..].char_indices() {
-            if column + c.len_utf16() - row.start > ROW_LENGTH {
-                let cut = begin + at;
+        let mut column = 0_usize;
+        for (at, c) in self.shown.get(begin..).unwrap_or_default().char_indices() {
+            if column.saturating_add(c.len_utf16()).saturating_sub(row.start) > ROW_LENGTH {
+                let cut = begin.saturating_add(at);
                 row.bytes.end = cut;
                 let next = Span {
                     line,
@@ -74,34 +75,43 @@ impl TextRows {
                 };
                 self.rows.push(std::mem::replace(&mut row, next));
             }
-            column += c.len_utf16();
+            column = column.saturating_add(c.len_utf16());
         }
         row.bytes.end = self.shown.len();
         self.rows.push(row);
-        let lead = &self.shown[self.rows[first].bytes.clone()];
-        let spaces = lead.len() - lead.trim_start_matches(' ').len();
+        let bytes = self.rows.get(first).map(|r| r.bytes.clone()).unwrap_or_default();
+        let lead = self.shown.get(bytes).unwrap_or_default();
+        let spaces = lead.len().saturating_sub(lead.trim_start_matches(' ').len());
         let indent = if spaces < lead.len() { spaces } else { 0 };
-        for span in &mut self.rows[first..] {
+        for span in self.rows.get_mut(first..).unwrap_or_default() {
             span.indent = indent;
         }
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
+    #[must_use]
     pub fn lines(&self) -> usize {
         self.lines
     }
 
+    #[must_use]
     pub fn row(&self, index: usize) -> Option<Row<'_>> {
         let span = self.rows.get(index)?;
         Some(Row {
-            number: if span.start == 0 { span.line + 1 } else { 0 },
+            number: if span.start == 0 {
+                span.line.saturating_add(1)
+            } else {
+                0
+            },
             text: self.shown.get(span.bytes.clone())?,
             line: span.line,
             start: span.start,

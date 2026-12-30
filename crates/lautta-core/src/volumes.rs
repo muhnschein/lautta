@@ -5,6 +5,7 @@ use crate::error::Result;
 use crate::paths::AppPaths;
 use crate::watch::{lock, spawn_worker, Inotify};
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -30,8 +31,8 @@ pub struct VolumeWords {
 }
 
 impl Default for VolumeWords {
-    fn default() -> VolumeWords {
-        VolumeWords {
+    fn default() -> Self {
+        Self {
             card: "Memory card".to_owned(),
             usb: "USB drive".to_owned(),
             any: "Memory card or USB drive".to_owned(),
@@ -40,6 +41,7 @@ impl Default for VolumeWords {
 }
 
 impl VolumeWords {
+    #[must_use]
     pub fn of(&self, kind: DriveKind) -> &str {
         match kind {
             DriveKind::Card => &self.card,
@@ -47,6 +49,7 @@ impl VolumeWords {
         }
     }
 
+    #[must_use]
     pub fn name_of(&self, v: &Volume) -> String {
         if is_fallback_name(&v.name) {
             self.of(v.kind).to_owned()
@@ -55,6 +58,7 @@ impl VolumeWords {
         }
     }
 
+    #[must_use]
     pub fn name_of_absent(&self, location: &str) -> Option<String> {
         let name = unsanitize_id(location.strip_prefix(LOCATION_PREFIX)?);
         Some(if is_fallback_name(&name) {
@@ -65,6 +69,8 @@ impl VolumeWords {
     }
 }
 
+#[must_use]
+#[allow(clippy::many_single_char_names)]
 pub fn is_fallback_name(name: &str) -> bool {
     let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
     let groups: Vec<&str> = name.split('-').collect();
@@ -75,6 +81,7 @@ pub fn is_fallback_name(name: &str) -> bool {
             if hex(a, 8) && hex(b, 4) && hex(c, 4) && hex(d, 4) && hex(e, 12))
 }
 
+#[must_use]
 pub fn kind_of(path: &Path, mountinfo: &str, sys: &Path) -> DriveKind {
     let Some((dev, source)) = mountinfo.lines().rev().find_map(|line| {
         let (fields, tail) = line.split_once(" - ")?;
@@ -110,21 +117,19 @@ fn unescape_mount(field: &str) -> Vec<u8> {
             .get(..3)
             .filter(|o| b == b'\\' && o.iter().all(u8::is_ascii_digit))
             .and_then(|o| u8::from_str_radix(std::str::from_utf8(o).ok()?, 8).ok());
-        match code {
-            Some(c) => {
-                out.push(c);
-                rest = &tail[3..];
-            }
-            None => {
-                out.push(b);
-                rest = tail;
-            }
+        if let Some(c) = code {
+            out.push(c);
+            rest = tail.get(3..).unwrap_or_default();
+        } else {
+            out.push(b);
+            rest = tail;
         }
     }
     out
 }
 
 impl Volume {
+    #[must_use]
     pub fn location_id(&self) -> String {
         format!("{LOCATION_PREFIX}{}", self.id)
     }
@@ -150,7 +155,11 @@ fn unsanitize_id(id: &str) -> String {
             .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
             .filter(|&c| !c.is_ascii() || (c == b' ' && !is_year(tail)));
         out.push(coded.unwrap_or(b));
-        rest = if coded.is_some() { &tail[2..] } else { tail };
+        rest = if coded.is_some() {
+            tail.get(2..).unwrap_or_default()
+        } else {
+            tail
+        };
     }
     String::from_utf8(out).unwrap_or_else(|_| id.to_owned())
 }
@@ -159,26 +168,30 @@ fn is_year(text: &[u8]) -> bool {
     text.iter().take_while(|b| b.is_ascii_digit()).count() == 4
 }
 
+#[must_use]
 pub fn sanitize_id(name: &OsStr) -> String {
     let mut out = String::with_capacity(name.len());
     for &b in name.as_bytes() {
         if kept_in_id(b) {
             out.push(char::from(b));
         } else {
-            out.push_str(&format!("_{b:02x}"));
+            write!(out, "_{b:02x}").ok();
         }
     }
     out
 }
 
+#[must_use]
 pub fn location_id_of(name: &OsStr) -> String {
     format!("{LOCATION_PREFIX}{}", sanitize_id(name))
 }
 
+#[must_use]
 pub fn is_volume(location: &str) -> bool {
     location.starts_with(LOCATION_PREFIX)
 }
 
+#[must_use]
 pub fn media_root(paths: &AppPaths) -> PathBuf {
     let user = std::env::var("USER")
         .ok()
@@ -192,6 +205,7 @@ pub fn media_root(paths: &AppPaths) -> PathBuf {
     paths.media_root(&user)
 }
 
+#[must_use]
 pub fn scan(root: &Path) -> Vec<Volume> {
     let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
     scan_with(root, &mountinfo, Path::new("/sys"))
@@ -206,7 +220,7 @@ fn scan_with(root: &Path, mountinfo: &str, sys: &Path) -> Vec<Volume> {
         .filter_map(|entry| {
             let name = entry.file_name();
             let path = entry.path();
-            let is_dir = std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false);
+            let is_dir = std::fs::metadata(&path).is_ok_and(|m| m.is_dir());
             let usable = name.as_bytes().first() != Some(&b'.') && is_dir && std::fs::read_dir(&path).is_ok();
             usable.then(|| Volume {
                 id: sanitize_id(&name),
@@ -245,6 +259,8 @@ pub struct VolumeWatcher {
     _watcher: Arc<Inotify>,
 }
 
+crate::opaque_debug!(VolumeWatcher);
+
 struct Rescanner {
     root: PathBuf,
     known: Arc<Mutex<Vec<Volume>>>,
@@ -282,10 +298,7 @@ impl Rescanner {
 }
 
 impl VolumeWatcher {
-    pub fn start(
-        root: PathBuf,
-        debounce: Duration,
-    ) -> Result<(VolumeWatcher, UnboundedReceiver<VolumeEvent>)> {
+    pub fn start(root: PathBuf, debounce: Duration) -> Result<(Self, UnboundedReceiver<VolumeEvent>)> {
         let (watcher, raw) = Inotify::start()?;
         let watching = nearest_existing(&root);
         watcher.watch(&watching)?;
@@ -294,14 +307,14 @@ impl VolumeWatcher {
         let (tx, rx) = unbounded_channel();
         let mut rescanner = Rescanner {
             root,
-            known: known.clone(),
+            known: Arc::clone(&known),
             tx,
             watcher: Arc::downgrade(&watcher),
             watching,
         };
         spawn_worker(raw, debounce, |_| vec![()], move |()| rescanner.rescan());
         Ok((
-            VolumeWatcher {
+            Self {
                 known,
                 _watcher: watcher,
             },
@@ -309,6 +322,7 @@ impl VolumeWatcher {
         ))
     }
 
+    #[must_use]
     pub fn current(&self) -> Vec<Volume> {
         lock(&self.known).clone()
     }
@@ -625,7 +639,7 @@ mod tests {
         std::fs::remove_dir(root.join("PRESENT")).unwrap();
         match next(&mut rx).await.unwrap() {
             VolumeEvent::Disappeared(v) => assert_eq!(v.id, "PRESENT"),
-            other => panic!("unexpected {other:?}"),
+            VolumeEvent::Appeared(v) => panic!("unexpected {v:?}"),
         }
         assert_eq!(w.current().len(), 1);
     }

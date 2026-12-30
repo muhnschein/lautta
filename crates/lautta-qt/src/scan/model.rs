@@ -60,6 +60,8 @@ pub struct ScanModel {
     pending: u32,
 }
 
+lautta_core::opaque_debug!(ScanModel);
+
 impl QAbstractListModel for ScanModel {
     fn row_count(&self) -> i32 {
         i32::try_from(self.rows.pages.len()).unwrap_or(i32::MAX)
@@ -98,6 +100,7 @@ impl QAbstractListModel for ScanModel {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 impl ScanModel {
     fn report(&self, e: &Error) {
         let (kind, message) = error_parts(e);
@@ -131,7 +134,7 @@ impl ScanModel {
     fn queue(&mut self, job: Job) {
         let Some(running) = self.running() else { return };
         if running.jobs.send(job).is_ok() {
-            self.pending += 1;
+            self.pending = self.pending.saturating_add(1);
             self.set_busy();
         }
     }
@@ -172,8 +175,10 @@ impl ScanModel {
         for step in self.rows.steps(&pages) {
             match step {
                 Step::Change(i) => {
-                    if let Some(new) = pages.iter().find(|p| p.id == self.rows.pages[i].id) {
-                        self.rows.pages[i] = new.clone();
+                    if let Some(page) = self.rows.pages.get_mut(i) {
+                        if let Some(new) = pages.iter().find(|p| p.id == page.id) {
+                            page.clone_from(new);
+                        }
                     }
                     let index = self.row_index(i32::try_from(i).unwrap_or(i32::MAX));
                     self.data_changed(index, index);
@@ -228,7 +233,7 @@ impl ScanModel {
         let Some(running) = self.running() else {
             return QString::default();
         };
-        running.shots += 1;
+        running.shots = running.shots.saturating_add(1);
         let path = running.dir.join(format!("shot-{}.jpg", running.shots));
         QString::from(path.display().to_string().as_str())
     }
@@ -282,7 +287,13 @@ impl ScanModel {
             usize::try_from(to).unwrap_or_default(),
         );
         let top = QModelIndex::default();
-        self.begin_move_rows(top, from, from, top, if to > from { to + 1 } else { to });
+        self.begin_move_rows(
+            top,
+            from,
+            from,
+            top,
+            if to > from { to.saturating_add(1) } else { to },
+        );
         let page = self.rows.pages.remove(a);
         self.rows.pages.insert(b, page);
         self.end_move_rows();
@@ -307,6 +318,6 @@ impl ScanModel {
 
     fn pageJson(&self, index: i32) -> QString {
         let page = usize::try_from(index).ok().and_then(|i| self.rows.pages.get(i));
-        QString::from(page.map(to_json).unwrap_or_else(|| "null".to_owned()).as_str())
+        QString::from(page.map_or_else(|| "null".to_owned(), to_json).as_str())
     }
 }

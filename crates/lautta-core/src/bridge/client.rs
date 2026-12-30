@@ -64,10 +64,12 @@ pub struct BridgeClient {
     pub(super) inner: Arc<Inner>,
 }
 
+crate::opaque_debug!(BridgeClient);
+
 impl BridgeClient {
-    pub fn start(config: BridgeConfig) -> Result<BridgeClient> {
+    pub fn start(config: BridgeConfig) -> Result<Self> {
         let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| Error::new(ErrorKind::Internal, "the bridge client needs a tokio runtime"))?;
+            .map_err(|_cause| Error::new(ErrorKind::Internal, "the bridge client needs a tokio runtime"))?;
         let inner = Arc::new(Inner {
             foreground: watch::channel(config.foreground).0,
             config,
@@ -86,35 +88,38 @@ impl BridgeClient {
             task: Mutex::new(None),
         });
         let watch = SocketWatch::new(&inner.config.socket);
-        let task = runtime.spawn(super::session::supervise(inner.clone(), watch));
+        let task = runtime.spawn(super::session::supervise(Arc::clone(&inner), watch));
         *inner.task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
-        Ok(BridgeClient { inner })
+        Ok(Self { inner })
     }
 
-    pub fn start_for_app(paths: &AppPaths) -> Result<BridgeClient> {
-        BridgeClient::start(BridgeConfig::for_app(paths))
+    pub fn start_for_app(paths: &AppPaths) -> Result<Self> {
+        Self::start(BridgeConfig::for_app(paths))
     }
 
     pub fn shutdown(&self) {
-        if let Some(task) = self
+        let task = self
             .inner
             .task
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+            .take();
+        if let Some(task) = task {
             task.abort();
         }
-        if let Some(link) = self.inner.info().link.take() {
+        let link = self.inner.info().link.take();
+        if let Some(link) = link {
             link.close();
         }
         self.inner.set_status(BridgeStatus::Absent);
     }
 
+    #[must_use]
     pub fn status(&self) -> BridgeStatus {
         *self.inner.status.borrow()
     }
 
+    #[must_use]
     pub fn access(&self, location: &str) -> Option<Level> {
         let id = bridge_id(location);
         self.inner
@@ -125,6 +130,7 @@ impl BridgeClient {
             .map(|l| l.access)
     }
 
+    #[must_use]
     pub fn watch_status(&self) -> watch::Receiver<BridgeStatus> {
         self.inner.status.subscribe()
     }
@@ -142,59 +148,73 @@ impl BridgeClient {
         }
     }
 
+    #[must_use]
     pub fn locations(&self) -> Arc<Vec<RemoteLocation>> {
         self.inner.locations.borrow().clone()
     }
 
+    #[must_use]
     pub fn watch_locations(&self) -> watch::Receiver<Arc<Vec<RemoteLocation>>> {
         self.inner.locations.subscribe()
     }
 
+    #[must_use]
     pub fn location(&self, id: &str) -> Option<RemoteLocation> {
         let bridge = bridge_id(id);
         self.locations().iter().find(|l| l.bridge_id == bridge).cloned()
     }
 
+    #[must_use]
     pub fn nearby(&self) -> Arc<Vec<NearbyServer>> {
         self.inner.nearby.borrow().clone()
     }
 
+    #[must_use]
     pub fn watch_nearby(&self) -> watch::Receiver<Arc<Vec<NearbyServer>>> {
         self.inner.nearby.subscribe()
     }
 
+    #[must_use]
     pub fn consent(&self) -> Option<Consent> {
         self.inner.info().consent
     }
 
+    #[must_use]
     pub fn connection_attempts(&self) -> u64 {
         self.inner.attempts.load(Ordering::SeqCst)
     }
 
+    #[must_use]
     pub fn socket_looks(&self) -> u64 {
         self.inner.socket_looks.load(Ordering::SeqCst)
     }
 
+    #[must_use]
     pub fn bridge_version(&self) -> Option<String> {
         self.inner.info().bridge_version.clone()
     }
 
+    #[must_use]
     pub fn drives(&self) -> Arc<Vec<Drive>> {
         self.inner.drives.borrow().clone()
     }
 
+    #[must_use]
     pub fn watch_drives(&self) -> watch::Receiver<Arc<Vec<Drive>>> {
         self.inner.drives.subscribe()
     }
 
+    #[must_use]
     pub fn network(&self) -> Network {
         *self.inner.network.borrow()
     }
 
+    #[must_use]
     pub fn watch_network(&self) -> watch::Receiver<Network> {
         self.inner.network.subscribe()
     }
 
+    #[must_use]
     pub fn offers(&self, feature: &str) -> bool {
         self.inner.info().features.iter().any(|f| f == feature)
     }
@@ -215,10 +235,8 @@ impl BridgeClient {
     }
 
     pub(crate) fn link(&self) -> Result<Arc<Link>> {
-        match self.inner.info().link.clone() {
-            Some(link) => Ok(link),
-            None => Err(unavailable(self.status())),
-        }
+        let link = self.inner.info().link.clone();
+        link.ok_or_else(|| unavailable(self.status()))
     }
 
     pub(crate) fn files_link(&self) -> Result<Arc<Link>> {

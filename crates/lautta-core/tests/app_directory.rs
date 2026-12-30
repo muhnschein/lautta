@@ -47,7 +47,10 @@ async fn events(core: &Core, dir: &Uri, use_cache: bool) -> Vec<ListEvent> {
 }
 
 fn names(entries: &[lautta_core::entry::Entry]) -> Vec<String> {
-    let mut v: Vec<String> = entries.iter().map(|e| e.display_name()).collect();
+    let mut v: Vec<String> = entries
+        .iter()
+        .map(lautta_core::entry::Entry::display_name)
+        .collect();
     v.sort();
     v
 }
@@ -266,7 +269,7 @@ async fn coalesced_batches_reach_the_view_at_most_once_per_window() {
     let (out_tx, mut out) = unbounded_channel();
     let every = Duration::from_millis(100);
     let forward = tokio::spawn(forward_coalesced(rx, every, move |ev| {
-        let _ = out_tx.send((tokio::time::Instant::now(), shape(&ev)));
+        out_tx.send((tokio::time::Instant::now(), shape(&ev))).ok();
     }));
     let start = tokio::time::Instant::now();
     tx.send(ListEvent::Cached {
@@ -312,7 +315,7 @@ async fn the_window_widens_once_many_entries_have_reached_the_view() {
     let (out_tx, mut out) = unbounded_channel();
     let every = Duration::from_millis(100);
     let forward = tokio::spawn(forward_coalesced(rx, every, move |ev| {
-        let _ = out_tx.send((tokio::time::Instant::now(), shape(&ev).len()));
+        out_tx.send((tokio::time::Instant::now(), shape(&ev).len())).ok();
     }));
     let start = tokio::time::Instant::now();
     let many: Vec<String> = (0..WINDOW_GROWS_EVERY).map(|i| i.to_string()).collect();

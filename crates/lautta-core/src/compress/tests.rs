@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 
 use super::zipstream::ZipStream;
 use super::*;
@@ -21,6 +22,7 @@ fn uri(loc: &str, path: &str) -> Uri {
 struct SharedBuf(Arc<Mutex<Vec<u8>>>);
 
 impl Write for SharedBuf {
+    #[allow(clippy::unwrap_in_result)]
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(buf);
         Ok(buf.len())
@@ -66,7 +68,7 @@ fn noise(len: usize, mut seed: u64) -> Vec<u8> {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            (seed >> 24) as u8
+            ((seed >> 24) & 0xFF) as u8
         })
         .collect()
 }
@@ -317,6 +319,7 @@ async fn single_files_and_multiple_locations() {
 }
 
 #[tokio::test]
+#[allow(clippy::significant_drop_tightening)]
 async fn progress_counts_bytes_and_uses_the_hint() {
     let f = fixture();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -775,7 +778,7 @@ async fn a_spooled_sevenz_that_runs_out_of_room_midway_says_no_space() {
     let mut opts = CompressOptions::new(ArchiveKind::SevenZ);
     opts.spool_dir = Some(tmp.path().join("spool"));
     let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let seen = probes.clone();
+    let seen = Arc::clone(&probes);
     opts.room = Room::new(
         100,
         Arc::new(move |_| {
@@ -815,7 +818,7 @@ async fn a_pipe_is_no_seekable_file() {
     let (_read, write) = rustix::pipe::pipe().unwrap();
     assert!(std::fs::File::from(write).into_spool().is_err());
     let tmp = tempfile::tempfile().unwrap();
-    assert!(tmp.into_spool().is_ok());
+    tmp.into_spool().unwrap();
 }
 
 #[test]
@@ -1221,7 +1224,7 @@ impl Provider for Unsized {
         let inner = self.0.list(dir, lane, tx);
         let forward = async {
             while let Some(batch) = rx.recv().await {
-                let _ = out.send(batch.into_iter().map(without_size).collect()).await;
+                out.send(batch.into_iter().map(without_size).collect()).await.ok();
             }
         };
         let (res, ()) = tokio::join!(inner, forward);
@@ -1345,8 +1348,8 @@ struct Slow {
 impl Write for Slow {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if let Some((reached, release)) = self.park.take() {
-            let _ = reached.send(());
-            let _ = release.recv();
+            reached.send(()).ok();
+            release.recv().ok();
         }
         self.file.write(buf)
     }
@@ -1388,7 +1391,7 @@ async fn what_waits_for_space_waits_until_a_canceled_archive_has_closed_its_file
         let (release, released) = std::sync::mpsc::channel();
         let sink = Slow {
             file: tempfile::tempfile().unwrap(),
-            open: open.clone(),
+            open: Arc::clone(&open),
             park: Some((reached, released)),
         };
         let room = Room::default();

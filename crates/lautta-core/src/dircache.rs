@@ -15,7 +15,7 @@ pub const DEFAULT_FRESH_MS: i64 = 30_000;
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedListing {
     pub entries: Vec<Entry>,
     pub fetched_ms: i64,
@@ -42,7 +42,7 @@ impl Inner {
     }
 
     fn touch(&mut self, key: &str) -> Option<(i64, Vec<Entry>)> {
-        self.tick += 1;
+        self.tick = self.tick.saturating_add(1);
         let tick = self.tick;
         let m = self.map.get_mut(key)?;
         m.used = tick;
@@ -50,7 +50,7 @@ impl Inner {
     }
 
     fn insert(&mut self, key: String, fetched_ms: i64, entries: Vec<Entry>, capacity: usize) {
-        self.tick += 1;
+        self.tick = self.tick.saturating_add(1);
         let used = self.tick;
         self.map.insert(
             key,
@@ -82,14 +82,16 @@ pub struct DirCache {
     clock: Clock,
 }
 
+crate::opaque_debug!(DirCache);
+
 impl DirCache {
-    pub fn new(db: Db, capacity: usize) -> Result<DirCache> {
-        DirCache::with_clock(db, capacity, Arc::new(wall_clock_ms))
+    pub fn new(db: Db, capacity: usize) -> Result<Self> {
+        Self::with_clock(db, capacity, Arc::new(wall_clock_ms))
     }
 
-    pub fn with_clock(db: Db, capacity: usize, clock: Clock) -> Result<DirCache> {
+    pub fn with_clock(db: Db, capacity: usize, clock: Clock) -> Result<Self> {
         let disabled = load_disabled(&db)?;
-        Ok(DirCache {
+        Ok(Self {
             db,
             inner: Mutex::new(Inner {
                 disabled,
@@ -126,14 +128,15 @@ impl DirCache {
         let Some((fetched_ms, entries)) = hit else {
             return Ok(None);
         };
-        if now - fetched_ms > inner.max_age_ms() {
+        if now.saturating_sub(fetched_ms) > inner.max_age_ms() {
             self.remove_key(&mut inner, &key)?;
             return Ok(None);
         }
+        drop(inner);
         Ok(Some(CachedListing {
             entries,
             fetched_ms,
-            stale: now - fetched_ms >= self.fresh_ms,
+            stale: now.saturating_sub(fetched_ms) >= self.fresh_ms,
         }))
     }
 
@@ -150,15 +153,12 @@ impl DirCache {
         let Some((fetched_ms, blob)) = row else {
             return Ok(None);
         };
-        match decode(&blob) {
-            Ok(entries) => {
-                inner.insert(key.to_owned(), fetched_ms, entries.clone(), self.capacity);
-                Ok(Some((fetched_ms, entries)))
-            }
-            Err(_) => {
-                self.remove_key(inner, key)?;
-                Ok(None)
-            }
+        if let Ok(entries) = decode(&blob) {
+            inner.insert(key.to_owned(), fetched_ms, entries.clone(), self.capacity);
+            Ok(Some((fetched_ms, entries)))
+        } else {
+            self.remove_key(inner, key)?;
+            Ok(None)
         }
     }
 
@@ -185,6 +185,7 @@ impl DirCache {
             params![key, uri.location, now, blob],
         )?;
         inner.insert(key, now, entries.to_vec(), self.capacity);
+        drop(inner);
         Ok(())
     }
 
@@ -207,6 +208,7 @@ impl DirCache {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn clear(&self) -> Result<()> {
         let mut inner = self.lock();
         inner.map.clear();
@@ -214,8 +216,9 @@ impl DirCache {
         Ok(())
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     pub fn set_max_age_days(&self, days: u32) -> Result<()> {
-        let ms = i64::from(days) * DAY_MS;
+        let ms = i64::from(days).saturating_mul(DAY_MS);
         let mut inner = self.lock();
         if inner.max_age_ms == Some(ms) {
             return Ok(());
@@ -230,7 +233,7 @@ impl DirCache {
     }
 
     fn purge_locked(&self, inner: &mut Inner) -> Result<()> {
-        let cutoff = (self.clock)() - inner.max_age_ms();
+        let cutoff = (self.clock)().saturating_sub(inner.max_age_ms());
         inner.map.retain(|_, m| m.fetched_ms >= cutoff);
         self.db
             .lock()
@@ -250,6 +253,7 @@ impl DirCache {
             self.purge_location(&mut inner, location)
         } else {
             inner.disabled.remove(location);
+            drop(inner);
             Ok(())
         }
     }
@@ -267,6 +271,7 @@ fn wall_clock_ms() -> i64 {
     system_time_to_ms(std::time::SystemTime::now())
 }
 
+#[allow(clippy::significant_drop_tightening)]
 fn load_disabled(db: &Db) -> Result<HashSet<LocationId>> {
     let conn = db.lock();
     let mut stmt = conn.prepare("SELECT location_id FROM location_prefs WHERE no_listing_cache <> 0")?;
@@ -307,17 +312,18 @@ struct EntryDto {
     ct: Option<String>,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(v: &u16) -> bool {
     *v == 0
 }
 
 impl EntryDto {
-    fn from_entry(e: &Entry) -> EntryDto {
+    fn from_entry(e: &Entry) -> Self {
         let (n, nb) = match std::str::from_utf8(&e.name) {
             Ok(s) => (s.to_owned(), None),
             Err(_) => (String::new(), Some(hex::encode(&e.name))),
         };
-        EntryDto {
+        Self {
             n,
             nb,
             k: e.kind.to_wire(),
@@ -387,7 +393,7 @@ mod tests {
     fn fixture(capacity: usize) -> Fixture {
         let db = Db::open_in_memory().unwrap();
         let now = Arc::new(AtomicI64::new(1_700_000_000_000));
-        let n = now.clone();
+        let n = Arc::clone(&now);
         let clock: Clock = Arc::new(move || n.load(Ordering::SeqCst));
         Fixture {
             cache: DirCache::with_clock(db.clone(), capacity, clock).unwrap(),
@@ -463,7 +469,7 @@ mod tests {
         assert!(!hit.stale);
 
         let clock: Clock = Arc::new(|| 1_700_000_000_000);
-        let cold = DirCache::with_clock(f.db.clone(), 8, clock).unwrap();
+        let cold = DirCache::with_clock(f.db, 8, clock).unwrap();
         assert_eq!(cold.memory_len(), 0);
         assert_eq!(cold.get(&u).unwrap().unwrap().entries, sample());
         assert_eq!(cold.memory_len(), 1, "a database hit is promoted to memory");
@@ -716,8 +722,8 @@ mod tests {
                 .query_row("SELECT count(*) FROM dircache", [], |r| r.get(0))
                 .unwrap();
         assert_eq!(rows, 0);
-        assert!(decode(br#"[{"nb":"zz","k":1}]"#).is_err());
-        assert!(decode(br#"[{"n":"a","k":1,"e":"q"}]"#).is_err());
+        decode(br#"[{"nb":"zz","k":1}]"#).unwrap_err();
+        decode(br#"[{"n":"a","k":1,"e":"q"}]"#).unwrap_err();
     }
 
     #[test]

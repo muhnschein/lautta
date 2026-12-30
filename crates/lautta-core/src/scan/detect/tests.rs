@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
+
 use super::*;
 use image::Rgb;
 
@@ -19,13 +21,13 @@ fn photo(w: u32, h: u32, corners: [(f32, f32); 4], sheet: [u8; 3], table: [u8; 3
         for sy in 0..4 {
             for sx in 0..4 {
                 let p = (
-                    (x as f32 + (sx as f32 + 0.5) / 4.0) / w as f32,
-                    (y as f32 + (sy as f32 + 0.5) / 4.0) / h as f32,
+                    (x.to_f32() + (sx.to_f32() + 0.5) / 4.0) / w.to_f32(),
+                    (y.to_f32() + (sy.to_f32() + 0.5) / 4.0) / h.to_f32(),
                 );
                 on += u32::from(within(p, &corners));
             }
         }
-        Rgb([0, 1, 2].map(|c| ((u32::from(sheet[c]) * on + u32::from(table[c]) * (16 - on)) / 16) as u8))
+        Rgb([0, 1, 2].map(|c| ((u32::from(sheet[c]) * on + u32::from(table[c]) * (16 - on)) / 16).to_u8()))
     })
 }
 
@@ -126,7 +128,7 @@ fn table_edge_beyond_the_sheet_is_no_side() {
 fn on_a_desk_that_ends(corners: [(f32, f32); 4], gap: f32) -> RgbImage {
     let mut img = photo(480, 640, corners, PAPER, TABLE);
     let end = corners[2].1.max(corners[3].1) + gap;
-    fill(&mut img, 0..480, (end * 640.0) as u32..640, [60, 55, 50]);
+    fill(&mut img, 0..480, (end * 640.0).to_u32()..640, [60, 55, 50]);
     img
 }
 
@@ -230,7 +232,7 @@ fn small_spot_is_not_a_page() {
 #[test]
 fn round_plate_is_not_a_page() {
     let img = RgbImage::from_fn(400, 400, |x, y| {
-        let (dx, dy) = (x as f32 - 200.0, y as f32 - 200.0);
+        let (dx, dy) = (x.to_f32() - 200.0, y.to_f32() - 200.0);
         Rgb(if dx.hypot(dy) < 150.0 { PAPER } else { TABLE })
     });
     assert_eq!(find_page(&img), None);
@@ -521,8 +523,8 @@ fn judged(e: &Edges, lines: [Line; 4]) -> Result<([V; 4], f32), Miss> {
     let tracks = lines.map(|l| Track::new(e, l).unwrap());
     judge(
         [&tracks[0], &tracks[1], &tracks[2], &tracks[3]],
-        e.w as f32,
-        e.h as f32,
+        e.w.to_f32(),
+        e.h.to_f32(),
     )
 }
 
@@ -563,9 +565,9 @@ fn judge_takes_corners_up_to_a_pixel_outside() {
         let (a, b) = (c[k], c[(k + 1) % 4]);
         let line = Line::fit(&[a, b], (1.0, 1.0)).unwrap();
         for s in 0..=400 {
-            let p = add(a, (b.0 - a.0, b.1 - a.1), s as f32 / 400.0);
+            let p = add(a, (b.0 - a.0, b.1 - a.1), s.to_f32() / 400.0);
             if (0.0..100.0).contains(&p.0) && (0.0..100.0).contains(&p.1) {
-                angle[p.1 as usize * 100 + p.0 as usize] = line.angle();
+                angle[p.1.to_usize() * 100 + p.0.to_usize()] = line.angle();
             }
         }
         line
@@ -679,8 +681,8 @@ fn edges_are_thin_and_lie_across_the_change() {
         assert!((29..=30).contains(&row[0]), "row {y}: {row:?}");
         assert!(angle_gap(e.angle[y * 60 + row[0]], 0.0) < 0.01);
     }
-    assert!(e.on((row_of(&e, 20) as f32 + 0.5, 20.5), 0.1));
-    assert!(!e.on((row_of(&e, 20) as f32 + 0.5, 20.5), 0.3));
+    assert!(e.on((row_of(&e, 20).to_f32() + 0.5, 20.5), 0.1));
+    assert!(!e.on((row_of(&e, 20).to_f32() + 0.5, 20.5), 0.3));
     assert!(
         !e.on((-0.5, 20.5), 0.0)
             && !e.on((60.5, 20.5), 0.0)
@@ -786,7 +788,7 @@ fn hough_finds_long_lines_once_and_skips_short_ones() {
     let lean = |a: f32| {
         let mut marks = Vec::new();
         for k in 0..80usize {
-            let x = (100.0 + (k as f32 - 40.0) * a.tan()).round() as usize;
+            let x = (100.0 + (k.to_f32() - 40.0) * a.tan()).round().to_usize();
             marks.push((x..x + 1, 10 + k..11 + k, (PI - a).rem_euclid(PI)));
         }
         edges(200, 100, &marks).lines()
@@ -848,7 +850,7 @@ fn settle_first_looks_two_pixels_to_either_side() {
             rho: 11.0,
         });
         assert!(
-            line.is_some_and(|l| (l.rho - (y as f32 + 0.5)).abs() < 1e-3),
+            line.is_some_and(|l| (l.rho - (y.to_f32() + 0.5)).abs() < 1e-3),
             "row {y}: {line:?}"
         );
     }
@@ -862,7 +864,7 @@ fn many_lines_keep_the_strongest() {
     let lines = edges(400, 200, &marks).lines();
     assert_eq!(lines.len(), MAX_LINES);
     for k in 0..10 {
-        let x = 6.0 * k as f32 + 3.5;
+        let x = 6.0 * k.to_f32() + 3.5;
         assert!(
             lines[..12]
                 .iter()
@@ -874,14 +876,14 @@ fn many_lines_keep_the_strongest() {
 
 #[test]
 fn sample_blends_neighbours() {
-    let img = RgbImage::from_fn(2, 2, |x, y| Rgb([(x * 100) as u8, (y * 200) as u8, 50]));
+    let img = RgbImage::from_fn(2, 2, |x, y| Rgb([(x * 100).to_u8(), (y * 200).to_u8(), 50]));
     assert_eq!(sample(&img, (1.0, 1.0)), [50.0, 100.0, 50.0]);
     assert_eq!(sample(&img, (0.5, 1.5)), [0.0, 200.0, 50.0]);
     assert_eq!(sample(&img, (-3.0, 9.0)), [0.0, 200.0, 50.0]);
     assert_eq!(sample(&img, (1.25, 0.5)), [75.0, 0.0, 50.0]);
     assert_eq!(sample(&img, (5.0, 0.5)), [100.0, 0.0, 50.0]);
     assert_eq!(sample(&img, (0.5, 5.0)), [0.0, 200.0, 50.0]);
-    let img = RgbImage::from_fn(3, 3, |x, y| Rgb([(x * 100) as u8, (y * 100) as u8, 0]));
+    let img = RgbImage::from_fn(3, 3, |x, y| Rgb([(x * 100).to_u8(), (y * 100).to_u8(), 0]));
     assert_eq!(sample(&img, (2.25, 2.25)), [175.0, 175.0, 0.0]);
 }
 
@@ -909,8 +911,8 @@ fn refine_moves_onto_the_outermost_clear_edge() {
 
 fn step_at(x: f32) -> RgbImage {
     RgbImage::from_fn(200, 100, |px, _| {
-        let dark = (x - px as f32).clamp(0.0, 1.0);
-        Rgb([(60.0 * dark + 220.0 * (1.0 - dark)).round() as u8; 3])
+        let dark = (x - px.to_f32()).clamp(0.0, 1.0);
+        Rgb([(60.0 * dark + 220.0 * (1.0 - dark)).round().to_u8(); 3])
     })
 }
 
@@ -932,6 +934,7 @@ fn refine_finds_the_edge_to_a_tenth_of_a_pixel() {
 }
 
 #[test]
+#[allow(clippy::many_single_char_names)]
 fn refine_follows_slanted_sides_of_a_sheet() {
     let (w, h) = (640.0, 480.0);
     let diamond = [(0.5, 0.1), (0.8, 0.5), (0.5, 0.9), (0.2, 0.5)];
@@ -1060,7 +1063,7 @@ fn a_short_mark_on_the_table_beside_a_side_does_not_move_it() {
         let (x, top, bottom) = (w / 4 - gap, h / 4, 3 * h / 4);
         let side = bottom - top;
         fill(&mut img, x - 2..x, top + side / 5..bottom - side / 5, PAPER);
-        assert_close(find_page(&img), square, 0.5 / w as f32);
+        assert_close(find_page(&img), square, 0.5 / w.to_f32());
     }
 }
 

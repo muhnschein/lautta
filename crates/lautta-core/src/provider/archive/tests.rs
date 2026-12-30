@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 
 use super::*;
+use crate::num::Num as _;
 use crate::provider::memory::MemoryProvider;
 use crate::provider::{list_all, no_progress, read_all};
 use std::io::Cursor;
@@ -16,7 +18,7 @@ fn noise(len: usize, mut seed: u64) -> Vec<u8> {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            (seed >> 24) as u8
+            ((seed >> 24) & 0xFF) as u8
         })
         .collect()
 }
@@ -809,17 +811,18 @@ async fn read_only_and_capabilities() {
         p.open_read(&vp("docs"), Lane::Bulk).await.err().map(|e| e.kind),
         Some(ErrorKind::IsADirectory)
     );
-    assert!(p.space(&VPath::root()).await.is_err());
+    p.space(&VPath::root()).await.unwrap_err();
 }
 
 #[tokio::test]
+#[allow(clippy::significant_drop_tightening)]
 async fn download_into_resumes_at_the_offset_like_local() {
     let tmp = tempfile::tempdir().unwrap();
     let payload = noise(300_000, 11);
     let data = zip_bytes(&[("p.bin", &payload)], zip::CompressionMethod::Deflated);
     let p = open_named("a.zip", &data, tmp.path()).await.unwrap();
     let out_path = tmp.path().join("out.bin");
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::new(Mutex::new(Vec::new()));
     let sink: ProgressSink = {
         let seen = Arc::clone(&seen);
         Arc::new(move |done, total| seen.lock().unwrap().push((done, total)))
@@ -853,10 +856,10 @@ async fn download_into_resumes_at_the_offset_like_local() {
 async fn large_entries_go_to_an_unlinked_temp_file() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = tmp.path().join("cache");
-    let size = MEMORY_LIMIT as usize + 4096;
+    let size = MEMORY_LIMIT.to_usize() + 4096;
     let mut big = vec![0u8; size];
     big[size - 1] = 9;
-    big[MEMORY_LIMIT as usize] = 5;
+    big[MEMORY_LIMIT.to_usize()] = 5;
     let data = zip_bytes(&[("big.bin", &big)], zip::CompressionMethod::Deflated);
     let p = open_named("a.zip", &data, &cache).await.unwrap();
     let h = p.open_read(&vp("big.bin"), Lane::Bulk).await.unwrap();
@@ -1008,7 +1011,7 @@ fn room_with(free: impl Fn(std::os::fd::BorrowedFd<'_>) -> u64 + Send + Sync + '
 }
 
 fn linked(fd: std::os::fd::BorrowedFd<'_>) -> bool {
-    rustix::fs::fstat(fd).map(|s| s.st_nlink > 0).unwrap_or(false)
+    rustix::fs::fstat(fd).is_ok_and(|s| s.st_nlink > 0)
 }
 
 fn left_in(dir: &Path) -> usize {
@@ -1149,9 +1152,9 @@ async fn compressed_tar_is_not_cached_without_room() {
         .err();
     assert_eq!(err.map(|e| e.kind), Some(ErrorKind::NoSpace));
     assert_eq!(left_in(&cache), 0, "no partial cache file left");
-    assert!(open_in_room("a.tar.gz", &data, &cache, room_with(move |_| need))
+    open_in_room("a.tar.gz", &data, &cache, room_with(move |_| need))
         .await
-        .is_ok());
+        .unwrap();
 }
 
 #[tokio::test]
@@ -1367,7 +1370,7 @@ async fn a_locked_7z_on_a_server_asks_for_its_password_before_it_is_fetched() {
             let password = password.and_then(Password::new);
             let cache = tmp.path().to_path_buf();
             let opening =
-                ArchiveProvider::open(server.clone(), vp("locked.7z"), cache, full_disk(), password);
+                ArchiveProvider::open(Arc::clone(&server), vp("locked.7z"), cache, full_disk(), password);
             async move { opening.await.err().map(|e| e.kind) }
         };
         assert_eq!(open(None).await, Some(ErrorKind::PasswordRequired));
@@ -1574,7 +1577,7 @@ async fn a_zip_name_whose_folders_take_too_much_memory_is_skipped_and_the_rest_o
     assert_eq!(read_entry(&p, &deep).await, b"y");
     assert_eq!(
         names(
-            &list_all(&p, &vp(&deep[..deep.len() - 2]), Lane::Interactive)
+            &list_all(&p, &vp(deep.get(..deep.len() - 2).unwrap()), Lane::Interactive)
                 .await
                 .unwrap()
         ),
@@ -1583,6 +1586,7 @@ async fn a_zip_name_whose_folders_take_too_much_memory_is_skipped_and_the_rest_o
 }
 
 #[tokio::test]
+#[allow(clippy::verbose_file_reads)]
 async fn a_zip_symlink_away_from_cached_blocks_resolves() {
     let tmp = tempfile::tempdir().unwrap();
     let opts = zip::write::SimpleFileOptions::default()
@@ -1743,7 +1747,7 @@ fn indexing_stops_when_its_open_is_dropped() {
         File::open(&path).unwrap(),
         b"zeros.bz2",
         None,
-        stop,
+        &stop,
     ) else {
         panic!("indexed although its open was dropped");
     };

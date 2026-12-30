@@ -33,23 +33,26 @@ pub struct Uri {
 }
 
 impl Uri {
-    pub fn new(location: impl Into<LocationId>, path: VPath) -> Uri {
-        Uri {
+    pub fn new(location: impl Into<LocationId>, path: VPath) -> Self {
+        Self {
             location: location.into(),
             path,
         }
     }
 
-    pub fn root(location: impl Into<LocationId>) -> Uri {
-        Uri::new(location, VPath::root())
+    pub fn root(location: impl Into<LocationId>) -> Self {
+        Self::new(location, VPath::root())
     }
 
-    pub fn parse(s: &str) -> Result<Uri> {
+    pub fn parse(s: &str) -> Result<Self> {
         let rest = s
             .strip_prefix(SCHEME)
             .ok_or_else(|| Error::new(ErrorKind::InvalidArgument, "not a lautta URI"))?;
         let (loc, path) = match rest.find('/') {
-            Some(i) => (&rest[..i], &rest[i + 1..]),
+            Some(i) => (
+                rest.get(..i).unwrap_or_default(),
+                rest.get(i.saturating_add(1)..).unwrap_or_default(),
+            ),
             None => (rest, ""),
         };
         if loc.is_empty()
@@ -60,22 +63,25 @@ impl Uri {
             return Err(Error::new(ErrorKind::InvalidArgument, "bad location id"));
         }
         let bytes: Vec<u8> = percent_decode_str(path).collect();
-        Ok(Uri::new(loc, VPath::parse(&bytes)?))
+        Ok(Self::new(loc, VPath::parse(&bytes)?))
     }
 
-    pub fn join(&self, name: &[u8]) -> Result<Uri> {
-        Ok(Uri::new(self.location.clone(), self.path.join(name)?))
+    pub fn join(&self, name: &[u8]) -> Result<Self> {
+        Ok(Self::new(self.location.clone(), self.path.join(name)?))
     }
 
-    pub fn parent(&self) -> Option<Uri> {
-        self.path.parent().map(|p| Uri::new(self.location.clone(), p))
+    #[must_use]
+    pub fn parent(&self) -> Option<Self> {
+        self.path.parent().map(|p| Self::new(self.location.clone(), p))
     }
 
+    #[must_use]
     pub fn name(&self) -> Option<&[u8]> {
         self.path.name()
     }
 
-    pub fn is_inside(&self, other: &Uri) -> bool {
+    #[must_use]
+    pub fn is_inside(&self, other: &Self) -> bool {
         self.location == other.location && self.path.starts_with(&other.path)
     }
 }
@@ -133,11 +139,11 @@ mod tests {
 
     #[test]
     fn rejects_bad_input() {
-        assert!(Uri::parse("file:///x").is_err());
-        assert!(Uri::parse("lautta:///x").is_err());
-        assert!(Uri::parse("lautta://a b/x").is_err());
-        assert!(Uri::parse("lautta://loc/a/../b").is_err());
-        assert!(Uri::parse("lautta://loc/a%00b").is_err());
+        Uri::parse("file:///x").unwrap_err();
+        Uri::parse("lautta:///x").unwrap_err();
+        Uri::parse("lautta://a b/x").unwrap_err();
+        Uri::parse("lautta://loc/a/../b").unwrap_err();
+        Uri::parse("lautta://loc/a%00b").unwrap_err();
     }
 
     #[test]

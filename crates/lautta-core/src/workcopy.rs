@@ -31,12 +31,14 @@ pub struct WorkingCopy {
     pub fetched_ms: i64,
 }
 
+#[must_use]
 pub fn locally_changed(c: &WorkingCopy, size: u64, mtime_ms: i64) -> bool {
     c.local_mtime_ms != mtime_ms || c.local_size != size
 }
 
+#[must_use]
 pub fn is_expired(c: &WorkingCopy, changed: bool, now_ms: i64) -> bool {
-    !changed && now_ms - c.fetched_ms >= EXPIRY_MS
+    !changed && now_ms.saturating_sub(c.fetched_ms) >= EXPIRY_MS
 }
 
 #[derive(Clone)]
@@ -47,6 +49,8 @@ pub struct WorkingCopies {
     opening: Opening,
     room: Room,
 }
+
+crate::opaque_debug!(WorkingCopies);
 
 #[derive(Clone, Default)]
 struct Opening(Arc<Mutex<HashMap<String, Queue>>>);
@@ -70,17 +74,18 @@ impl Opening {
         }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     fn join(&self, key: String) -> Turn {
         let mut map = self.map();
         let q = map.entry(key.clone()).or_insert_with(|| Queue {
             slot: Arc::default(),
             users: 0,
         });
-        q.users += 1;
+        q.users = q.users.saturating_add(1);
         Turn {
             opening: self.clone(),
             key,
-            slot: q.slot.clone(),
+            slot: Arc::clone(&q.slot),
         }
     }
 }
@@ -89,7 +94,7 @@ impl Drop for Turn {
     fn drop(&mut self) {
         let mut map = self.opening.map();
         if let Some(q) = map.get_mut(&self.key) {
-            q.users -= 1;
+            q.users = q.users.saturating_sub(1);
             if q.users == 0 {
                 map.remove(&self.key);
             }
@@ -115,7 +120,7 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + 
 
 pub fn local_stamp(path: &Path) -> Result<(u64, i64)> {
     let m = std::fs::metadata(path)?;
-    let ms = m.modified().map(system_time_to_ms).unwrap_or(0);
+    let ms = m.modified().map_or(0, system_time_to_ms);
     Ok((m.len(), ms))
 }
 
@@ -144,7 +149,7 @@ impl Unfinished {
 impl Drop for Unfinished {
     fn drop(&mut self) {
         if let Some(path) = self.0.take() {
-            let _ = std::fs::remove_dir_all(path); // NOSONAR
+            std::fs::remove_dir_all(path).ok(); // NOSONAR
         }
     }
 }
@@ -164,8 +169,8 @@ fn unique_dir(base: &Path, now_ms: i64) -> Result<PathBuf> {
 }
 
 impl WorkingCopies {
-    pub fn new(db: Db, paths: AppPaths, clock: Arc<dyn Clock>) -> WorkingCopies {
-        WorkingCopies {
+    pub fn new(db: Db, paths: AppPaths, clock: Arc<dyn Clock>) -> Self {
+        Self {
             db,
             paths,
             clock,
@@ -194,6 +199,7 @@ impl WorkingCopies {
         }
         let c = self.open_now(provider, remote, cancel.as_mut()).await?;
         *made = Some(c.clone());
+        drop(made);
         Ok(c)
     }
 
@@ -257,12 +263,11 @@ impl WorkingCopies {
                 Err(e) => return Err(e),
             })
         });
-        match edited.await? {
-            Some(false) => Ok(Some(c)),
-            Some(true) | None => {
-                self.delete_row(c.id).await?;
-                Ok(None)
-            }
+        if edited.await? == Some(false) {
+            Ok(Some(c))
+        } else {
+            self.delete_row(c.id).await?;
+            Ok(None)
         }
     }
 
@@ -311,10 +316,10 @@ impl WorkingCopies {
     async fn discard_files(&self, file: &Path) {
         let (file, root) = (file.to_owned(), self.paths.opened_dir());
         let removed = blocking(move || {
-            let _ = std::fs::remove_file(refresh_path(&file)); // NOSONAR
-            let _ = std::fs::remove_file(&file); // NOSONAR
+            std::fs::remove_file(refresh_path(&file)).ok(); // NOSONAR
+            std::fs::remove_file(&file).ok(); // NOSONAR
             if let Some(dir) = file.parent().filter(|d| d.parent() == Some(root.as_path())) {
-                let _ = std::fs::remove_dir(dir); // NOSONAR
+                std::fs::remove_dir(dir).ok(); // NOSONAR
             }
             Ok(())
         })
@@ -324,6 +329,7 @@ impl WorkingCopies {
         }
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     async fn insert(&self, remote: &Uri, local: &Path) -> Result<WorkingCopy> {
         let (db, uri, path) = (self.db.clone(), remote.to_string(), local.to_owned());
         let (size, mtime) = {
@@ -351,6 +357,7 @@ impl WorkingCopies {
         .await
     }
 
+    #[allow(clippy::significant_drop_tightening)]
     async fn refetched(&self, id: WorkingCopyId) -> Result<WorkingCopy> {
         let c = self.get(id).await?;
         let path = c.local_path.clone();
@@ -386,7 +393,7 @@ fn read_row(r: &Row<'_>) -> Result<WorkingCopy> {
     Ok(WorkingCopy {
         id: r.get(0)?,
         remote: Uri::parse(&uri)?,
-        local_path: PathBuf::from(std::ffi::OsString::from_vec(path)),
+        local_path: PathBuf::from(OsString::from_vec(path)),
         local_size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
         local_mtime_ms: r.get(4)?,
         fetched_ms: r.get(5)?,
@@ -455,7 +462,7 @@ mod tests {
         let wc = WorkingCopies::new(
             Db::open_in_memory().unwrap(),
             AppPaths::new(home.path()),
-            clock.clone(),
+            Arc::<ManualClock>::clone(&clock),
         );
         Rig {
             wc,
@@ -585,7 +592,7 @@ mod tests {
         let (wc, remote, at) = (r.wc.clone(), r.remote.clone(), uri(path));
         let task = tokio::spawn(async move {
             let until = async move {
-                let _ = cancelled.await;
+                cancelled.await.ok();
             };
             wc.open_for_view_until(&remote, &at, until).await
         });
@@ -655,7 +662,7 @@ mod tests {
         let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
         let u = uri("f");
         let until = async move {
-            let _ = cancelled.await;
+            cancelled.await.ok();
         };
         let mut second = std::pin::pin!(r.wc.open_for_view_until(&r.remote, &u, until));
         assert!(futures_util::FutureExt::now_or_never(second.as_mut()).is_none());
@@ -948,7 +955,7 @@ mod tests {
         calls.iter().filter(|c| c.starts_with("download_into ")).count()
     }
 
-    async fn unhung<T>(step: impl std::future::Future<Output = T>) -> T {
+    async fn unhung<T>(step: impl Future<Output = T>) -> T {
         tokio::time::timeout(std::time::Duration::from_secs(10), step)
             .await
             .expect("step hangs")

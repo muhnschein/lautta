@@ -6,17 +6,19 @@ pub mod session;
 pub mod tone;
 pub mod warp;
 
+use crate::num::At as _;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
 }
 
 impl Point {
-    pub const fn new(x: f32, y: f32) -> Point {
-        Point { x, y }
+    #[must_use]
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
     }
 }
 
@@ -26,46 +28,60 @@ pub struct Quad(pub [Point; 4]);
 const MIN_AREA: f32 = 0.0004;
 
 impl Quad {
-    pub const FULL: Quad = Quad([
+    pub const FULL: Self = Self([
         Point::new(0.0, 0.0),
         Point::new(1.0, 0.0),
         Point::new(1.0, 1.0),
         Point::new(0.0, 1.0),
     ]);
 
+    #[must_use]
     pub fn is_full(&self) -> bool {
-        *self == Quad::FULL
+        *self == Self::FULL
     }
 
-    pub fn from_flat(values: &[f32]) -> Option<Quad> {
+    #[must_use]
+    pub fn from_flat(values: &[f32]) -> Option<Self> {
         let v: &[f32; 8] = values.try_into().ok()?;
         if v.iter().any(|n| !n.is_finite()) {
             return None;
         }
-        let at = |i: usize| Point::new(v[2 * i].clamp(0.0, 1.0), v[2 * i + 1].clamp(0.0, 1.0));
-        let quad = Quad([at(0), at(1), at(2), at(3)]);
+        let at = |i: usize| {
+            Point::new(
+                v.at(i.saturating_mul(2)).clamp(0.0, 1.0),
+                v.at(i.saturating_mul(2).saturating_add(1)).clamp(0.0, 1.0),
+            )
+        };
+        let quad = Self([at(0), at(1), at(2), at(3)]);
         quad.is_page().then_some(quad)
     }
 
+    #[must_use]
     pub fn to_flat(&self) -> [f32; 8] {
         let p = &self.0;
         [p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y]
     }
 
+    #[must_use]
     pub fn is_page(&self) -> bool {
         let p = &self.0;
-        let turns_right = (0..4).all(|i| {
-            let (a, b, c) = (p[i], p[(i + 1) % 4], p[(i + 2) % 4]);
+        let turns_right = (0_usize..4).all(|i| {
+            let (a, b, c) = (
+                p.at(i),
+                p.at(i.saturating_add(1).checked_rem(4).unwrap_or(0)),
+                p.at(i.saturating_add(2).checked_rem(4).unwrap_or(0)),
+            );
             (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > 0.0
         });
         turns_right && self.area() >= MIN_AREA
     }
 
+    #[must_use]
     pub fn area(&self) -> f32 {
         let p = &self.0;
-        (0..4)
+        (0_usize..4)
             .map(|i| {
-                let (a, b) = (p[i], p[(i + 1) % 4]);
+                let (a, b) = (p.at(i), p.at(i.saturating_add(1).checked_rem(4).unwrap_or(0)));
                 a.x * b.y - b.x * a.y
             })
             .sum::<f32>()
@@ -82,22 +98,25 @@ pub enum Colour {
 }
 
 impl Colour {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Colour::Original => "original",
-            Colour::Grayscale => "grayscale",
-            Colour::BlackWhite => "blackwhite",
+            Self::Original => "original",
+            Self::Grayscale => "grayscale",
+            Self::BlackWhite => "blackwhite",
         }
     }
 
-    pub fn parse(name: &str) -> Option<Colour> {
-        [Colour::Original, Colour::Grayscale, Colour::BlackWhite]
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Original, Self::Grayscale, Self::BlackWhite]
             .into_iter()
             .find(|c| c.name() == name)
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 

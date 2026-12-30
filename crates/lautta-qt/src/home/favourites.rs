@@ -4,6 +4,7 @@ use super::{cell_data, error_parts, role_names, store_changed, Cell};
 use crate::json::to_json;
 use crate::runtime::{blocking_then, core};
 use lautta_core::app::Core;
+use lautta_core::num::Num as _;
 use lautta_core::org::favourites::ICONS;
 use lautta_core::Uri;
 use qmetaobject::prelude::*;
@@ -92,10 +93,11 @@ pub struct FavouritesModel {
     generation: u64,
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl FavouritesModel {
     fn reload(&mut self) {
         let Some(core) = core() else { return };
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         let generation = self.generation;
         let me = QPointer::from(&*self);
         blocking_then(
@@ -122,7 +124,7 @@ impl FavouritesModel {
         self.begin_reset_model();
         self.rows = rows;
         self.end_reset_model();
-        self.count = self.rows.len() as i32;
+        self.count = self.rows.len().to_i32();
         self.countChanged();
         if !self.loaded {
             self.loaded = true;
@@ -195,14 +197,16 @@ impl FavouritesModel {
             .rows
             .iter()
             .find(|r| int_at(r, 0) == i64::from(id))
-            .map(|r| {
-                serde_json::json!({
-                    "id": int_at(r, 0), "uri": str_at(r, 1), "label": str_at(r, 2),
-                    "colour": str_at(r, 3), "place": str_at(r, 4), "isDir": bool_at(r, 5),
-                    "icon": str_at(r, 6), "defaultIcon": str_at(r, 7),
-                })
-            })
-            .unwrap_or_else(|| serde_json::json!({}));
+            .map_or_else(
+                || serde_json::json!({}),
+                |r| {
+                    serde_json::json!({
+                        "id": int_at(r, 0), "uri": str_at(r, 1), "label": str_at(r, 2),
+                        "colour": str_at(r, 3), "place": str_at(r, 4), "isDir": bool_at(r, 5),
+                        "icon": str_at(r, 6), "defaultIcon": str_at(r, 7),
+                    })
+                },
+            );
         QString::from(to_json(&value).as_str())
     }
 
@@ -225,13 +229,13 @@ impl FavouritesModel {
         self.rows
             .iter()
             .find(|r| str_at(r, 1) == uri)
-            .map_or(-1, |r| int_at(r, 0) as i32)
+            .map_or(-1, |r| int_at(r, 0).to_i32())
     }
 }
 
 impl QAbstractListModel for FavouritesModel {
     fn row_count(&self) -> i32 {
-        self.rows.len() as i32
+        self.rows.len().to_i32()
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {

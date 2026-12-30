@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
 
 mod wait;
 
@@ -8,6 +13,7 @@ use lautta_core::db::Db;
 use lautta_core::entry::Entry;
 use lautta_core::entry::{cap, Capabilities, Kind};
 use lautta_core::error::{Error, ErrorKind};
+use lautta_core::num::Num as _;
 use lautta_core::ops::{ConflictChoice, OperationKind, Plan, PlanItem, PlanTotals};
 use lautta_core::provider::local::{new_io_semaphore, LocalProvider, IO_PERMITS};
 use lautta_core::provider::memory::MemoryProvider;
@@ -61,7 +67,7 @@ fn plan(kind: OperationKind, dest: &str, items: Vec<PlanItem>) -> Plan {
         items,
         totals: PlanTotals::default(),
         needs_summary: false,
-        hold: Default::default(),
+        hold: lautta_core::ops::PlanHold::default(),
     }
 }
 
@@ -114,7 +120,7 @@ fn rig_with(
         .with(REMOTE, Arc::new(remote.clone()));
     let clock = ManualClock::new(1_700_000_000_000);
     let mut deps = EngineDeps::new(db.clone(), Arc::new(resolver));
-    deps.clock = clock.clone();
+    deps.clock = Arc::<ManualClock>::clone(&clock);
     deps.trasher = trasher;
     Rig {
         engine: Engine::new(deps, cfg),
@@ -315,8 +321,8 @@ fn rig_seeing_moves() -> (Rig, Arc<MovesSeen>) {
     let clock = ManualClock::new(1_700_000_000_000);
     let seen = Arc::new(MovesSeen::default());
     let mut deps = EngineDeps::new(db.clone(), Arc::new(resolver));
-    deps.clock = clock.clone();
-    deps.moves = Some(seen.clone());
+    deps.clock = Arc::<ManualClock>::clone(&clock);
+    deps.moves = Some(Arc::<MovesSeen>::clone(&seen));
     let rig = Rig {
         engine: Engine::new(deps, config()),
         db,
@@ -874,7 +880,7 @@ fn time_out(p: &MemoryProvider, op: &str, path: &str, times: usize) {
 
 async fn settled_hours_later(e: &Engine, id: TransferId) -> TransferState {
     let finished = e.wait_for(id, |s| s.state.is_finished());
-    let s = tokio::time::timeout(Duration::from_secs(3 * 3600), finished).await;
+    let s = tokio::time::timeout(Duration::from_hours(3), finished).await;
     s.expect("transfer finishes").unwrap().state
 }
 
@@ -882,7 +888,7 @@ fn waiting_config() -> EngineConfig {
     EngineConfig {
         backoff_base: Duration::from_secs(1),
         wait_retry: Duration::from_secs(15),
-        wait_retry_max: Duration::from_secs(300),
+        wait_retry_max: Duration::from_mins(5),
         ..EngineConfig::default()
     }
 }
@@ -1685,8 +1691,8 @@ fn rig_keeping_leftovers() -> (Rig, Arc<Kept>) {
     let clock = ManualClock::new(1_700_000_000_000);
     let mut deps = EngineDeps::new(db.clone(), Arc::new(resolver));
     let kept = Arc::new(Kept::default());
-    deps.clock = clock.clone();
-    deps.leftovers = Some(kept.clone());
+    deps.clock = Arc::<ManualClock>::clone(&clock);
+    deps.leftovers = Some(Arc::<Kept>::clone(&kept));
     let rig = Rig {
         engine: Engine::new(deps, config()),
         db,
@@ -1803,10 +1809,10 @@ async fn deleting_and_moving_on_a_server_do_not_wait_for_the_files_on_their_way_
     let mut held = Vec::new();
     for (id, name) in [(1, "f"), (2, "g")] {
         r.local.add_file(name, b"hello", 1);
-        let hold = r.remote.hold_next("upload_from", &part_name(name, id, 0));
+        let upload = r.remote.hold_next("upload_from", &part_name(name, id, 0));
         assert_eq!(begin(&r, copy_one(name)).await, id);
-        reached(hold.reached).await;
-        held.push(hold.release);
+        reached(upload.reached).await;
+        held.push(upload.release);
     }
     r.remote.add_file("old", b"x", 1);
     r.remote.add_file("a/moved", b"y", 1);
@@ -1814,8 +1820,8 @@ async fn deleting_and_moving_on_a_server_do_not_wait_for_the_files_on_their_way_
     let old = item(REMOTE, "old", REMOTE, "old", Kind::File, 1);
     let moved = item(REMOTE, "a/moved", REMOTE, "b/moved", Kind::File, 1);
     let deletes = begin(&r, plan(OperationKind::Delete, REMOTE, vec![old])).await;
-    let moves = begin(&r, plan(OperationKind::Move, REMOTE, vec![moved])).await;
-    for id in [deletes, moves] {
+    let renames = begin(&r, plan(OperationKind::Move, REMOTE, vec![moved])).await;
+    for id in [deletes, renames] {
         assert_eq!(settled(&r.engine, id).await.state, TransferState::Completed);
     }
     assert!(!r.remote.exists("old") && r.remote.exists("b/moved"));
@@ -2026,7 +2032,7 @@ async fn a_delete_keeps_what_was_not_copied_until_it_is_asked_again() {
 
 async fn a_delete_that_kept(r: &Rig, copied: Plan, deleted: Plan) -> (TransferId, TransferId) {
     r.engine.set_remote_limit(REMOTE, 1);
-    let first = copied.items[0].src.path.display().to_string();
+    let first = copied.items[0].src.path.display().clone();
     let hold = r.remote.hold_next("stat", &first);
     let copy = begin(r, copied).await;
     reached(hold.reached).await;
@@ -2148,11 +2154,11 @@ struct PutsBack(MemoryProvider);
 
 #[async_trait::async_trait]
 impl Trasher for PutsBack {
-    async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+    async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
         Ok(false)
     }
 
-    async fn restore(&self, _id: i64, _how: &TrashWatch<'_>) -> lautta_core::Result<()> {
+    async fn restore(&self, _id: i64, _how: &TrashWatch<'_>) -> Result<()> {
         self.0.add_file("p/2", b"2", 1);
         Ok(())
     }
@@ -2360,7 +2366,7 @@ async fn what_waits_for_space_waits_until_the_writer_of_a_cancelled_copy_has_clo
     };
     let out = std::fs::canonicalize(d.path()).unwrap().join("out");
     let looks = Arc::new(AtomicUsize::new(0));
-    let looked = looks.clone();
+    let looked = Arc::clone(&looks);
     let being_written = move || {
         let open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
         open.filter_map(|fd| std::fs::read_link(fd.path()).ok())
@@ -2816,7 +2822,7 @@ fn rig_with_a_folder_seen_twice() -> Rig {
     let db = Db::open_in_memory().unwrap();
     let clock = ManualClock::new(1_700_000_000_000);
     let mut deps = EngineDeps::new(db.clone(), Arc::new(resolver));
-    deps.clock = clock.clone();
+    deps.clock = Arc::<ManualClock>::clone(&clock);
     Rig {
         engine: Engine::new(deps, config()),
         db,
@@ -2961,6 +2967,16 @@ async fn reordering_changes_which_transfer_starts_first() {
 
 #[tokio::test]
 async fn deletes_children_first_and_can_use_the_trasher() {
+    struct Recorder(Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl Trasher for Recorder {
+        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
+            self.0.lock().unwrap().push(uri.path.display());
+            Ok(true)
+        }
+    }
+
     let r = rig();
     r.local.add_file("d/e/f", b"12345", 1);
     r.local.add_file("d/g", b"1", 1);
@@ -2975,21 +2991,13 @@ async fn deletes_children_first_and_can_use_the_trasher() {
     assert_eq!((s.state, s.items_done), (TransferState::Completed, 4), "{s:?}");
     assert!(r.local.paths().is_empty());
 
-    struct Recorder(Mutex<Vec<String>>);
-    #[async_trait::async_trait]
-    impl Trasher for Recorder {
-        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
-            self.0.lock().unwrap().push(uri.path.display());
-            Ok(true)
-        }
-    }
     let rec = Arc::new(Recorder(Mutex::default()));
     let r = rig_with(
         Db::open_in_memory().unwrap(),
         MemoryProvider::default(),
         MemoryProvider::default(),
         config(),
-        Some(rec.clone()),
+        Some(Arc::<Recorder>::clone(&rec)),
     );
     r.local.add_file("d/e/f", b"12345", 1);
     let opts = TransferOptions {
@@ -3418,7 +3426,7 @@ impl Provider for Parking {
     }
     async fn remove_file(&self, path: &VPath) -> Result<()> {
         let res = self.inner.remove_file(path).await;
-        let _ = self.removed.send(path.clone());
+        self.removed.send(path.clone()).ok();
         res
     }
     async fn remove_dir(&self, path: &VPath) -> Result<()> {
@@ -3466,9 +3474,10 @@ impl Provider for Parking {
     ) -> Result<()> {
         let park = Mutex::new(self.park.lock().unwrap().take());
         let parked: ProgressSink = Arc::new(move |done, total| {
-            if let Some((reached, release)) = park.lock().unwrap().take() {
-                let _ = reached.send(());
-                let _ = release.recv();
+            let parked = park.lock().unwrap().take();
+            if let Some((reached, release)) = parked {
+                reached.send(()).ok();
+                release.recv().ok();
             }
             progress(done, total);
         });
@@ -3492,7 +3501,7 @@ async fn cancel_mid_copy_stops_the_copy_and_leaves_no_temporary() {
     let (release, release_rx) = std::sync::mpsc::channel();
     let (removed_tx, mut removed) = tokio::sync::mpsc::unbounded_channel();
     let folder = Parking {
-        inner: LocalProvider::new(d.path().to_path_buf()).with_semaphore(sem.clone()),
+        inner: LocalProvider::new(d.path().to_path_buf()).with_semaphore(Arc::clone(&sem)),
         park: Mutex::new(Some((reached_tx, release_rx))),
         removed: removed_tx,
     };
@@ -3516,7 +3525,7 @@ async fn cancel_mid_copy_stops_the_copy_and_leaves_no_temporary() {
     engine.cancel(id).unwrap();
     while tokio::time::timeout(wait, removed.recv()).await.unwrap().unwrap() != temp {}
     release.send(()).unwrap();
-    let all = sem.acquire_many(IO_PERMITS as u32);
+    let all = sem.acquire_many(IO_PERMITS.to_u32());
     drop(tokio::time::timeout(wait, all).await.unwrap());
     let left: Vec<_> = std::fs::read_dir(d.path().join("out")).unwrap().collect();
     assert!(left.is_empty(), "left behind: {left:?}");
@@ -3631,7 +3640,7 @@ async fn a_folder_item_is_saved_as_started_before_its_folder_is_made() {
     let r = rig();
     r.local.add_dir("d");
     let saved = Arc::new(Mutex::new(None));
-    let (db, seen) = (r.db.clone(), saved.clone());
+    let (db, seen) = (r.db.clone(), Arc::clone(&saved));
     r.remote.call_on_next("make_dir", "d", move || {
         let stored = Store::new(db).load_all().unwrap();
         *seen.lock().unwrap() = Some(stored[0].items[0].temp_name.is_some());
@@ -3756,7 +3765,7 @@ async fn a_folder_kept_both_while_running_is_saved_under_its_new_name_before_it_
     r.local.add_dir("d");
     r.remote.add_dir("d");
     let saved = Arc::new(Mutex::new(None));
-    let (db, seen) = (r.db.clone(), saved.clone());
+    let (db, seen) = (r.db.clone(), Arc::clone(&saved));
     r.remote.call_on_next("make_dir", "d 2", move || {
         let stored = Store::new(db).load_all().unwrap();
         let it = &stored[0].items[0];
@@ -3805,7 +3814,7 @@ async fn pause_while_an_item_goes_to_the_trash_trashes_it_once() {
     struct PausingTrash(std::sync::OnceLock<Engine>, Mutex<u32>);
     #[async_trait::async_trait]
     impl Trasher for PausingTrash {
-        async fn trash(&self, _uri: &Uri, how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, how: &TrashWatch<'_>) -> Result<bool> {
             assert!((how.commit)(true));
             *self.1.lock().unwrap() += 1;
             self.0.get().unwrap().pause(1).unwrap();
@@ -3818,9 +3827,9 @@ async fn pause_while_an_item_goes_to_the_trash_trashes_it_once() {
         MemoryProvider::default(),
         MemoryProvider::default(),
         config(),
-        Some(trash.clone()),
+        Some(Arc::<PausingTrash>::clone(&trash)),
     );
-    let _ = trash.0.set(r.engine.clone());
+    trash.0.set(r.engine.clone()).ok();
     r.local.add_file("f", b"hello", 1);
     let opts = TransferOptions {
         trash: true,
@@ -3925,7 +3934,7 @@ async fn a_delete_the_trash_declines_can_be_paused() {
     struct Declines;
     #[async_trait::async_trait]
     impl Trasher for Declines {
-        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             Ok(false)
         }
     }
@@ -3957,7 +3966,7 @@ async fn trashing_an_item_already_gone_counts_as_done() {
     struct Gone(Mutex<Vec<String>>);
     #[async_trait::async_trait]
     impl Trasher for Gone {
-        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+        async fn trash(&self, uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             self.0.lock().unwrap().push(uri.path.display());
             Err(Error::kind(ErrorKind::NotFound))
         }
@@ -3968,7 +3977,7 @@ async fn trashing_an_item_already_gone_counts_as_done() {
         MemoryProvider::default(),
         MemoryProvider::default(),
         config(),
-        Some(gone.clone()),
+        Some(Arc::<Gone>::clone(&gone)),
     );
     let opts = TransferOptions {
         trash: true,
@@ -4000,7 +4009,7 @@ async fn a_trash_that_loses_track_of_an_item_still_there_fails_it() {
     struct Gone;
     #[async_trait::async_trait]
     impl Trasher for Gone {
-        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             Err(Error::kind(ErrorKind::NotFound))
         }
     }
@@ -4036,7 +4045,7 @@ async fn a_trash_that_fails_for_another_reason_still_fails_the_item() {
     struct Refuses;
     #[async_trait::async_trait]
     impl Trasher for Refuses {
-        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> lautta_core::Result<bool> {
+        async fn trash(&self, _uri: &Uri, _how: &TrashWatch<'_>) -> Result<bool> {
             Err(Error::kind(ErrorKind::PermissionDenied))
         }
     }
@@ -4122,7 +4131,7 @@ async fn stuck_in_backoff_with_a_partial(r: &Rig, name: &str) -> (TransferId, St
 
 fn rig_in_long_backoff(db: Db, local: MemoryProvider, remote: MemoryProvider) -> Rig {
     let cfg = EngineConfig {
-        backoff_base: Duration::from_secs(3600),
+        backoff_base: Duration::from_hours(1),
         ..EngineConfig::default()
     };
     rig_with(db, local, remote, cfg, None)
@@ -4588,6 +4597,7 @@ struct Shelf {
 }
 
 impl ProviderResolver for Shelf {
+    #[allow(clippy::unwrap_in_result)]
     fn provider(&self, location: &str) -> Result<Arc<dyn Provider>> {
         if location == "arc-1" && *self.open.lock().unwrap() {
             return Ok(Arc::new(self.archive.clone()));
@@ -4610,7 +4620,8 @@ impl ArchiveOpener for Shelf {
         let archive = &archive.file;
         self.tries.lock().unwrap().push(archive.clone());
         tokio::task::yield_now().await;
-        if let Some(kind) = self.troubles.lock().unwrap().pop() {
+        let trouble = self.troubles.lock().unwrap().pop();
+        if let Some(kind) = trouble {
             return Err(Error::kind(kind).about(archive));
         }
         *self.open.lock().unwrap() = true;
@@ -4632,8 +4643,8 @@ fn shelf(troubles: &[ErrorKind], cfg: EngineConfig) -> (Engine, Arc<Shelf>, Memo
     for name in ["a", "b", "c"] {
         shelf.archive.add_file(name, b"12345", 1_000);
     }
-    let mut deps = EngineDeps::new(Db::open_in_memory().unwrap(), shelf.clone());
-    deps.archives = Some(shelf.clone());
+    let mut deps = EngineDeps::new(Db::open_in_memory().unwrap(), Arc::<Shelf>::clone(&shelf));
+    deps.archives = Some(Arc::<Shelf>::clone(&shelf));
     (Engine::new(deps, cfg), shelf, local)
 }
 
@@ -4666,8 +4677,8 @@ async fn an_archive_on_a_server_that_drops_is_tried_again_and_then_waited_for() 
     let lost = [ErrorKind::ConnectionLost; 3];
     let cfg = EngineConfig {
         max_retries: 2,
-        wait_retry: Duration::from_secs(3600),
-        wait_retry_max: Duration::from_secs(3600),
+        wait_retry: Duration::from_hours(1),
+        wait_retry_max: Duration::from_hours(1),
         ..config()
     };
     let (engine, shelf, local) = shelf(&lost, cfg);
@@ -4681,7 +4692,7 @@ async fn an_archive_on_a_server_that_drops_is_tried_again_and_then_waited_for() 
 
 #[tokio::test]
 async fn an_open_archive_is_looked_at_once_more_after_the_server_was_away() {
-    let hours = Duration::from_secs(3600);
+    let hours = Duration::from_hours(1);
     let cfg = EngineConfig {
         max_retries: 0,
         wait_retry: hours,
@@ -4749,8 +4760,8 @@ async fn unpacking_waits_for_a_server_that_stops_answering() {
         let troubles: &[ErrorKind] = if opened { &[] } else { &[ErrorKind::TimedOut] };
         let cfg = EngineConfig {
             max_retries: 0,
-            wait_retry: Duration::from_secs(3600),
-            wait_retry_max: Duration::from_secs(3600),
+            wait_retry: Duration::from_hours(1),
+            wait_retry_max: Duration::from_hours(1),
             ..config()
         };
         let (engine, shelf, local) = shelf(troubles, cfg);

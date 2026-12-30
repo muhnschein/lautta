@@ -11,18 +11,15 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    pub fn new(home: impl Into<PathBuf>) -> AppPaths {
-        AppPaths { home: home.into() }
+    pub fn new(home: impl Into<PathBuf>) -> Self {
+        Self { home: home.into() }
     }
 
-    pub fn from_env() -> AppPaths {
-        AppPaths::new(
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/")),
-        )
+    pub fn from_env() -> Self {
+        Self::new(std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from))
     }
 
+    #[must_use]
     pub fn data_dir(&self) -> PathBuf {
         self.home
             .join(".local/share")
@@ -30,38 +27,47 @@ impl AppPaths {
             .join(APPLICATION)
     }
 
+    #[must_use]
     pub fn cache_dir(&self) -> PathBuf {
         self.home.join(".cache").join(ORGANIZATION).join(APPLICATION)
     }
 
+    #[must_use]
     pub fn database(&self) -> PathBuf {
         self.data_dir().join("lautta.db")
     }
 
+    #[must_use]
     pub fn trash_dir(&self) -> PathBuf {
         self.data_dir().join("trash")
     }
 
+    #[must_use]
     pub fn bridge_socket(&self) -> PathBuf {
         self.data_dir().join("netvfs/bridge.sock")
     }
 
+    #[must_use]
     pub fn thumbs_dir(&self) -> PathBuf {
         self.cache_dir().join("thumbs")
     }
 
+    #[must_use]
     pub fn index_database(&self) -> PathBuf {
         self.cache_dir().join("names.db")
     }
 
+    #[must_use]
     pub fn scan_dir(&self) -> PathBuf {
         self.cache_dir().join("scan")
     }
 
+    #[must_use]
     pub fn opened_dir(&self) -> PathBuf {
         self.home.join("Downloads/Lautta/Opened")
     }
 
+    #[must_use]
     pub fn media_root(&self, user: &str) -> PathBuf {
         Path::new("/run/media").join(user)
     }

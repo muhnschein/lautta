@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::At as _;
+use crate::num::Num as _;
 use crate::{PageRect, PdfDocument, PdfError};
 use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, Null, ObjRef, Object};
 use hayro::hayro_syntax::object::{Rect as PdfRect, String as PdfString};
@@ -17,7 +19,7 @@ pub(crate) const MAX_URI_BYTES: usize = 2048;
 pub(crate) const MAX_NAMED_DESTS: usize = 100_000;
 pub(crate) const MAX_TITLE_BYTES: usize = 2048;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutlineItem {
     pub title: String,
     pub level: u32,
@@ -37,6 +39,7 @@ pub struct Link {
 }
 
 impl PdfDocument {
+    #[must_use]
     pub fn outline(&self) -> Vec<OutlineItem> {
         Nav::new(&self.pdf).outline()
     }
@@ -67,7 +70,7 @@ struct Nav<'a> {
 }
 
 impl<'a> Nav<'a> {
-    fn new(pdf: &'a Pdf) -> Nav<'a> {
+    fn new(pdf: &'a Pdf) -> Self {
         let pages = pdf.pages();
         let page_index = pages
             .iter()
@@ -89,14 +92,17 @@ impl<'a> Nav<'a> {
         let mut visited = HashSet::new();
         let mut stack = Vec::new();
         let outlines = self.catalog.get::<Dict<'a>>(b"Outlines").unwrap_or_default();
-        stack.extend(self.linked(&outlines, b"First", &mut visited).map(|d| (d, 0)));
+        stack.extend(self.linked(&outlines, b"First", &mut visited).map(|d| (d, 0_u32)));
         while items.len() < MAX_OUTLINE_ITEMS {
             let Some((item, level)) = stack.pop() else {
                 break;
             };
             stack.extend(self.linked(&item, b"Next", &mut visited).map(|d| (d, level)));
-            if level + 1 < MAX_OUTLINE_DEPTH {
-                stack.extend(self.linked(&item, b"First", &mut visited).map(|d| (d, level + 1)));
+            if level.saturating_add(1) < MAX_OUTLINE_DEPTH {
+                stack.extend(
+                    self.linked(&item, b"First", &mut visited)
+                        .map(|d| (d, level.saturating_add(1))),
+                );
             }
             items.push(OutlineItem {
                 title: item
@@ -130,7 +136,7 @@ impl<'a> Nav<'a> {
             Target::Uri(uri) => LinkTarget::Uri(uri),
             Target::Dest(dest) => LinkTarget::Page {
                 index: dest.page,
-                top: Shown::of(&self.pages[dest.page]).top(dest.left, dest.top),
+                top: Shown::of(self.pages.get(dest.page)?).top(dest.left, dest.top),
             },
         };
         Some(Link { area, target })
@@ -198,8 +204,8 @@ impl<'a> Nav<'a> {
                 return named;
             }
         }
-        let names = self.catalog.get::<Dict<'a>>(b"Names").unwrap_or_default();
-        let mut stack: Vec<Dict<'a>> = names.get(b"Dests").into_iter().collect();
+        let tree = self.catalog.get::<Dict<'a>>(b"Names").unwrap_or_default();
+        let mut stack: Vec<Dict<'a>> = tree.get(b"Dests").into_iter().collect();
         let mut visited = HashSet::new();
         while let Some(node) = stack.pop() {
             if !self.add_leaf(&node, &mut named) {
@@ -212,8 +218,8 @@ impl<'a> Nav<'a> {
     }
 
     fn add_leaf(&self, node: &Dict<'a>, named: &mut NamedDests<'a>) -> bool {
-        let names = node.get::<Array<'a>>(b"Names").unwrap_or_default();
-        let mut items = names.raw_iter().map(|i| self.resolve(i));
+        let pairs = node.get::<Array<'a>>(b"Names").unwrap_or_default();
+        let mut items = pairs.raw_iter().map(|i| self.resolve(i));
         while let (Some(key), Some(value)) = (items.next(), items.next()) {
             let Some(Object::String(key)) = key else {
                 continue;
@@ -262,10 +268,10 @@ impl<'a> NamedDests<'a> {
 struct Shown(Affine);
 
 impl Shown {
-    fn of(page: &Page<'_>) -> Shown {
+    fn of(page: &Page<'_>) -> Self {
         let (w, h) = page.render_dimensions();
         let to_points = Affine::new(page.initial_transform(true).as_coeffs());
-        Shown(Affine::scale_non_uniform(1.0 / f64::from(w), 1.0 / f64::from(h)) * to_points)
+        Self(Affine::scale_non_uniform(1.0 / f64::from(w), 1.0 / f64::from(h)) * to_points)
     }
 
     fn area(&self, rect: PdfRect) -> Option<PageRect> {
@@ -275,10 +281,10 @@ impl Shown {
             .transform_rect_bbox(rect)
             .intersect(Rect::new(0.0, 0.0, 1.0, 1.0));
         (!area.is_zero_area()).then(|| PageRect {
-            x: area.x0 as f32,
-            y: area.y0 as f32,
-            width: area.width() as f32,
-            height: area.height() as f32,
+            x: area.x0.to_f32(),
+            y: area.y0.to_f32(),
+            width: area.width().to_f32(),
+            height: area.height().to_f32(),
         })
     }
 
@@ -286,7 +292,7 @@ impl Shown {
         let [_, from_x, _, from_y, _, _] = self.0.as_coeffs();
         let x = if from_x == 0.0 { 0.0 } else { left? };
         let y = if from_y == 0.0 { 0.0 } else { top? };
-        Some((self.0 * Point::new(x, y)).y.clamp(0.0, 1.0) as f32)
+        Some((self.0 * Point::new(x, y)).y.clamp(0.0, 1.0).to_f32())
     }
 }
 
@@ -295,14 +301,16 @@ fn web_uri(uri: &[u8]) -> Option<String> {
     let (scheme, _) = uri.split_once(':')?;
     let web = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
     let clean = uri.len() <= MAX_URI_BYTES && uri.bytes().all(|b| b.is_ascii_graphic());
-    (web && clean).then(|| uri.to_string())
+    (web && clean).then(|| uri.to_owned())
 }
 
 fn text(bytes: &[u8]) -> String {
-    let bytes = &bytes[..bytes.len().min(MAX_TITLE_BYTES)];
+    let bytes = bytes.get(..bytes.len().min(MAX_TITLE_BYTES)).unwrap_or_default();
     let decoded: String = match bytes {
         [0xFE, 0xFF, utf16 @ ..] => {
-            let units = utf16.chunks_exact(2).map(|u| u16::from_be_bytes([u[0], u[1]]));
+            let units = utf16
+                .chunks_exact(2)
+                .map(|u| u16::from_be_bytes([u.at(0), u.at(1)]));
             char::decode_utf16(units)
                 .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
                 .collect()
@@ -311,7 +319,7 @@ fn text(bytes: &[u8]) -> String {
         _ => bytes.iter().map(|&b| pdf_doc_char(b)).collect(),
     };
     let visible: String = decoded.chars().filter(|c| !c.is_control()).collect();
-    visible.trim().to_string()
+    visible.trim().to_owned()
 }
 
 fn pdf_doc_char(b: u8) -> char {
@@ -321,8 +329,8 @@ fn pdf_doc_char(b: u8) -> char {
         'ﬂ', 'Ł', 'Œ', 'Š', 'Ÿ', 'Ž', 'ı', 'ł', 'œ', 'š', 'ž', '\u{FFFD}', '€',
     ];
     match b {
-        0x18..=0x1F => ACCENTS[usize::from(b - 0x18)],
-        0x80..=0xA0 => HIGH[usize::from(b - 0x80)],
+        0x18..=0x1F => ACCENTS.at(usize::from(b.saturating_sub(0x18))),
+        0x80..=0xA0 => HIGH.at(usize::from(b.saturating_sub(0x80))),
         _ => char::from(b),
     }
 }

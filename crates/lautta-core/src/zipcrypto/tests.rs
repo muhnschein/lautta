@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 
 use super::*;
 
@@ -8,7 +9,7 @@ fn pw(text: &str) -> Password {
 
 pub(crate) fn encrypt(password: &[u8], check: u8, plain: &[u8]) -> Vec<u8> {
     let mut keys = Keys::new(password);
-    let mut head = [0x5Au8; HEADER_LEN as usize];
+    let mut head = [0x5Au8; HEADER_LEN];
     head[head.len() - 1] = check;
     head.iter()
         .chain(plain)
@@ -47,7 +48,7 @@ fn only_the_password_whose_check_byte_matches_opens() {
     let head = [0u8; 12];
     let mut keys = Keys::new(b"pw");
     let check = head.iter().fold(0, |_, &b| keys.decrypt(b));
-    assert!(Decryptor::new(&head[..], &pw("pw"), check).is_ok());
+    Decryptor::new(&head[..], &pw("pw"), check).unwrap();
     assert_eq!(
         Decryptor::new(&head[..], &pw("pw"), check ^ 1)
             .err()

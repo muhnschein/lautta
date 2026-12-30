@@ -8,6 +8,7 @@ use lautta_core::clipboard::{Clipboard, ClipboardMode};
 use lautta_core::entry::Capabilities;
 use lautta_core::locations::PathToCopy;
 use lautta_core::mime::{category_of_name, viewer_of, Viewer};
+use lautta_core::num::Num as _;
 use lautta_core::org::RecentKind;
 use lautta_core::settings::Settings;
 use lautta_core::transfer::scheduler::is_bridge_location;
@@ -92,6 +93,8 @@ pub struct App {
     clipboard_hold: lautta_core::app_archives::ArchiveHold,
 }
 
+lautta_core::opaque_debug!(App);
+
 impl QSingletonInit for App {
     fn init(&mut self) {
         self.version = QString::from(env!("CARGO_PKG_VERSION"));
@@ -122,6 +125,7 @@ fn parse_uris(json: &QString) -> Option<Vec<Uri>> {
     list.iter().map(|s| Uri::parse(s).ok()).collect()
 }
 
+#[must_use]
 pub fn viewer_name(v: Viewer) -> &'static str {
     match v {
         Viewer::Image => "image",
@@ -143,6 +147,7 @@ fn name_part(s: &str) -> Vec<u8> {
     }
 }
 
+#[allow(clippy::needless_pass_by_value, clippy::unused_self)]
 impl App {
     fn osName(&self) -> QString {
         cpp!(unsafe [] -> QString as "QString" { return QSysInfo::prettyProductName(); })
@@ -176,7 +181,7 @@ impl App {
                         app.appDataCleared();
                     }
                     Err(e) => {
-                        app.appDataFailed(QString::from(e.kind.name()), QString::from(e.message.as_str()))
+                        app.appDataFailed(QString::from(e.kind.name()), QString::from(e.message.as_str()));
                     }
                 }
             },
@@ -296,9 +301,7 @@ impl App {
     }
 
     fn locationName(&self, uri: QString) -> QString {
-        let loc = parse_uri(&uri)
-            .map(|u| u.location)
-            .unwrap_or_else(|| uri.to_string());
+        let loc = parse_uri(&uri).map_or_else(|| uri.to_string(), |u| u.location);
         core()
             .and_then(|c| c.locations.name(&loc))
             .map(|name| QString::from(name.as_str()))
@@ -393,10 +396,10 @@ impl App {
                 let _runtime = handle().enter();
                 core.hold_archive(&location)
             }
-            _ => Default::default(),
+            _ => lautta_core::app_archives::ArchiveHold::default(),
         };
         let (count, cut) = match self.clipboard.contents() {
-            Some(c) => (c.items.len() as i32, c.mode == ClipboardMode::Cut),
+            Some(c) => (c.items.len().to_i32(), c.mode == ClipboardMode::Cut),
             None => (0, false),
         };
         self.clipboardCount = count;
@@ -451,7 +454,7 @@ impl App {
         let (cancel, cancelled) = oneshot::channel::<()>();
         self.external.borrow_mut().insert(id, cancel);
         let me = QPointer::from(self);
-        let key = uri.clone();
+        let key = uri;
         spawn_then(
             async move {
                 if let Some(path) = core.locations.to_local_path(&u) {
@@ -459,7 +462,7 @@ impl App {
                 }
                 let provider = core.provider(&u.location)?;
                 let until = async move {
-                    let _ = cancelled.await;
+                    cancelled.await.ok();
                 };
                 let copy = core
                     .working_copies
@@ -490,12 +493,13 @@ impl App {
     fn cancelExternal(&self, id: i32) {
         let cancel = self.external.borrow_mut().remove(&id);
         if let Some(cancel) = cancel {
-            let _ = cancel.send(());
+            cancel.send(()).ok();
         }
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use crate::num::Num as _;
 use crate::{PageRect, PageSize, PdfDocument, PdfError};
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::BfString;
@@ -116,7 +117,7 @@ impl TextSink {
     fn glyph(&mut self, glyph: &Glyph<'_>, transform: Affine) {
         let gap = self.last.map(|last| gap(last, transform * Point::ORIGIN));
         if gap == Some(Gap::Line) {
-            self.line += 1;
+            self.line = self.line.saturating_add(1);
         }
         if matches!(gap, Some(Gap::Word | Gap::Line)) {
             self.push(' ', None);
@@ -210,7 +211,11 @@ fn find(chars: &[TextChar], needle: &str, size: PageSize) -> Vec<TextHit> {
         .take(MAX_PAGE_HITS)
         .map(|(at, _)| {
             let first = starts.partition_point(|&s| s < at);
-            let hit = sources[first..first + len].iter().map(|&i| chars[i]);
+            let hit = sources
+                .get(first..first.saturating_add(len))
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|&i| chars.get(i).copied());
             TextHit {
                 areas: areas(hit, size),
             }
@@ -232,10 +237,10 @@ fn areas(hit: impl Iterator<Item = TextChar>, size: PageSize) -> Vec<PageRect> {
 
 fn fraction(r: Rect, size: PageSize) -> PageRect {
     PageRect {
-        x: r.x0 as f32 / size.width,
-        y: r.y0 as f32 / size.height,
-        width: r.width() as f32 / size.width,
-        height: r.height() as f32 / size.height,
+        x: r.x0.to_f32() / size.width,
+        y: r.y0.to_f32() / size.height,
+        width: r.width().to_f32() / size.width,
+        height: r.height().to_f32() / size.height,
     }
 }
 

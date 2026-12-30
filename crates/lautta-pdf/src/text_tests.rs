@@ -4,6 +4,7 @@ use crate::sample::{build, page, text, Doc, Spec};
 use crate::{PageRect, PageSize, PdfDocument, PdfError, TextHit, MAX_PAGE_CHARS, MAX_PAGE_HITS};
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::kurbo::{Affine, Point, Rect};
+use std::fmt::Write as _;
 
 const HELLO: f32 = 722.0 + 556.0 + 222.0 + 222.0 + 556.0;
 const WORLD: f32 = 722.0 + 556.0 + 333.0 + 222.0 + 556.0;
@@ -53,6 +54,7 @@ fn search_ignores_case() {
 }
 
 #[test]
+#[allow(clippy::float_cmp)]
 fn every_hit_is_found_in_order() {
     let content = text(10, 50, "ab ab") + &text(10, 20, "xab");
     let hits = search(&content, "ab");
@@ -263,8 +265,8 @@ fn drawn_letters(doc: &mut Doc) -> String {
             body.len()
         ));
         let code = name.as_bytes()[0];
-        procs.push_str(&format!(" /{name} {glyph}"));
-        names.push_str(&format!(" {code} /{name}"));
+        write!(procs, " /{name} {glyph}").ok();
+        write!(names, " {code} /{name}").ok();
         widths[usize::from(code)] = width.to_string();
     }
     doc.object(&format!(

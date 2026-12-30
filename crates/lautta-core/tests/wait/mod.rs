@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(dead_code)]
+#![allow(clippy::arithmetic_side_effects)]
 
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ pub async fn eventually(what: &str, mut cond: impl FnMut() -> bool) {
     }
 }
 
+#[allow(clippy::disallowed_methods)]
 pub fn eventually_blocking(what: &str, mut cond: impl FnMut() -> bool) {
     let end = Instant::now() + HANG_GUARD;
     while !cond() {

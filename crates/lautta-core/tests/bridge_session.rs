@@ -379,7 +379,7 @@ async fn a_bridge_with_only_the_network_feature_is_asked_for_the_network() {
 fn record_nearby_lengths(rig: &Rig) -> Arc<std::sync::Mutex<Vec<usize>>> {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut rx = rig.client.watch_nearby();
-    let log = seen.clone();
+    let log = Arc::clone(&seen);
     tokio::spawn(async move {
         while rx.changed().await.is_ok() {
             let len = rx.borrow_and_update().len();

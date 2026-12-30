@@ -21,6 +21,8 @@ pub struct ServerWait {
     watch: Option<AbortHandle>,
 }
 
+lautta_core::opaque_debug!(ServerWait);
+
 impl ServerWait {
     fn set_uri(&mut self, uri: QString) {
         if self.uri == uri {

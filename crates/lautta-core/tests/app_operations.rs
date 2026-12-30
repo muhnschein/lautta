@@ -8,6 +8,7 @@ use lautta_core::app_transfers::split_error;
 use lautta_core::compress::ArchiveKind;
 use lautta_core::entry::{cap, ms_to_system_time, Capabilities, Kind};
 use lautta_core::locations::{Location, LocationKind, LocationRegistry};
+use lautta_core::num::Num as _;
 use lautta_core::ops::{ConflictChoice, OperationKind, PlanHold};
 use lautta_core::password::Password;
 use lautta_core::paths::AppPaths;
@@ -80,7 +81,7 @@ async fn compressed(
     name: &str,
     kind: ArchiveKind,
     password: Option<Password>,
-) -> std::result::Result<Uri, String> {
+) -> Result<Uri, String> {
     let id = core
         .compress(sources, dest, name, kind, password)
         .await
@@ -228,9 +229,10 @@ fn memory_nas(h: &Home) -> Arc<MemoryProvider> {
     let kind = LocationKind::Server {
         provider: "sftp".into(),
     };
-    h.core
-        .locations
-        .register(Location::remote("nas", kind, "NAS", None), mem.clone());
+    h.core.locations.register(
+        Location::remote("nas", kind, "NAS", None),
+        Arc::<MemoryProvider>::clone(&mem),
+    );
     mem
 }
 
@@ -378,7 +380,7 @@ async fn deleting_what_a_copy_still_counts_waits_for_that_copy() {
         let mem = memory_nas(&h);
         mem.add_file("p/1", b"1", 1);
         let hold = mem.hold_next("list", "p");
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         let copy = tokio::spawn(async move {
             let to = uri("lautta://user-documents/");
             core.copy_or_move(OperationKind::Copy, vec![uri("lautta://nas/p")], to)
@@ -567,7 +569,7 @@ fn restricted_server(h: &Home) -> Arc<MemoryProvider> {
             "Share",
             None,
         ),
-        mem.clone(),
+        Arc::<MemoryProvider>::clone(&mem),
     );
     mem
 }
@@ -711,7 +713,11 @@ async fn summary_shows_origin_and_destination_as_tiles() {
         ("pics", "Documents", 1, true),
         "items inside a copied folder are not counted as more"
     );
-    assert_eq!(origin.look, Default::default(), "a folder shows its glyph");
+    assert_eq!(
+        origin.look,
+        lautta_core::app_home::RecentLook::default(),
+        "a folder shows its glyph"
+    );
 
     std::fs::create_dir_all(h.root.join("Downloads/pics/deep")).unwrap();
     let dirs = h
@@ -725,8 +731,11 @@ async fn summary_shows_origin_and_destination_as_tiles() {
         .unwrap();
     let list = h.core.unresolved_conflicts(&dirs);
     assert!(list[0].conflict.dst_is_dir);
-    assert_eq!(list[0].source_look, Default::default());
-    assert_eq!(list[0].destination_look, Default::default());
+    assert_eq!(list[0].source_look, lautta_core::app_home::RecentLook::default());
+    assert_eq!(
+        list[0].destination_look,
+        lautta_core::app_home::RecentLook::default()
+    );
 }
 
 #[tokio::test]
@@ -777,7 +786,8 @@ async fn recently_deleted_entries_restore_and_empty() {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_secs() as i64;
+        .as_secs()
+        .to_i64();
     let entries = h.core.trash_entries(now).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].folder_name, "Documents › Uni");
@@ -1168,7 +1178,7 @@ async fn empty_archives_are_refused_and_display_paths() {
         .core
         .extract(&uri("lautta://user-documents/not-an-archive.zip"), None)
         .await;
-    assert!(err.is_err());
+    err.unwrap_err();
 }
 
 #[tokio::test]
@@ -1187,7 +1197,7 @@ async fn extract_runs_as_extract_titled_by_its_archive() {
     .await
     .unwrap();
     let done = |id| {
-        let core = h.core.clone();
+        let core = Arc::clone(&h.core);
         async move { core.engine.wait_for(id, |s| s.state.is_finished()).await.unwrap() }
     };
 
@@ -1276,7 +1286,7 @@ async fn extract_summary_left_unstarted_leaves_no_folder() {
         ..Settings::default()
     });
     let summary = || {
-        let (core, zip) = (h.core.clone(), zip.clone());
+        let (core, zip) = (Arc::clone(&h.core), zip.clone());
         async move {
             match core.extract(&zip, None).await.unwrap() {
                 Started::NeedsSummary(plan) => *plan,
@@ -1336,7 +1346,7 @@ async fn extract_follows_the_macos_rule() {
     write(&h.root.join("Documents/two.txt"), b"two");
     let docs = uri("lautta://user-documents/");
     let pack = |sources: Vec<&'static str>, name: &'static str| {
-        let (core, docs) = (h.core.clone(), docs.clone());
+        let (core, docs) = (Arc::clone(&h.core), docs.clone());
         async move {
             let sources: Vec<Uri> = sources.into_iter().map(uri).collect();
             compressed(&core, &sources, &docs, name, ArchiveKind::Zip, None)
@@ -1444,7 +1454,7 @@ async fn extract_never_merges_into_a_folder_made_meanwhile() {
             "NAS",
             None,
         ),
-        mem.clone(),
+        Arc::<MemoryProvider>::clone(&mem),
     );
     compressed(
         &h.core,
@@ -1774,9 +1784,9 @@ async fn an_extract_is_prepared_once_and_cancelled_it_leaves_no_folder() {
     .unwrap();
     let held = nas.hold_next("stat", "/two");
     let extract = |core: Arc<Core>, zip: Uri| async move { core.extract(&zip, None).await };
-    let first = tokio::spawn(extract(h.core.clone(), zip.clone()));
+    let first = tokio::spawn(extract(Arc::clone(&h.core), zip.clone()));
     held.reached.await.unwrap();
-    let again = extract(h.core.clone(), zip.clone()).await.unwrap();
+    let again = extract(Arc::clone(&h.core), zip.clone()).await.unwrap();
     assert_eq!(again, Started::Nothing, "tapped twice");
     wait::eventually("the preparation shows", || !h.core.preparations.list().is_empty()).await;
     let row = h.core.preparations.list().remove(0);
@@ -1799,7 +1809,7 @@ async fn a_plan_fits_on_a_server_by_its_free_space_unless_nothing_leaves_its_pla
     nas.add_file("/a.txt", b"a", 1_000);
     write(&h.root.join("Documents/a.txt"), b"a");
     let fits = |kind: OperationKind, from: &str, bytes: u64| {
-        let (core, from) = (h.core.clone(), uri(from));
+        let (core, from) = (Arc::clone(&h.core), uri(from));
         async move {
             let mut plan = core.plan(kind, vec![from], uri("lautta://nas/to")).await.unwrap();
             plan.totals.bytes = bytes;
@@ -1851,7 +1861,7 @@ fn nas_on(h: &Home, mem: MemoryProvider) -> Arc<MemoryProvider> {
             "NAS",
             None,
         ),
-        mem.clone(),
+        Arc::<MemoryProvider>::clone(&mem),
     );
     mem
 }
@@ -1861,7 +1871,7 @@ async fn a_failed_copy_from_an_archive_keeps_it_open_until_retried() {
     let h = home().await;
     let zip = plain_zip(&h).await;
     let mem = nas(&h);
-    let faulty = mem.clone();
+    let faulty = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |part| {
         faulty.fail_next("upload_from", part, Error::kind(ErrorKind::PermissionDenied));
     });
@@ -1935,6 +1945,8 @@ async fn a_failed_transfer_that_cannot_be_retried_leaves_its_archive_closed() {
 
 #[tokio::test]
 async fn reopening_a_held_archive_that_changed_shows_its_new_contents() {
+    use lautta_core::provider::Provider;
+
     let h = home().await;
     let server = nas(&h);
     let archive = uri("lautta://nas/notes.txt.gz");
@@ -1951,7 +1963,6 @@ async fn reopening_a_held_archive_that_changed_shows_its_new_contents() {
     let inner = Uri::root(id.clone()).join(b"notes.txt").unwrap();
     assert_eq!(h.core.stat(&inner).await.unwrap().size, Some(12));
     assert_eq!(archive_copies(&h), 1, "the old copy goes with the old contents");
-    use lautta_core::provider::Provider;
     server.remove_file(&archive.path).await.unwrap();
     let gone = h.core.open_archive(&archive, None).await.err().map(|e| e.kind);
     assert_eq!(gone, Some(ErrorKind::NotFound));
@@ -2320,7 +2331,7 @@ async fn an_archive_whose_name_is_taken_meanwhile_gets_the_next_free_one() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
-    let other_client = mem.clone();
+    let other_client = Arc::clone(&mem);
     mem.call_on_next_of_any_path("rename", move |_| {
         other_client.add_file("out.zip", b"keep", 0);
     });
@@ -2339,7 +2350,7 @@ async fn a_remote_archive_appears_under_its_name_only_once_complete() {
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
     let seen = Arc::new(std::sync::Mutex::new(None));
-    let (probe, record) = (mem.clone(), seen.clone());
+    let (probe, record) = (Arc::clone(&mem), Arc::clone(&seen));
     mem.call_on_next_of_any_path("rename", move |part| {
         let written = probe.read_file(part).unwrap_or_default();
         *record.lock().unwrap() = Some((probe.exists("out.zip"), written.starts_with(b"PK")));
@@ -2382,7 +2393,7 @@ async fn compress_to_a_server_that_ignores_case_numbers_a_name_taken_in_other_ca
             "Share",
             None,
         ),
-        mem.clone(),
+        Arc::<MemoryProvider>::clone(&mem),
     );
     let made = compressed(
         &h.core,
@@ -2398,7 +2409,7 @@ async fn compress_to_a_server_that_ignores_case_numbers_a_name_taken_in_other_ca
     assert_eq!(mem.read_file("photos.zip").as_deref(), Some(b"keep".as_slice()));
 }
 
-async fn compress_f_to_nas(h: &Home) -> std::result::Result<Uri, String> {
+async fn compress_f_to_nas(h: &Home) -> Result<Uri, String> {
     compressed(
         &h.core,
         &[uri("lautta://user-documents/f.txt")],
@@ -2438,9 +2449,9 @@ async fn remote_compress_keeps_a_part_file_it_found_already_there() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
-    let other = mem.clone();
+    let other = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |part| {
-        other.add_file(part, b"other upload", 0)
+        other.add_file(part, b"other upload", 0);
     });
     assert_eq!(compress_f_to_nas(&h).await.unwrap_err(), "AlreadyExists");
     let left: Vec<Vec<u8>> = mem.paths().iter().filter_map(|p| mem.read_file(p)).collect();
@@ -2452,7 +2463,7 @@ async fn remote_compress_removes_what_a_refused_upload_left() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |part| {
         server.add_file(part, b"half", 0);
         server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
@@ -2469,7 +2480,7 @@ async fn a_server_that_runs_full_while_an_archive_streams_to_it_is_named_as_full
         &h,
         MemoryProvider::new(Capabilities::with(&[cap::WRITE, cap::RESUME_UPLOAD])),
     );
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |part| {
         server.fail_next("upload_from", part, Error::kind(ErrorKind::NoSpace));
     });
@@ -2482,7 +2493,7 @@ async fn remote_compress_starts_over_by_itself_after_the_link_drops() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("upload_from", move |part| {
         server.add_file(part, b"half", 0);
         server.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
@@ -2562,13 +2573,16 @@ async fn remote_compress_retries_only_its_own_part_after_restarting_and_reconnec
     mem.add_file(".out.zip.lautta-deadbeef.partial", b"other", 0);
     mem.add_file("out.zip", b"finished", 0);
     location.connection = lautta_core::locations::ConnectionState::Connected;
-    core.locations.register(location, mem.clone());
+    core.locations
+        .register(location, Arc::<MemoryProvider>::clone(&mem));
     wait::eventually("completed cleanup", || pending_parts(&core) == 0).await;
     assert_eq!(mem.paths(), [".out.zip.lautta-deadbeef.partial", "out.zip"]);
 }
 
 #[tokio::test]
 async fn remote_compress_retries_after_another_failure_and_forgets_missing_parts() {
+    use lautta_core::provider::Provider;
+
     let h = home().await;
     let mem = upload_canceled_on_a_dead_link(&h).await;
     let part = mem.paths().pop().unwrap();
@@ -2584,7 +2598,6 @@ async fn remote_compress_retries_after_another_failure_and_forgets_missing_parts
     })
     .await;
     assert_eq!(pending_parts(&h.core), 1);
-    use lautta_core::provider::Provider;
     mem.remove_file(&dir.join(part.as_bytes()).unwrap().path)
         .await
         .unwrap();
@@ -2599,10 +2612,10 @@ async fn held_compress_to_nas(
     password: Option<Password>,
 ) -> (TransferId, Hold) {
     write(&h.root.join("Documents/f.txt"), b"remote data");
-    let server = mem.clone();
+    let server = Arc::clone(mem);
     let (started, uploading) = tokio::sync::oneshot::channel();
     mem.call_on_next_of_any_path("upload_from", move |part| {
-        let _ = started.send(server.hold_next("upload_from", part));
+        started.send(server.hold_next("upload_from", part)).ok();
     });
     let sources = [uri("lautta://user-documents/f.txt")];
     let nas = uri("lautta://nas/");
@@ -2691,11 +2704,12 @@ async fn a_finished_archive_gives_its_name_back_once_it_is_deleted() {
 }
 
 #[tokio::test]
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 async fn a_compress_that_may_not_rename_its_part_fails_instead_of_taking_another_name() {
     let h = home().await;
     write(&h.root.join("Documents/f.txt"), b"remote data");
     let mem = nas(&h);
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     mem.call_on_next_of_any_path("rename", move |part| {
         server.fail_next("rename", part, Error::kind(ErrorKind::PermissionDenied));
     });
@@ -2713,13 +2727,14 @@ async fn a_folder_that_loops_back_to_where_its_archive_goes_is_packed_once() {
         mem.add_file(file, b"data", 0);
     }
     mem.add_symlink("s/x/up", "..");
-    let server = mem.clone();
+    let server = Arc::clone(&mem);
     let (tx, walking) = tokio::sync::oneshot::channel();
     mem.call_on_next("open_read", "s/first", move || {
-        let _ = tx.send((
+        tx.send((
             server.hold_next("stat", "s/x"),
             server.hold_next("stat", "s/zlast"),
-        ));
+        ))
+        .ok();
     });
     let sources = ["s/first", "s/x", "s/zlast"].map(|p| uri(&format!("lautta://nas/{p}")));
     let id = h
@@ -2737,7 +2752,7 @@ async fn a_folder_that_loops_back_to_where_its_archive_goes_is_packed_once() {
     };
     wait::eventually("the upload to start", || uploading().is_some()).await;
     let part = uploading().unwrap();
-    let (server, seen) = (mem.clone(), part.clone());
+    let (server, seen) = (Arc::clone(&mem), part.clone());
     mem.call_on_next("open_read", "s/x/f", move || server.add_file(&seen, b"half", 0));
     before.release.send(()).unwrap();
     after.reached.await.unwrap();
@@ -2797,7 +2812,8 @@ async fn a_compress_cut_off_by_a_restart_runs_again_unless_its_password_is_gone(
         let paths = AppPaths::new(&h.root);
         let registry = LocationRegistry::with_media_root(paths.clone(), h.root.join("media"));
         let core = Core::open_with(paths, registry).await.unwrap();
-        core.locations.register(location, mem.clone());
+        core.locations
+            .register(location, Arc::<MemoryProvider>::clone(&mem));
         core.engine.load(false).await.unwrap();
         if end == TransferState::Completed {
             core.engine.resume(id).unwrap();
@@ -2847,7 +2863,7 @@ async fn a_compress_that_cannot_read_a_file_names_that_file() {
     assert_eq!(h.core.engine.items(id).unwrap()[0].unreadable, None);
 
     mem.call_on_next_of_any_path("upload_from", {
-        let server = mem.clone();
+        let server = Arc::clone(&mem);
         move |part| server.fail_next("upload_from", part, Error::kind(ErrorKind::PermissionDenied))
     });
     let sources = [uri("lautta://user-documents/f.txt")];
@@ -2879,14 +2895,15 @@ async fn extract_cut_off_by_closing(h: Home, mem: &Arc<MemoryProvider>, zip: &st
 }
 
 fn first_upload(mem: &Arc<MemoryProvider>) -> tokio::sync::oneshot::Receiver<Hold> {
-    let server = mem.clone();
+    let server = Arc::clone(mem);
     let (started, uploading) = tokio::sync::oneshot::channel();
     mem.call_on_next_of_any_path("upload_from", move |part| {
-        let _ = started.send(server.hold_next("upload_from", part));
+        started.send(server.hold_next("upload_from", part)).ok();
     });
     uploading
 }
 
+#[allow(clippy::used_underscore_binding)]
 async fn closed_and_opened(
     h: Home,
     mem: &Arc<MemoryProvider>,
@@ -2901,7 +2918,7 @@ async fn closed_and_opened(
     drop(core);
     let paths = AppPaths::new(&root);
     let registry = LocationRegistry::with_media_root(paths.clone(), root.join("media"));
-    registry.register(place, mem.clone());
+    registry.register(place, Arc::<MemoryProvider>::clone(mem));
     let core = Core::open_with(paths, registry).await.unwrap();
     Home { _dir, root, core }
 }
@@ -2954,9 +2971,10 @@ async fn an_extract_never_goes_on_from_an_archive_that_was_replaced() {
         };
         let h = closed_and_opened(h, &mem, uploading).await;
         zip_on_the_nas(&h, &mem, "in/export.zip", &today, 2_000).await;
-        let _shown = match opened_before {
-            true => Some(h.core.open_archive(&zip, None).await.unwrap()),
-            false => None,
+        let _shown = if opened_before {
+            Some(h.core.open_archive(&zip, None).await.unwrap())
+        } else {
+            None
         };
         h.core.start_transfers(true).await.unwrap();
         failed_because_changed(&h, id, "lautta://nas/in/export.zip").await;
@@ -2974,7 +2992,7 @@ async fn an_extract_that_waited_for_its_server_ends_if_the_archive_was_replaced_
         let mem = nas(&h);
         zip_on_the_nas(&h, &mem, "next.zip", &today, 2_000).await;
         zip_on_the_nas(&h, &mem, "in/export.zip", &yesterday, 1_000).await;
-        let server = mem.clone();
+        let server = Arc::clone(&mem);
         mem.call_on_next_of_any_path("upload_from", move |part| {
             for _ in 0..5 {
                 server.fail_next("upload_from", part, Error::kind(ErrorKind::ConnectionLost));
@@ -3286,7 +3304,7 @@ async fn a_copy_out_of_an_archive_in_a_locked_one_goes_on_once_that_is_unlocked(
     assert_eq!(ended(&h.core, id).await.state, TransferState::Failed);
     let items = h.core.engine.items(id).unwrap().into_iter();
     let blamed: Vec<_> = items
-        .filter_map(|i| Some((split_error(&i.error?).0.to_owned(), i.unreadable)))
+        .filter_map(|i| Some((split_error(&i.error?).0, i.unreadable)))
         .collect();
     assert!(
         blamed.contains(&("PasswordRequired".to_owned(), Some(zip.clone()))),
@@ -3346,7 +3364,7 @@ async fn a_locked_extract_cut_off_by_closing_goes_on_once_its_archive_is_unlocke
         .unwrap()
         .into_iter()
         .filter_map(|i| i.unreadable);
-    assert!(blamed.collect::<Vec<_>>().contains(&zip));
+    assert!(blamed.into_iter().any(|uri| uri == zip));
 
     drop(h.core.open_archive(&zip, pw("pw")).await.unwrap());
     h.core.engine.retry_failed(id).unwrap();

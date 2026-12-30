@@ -28,6 +28,7 @@ pub enum ConflictChoice {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Conflict {
     pub dst_is_dir: bool,
     pub src_is_dir: bool,
@@ -96,7 +97,7 @@ impl std::fmt::Debug for PlanHold {
 }
 
 impl PartialEq for PlanHold {
-    fn eq(&self, _: &PlanHold) -> bool {
+    fn eq(&self, _: &Self) -> bool {
         true
     }
 }

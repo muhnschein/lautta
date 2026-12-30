@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
+
 use super::*;
+use crate::num::Num as _;
 use crate::provider::local::copy::{Stop, StopOnDrop};
 use std::ffi::OsStr;
 use std::os::unix::fs::symlink;
@@ -41,15 +44,15 @@ impl Trash {
         }
     }
 
-    fn across_mounts(self) -> Trash {
-        Trash {
+    fn across_mounts(self) -> Self {
+        Self {
             rename: |_, _| Err(Error::kind(ErrorKind::CrossesDevice)),
             ..self
         }
     }
 
-    pub(crate) fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Trash {
-        let asked = asked.clone();
+    pub(crate) fn with_free(self, free: u64, asked: &Arc<Mutex<Vec<PathBuf>>>) -> Self {
+        let asked = Arc::clone(asked);
         let probe: crate::room::SpaceProbe = Arc::new(move |fd| {
             use std::os::fd::AsRawFd;
             let dir = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
@@ -62,7 +65,7 @@ impl Trash {
                 name_max: 255,
             })
         });
-        Trash {
+        Self {
             room: Room::new(0, probe),
             ..self
         }
@@ -72,10 +75,10 @@ impl Trash {
 type Synced = Arc<Mutex<Vec<(PathBuf, bool)>>>;
 
 impl Trash {
-    fn syncing_while_watching(self, original: PathBuf) -> (Trash, Synced) {
+    fn syncing_while_watching(self, original: PathBuf) -> (Self, Synced) {
         let synced = Synced::default();
-        let seen = synced.clone();
-        let trash = Trash {
+        let seen = Arc::clone(&synced);
+        let trash = Self {
             sync: Arc::new(move |path| {
                 seen.lock().unwrap().push((path.to_path_buf(), original.exists()));
                 Ok(())
@@ -160,8 +163,8 @@ fn project(dir: &Path) -> SystemTime {
     symlink("sub/f", dir.join("link")).unwrap();
     let when = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     sys::set_mtime(&dir.join("sub/f"), when).unwrap();
-    sys::set_mtime(&dir.join("sub"), when + Duration::from_secs(60)).unwrap();
-    sys::set_mtime(dir, when + Duration::from_secs(120)).unwrap();
+    sys::set_mtime(&dir.join("sub"), when + Duration::from_mins(1)).unwrap();
+    sys::set_mtime(dir, when + Duration::from_mins(2)).unwrap();
     when
 }
 
@@ -171,12 +174,8 @@ fn assert_project(dir: &Path, when: SystemTime) {
     assert_eq!(mode(&dir.join("sub/f")), 0o640);
     assert_eq!(mode(&dir.join("sub")), 0o750);
     assert_eq!(mtime(&dir.join("sub/f")), when);
-    assert_eq!(mtime(&dir.join("sub")), when + Duration::from_secs(60));
-    assert_eq!(
-        mtime(dir),
-        when + Duration::from_secs(120),
-        "folder times are kept"
-    );
+    assert_eq!(mtime(&dir.join("sub")), when + Duration::from_mins(1));
+    assert_eq!(mtime(dir), when + Duration::from_mins(2), "folder times are kept");
     assert_eq!(std::fs::read_link(dir.join("link")).unwrap(), Path::new("sub/f"));
 }
 
@@ -301,7 +300,7 @@ fn trashing_across_mounts_keeps_a_link_a_link() {
     let item = trash.trash(&link, &uri("link")).unwrap();
     assert!(!item.is_dir, "a link to a folder is not a folder");
     assert!(target.join("keep").exists(), "the link's target stays");
-    assert!(std::fs::symlink_metadata(&link).is_err());
+    std::fs::symlink_metadata(&link).unwrap_err();
     assert_eq!(std::fs::read_link(item.stored_path()).unwrap(), target);
 }
 
@@ -314,7 +313,7 @@ fn a_failed_copy_leaves_the_original_and_no_partial_copy() {
     std::fs::create_dir(d.join("z")).unwrap();
     std::fs::write(d.join("z/a"), "a").unwrap();
     fifo(&d.join("z/pipe"));
-    sys::set_mtime(&d, when + Duration::from_secs(120)).unwrap();
+    sys::set_mtime(&d, when + Duration::from_mins(2)).unwrap();
     let err = trash.trash(&d, &uri("d")).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Unsupported, "special files are not copied");
     assert_project(&d, when);
@@ -494,7 +493,7 @@ fn list_is_newest_first() {
             .lock()
             .execute(
                 "UPDATE trash_items SET trashed_at = ?1 WHERE id = ?2",
-                params![1000 + i as i64, item.id],
+                params![1000 + i.to_i64(), item.id],
             )
             .unwrap();
         ids.push(item.id);
@@ -545,6 +544,7 @@ fn restore_across_mounts_copies_the_tree_back_then_removes_it() {
 }
 
 #[test]
+#[allow(clippy::significant_drop_tightening)]
 fn trashing_across_mounts_puts_the_copy_on_storage_before_removing_the_item() {
     let e = env();
     let d = e.loc.join("Project");
@@ -571,9 +571,12 @@ fn a_trash_copy_that_cannot_reach_storage_keeps_the_item() {
         let e = env();
         let f = e.put("a.txt", "data");
         let trash = Trash {
-            sync: Arc::new(move |path| match is_partial(path) == early {
-                true => Err(Error::kind(ErrorKind::Io)),
-                false => Ok(()),
+            sync: Arc::new(move |path| {
+                if is_partial(path) == early {
+                    Err(Error::kind(ErrorKind::Io))
+                } else {
+                    Ok(())
+                }
             }),
             ..e.sandboxed()
         };
@@ -587,11 +590,11 @@ fn a_trash_copy_that_cannot_reach_storage_keeps_the_item() {
 
 fn stopped_once_synced(trash: Trash, whole: PathBuf) -> (Trash, Watch) {
     let watch = Watch::default();
-    let stop = watch.stop.clone();
+    let stop = Arc::clone(&watch.stop);
     let trash = Trash {
         sync: Arc::new(move |path| {
             if !is_partial(path) && whole.exists() {
-                drop(StopOnDrop(stop.clone()));
+                drop(StopOnDrop(Arc::clone(&stop)));
             }
             Ok(())
         }),
@@ -619,7 +622,7 @@ fn a_cancel_after_the_copy_out_of_the_trash_keeps_it_there_only() {
     let d = e.loc.join("Project");
     let when = project(&d);
     let item = e.sandboxed().trash(&d, &uri("Project")).unwrap();
-    let (trash, watch) = stopped_once_synced(e.sandboxed(), d.clone());
+    let (trash, watch) = stopped_once_synced(e.sandboxed(), d);
     let copied = trash.copy_back(item.id, &e.resolve(), &watch).unwrap();
     assert_eq!(copied.finish().unwrap_err().kind, ErrorKind::Canceled);
     assert_eq!(count(&e.loc), 0);
@@ -691,6 +694,7 @@ fn items_to_keep_outlast_emptying_and_the_retention() {
 }
 
 #[test]
+#[allow(clippy::significant_drop_tightening)]
 fn restore_across_mounts_puts_the_copy_on_storage_before_emptying_the_trash() {
     let e = env();
     let d = e.loc.join("Project");
@@ -892,7 +896,7 @@ fn remove_tree_handles_all_kinds() {
     let l = d.path().join("l");
     symlink("/nonexistent", &l).unwrap();
     remove_tree(&l).unwrap();
-    assert!(std::fs::symlink_metadata(&l).is_err());
+    std::fs::symlink_metadata(&l).unwrap_err();
     std::fs::create_dir_all(d.path().join("t/u")).unwrap();
     remove_tree(&d.path().join("t")).unwrap();
     assert!(!d.path().join("t").exists());
@@ -1064,7 +1068,7 @@ fn the_size_is_taken_before_the_item_leaves_its_folder() {
             move_without_replace(from, to)?;
             std::fs::write(to, "123456789").map_err(Into::into)
         },
-        ..e.trash.clone()
+        ..e.trash
     };
     let item = trash.trash(&f, &uri("grows.txt")).unwrap();
     assert_eq!(item.size, Some(4));
@@ -1210,7 +1214,7 @@ fn at_first_progress(act: impl Fn() + Send + Sync + 'static) -> Watch {
 
 fn stopping_at_first_progress() -> Watch {
     let stop = Arc::new(Stop::default());
-    let guard = Mutex::new(Some(StopOnDrop(stop.clone())));
+    let guard = Mutex::new(Some(StopOnDrop(Arc::clone(&stop))));
     Watch {
         stop,
         ..at_first_progress(move || drop(guard.lock().unwrap().take()))
@@ -1226,7 +1230,7 @@ fn the_trash_can_be_used_while_a_big_item_is_copied_into_it() {
     let old = trash.trash(&e.put("old", "x"), &uri("old")).unwrap();
     let (during, other) = (trash.clone(), e.put("other", "y"));
     let used = Arc::new(Mutex::new(Vec::new()));
-    let seen = used.clone();
+    let seen = Arc::clone(&used);
     let watch = at_first_progress(move || {
         let mut seen = seen.lock().unwrap();
         seen.push(during.list().unwrap().len());
@@ -1246,12 +1250,13 @@ fn the_trash_can_be_used_while_a_big_item_is_copied_into_it() {
 }
 
 #[test]
+#[allow(clippy::significant_drop_tightening)]
 fn a_copy_into_the_trash_reports_how_far_it_is() {
     let e = env();
     let d = e.loc.join("Project");
     project(&d);
     let told = Arc::new(Mutex::new(Vec::new()));
-    let sink = told.clone();
+    let sink = Arc::clone(&told);
     let watch = Watch {
         progress: Arc::new(move |done, total| sink.lock().unwrap().push((done, total))),
         ..Watch::default()
@@ -1270,7 +1275,7 @@ fn the_progress_of_a_folder_adds_up_its_files() {
     e.put("Two/a", "one");
     e.put("Two/b", "two");
     let told = Arc::new(Mutex::new(Vec::new()));
-    let sink = told.clone();
+    let sink = Arc::clone(&told);
     let watch = Watch {
         progress: Arc::new(move |done, _| sink.lock().unwrap().push(done)),
         ..Watch::default()
@@ -1287,7 +1292,7 @@ fn the_progress_of_a_folder_counts_the_links_passed_on_the_way() {
     let d = e.loc.join("Mixed");
     for i in 0..12 {
         e.put(&format!("Mixed/file {i}"), "one");
-        std::os::unix::fs::symlink("nowhere", d.join(format!("link {i}"))).unwrap();
+        symlink("nowhere", d.join(format!("link {i}"))).unwrap();
     }
     let sizes: Vec<(bool, u64)> = std::fs::read_dir(&d)
         .unwrap()
@@ -1298,7 +1303,7 @@ fn the_progress_of_a_folder_counts_the_links_passed_on_the_way() {
     let passed = &sizes[..=last_file];
     assert!(passed.iter().any(|(file, _)| !file));
     let told = Arc::new(Mutex::new(Vec::new()));
-    let sink = told.clone();
+    let sink = Arc::clone(&told);
     let watch = Watch {
         progress: Arc::new(move |done, _| sink.lock().unwrap().push(done)),
         ..Watch::default()
@@ -1319,7 +1324,7 @@ fn only_a_move_across_mounts_and_a_full_disk_have_another_way() {
     let moved = denied.move_in(&f, &uri("a.txt"), 1).unwrap_err();
     assert_eq!(moved.kind, ErrorKind::PermissionDenied);
     assert!(f.exists());
-    let full = e.trash.clone().with_free(0, &Arc::default());
+    let full = e.trash.with_free(0, &Arc::default());
     assert!(!full.space().unwrap().may_fit(1).unwrap());
     let nowhere = Trash::new(f.join("trash"), Db::open_in_memory().unwrap());
     assert!(nowhere.space().is_err(), "no folder is not a full disk");
@@ -1355,9 +1360,9 @@ fn a_stopped_copy_into_the_trash_leaves_the_item_and_no_half_copy() {
     let trash = e.sandboxed();
     let d = e.loc.join("Project");
     let when = project(&d);
-    assert!(trash
+    trash
         .copy_in(&d, &uri("Project"), &stopping_at_first_progress())
-        .is_err());
+        .unwrap_err();
     assert_project(&d, when);
     assert_eq!(count(trash.dir()), 0);
     assert!(trash.list().unwrap().is_empty());
@@ -1385,12 +1390,13 @@ fn an_item_being_restored_cannot_be_deleted_or_restored_twice() {
     let item = trash.trash(&d, &uri("Project")).unwrap();
     let (during, loc, id) = (trash.clone(), e.loc.clone(), item.id);
     let refused = Arc::new(Mutex::new(Vec::new()));
-    let seen = refused.clone();
+    let seen = Arc::clone(&refused);
     let watch = at_first_progress(move || {
         let resolve = |u: &Uri| Some(loc.join(OsStr::from_bytes(u.path.as_bytes())));
         let mut seen = seen.lock().unwrap();
         seen.push(during.delete(id).unwrap_err().kind);
         seen.push(during.restore(id, &resolve).unwrap_err().kind);
+        drop(seen);
         assert_eq!(during.empty(&HashSet::new()).unwrap(), 0);
         assert_eq!(during.purge_before(i64::MAX, &HashSet::new()).unwrap(), 0);
     });
@@ -1410,9 +1416,9 @@ fn a_stopped_restore_leaves_the_item_in_the_trash_and_free_to_be_deleted() {
     let d = e.loc.join("Project");
     let when = project(&d);
     let item = trash.trash(&d, &uri("Project")).unwrap();
-    assert!(trash
+    trash
         .copy_back(item.id, &e.resolve(), &stopping_at_first_progress())
-        .is_err());
+        .unwrap_err();
     assert_eq!(count(&e.loc), 0, "no half copy");
     assert_project(&item.stored_path(), when);
     trash.delete(item.id).unwrap();
@@ -1459,7 +1465,7 @@ fn weighing_counts_every_item_and_ends_when_stopped() {
     assert!(look(&e.loc.join("gone"), &stop).is_err());
     assert_eq!(weigh(&e.loc.join("gone"), &stop).unwrap(), Weight::default());
     let stop = Arc::new(stop);
-    drop(StopOnDrop(stop.clone()));
+    drop(StopOnDrop(Arc::clone(&stop)));
     assert_eq!(weigh(&d, &stop).unwrap_err().kind, ErrorKind::Canceled);
 }
 
@@ -1467,7 +1473,7 @@ fn weighing_counts_every_item_and_ends_when_stopped() {
 fn the_trash_says_whether_a_copy_fits() {
     let e = env();
     let asked = Arc::default();
-    let trash = e.trash.clone().with_free(100, &asked);
+    let trash = e.trash.with_free(100, &asked);
     let may_fit = |bytes| trash.space().unwrap().may_fit(bytes).unwrap();
     assert_eq!([may_fit(100), may_fit(101)], [true, false]);
 }

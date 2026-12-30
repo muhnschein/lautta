@@ -12,7 +12,9 @@ if [ "${1:-}" != --in-sdk ]; then
     git -C "$work/.validator" checkout -q "$VALIDATOR_COMMIT"
     (cd "$root" && cp -r --parents RPMS tests/qml tests/translations tests/fonts tools/ci doc/harbour-warnings.md "$work/")
     chmod -R a+rwX "$work"
-    docker run --rm ${DOCKER_ARGS:-} -e TARGET -e SDK_IMAGE -v "$work:/home/mersdk/src" -w /home/mersdk/src \
+    set --
+    for arg in ${DOCKER_ARGS:-}; do set -- "$@" "$arg"; done
+    docker run --rm "$@" -e TARGET -e SDK_IMAGE -v "$work:/home/mersdk/src" -w /home/mersdk/src \
         "$SDK_IMAGE" bash -euc "${SDK_PREPARE:-true}; sh tools/ci/check-rpm.sh --in-sdk"
     exit 0
 fi
@@ -23,7 +25,7 @@ fail() {
     status=1
 }
 
-rpm=$(ls RPMS/harbour-lautta-*.aarch64.rpm | grep -v -e debuginfo -e debugsource | head -n 1)
+rpm=$(find RPMS -maxdepth 1 -name 'harbour-lautta-*.aarch64.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' | sort | head -n 1)
 echo "== $rpm"
 rpm -qp --requires "$rpm" | sed 's/^/  requires: /'
 
@@ -107,7 +109,9 @@ while [ "$k" -lt "$jobs" ]; do
     (
         : > "$share/$k.log"
         if [ -f "$share/$k.shipped" ]; then
-            qml_check "$share/$k.home" $(cat "$share/$k.shipped") >> "$share/$k.log" 2>&1 || touch "$share/$k.failed"
+            set --
+            while IFS= read -r file; do set -- "$@" "$file"; done < "$share/$k.shipped"
+            qml_check "$share/$k.home" "$@" >> "$share/$k.log" 2>&1 || touch "$share/$k.failed"
         fi
         n=0
         if [ -f "$share/$k.tests" ]; then

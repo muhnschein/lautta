@@ -38,12 +38,13 @@ impl Cleanup {
     }
 
     pub(crate) fn listed(&self, dir: &Uri) {
-        let _ = self.requests.send(Request::Listed(dir.location.clone()));
+        self.requests.send(Request::Listed(dir.location.clone())).ok();
     }
 }
 
 #[async_trait]
 impl LeftoverKeeper for Cleanup {
+    #[allow(clippy::significant_drop_tightening)]
     async fn keep(&self, part: Uri) {
         let location = self.locations.get(&part.location);
         let on_a_server = location.as_ref().map_or_else(
@@ -59,7 +60,7 @@ impl LeftoverKeeper for Cleanup {
             let conn = db.lock();
             let row = (part.to_string(), &address);
             let saved = conn.execute("INSERT INTO archive_parts(uri, address) VALUES (?, ?)", row);
-            let _ = requests.send(Request::Added(part, address));
+            requests.send(Request::Added(part, address)).ok();
             saved
         })
         .await;
@@ -76,7 +77,8 @@ async fn remove(provider: &dyn Provider, part: &Uri) -> bool {
     }
 }
 
-fn pending(db: Db) -> Result<Vec<Part>> {
+#[allow(clippy::significant_drop_tightening)]
+fn pending(db: &Db) -> Result<Vec<Part>> {
     let conn = db.lock();
     let mut query = conn.prepare("SELECT uri, address FROM archive_parts")?;
     let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
@@ -88,15 +90,14 @@ fn pending(db: Db) -> Result<Vec<Part>> {
 }
 
 pub(crate) async fn follow(core: &Arc<Core>, mut requests: UnboundedReceiver<Request>) {
-    let mut changes = core.locations.subscribe();
+    let mut moves = core.locations.subscribe();
     let db = core.db.clone();
     let weak = Arc::downgrade(core);
-    let mut parts = match tokio::task::spawn_blocking(move || pending(db)).await {
-        Ok(Ok(parts)) => parts,
-        _ => {
-            log::warn!("could not read pending archive cleanup");
-            Vec::new()
-        }
+    let mut parts = if let Ok(Ok(parts)) = tokio::task::spawn_blocking(move || pending(&db)).await {
+        parts
+    } else {
+        log::warn!("could not read pending archive cleanup");
+        Vec::new()
     };
     tokio::spawn(async move {
         let mut listed = None;
@@ -112,7 +113,7 @@ pub(crate) async fn follow(core: &Arc<Core>, mut requests: UnboundedReceiver<Req
             drop(core);
             listed = None;
             tokio::select! {
-                changed = changes.changed() => if changed.is_err() { return },
+                changed = moves.changed() => if changed.is_err() { return },
                 request = requests.recv() => match request {
                     None => return,
                     Some(Request::Added(part, address)) => parts.push((part, address)),
@@ -183,7 +184,7 @@ mod tests {
         for place in ["user-documents", "vol-gone", "nas", "nv-not-known-yet"] {
             cleanup.keep(Uri::root(place).join(b".f.partial").unwrap()).await;
         }
-        let noted: Vec<String> = pending(db)
+        let noted: Vec<String> = pending(&db)
             .unwrap()
             .into_iter()
             .map(|(uri, _)| uri.location)

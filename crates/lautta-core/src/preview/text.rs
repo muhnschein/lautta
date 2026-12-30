@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 use crate::error::Result;
+use crate::num::At as _;
 use crate::provider::{read_all, ReadHandle};
 
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
@@ -22,13 +23,14 @@ pub struct TextDoc {
 }
 
 pub async fn load_text(handle: &dyn ReadHandle) -> Result<TextDoc> {
-    let bytes = read_all(handle, MAX_TEXT_BYTES as u64 + 1).await?;
+    let bytes = read_all(handle, (MAX_TEXT_BYTES as u64).saturating_add(1)).await?;
     Ok(analyze(&bytes))
 }
 
+#[must_use]
 pub fn analyze(bytes: &[u8]) -> TextDoc {
     let truncated = bytes.len() > MAX_TEXT_BYTES;
-    let raw = &bytes[..bytes.len().min(MAX_TEXT_BYTES)];
+    let raw = bytes.get(..bytes.len().min(MAX_TEXT_BYTES)).unwrap_or_default();
     let raw = raw.strip_prefix(BOM).unwrap_or(raw);
     let (valid_utf8, decoded) = decode(raw, truncated);
     let normalised = normalise(&decoded);
@@ -53,7 +55,7 @@ fn decode(raw: &[u8], truncated: bool) -> (bool, String) {
     match std::str::from_utf8(raw) {
         Ok(s) => (true, s.to_owned()),
         Err(e) if truncated && e.error_len().is_none() => {
-            let ok = std::str::from_utf8(&raw[..e.valid_up_to()]).unwrap_or_default();
+            let ok = std::str::from_utf8(raw.get(..e.valid_up_to()).unwrap_or_default()).unwrap_or_default();
             (true, ok.to_owned())
         }
         Err(_) => decode_mixed(raw),
@@ -71,7 +73,7 @@ fn decode_mixed(raw: &[u8]) -> (bool, String) {
 
 fn windows_1252(byte: u8) -> char {
     match byte {
-        0x80..=0x9F => WINDOWS_1252_80_TO_9F[usize::from(byte - 0x80)],
+        0x80..=0x9F => WINDOWS_1252_80_TO_9F.at(usize::from(byte.saturating_sub(0x80))),
         _ => char::from(byte),
     }
 }
@@ -81,7 +83,7 @@ fn decode_utf16(raw: &[u8], truncated: bool, unit: fn([u8; 2]) -> u16) -> (bool,
     let odd = !pairs.remainder().is_empty();
     let mut valid = !odd;
     let mut text = String::with_capacity(raw.len());
-    let mut chars = char::decode_utf16(pairs.map(|p| unit([p[0], p[1]]))).peekable();
+    let mut chars = char::decode_utf16(pairs.map(|p| unit([p.at(0), p.at(1)]))).peekable();
     while let Some(c) = chars.next() {
         match c {
             Ok('\0') => {
@@ -129,8 +131,9 @@ pub enum TextKind {
 }
 
 impl TextKind {
+    #[must_use]
     pub fn monospace(self) -> bool {
-        !matches!(self, TextKind::Plain | TextKind::Markdown)
+        !matches!(self, Self::Plain | Self::Markdown)
     }
 }
 
@@ -200,12 +203,13 @@ const SPECIAL_NAMES: &[(&str, TextKind)] = &[
     (".profile", TextKind::Code("Shell")),
 ];
 
+#[must_use]
 pub fn text_kind(name: &[u8]) -> TextKind {
     let lower = String::from_utf8_lossy(name).to_lowercase();
     if let Some((_, kind)) = SPECIAL_NAMES.iter().find(|(n, _)| *n == lower) {
         return *kind;
     }
-    let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
     if let Some((_, lang)) = CODE.iter().find(|(e, _)| *e == ext) {
         return TextKind::Code(lang);
     }
@@ -226,6 +230,8 @@ pub fn text_kind(name: &[u8]) -> TextKind {
     }
 }
 
+#[must_use]
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn reads_as_prose(name: &[u8]) -> bool {
     let lower = String::from_utf8_lossy(name).to_lowercase();
     lower.ends_with(".txt") && text_kind(name) == TextKind::Plain
