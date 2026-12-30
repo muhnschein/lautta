@@ -79,7 +79,7 @@ fn state(entries: &str) -> String {
 }
 
 fn drawn_over_black_left_half(content: &str, state: &str, group: &str) -> [[u8; 4]; 2] {
-    let mut doc = super::sample::Doc::new(vec![page(
+    let mut doc = sample::Doc::new(vec![page(
         100,
         100,
         &format!("{BLACK_LEFT_HALF} {content} /X Do"),
@@ -102,7 +102,7 @@ fn a_highlight_keeps_the_text_under_it() {
         "/Group << /S /Transparency >>",
         "/Group << /S /Transparency /K true >>",
     ] {
-        let mut doc = super::sample::Doc::new(vec![page(100, 100, BLACK_LEFT_HALF)]);
+        let mut doc = sample::Doc::new(vec![page(100, 100, BLACK_LEFT_HALF)]);
         let appearance = doc.object(&form(&format!("{group} {multiply}"), &highlight));
         let annot = doc.object(&format!(
             "<< /Type /Annot /Subtype /Highlight /Rect [0 0 100 100] /AP << /N {appearance} >> >>"
@@ -156,7 +156,7 @@ fn groups_inside_groups_each_end_where_they_should() {
     let half = "/ExtGState << /G << /ca 0.5 >> >>";
     let group = "/Group << /S /Transparency >>";
     for (outer, inner) in [(HALF, PLAIN), (PLAIN, HALF)] {
-        let mut doc = super::sample::Doc::new(vec![page(
+        let mut doc = sample::Doc::new(vec![page(
             100,
             100,
             &format!("q {outer} Q 1 0 0 rg 0 0 100 20 re f"),
@@ -183,7 +183,7 @@ fn groups_inside_groups_each_end_where_they_should() {
 
 #[test]
 fn a_mask_hides_parts_of_a_group() {
-    let mut doc = super::sample::Doc::new(vec![page(100, 100, "/G gs /X Do")]);
+    let mut doc = sample::Doc::new(vec![page(100, 100, "/G gs /X Do")]);
     let group = doc.object(&form("/Group << /S /Transparency >>", YELLOW_PAGE));
     let mask = doc.object(&form(
         "/Group << /S /Transparency /CS /DeviceGray >>",
